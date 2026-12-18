@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: A scheduled forced run and an urgent deadline demand's draw from the battery is proven at the discharge threshold and beside a kept-off demand
 status: active
-version: 1
+version: 2
 text: |-
-  Proves, from the outside, the remaining cases of REQ-BATTERY-DRAW-001.C3 that the attestation refute found missing: the scheduled forced run next to a demand kept off the battery (the near-miss and positive on one rig), and the urgent deadline demand one watt above the configured discharge threshold. Placement: extend the battery-draw scenario file on the existing harness; no new seam. If proving it shows the shipped program holds either to the battery, that defect is fixed here.
+  Proves, from the outside, the remaining cases of REQ-BATTERY-DRAW-001.C3 that the attestation refute found missing: (1) the scheduled forced run next to a demand kept off the battery, on one rig where the run is ranked above that demand in the standing policy (a run ranked below a live demand stays held, which is correct, so it is not a defect), asserting the run draws its guaranteed draw (its set power) while the battery discharges and the kept-off demand does not draw from the battery on the same rig; and (2) the urgent deadline demand one watt above the configured discharge threshold, drawing at least its floor, with the near-miss at the threshold itself (exactly at the threshold is not discharging). Placement: extend the existing battery-draw scenario file and extend the harness setup and adapter with a way to rank a load's scheduled runs ahead of its demands, following the existing second-load ordering precedent; no new seam. If proving it shows the shipped program holds either to the battery when ranked first, that defect is fixed here.
 rationale: |-
   The attestation judge of REQ-BATTERY-DRAW-001.C3 after the one-off request scenarios found these two cases unproven. Remediation of work that shipped short belongs in the maintenance lane.
 links:
