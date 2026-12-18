@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T02:19:04.811325Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/request_book_test.go::TestARefusedRequestChangesNothingAndNamesEveryProblem,TestARefusedRequestLeavesAnEarlierRequestInForce
+    - internal/core/request/request_test.go::TestRefusalNamesEveryProblemAndAnUnboundedRunIsRefused,TestBookReadBackRefusesWhatNoRequestCouldBeMadeWith,TestRestoredBookIsJudgedAtTheFirstStep
+    - internal/loop/request_restore_test.go::TestARestoredBookThatNoRequestCouldMakeStartsTheLoadWithNone,TestOneLoadsUnfitBookDoesNotLoseAnotherLoadsRequests,TestAnEnergyOnlyRunWhoseEnergyRecordWasLostLapses,TestAnEnergyBoundedRunAtItsAmountLapsesAfterARestart
+  artifact_version: 25cd627c4d331588da73e89d628a4a413b31ee59
+attested_by: crun-a7ab9280d7b4f9af
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C2
+    type: satisfies

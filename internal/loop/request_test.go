@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
@@ -13,11 +13,11 @@ import (
 // runRequesting drives the loop for d with the site meter reading every 5 s;
 // at the reading at offset at, the named load's one-off request is accepted
 // instead, and the loop decides on that reading and the request together.
-func (p *pair) runRequesting(d, at time.Duration, name string, q core.Request) {
+func (p *pair) runRequesting(d, at time.Duration, name string, q request.Request) (refused error) {
 	p.loop.Start()
 	stop := p.site.Meter(5*time.Second, func(_ site.Reading) {
 		if p.clock.Now().Equal(t0.Add(at)) {
-			p.loop.Request(name, q)
+			refused = p.loop.Request(name, q)
 			return
 		}
 		p.loop.Measured()
@@ -25,6 +25,7 @@ func (p *pair) runRequesting(d, at time.Duration, name string, q core.Request) {
 	p.clock.Advance(d)
 	stop()
 	p.loop.Stop()
+	return refused
 }
 
 // carStart is when the car's surplus-only demand has sustained its start time
@@ -46,7 +47,9 @@ func requestPair(t *testing.T, base string) *pair {
 // is due, neither waiting for the other, and the site's hard limit holds.
 func TestAcceptedForcedRunIsNotHeldByAnotherLoadsRaiseThatStep(t *testing.T) {
 	p := requestPair(t, fixture+van)
-	p.runRequesting(carStart+time.Minute, carStart, "van", core.Request{Kind: core.RequestForced, W: 3000})
+	if err := p.runRequesting(carStart+time.Minute, carStart, "van", request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6}); err != nil {
+		t.Fatalf("the forced run was refused: %v", err)
+	}
 	if got := p.raises()[t0.Add(carStart)]; len(got) != 2 {
 		t.Fatalf("at the step the car's start is due and the van's forced run is accepted, %v were raised, want both", got)
 	}
@@ -93,7 +96,9 @@ func TestAcceptedForcedRunStillMeetsTheSiteHardLimit(t *testing.T) {
 		runs bool
 	}{{4370, true}, {4371, false}} {
 		p := requestPair(t, limited)
-		p.runRequesting(4*time.Minute, 3*time.Minute, "van", core.Request{Kind: core.RequestForced, W: c.w})
+		if err := p.runRequesting(4*time.Minute, 3*time.Minute, "van", request.Request{Kind: request.Forced, W: c.w, EnergyWh: 1e6}); err != nil {
+			t.Fatalf("the forced run was refused: %v", err)
+		}
 		if got := !p.firstOn("van").IsZero(); got != c.runs {
 			t.Errorf("a forced run of %v W beside the car at 20 A under a 39 A limit runs: %v, want %v", c.w, got, c.runs)
 		}

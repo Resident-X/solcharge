@@ -359,6 +359,7 @@ type duo struct {
 	loop        *loop.Loop
 	dir         string
 	heaterWhy   seenFor
+	log         strings.Builder
 }
 
 func newDuo(t *testing.T, start time.Time, demands, priority string) *duo {
@@ -375,6 +376,13 @@ func newDuoOff(t *testing.T, start time.Time, demands, priority string, minOff t
 // newDuoProtected is newDuo with the heater's declared protections given.
 func newDuoProtected(t *testing.T, start time.Time, demands, priority string, decl protect.Declared) *duo {
 	t.Helper()
+	return newDuoIn(t, start, demands, priority, decl, t.TempDir())
+}
+
+// newDuoIn is newDuoProtected over the state directory given, so a second duo
+// over the same one is a restart.
+func newDuoIn(t *testing.T, start time.Time, demands, priority string, decl protect.Declared, dir string) *duo {
+	t.Helper()
 	hd := heater()
 	hd.Protections = &decl
 	reg, err := device.NewRegistry(append(device.Compiled().All(), hd)...)
@@ -388,7 +396,7 @@ func newDuoProtected(t *testing.T, start time.Time, demands, priority string, de
 	}
 	c := simsite.NewVirtual(start)
 	s := simsite.New(c)
-	d := &duo{clock: c, site: s, rec: map[string]*recorder{}, dir: t.TempDir()}
+	d := &duo{clock: c, site: s, rec: map[string]*recorder{}, dir: dir}
 	b := loadtest.Behaviour{EnergyMeter: true}
 	d.car = loadtest.NewSimulated(c.Now, start.Add(-time.Hour), b)
 	d.heater = loadtest.NewSimulated(c.Now, start.Add(-time.Hour), b)
@@ -403,7 +411,7 @@ func newDuoProtected(t *testing.T, start time.Time, demands, priority string, de
 		check.Gated()
 		d.rec[n] = &recorder{check: check, clock: c}
 	}
-	d.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: &strings.Builder{}, StateDir: d.dir,
+	d.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: &d.log, StateDir: d.dir,
 		WriteInterval: time.Minute, MaxUnaccounted: 4, MaxSessions: 3, Observe: d.heaterWhy.set,
 		Steps:  func(n string) loop.Step { return d.rec[n] },
 		Passes: load.Passes{"car": true, "heater": true}})
