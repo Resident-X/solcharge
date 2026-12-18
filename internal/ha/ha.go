@@ -72,6 +72,9 @@ type Options struct {
 	// controls, each with its own command topic
 	// (REQ-LIVE-SIMULATION-001.C3).
 	Controls []Control
+	// Requests, where set, gives each load's device the plain controls for
+	// the commonest one-off requests and the latest request's answer.
+	Requests RequestPanel
 }
 
 // Simulation says a run has simulated devices, and whether its site
@@ -524,12 +527,21 @@ func Slug(name string) string {
 
 // slugs gives each load its own slug, in the observation's order.
 func slugs(ls []loop.LoadView) []string {
-	used := map[string]bool{}
-	out := make([]string, len(ls))
+	names := make([]string, len(ls))
 	for i, l := range ls {
-		s := Slug(l.Name)
+		names[i] = l.Name
+	}
+	return slugsOf(names)
+}
+
+// slugsOf gives each named load its own slug, in the order given.
+func slugsOf(names []string) []string {
+	used := map[string]bool{}
+	out := make([]string, len(names))
+	for i, n0 := range names {
+		s := Slug(n0)
 		for n := 2; used[s]; n++ {
-			s = Slug(l.Name) + "_" + strconv.Itoa(n)
+			s = Slug(n0) + "_" + strconv.Itoa(n)
 		}
 		used[s] = true
 		out[i] = s
@@ -627,8 +639,10 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 		announce, vals = append(announce, ann...), append(vals, st...)
 		a2, st2, v2 := p.loadStateEntities(o, now, l, s, node, dev, status)
 		announce, state, vals = append(announce, a2...), append(state, st2...), append(vals, v2...)
-		a3, st3 := p.loadAlerts(l, s, node, dev, status)
-		announce, state = append(announce, a3...), append(state, st3...)
+		a3, s3 := p.requestEntities(l, s, node, dev, status)
+		announce, state = append(announce, a3...), append(state, s3...)
+		a4, st4 := p.loadAlerts(l, s, node, dev, status)
+		announce, state = append(announce, a4...), append(state, st4...)
 	}
 	return announce, append(state, vals...)
 }

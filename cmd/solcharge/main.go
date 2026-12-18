@@ -36,6 +36,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/ctlchan"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -375,15 +376,17 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	passes := keptPasses(path, inst, stderr)
 	st := inst.Site()
-	pub := ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
-		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr})
+	var l *loop.Loop
+	var pub *ha.Publisher
+	intake := requestIntake(inst, clk, &lateLoop{get: func() *loop.Loop { return l }}, func() { pub.Refresh() }, stderr)
+	pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
+		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr, Requests: intake})
 	publisherMade(pub)
 	record, stopRecording := startRecording(inst, clk, false, stderr)
 	defer stopRecording()
 	// REQ-COMMISSIONING-CHECK-001.C11: the finisher of a range the limits held
 	// back watches what the gate passes and keeps its results through the
 	// loop, as the check's are kept.
-	var l *loop.Loop
 	fin := commission.NewFinisher(commission.FinisherOptions{Passes: passes, Path: loads.Control, Dir: inst.StateDir(),
 		Keep:       func(sec commission.Section) error { return l.Keep(commission.SectionName, sec) },
 		ConfigPath: path, Ended: func(name, failure string) { l.CheckEnded(name, failure) }})
@@ -400,7 +403,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	// birth message is read through the same intake as the measurements. The
 	// handler only hands off and returns (OBL-SAFETY-001.C11).
 	link, err := connect(broker.Options{URL: b.URL, Username: b.Username, Password: password,
-		ClientID: clientID(), Topics: append(append(src.Topics(), pub.Topics()...), prof.Topics()...), Retry: brokerRetry, Log: stderr,
+		ClientID: clientID(), Topics: append(append(append(src.Topics(), pub.Topics()...), intake.Topics()...), prof.Topics()...), Retry: brokerRetry, Log: stderr,
 		KeepAlive: inst.Tuning().BrokerKeepAlive, Will: pub.Will(), OnConnect: func() {
 			pub.Connected()
 			prof.Connected()
@@ -409,16 +412,24 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 			pub.Receive(m)
 			return
 		}
+		// A one-off request is judged and answered by its own intake, which
+		// only hands off (OBL-SAFETY-001.C14).
+		if intake.Handles(m.Topic) {
+			intake.Receive(m)
+			return
+		}
 		prof.Receive(m)
 		src.Receive(m)
 	})
 	if err != nil {
+		intake.Close()
 		pub.Close()
 		l.Stop()
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
 	pub.Attach(link)
+	intake.Attach(link)
 	prof.Attach(link)
 	// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: the installer's local
 	// channel, served for as long as the system runs.
@@ -437,6 +448,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	// A clean disconnect does not fire the will, so the system says it is
 	// offline itself, within a bounded wait, before it disconnects.
+	intake.Close()
 	pub.Close()
 	link.Close()
 	l.Stop()
@@ -613,6 +625,19 @@ var runClock = func() (clock.Clock, func(time.Duration)) {
 // covered as a real one would be (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE);
 // the passes it earns are held for this run only, so a trial never rewrites the
 // site's state file.
+// startSimMeter announces the simulation and, unless the site's readings are
+// the real site's, starts the simulated site meter; the result stops it.
+func startSimMeter(path string, sim config.Simulation, addr string, s *simsite.Site, decide func(), stderr io.Writer) func() {
+	if sim.Live {
+		say(stderr, "simulating %s: simulated devices are reached at %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)
+		return func() {}
+	}
+	say(stderr, "simulating %s: simulated devices are reached at %s; the site meter reads every %s\n", path, addr, sim.MeterInterval)
+	stopMeter := s.Meter(sim.MeterInterval, func(site.Reading) { decide() })
+	s.Measure()
+	return stopMeter
+}
+
 func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	stderr = &lockedWriter{w: stderr}
 	sim := inst.Simulation()
@@ -640,7 +665,6 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	defer stop()
-	meterEvery := sim.MeterInterval
 	s, src := newSimSite(inst, clk)
 	loads, err := load.New(inst, clk, s, ds)
 	if err != nil {
@@ -663,15 +687,18 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	keep, finish := keepSimulatedState(clk, inst, simDir, fl)
 	defer finish()
 	var pub *ha.Publisher
+	var intake *ha.Intake
+	var l *loop.Loop
 	var observe func(loop.Observation)
 	if view {
-		pub = simPublisher(inst, clk, stderr, fl, keep)
+		intake = requestIntake(inst, clk, &lateLoop{get: func() *loop.Loop { return l }}, func() { pub.Refresh() }, stderr)
+		pub = simPublisher(inst, clk, stderr, fl, keep, intake)
 		observe = pub.Observe
 	}
 	record, stopRecording := startRecording(inst, clk, true, stderr)
 	defer stopRecording()
 	sec := commission.Section{Loads: map[string]commission.Record{}}
-	l := loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: commission.NewCoverage(inst, sec), ConfigFile: path, MaxAlerts: inst.Tuning().AlertHistoryLen})
+	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: commission.NewCoverage(inst, sec), ConfigFile: path, MaxAlerts: inst.Tuning().AlertHistoryLen})
 	if pub != nil {
 		pub.ReadAlerts(l.Alerts)
 	}
@@ -689,20 +716,13 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		}
 	}
 	if view {
-		closeView, err := connectSimView(path, inst, pub, src, decide, password, stderr)
+		closeView, err := connectSimView(path, inst, pub, intake, src, decide, password, stderr)
 		if err != nil {
 			return exitRefused
 		}
 		defer closeView()
 	}
-	if sim.Live {
-		say(stderr, "simulating %s: simulated devices are reached at %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)
-	} else {
-		say(stderr, "simulating %s: simulated devices are reached at %s; the site meter reads every %s\n", path, addr, meterEvery)
-		stopMeter := s.Meter(meterEvery, func(site.Reading) { decide() })
-		defer stopMeter()
-		s.Measure()
-	}
+	defer startSimMeter(path, sim, addr, s, decide, stderr)()
 	ctx, cancel := interrupted()
 	defer cancel()
 	allPassed := commissionSimulated(ctx, path, inst, loads, sleep, sec, stderr)
@@ -855,11 +875,40 @@ func newSimSite(inst *config.Installation, clk clock.Clock) (*simsite.Site, *sit
 
 // simPublisher is the run's view for home-automation, with the simulated
 // devices' controls.
-func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, fl *fleet, keep func()) *ha.Publisher {
+func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, fl *fleet, keep func(), intake *ha.Intake) *ha.Publisher {
 	st, sim := inst.Site(), inst.Simulation()
-	return ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
+	o := ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
-		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: append(simControls(fl, keep), satisfiedControls(fl, keep)...)})
+		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: append(simControls(fl, keep), satisfiedControls(fl, keep)...)}
+	if intake != nil {
+		o.Requests = intake
+	}
+	return ha.New(o)
+}
+
+// lateLoop is the control loop as the request intake reaches it: the intake is
+// built before the loop, which the publisher's view needs, and no request
+// arrives before the loop exists, since the broker link is made after it.
+type lateLoop struct{ get func() *loop.Loop }
+
+func (r *lateLoop) CheckRequest(name string, q request.Request) error {
+	return r.get().CheckRequest(name, q)
+}
+func (r *lateLoop) Request(name string, q request.Request) error { return r.get().Request(name, q) }
+func (r *lateLoop) Withdraw(name string, k request.Kind) error   { return r.get().Withdraw(name, k) }
+
+// requestIntake is the intake of one-off requests the home-automation system
+// makes, over the installation's loads and standing policy: each request is
+// judged against their bounds and answered within the configured answer time
+// (REQ-HA-REQUEST-ANSWER-001.C3).
+func requestIntake(inst *config.Installation, clk clock.Clock, lp ha.RequestLoop, changed func(), stderr io.Writer) *ha.Intake {
+	var ls []ha.RequestLoad
+	for i, ld := range inst.Loads() {
+		floor, ceiling := inst.PowerLimits(i)
+		ls = append(ls, ha.RequestLoad{Name: ld.Name, FloorW: floor, CeilingW: ceiling, Policy: inst.Policy().OneOffOf(ld.Name)})
+	}
+	return ha.NewIntake(ha.RequestOptions{Clock: clk, Base: inst.HomeAutomation().BaseTopic, Loop: lp, Loads: ls,
+		MaxTargetKWh: inst.Policy().MaxTargetKWh, AnswerTime: inst.Tuning().AnswerTime, Log: stderr, Changed: changed})
 }
 
 // commissionSimulated runs the real commissioning check on each simulated
@@ -886,9 +935,9 @@ func commissionSimulated(ctx context.Context, path string, inst *config.Installa
 // connectSimView connects the run to the broker for the home-automation view
 // and, where the simulation is live, the real site's measurements, and returns
 // what closes them; a failure is said and returned.
-func connectSimView(path string, inst *config.Installation, pub *ha.Publisher, src *sitelink.Site, decide func(), password string, stderr io.Writer) (func(), error) {
+func connectSimView(path string, inst *config.Installation, pub *ha.Publisher, intake *ha.Intake, src *sitelink.Site, decide func(), password string, stderr io.Writer) (func(), error) {
 	b := inst.Broker()
-	topics := pub.Topics()
+	topics := append(pub.Topics(), intake.Topics()...)
 	if inst.Simulation().Live {
 		src.OnArrival(decide)
 		topics = append(topics, src.Topics()...)
@@ -899,17 +948,24 @@ func connectSimView(path string, inst *config.Installation, pub *ha.Publisher, s
 			pub.Receive(m)
 			return
 		}
+		if intake.Handles(m.Topic) {
+			intake.Receive(m)
+			return
+		}
 		if src != nil {
 			src.Receive(m)
 		}
 	})
 	if err != nil {
+		intake.Close()
 		pub.Close()
 		say(stderr, "%s: %v\n", path, err)
 		return nil, err
 	}
 	pub.Attach(link)
+	intake.Attach(link)
 	return func() {
+		intake.Close()
 		pub.Close()
 		link.Close()
 	}, nil

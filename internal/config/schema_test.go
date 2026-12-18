@@ -68,6 +68,7 @@ func schemaSections() []schemaSection {
 		{"inst", []string{"standing_policy"}, policyKeys},
 		{"inst", []string{"standing_policy", "demands", "[]"}, demandKeys},
 		{"inst", []string{"standing_policy", "forced_runs", "[]"}, runKeys},
+		{"inst", []string{"standing_policy", "one_off_requests", "[]"}, oneOffKeys},
 		{"inst", []string{"standing_policy", "priority", "[]"}, keySet(priorityKeys, []string{"battery", "group"})},
 		{"inst", []string{"standing_policy", "priority", "[]", "battery"}, batteryEntryKeys},
 		{"inst", []string{"standing_policy", "priority", "[]", "battery", "threshold", "[]"}, batteryPointKeys},
