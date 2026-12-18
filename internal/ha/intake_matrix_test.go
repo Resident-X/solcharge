@@ -364,3 +364,103 @@ func TestAForcedPowerAtOrBelowZeroIsRefusedAsNotAboveZero(t *testing.T) {
 		}
 	}
 }
+
+// idAnswers is how many answers carry the id.
+func idAnswers(t *testing.T, r *intakeRig, id string) int {
+	t.Helper()
+	rs, _ := r.conn.answers(t)
+	n := 0
+	for _, a := range rs {
+		if a.ID == id {
+			n++
+		}
+	}
+	return n
+}
+
+// OBL-SAFETY-001.C14, SOL-HA-REQUEST-ENTRY.C1, .C4: a copy of a command whose id
+// is still in flight, queued behind the worker or being judged, is ignored: one
+// answer, one held request, the command acted on once. Near-miss: the same
+// command under another id is its own request.
+func TestACopyOfACommandStillInFlightIsIgnored(t *testing.T) {
+	r := newIntakeRig(t)
+	r.loop.gate, r.loop.entered = make(chan struct{}), make(chan struct{}, 1)
+	r.send("heater", `{"id":"s","command":"forced_run","power_w":2000,"minutes":10}`)
+	<-r.loop.entered // "s" is being judged
+	r.send("heater", `{"id":"s","command":"forced_run","power_w":2000,"minutes":10}`)
+	r.send("car", `{"id":"q","command":"target","kwh":5}`) // queued behind
+	r.send("car", `{"id":"q","command":"target","kwh":5}`)
+	r.send("car", `{"id":"q","command":"target","kwh":6}`) // a copy under the id with other fields
+	close(r.loop.gate)
+	r.conn.answerTo(t, "q")
+	r.ask(t, "car", `"command":"stop"`) // the worker is serial: this answer comes after every queued copy
+	for _, id := range []string{"s", "q"} {
+		if n := idAnswers(t, r, id); n != 1 {
+			t.Errorf("id %q was answered %d times, want once", id, n)
+		}
+	}
+	if got := r.loop.held("heater"); len(got) != 1 || got[0].Kind != request.Forced {
+		t.Errorf("the heater holds %+v, want the one forced run", got)
+	}
+	r.loop.mu.Lock()
+	calls := r.loop.calls
+	r.loop.mu.Unlock()
+	if calls != 2 { // "s" and "q"; the stop of the barrier is refused by the car's policy before the loop
+		t.Errorf("the loop was asked %d times, want 2: a copy in flight was acted on", calls)
+	}
+}
+
+// OBL-SAFETY-001.C14, DEC-HA-CARD-AND-ANSWERED-COMMANDS: a copy in flight of a
+// command that ends up refused is ignored too, the first is answered with its
+// refusal, and the id is then free to be sent again and judged afresh.
+func TestACopyInFlightOfACommandThatIsRefusedIsIgnoredAndTheIdIsThenFree(t *testing.T) {
+	r := newIntakeRig(t)
+	r.loop.gate, r.loop.entered = make(chan struct{}), make(chan struct{}, 1)
+	const cmd = `{"id":"s","command":"forced_run","power_w":2000,"minutes":10}`
+	r.send("heater", cmd)
+	<-r.loop.entered
+	r.loop.mu.Lock()
+	r.loop.checked["heater"] = true // the load is under check by the time the request reaches it
+	r.loop.mu.Unlock()
+	r.send("heater", cmd) // a copy while "s" is being judged
+	close(r.loop.gate)
+	first := r.conn.answerTo(t, "s")
+	if first.Accepted {
+		t.Fatalf("the first copy was answered %+v, want a refusal", first)
+	}
+	r.ask(t, "car", `"command":"target","kwh":5`) // barrier: any queued copy would be answered before this
+	if n := idAnswers(t, r, "s"); n != 1 {
+		t.Fatalf("id s was answered %d times, want once", n)
+	}
+	r.loop.mu.Lock()
+	r.loop.checked["heater"] = false
+	r.loop.gate = nil
+	r.loop.mu.Unlock()
+	before := r.conn.count()
+	r.send("heater", cmd)
+	waitCount(t, r, before+1)
+	if got := r.conn.lastFor(t, "s"); !got.Accepted {
+		t.Errorf("the resend of the refused id was answered %+v, want accepted", got)
+	}
+}
+
+// REQ-HA-REQUEST-ANSWER-001.C3: the broker is given what is left of the answer
+// time, never less than a millisecond: a request judged only after the answer
+// time has run out still has its answer published, with that floor, not with a
+// negative bound.
+func TestAnAnswerPublishedAfterTheAnswerTimeIsGivenTheFloorNotANegativeBound(t *testing.T) {
+	r := newIntakeRig(t)
+	r.loop.gate, r.loop.entered = make(chan struct{}), make(chan struct{}, 1)
+	r.send("heater", `{"id":"s","command":"forced_run","power_w":2000,"minutes":10}`)
+	<-r.loop.entered
+	r.clk.Advance(answerTime + 3*time.Second)
+	close(r.loop.gate)
+	r.conn.answerTo(t, "s")
+	r.conn.mu.Lock()
+	defer r.conn.mu.Unlock()
+	for _, m := range r.conn.log {
+		if m.topic == "solcharge/answer" && m.wait != time.Millisecond {
+			t.Errorf("the answer was published with a bound of %s, want the 1ms floor", m.wait)
+		}
+	}
+}
