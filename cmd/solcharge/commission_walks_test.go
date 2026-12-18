@@ -176,11 +176,11 @@ func distinctWatts(sent []relEvent) []float64 {
 	return out
 }
 
-// between is the sends that fell in [from, to].
+// between is the sends that fell from the instant from up to, not including, to.
 func between(sent []relEvent, from, to time.Time) []relEvent {
 	var out []relEvent
 	for _, e := range sent {
-		if !e.at.Before(from) && !e.at.After(to) {
+		if !e.at.Before(from) && e.at.Before(to) {
 			out = append(out, e)
 		}
 	}
