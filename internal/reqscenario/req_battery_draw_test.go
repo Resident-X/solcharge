@@ -160,9 +160,9 @@ func TestAScheduledForcedRunDrawsWhileTheBatteryDischarges(t *testing.T) {
 
 // REQ-BATTERY-DRAW-001.C3: a scheduled forced run governing the load beside a
 // live demand kept off the battery draws its set power while the battery
-// discharges, a watt above the discharging threshold and well above it
-// (positive), where the same demand without the run is held to surplus at the
-// same reading (near-miss). The run is ranked ahead of the demand in the
+// discharges, well above the discharging threshold, a watt above it, at it and
+// a watt below it, where the same demand without the run is held to surplus
+// above the threshold (near-miss) and takes its entitlement at and below it. The run is ranked ahead of the demand in the
 // standing policy; a run ranked below it would stay held under
 // REQ-DEMANDS-ON-ONE-LOAD-001.
 func TestAScheduledForcedRunBesideAKeptOffDemandDrawsWhileTheBatteryDischarges(t *testing.T) {
@@ -170,14 +170,22 @@ func TestAScheduledForcedRunBesideAKeptOffDemandDrawsWhileTheBatteryDischarges(t
 	for _, c := range []struct {
 		name     string
 		batteryW float64
+		held     bool
 	}{
-		{"positive well above the threshold", p.BatteryDischargingW + 500},
-		{"boundary a watt above the threshold", p.BatteryDischargingW + 1},
+		{"positive well above the threshold", p.BatteryDischargingW + 500, true},
+		{"boundary a watt above the threshold", p.BatteryDischargingW + 1, true},
+		{"boundary at the threshold", p.BatteryDischargingW, false},
+		{"near-miss a watt below the threshold", p.BatteryDischargingW - 1, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			// One load cannot show a second draw on the same rig, so the demand's own
+			// boundary is read on a demand-only rig and the run's draw on a run rig.
 			near := batteryRig(t, keptOff(p), c.batteryW, 0, settleTime)
-			if near.LevelW() != 0 || near.Binding() != heldForBattery {
+			switch {
+			case c.held && (near.LevelW() != 0 || near.Binding() != heldForBattery):
 				t.Fatalf("near-miss: the kept-off demand alone was commanded %v W (%s) with the battery at %v W, want it held for the battery", near.LevelW(), near.Binding(), c.batteryW)
+			case !c.held && (near.LevelW() != p.FloorW || near.Binding() == heldForBattery):
+				t.Fatalf("boundary: the kept-off demand alone was commanded %v W (%s) with the battery at %v W (threshold %v W), want its entitlement %v W not held", near.LevelW(), near.Binding(), c.batteryW, p.BatteryDischargingW, p.FloorW)
 			}
 			r := rs.New(t, rs.Setup{Battery: true, RunsFirst: true, StandingDemands: []rs.Window{keptOff(p)}, ScheduledRuns: []rs.Window{forcedRunAllDay(runW)}})
 			r.SetBattery(c.batteryW)
@@ -291,6 +299,8 @@ func TestAUrgentDeadlineDemandDrawsWhileTheBatteryDischarges(t *testing.T) {
 	}{
 		{"positive well above the threshold", p.BatteryDischargingW + 500},
 		{"boundary a watt above the threshold", p.BatteryDischargingW + 1},
+		{"boundary at the threshold", p.BatteryDischargingW},
+		{"near-miss a watt below the threshold", p.BatteryDischargingW - 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := rs.New(t, rs.Setup{Battery: true, Zone: "UTC", Start: keptOffWindowStart, MeterEvery: keptOffTick, StandingDemands: []rs.Window{keptOffDeadline()}})
