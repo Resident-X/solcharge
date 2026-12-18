@@ -1337,3 +1337,50 @@ func TestTakeoverOnReturnFromAboveTheFloorPassesTheCheck(t *testing.T) {
 		}
 	}
 }
+
+// REQ-SELF-STOPPED-LOAD-001.C1: a load that has left its commanded state while
+// reporting itself satisfied is idle: it is not sent a resume, not shown not
+// responding, and its command is held, at one step before the response time
+// of the command, exactly at it, and one step after it (the load has left only
+// when the fresh draw is taken strictly more than the response time after the
+// command). The same readings from a load not reporting itself satisfied are
+// the near-miss: left one step after the response time, it is sent a resume.
+func TestSatisfiedLoadThatHasLeftIsNotResumed(t *testing.T) {
+	cfg := retrying()
+	floor := cfg.Load.FloorW
+	resp := cfg.ResponseTime()
+	for _, c := range []struct {
+		name      string
+		after     time.Duration // the fresh draw's age past the command, against the response time
+		satisfied bool
+		resumed   bool
+	}{
+		{"positive: satisfied a step after the response time", resp + time.Second, true, false},
+		{"boundary: satisfied exactly at the response time", resp, true, false},
+		{"boundary: satisfied a step before the response time", resp - time.Second, true, false},
+		{"near-miss: not satisfied a step after the response time", resp + time.Second, false, true},
+		{"boundary: not satisfied exactly at the response time", resp, false, false},
+		{"boundary: not satisfied a step before the response time", resp - time.Second, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ch, st := running(t, floor)
+			now := coretest.T0.Add(c.after)
+			in := entitled(now, 0)
+			in.Satisfied = c.satisfied
+			d, next := ch.Decide(cfg, in, st, now)
+			if c.satisfied && (next.Retries != 0 || !next.RetriedAt.IsZero() || next.SentAt != st.SentAt ||
+				next.Command != st.Command) {
+				t.Errorf("a satisfied load was counted a resume or its command resent: retries %d, sent %s, command %v", next.Retries, next.SentAt.Sub(coretest.T0), next.Command)
+			}
+			if d.Resume != c.resumed {
+				t.Errorf("resume %v, want %v: %+v", d.Resume, c.resumed, d)
+			}
+			if !c.resumed && d.Conditions.NotResponding {
+				t.Errorf("shown not responding: %+v", d)
+			}
+			if c.satisfied && (!d.Conditions.Idle || d.Command.W() != floor) {
+				t.Errorf("a satisfied load's command is not held at its floor %v W, idle: %+v", floor, d)
+			}
+		})
+	}
+}
