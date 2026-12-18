@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C5
+type: criterion
+title: Every control behaviour is exercisable by a deterministic test
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A gate fails any control requirement criterion on the named list with no scenario citing it, with exceptions that only shrink (near-miss: a cited criterion passes); the scenario suite run twice gives the same result, and a gate fails if the decision core reads the clock or does I/O. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES
+    type: criterion-of

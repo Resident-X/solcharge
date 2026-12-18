@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C8
+type: criterion
+title: An unjustified draw drops to the grid allowance, off after the stale grace if the allowance is under the floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With the site silent and separately the load meter silent, a surplus-only demand, one with an allowance below the floor and one with an allowance at or above it show the stale-measurements reason; the first two stop exactly at the configured grace, still run one tick before, keep running if a fresh reading returns, and wait out a minimum on time; the third is never stopped. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
+    type: criterion-of

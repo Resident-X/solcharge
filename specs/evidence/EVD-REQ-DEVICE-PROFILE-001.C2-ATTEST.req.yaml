@@ -1,0 +1,30 @@
+id: EVD-REQ-DEVICE-PROFILE-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-DEVICE-PROFILE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:13Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-PROFILE-001.C2","synthesised_at":"2026-12-18T01:57:13.986154Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEVICE-PROFILE-001.C2.
+
+  Final-state intent: two loads of one device type at different topics are each controlled correctly from one shared profile, differing only in topics.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | conditioned? | test | cases | outside ok? | |---|---|---|---|---| | each read from and commanded to its own topics only | no | internal/profiledev/read_command_test.go::TestTwoLoadsSharingOneProfileAreEachReadAndCommandedFromTheirOwnTopics (no cross-talk, bad value on one leaves the other, commands to one never reach the other's topic) | positive plus isolation near-miss | adapter via the config-built rig: ok | | one profile, only topics differ in configuration | no | cmd/solcharge/profile_files_test.go::TestLoadsShareAProfileWithTheirOwnBaseTopics (three loads, one profile, topics as joined) | positive | configuration given: ok | Tests run: pass. Owner: SOL-ONBOARD-PROFILE-ADAPTER (satisfied).
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DEVICE-PROFILE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

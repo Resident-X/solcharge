@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-BATTERY.C5
+type: criterion
+title: A demand ranked below a battery below its threshold is not raised into the battery's charging
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  On the ranked-below path, state of charge one step below the configured threshold holds the lower demand to the surplus without the battery's charging (to within one allocation step), and an urgent deadline demand is offered the charging at that state of charge while the same demand one tick before urgency is not. Positive, near-miss and boundary. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-BATTERY.C8
+type: criterion
+title: A guaranteed draw is fed from the battery's charging like any surplus at any state of charge
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With a demand carrying a grid allowance ranked below the battery and the battery charging, the load runs at its floor with grid import within the harness's configured tolerance of zero while a surplus-only load on the same site stays held to its share; an allowance below the floor starts nothing; the same holds above the threshold. Positive, near-miss and boundary. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C2
+type: criterion
+title: The benchmark report states the import and export value its costs use
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The tool's output carries, per scenario and in total, unintended and intended import, solar used, missed surplus, deadlines met and net cost together with the reference import and export values, and a test with non-default configured values shows them reported. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES
+    type: criterion-of

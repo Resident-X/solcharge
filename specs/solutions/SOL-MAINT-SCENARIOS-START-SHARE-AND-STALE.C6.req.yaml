@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C6
+type: criterion
+title: A start or raise never rests on surplus a change in a load's own draw could have overstated
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With a load capped to a partial reduction or tapering, and with a second load stopping by itself with a stale reading, the first load's raise does not use the overstated surplus; near-miss: no change, the raise goes ahead. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
+    type: criterion-of

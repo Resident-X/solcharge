@@ -1,0 +1,30 @@
+id: EVD-REQ-LINK-ESTABLISHMENT-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-LINK-ESTABLISHMENT-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LINK-ESTABLISHMENT-001.C1","synthesised_at":"2026-12-18T01:57:19.568654Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LINK-ESTABLISHMENT-001.C1.
+
+  Final-state intent: a load whose state/draw cannot be read, or that lacks a declared capability, is reported and never commanded; commanded again once readable.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test | cases | outside ok? | |---|---|---|---|---| | draw unreadable -> reported, no command | yes | internal/ocpp/conditions_test.go::TestUnreadableChargerReportedAndNotCommanded (simulated charge point via simcp, real loop, wire limits asserted, log asserted) | + (unreadable), near-miss/recovery (first reading arrives: report clears, commands flow) | yes: driver+loop vs simulated device | | state unreadable -> reported, no command | yes | internal/profiledev/establish_test.go::TestAnUnreadableLoadIsReportedAndNotCommanded (draw missing step by step across each other topic; state unread separately) | + , near-miss (each partial set still unreadable), recovery | yes at adapter boundary (in-test bus; caveat: not the simprofile device) | | lacks capability -> reported, no command | yes | ocpp::TestMissingCapabilityReportedUntilNewLink; arm_test::TestNoMaxStackLevelIsMissingCapability, TestOutOfRangeReportsAreMissingCapability | +, near-miss (capability appears but not cleared until new link; out-of-range value), clears on new link | yes | Run: ./internal/ocpp ./internal/profiledev PASS. No numeric threshold in the clause (freshness is core's rule, named as out of scope in the test comment). Owner: none needed.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

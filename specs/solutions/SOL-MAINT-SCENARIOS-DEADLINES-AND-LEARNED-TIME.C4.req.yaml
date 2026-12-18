@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C4
+type: criterion
+title: Surplus-delivered energy delays the point at which a demand turns urgent
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With surplus delivering energy before the original latest start, the load is not drawing from the grid at the original latest start (near-miss: the same day without surplus draws there) and goes urgent at the shifted latest start, one tick either side, the shift matching the energy over the rate. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME
+    type: criterion-of

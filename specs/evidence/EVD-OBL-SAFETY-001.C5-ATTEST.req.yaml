@@ -1,0 +1,30 @@
+id: EVD-OBL-SAFETY-001.C5-ATTEST
+type: evidence
+title: Attestation of OBL-SAFETY-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:09Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C5","synthesised_at":"2026-12-18T01:57:09.41174Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-COMMISSIONING-LOAD-MID-CHANGE-SEEN","kind":"solution","state":"satisfied","status":"active","artifact_version":"52ed9fcaafb457fcbcb02242dc6e3d62a4afc44a"},{"input_id":"SOL-MAINT-CROSS-LOAD-LATE-FOLLOW-RAISE-WINDOW","kind":"solution","state":"satisfied","status":"active","artifact_version":"41831044480d0df1888805f33f2b2a3aed444797"},{"input_id":"SOL-MAINT-CROSS-LOAD-MID-CHANGE-KEEPS-CUT-AND-WINDOW-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"ce9ae75199ae4d6b548a17e98a9a4a8490ac7a94"},{"input_id":"SOL-MAINT-CROSS-LOAD-MID-CHANGE-REACHES-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"1d98412f307e59abfa1ded3f29237e8288922fa2"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE","kind":"solution","state":"satisfied","status":"active","artifact_version":"05713e5948a193f1eea23bef42e7c79781964bc8"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED","kind":"solution","state":"satisfied","status":"active","artifact_version":"e1e878e088a0ce08a7b19aa4eb1038a84e026f55"},{"input_id":"SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-ANY-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b471a68569e32946c303250e445358f42c0cb63"},{"input_id":"SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"ed624dde689458234943154557f8aed8003cd1ed"},{"input_id":"SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5ef137bb8c36928913e253d108fb17ae68e0c98"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS","kind":"solution","state":"satisfied","status":"active","artifact_version":"7f24360f3465307b10bcd1b778b5e1dc19fe203d"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-SAFETY-001.C5.
+
+  Final-state intent: decisions rest on what a load reports and its measured draw, never on the assumption a command took effect.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: Clauses (no thresholds): ignored/unfollowed commands, self-stop, refusal, uncommanded draw, underdraw. Tests (reqscenario): TestSiteReadingMovingWithoutTheLoadsDrawDoesNotConfirm (load that ignores raise is never raised again), TestReductionsRepeatAtTheConfiguredInterval (non-following load reduced again), TestARefusedStopIsFollowedByTheDeclaredAlternative / TestAStopNotFollowedIsPursuedOnlyAfterTheResponseTime, req_selfstopped_test.go (satisfied=idle vs not), TestASecondLoadDrawingBySelfLowersWhatTheFirstIsOffered, TestARunningLoadsMeasuredDrawNotItsCommandIsCountedAgainstSurplus, req_underdraw_test.go. Positive/near/boundary present on the conditioned parts. All at decision boundary; all pass. Caveat: NO-OVERSTATED C4 pending re-attestation (as C2).
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: OBL-SAFETY-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

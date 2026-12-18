@@ -1,0 +1,30 @@
+id: EVD-REQ-GUARANTEED-DRAW-FIRST-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-GUARANTEED-DRAW-FIRST-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-GUARANTEED-DRAW-FIRST-001.C2","synthesised_at":"2026-12-18T01:57:19.296245Z","entries":[{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-GUARANTEED-DRAW-FIRST-001.C2.
+
+  Final-state intent: surplus beyond all guaranteed draws goes to demands in priority order.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test | cases | outside | | spare surplus offered in priority order | mild | internal/reqscenario/req_priority_order_test.go::TestTheLoadServedIsTheOneTheStandingPolicyRanksFirst (positive: order exchanged exchanges served load; near-miss: order unchanged) | + | yes (rig, reason asserted) | | two loads, ranked, sum <= surplus, higher first | | internal/loop/multiload_test.go::TestSeveralLoadsAreRaisedOneAtATimeInRankOrder | + | yes | | leftover after forced draw goes to the surplus-only demand | | TestForcedRunTakesSurplus... (500 W left: none; 2500 W left: car starts) | + / near | yes | Run: all PASS. Caveat: "beyond" boundary (surplus exactly = guaranteed draw) only exercised indirectly; the clause has no stated threshold of its own, so accepted.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

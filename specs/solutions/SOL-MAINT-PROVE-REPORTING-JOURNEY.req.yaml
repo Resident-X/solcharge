@@ -1,0 +1,29 @@
+id: SOL-MAINT-PROVE-REPORTING-JOURNEY
+type: deliverable
+category: solution
+title: An installer's report is walked from the issue form to a closed outcome with a pointer
+status: active
+version: 1
+text: |-
+  Restores three requirement-chain criteria (PER-INSTALLER-001.C4, REQ-USER-REPORT-001.C1 and .C2) whose re-judge found proof only of the judging half on made-up reports, never the closing step, and no check that the form asks for the area. The work is one end-to-end demonstration and one small check: a synthetic report filed through each issue form on the public repository, triaged with the repository's triage skill, closed with an outcome label, a reason and, for an accepted one, a pointer to what it became, then read back as the reporter would; plus a form check that each form asks for the area, and a check that a closed report lacking an outcome label or reason is flagged.
+
+  Scope boundary: the demonstration, the form check and the closed-report check; no change to the forms' behaviour beyond what the check finds missing. The synthetic reports name no real site, host or device and are closed as the demonstration ends.
+
+  Settled before building:
+  - The demonstration is a one-off, recorded as demonstration evidence; the form and closed-report checks are mechanical tests in the repository's checks.
+  - Filing and closing a report on the public repository is a visible act; the build states the report text in its PR before it files.
+rationale: |-
+  The 2026-12-15 re-judge found only the judging half walked and no closing step proven; a journey is proven by walking it (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: PER-INSTALLER-001.C4
+    type: targets
+  - target: REQ-USER-REPORT-001.C1
+    type: targets
+  - target: REQ-USER-REPORT-001.C2
+    type: targets

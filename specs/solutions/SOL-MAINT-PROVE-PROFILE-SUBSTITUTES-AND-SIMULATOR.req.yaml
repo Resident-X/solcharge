@@ -1,0 +1,28 @@
+id: SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR
+type: deliverable
+category: solution
+title: Profile substitutes for missing values and the simulator's units and scales are proven against simulated devices
+status: active
+version: 1
+text: |-
+  Restores two requirement criteria (REQ-DEVICE-PROFILE-001.C5 and REQ-DEVICE-SIMULATOR-001.C3) whose re-judge found the reported-only substitutes (nominal voltage, energy counted as import) unasserted at any outside, and the simulator exercised only with profiles of unit watts and scale one. The work is tests against simulated profile devices and the released program's simulation mode.
+
+  Scope boundary: tests and the small rig helpers they need; no new product behaviour. A defect a test exposes in delivered behaviour is fixed in the same change.
+
+  Settled before building:
+  - Locus: the profile-device and simulated-profile tests and the program's simulation-mode test; no new harness.
+  - The control-relied half of REQ-DEVICE-PROFILE-001.C5 (an unreadable control value holds the load at its floor and is reported) is shown in the same test as the near-miss, so the clause is proven whole.
+  - Each clause has a positive, a near-miss and a boundary case; trace comments cite requirement criteria only.
+rationale: |-
+  The 2026-12-15 re-judge found these clauses proven only on profiles with unit watts and scale one, and the substitutes unasserted. They share the simulated-profile rig.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-DEVICE-PROFILE-001.C5
+    type: targets
+  - target: REQ-DEVICE-SIMULATOR-001.C3
+    type: targets

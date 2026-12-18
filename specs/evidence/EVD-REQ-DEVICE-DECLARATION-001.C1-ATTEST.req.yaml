@@ -1,0 +1,30 @@
+id: EVD-REQ-DEVICE-DECLARATION-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-DEVICE-DECLARATION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:12Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-DECLARATION-001.C1","synthesised_at":"2026-12-18T01:57:12.399138Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-FILES","kind":"solution","state":"satisfied","status":"active","artifact_version":"cea0771525760065932167bcb026d49952dfc1d3"},{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEVICE-DECLARATION-001.C1.
+
+  Final-state intent: every device type served by a compiled driver, and every profile the configuration uses, declares every required item; a missing one is found and refused.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | conditioned? | test | cases | outside ok? | |---|---|---|---|---| | each item present for every compiled type | yes (per item) | internal/device/device_test.go::TestCompiledDeclarationsComplete (positive), ::TestMissingNamesEachItem (each item stripped -> named), ::TestRegistryRefusesIncomplete (both sources refused naming type and item; complete accepted) | positive, near-miss (each item absent), boundary at zero/1ns for on/off min times (::TestOnOffProfileMustDeclareMinimumOnAndOffTimes) | the check is the criterion; run over the real registry: ok | | each item present for every profile the configuration uses | yes | cmd/solcharge/profile_files_exact_test.go::TestProfileDeclarationItemsAreEachRequired, ::TestEveryProblemOfAProfileIsNamedTogether; profile_files_test.go::TestProfileFileProblemsRefuseTheWholeConfiguration (missing response time, min on/off, reported state, variants) | each item missing refused with good case beside it (min on/off 0s vs 1ns) | configuration given, reported/refused, via validate and the control mode: ok | Tests run: go test ./internal/device ./internal/config: ok; cmd/solcharge profile tests: ok. Caveat (not blocking): config-path tests do not each strip resolution/unit/progress unit, but the registry check is the same code and tested per item at the device level. Owner: SOL-ONBOARD-PROFILE-FILES, SOL-RUN-INSTALLATION-CONFIG (satisfied).
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DEVICE-DECLARATION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES.C5
+type: criterion
+title: A response or resolution shortfall gets one non-loosening proposal; any other mismatch is a fault with no proposal
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A device slow enough that measured response plus report interval just reaches the fail-safe time yields a fault and no proposal (boundary), just inside yields a proposal (near-miss); the proposal states the measured value without a margin; a mismatch no device characteristic resolves, such as a wiring fault, is reported as a fault with no proposal; against an installer-stated response time or resolution the proposal goes beyond the stated value. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES
+    type: criterion-of

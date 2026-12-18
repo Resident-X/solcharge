@@ -15,9 +15,9 @@ text: |
   - Withdrawing a kind removes only that kind; the withdrawal of none is not "clear everything".
   - The requests in force are kept as their own section of the program's one state file, written off the decision path whenever a request is accepted, withdrawn or lapses, and restored at start. A request whose end or session has passed lapses, at exactly its end instant included. An unreadable section starts with no requests and is reported once, so the load falls back to its demands and is never raised.
 
-  Today the loop keeps one stop-or-forced-run request per load with no bound and no target, clears it rather than withdrawing a kind, never passes a target to the decision, and loses it on a restart; the request book exists in the core but is reached only by tests. This closes that shortfall.
+  Today the loop keeps one stop-or-forced-run request per load with no bound and no target, clears it rather than withdrawing a kind, never passes a target to the decision, and loses it on a restart; the request book exists in the core but is reached only by tests. This closes that shortfall, so the intake from home automation has something to hand a request to. The scenarios that prove it from the outside also prove, through the same book, the request's lifetime and replacement, a forced run's requested power and end conditions, a session target's stopping of draw and its level conversion, and the ended session's record of the target.
 
-  Scope boundary: the loop's holding, deciding on and persisting requests. Not the MQTT channel, the policy's permission settings, or the answers. A whole-program walk of a forced run across a restart waits for the channel.
+  Scope boundary: the loop's holding, deciding on and persisting requests, and the scenarios that prove what the book carries. Not the MQTT channel, the policy's permission settings, or the answers. A whole-program walk of a forced run across a restart waits for the channel.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -39,9 +39,15 @@ links:
     type: uses-term
   - target: DEF-SESSION
     type: uses-term
+  - target: REQ-ONE-OFF-LIFETIME-001.C1
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C3
+    type: targets
+  - target: REQ-SESSION-RECORD-001.C2
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C1
+    type: targets
   - target: JRN-OVERRIDE-001.C1
     type: targets
-brief_confirmation:
-  confirmer: claude-sonnet-5-5 brief reviewer
-  fingerprint: 78fbec46b8d8438db0de3940ee61ecc9710d36686c4ceb20f9a6376eabd81383
-  gating_profile: ""
+  - target: REQ-CHARGE-LEVEL-TARGET-001.C1
+    type: targets

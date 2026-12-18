@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C7
+type: criterion
+title: An ended session's record states the target, whether it was reached and when
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  An ended session's record states the target set for it or none, whether it was reached and when: energy just under the target is not reached, energy exactly covering it is reached, and a replaced target is the one stated. Proven through the decision boundary against simulated devices in virtual time. Out of scope: the channel the request arrives on and the standing policy's permissions.
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK
+    type: criterion-of

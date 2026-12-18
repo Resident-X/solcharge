@@ -1,0 +1,30 @@
+id: EVD-PER-MAINTAINER-001.C6-ATTEST
+type: evidence
+title: Attestation of PER-MAINTAINER-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:10Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"PER-MAINTAINER-001.C6","synthesised_at":"2026-12-18T01:57:10.649831Z","entries":[{"input_id":"SOL-MAINT-BRANCH-PROTECTION-REQUIRES-CHECKS","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-RELEASE-NOTES-MERGE-TITLE-PINNED","kind":"solution","state":"satisfied","status":"active","artifact_version":"7a1c6159d2371b45b9fec15db2e6673ba0c8b54c"},{"input_id":"SOL-MAINT-STATIC-ANALYSIS-GATE","kind":"solution","state":"satisfied","status":"active","artifact_version":"bc0130dbac961cef839dc46f43fdb5c81d93301c"},{"input_id":"SOL-MAINT-STATIC-ANALYSIS-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f6cf3165884c5eb521682bc1b7115a89749e5194"},{"input_id":"SOL-PUBLIC-REPO-SETTINGS","kind":"solution","state":"satisfied","status":"active","artifact_version":"294b8a09b0accd3d5894c1fd2b9e187f434f3318"},{"input_id":"SOL-RELEASE-ON-DEMAND","kind":"solution","state":"satisfied","status":"active","artifact_version":"5efa9a9e0fa2aafdb2a3c77ed00057392a8af047"},{"input_id":"TSK-PUBLIC-PROJECT","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of PER-MAINTAINER-001.C6.
+
+  Final-state intent: every change reaching main is formatted, free of configured defect classes, within complexity/size bounds, with only shrinking recorded exceptions.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | conditioned | test | cases | outside ok | |---|---|---|---|---| | complexity, size, duplication bounds | yes | internal/tools/checks lint_scenario_test.go TestLintScenariosHoldEachClauseAtItsBound (synthetic module in, gate failure lines out, pinned linter, repo config; also fails if an enabled linter has no case) | near-miss, boundary, positive each | yes | | formatting and each other linter | no threshold | same | near-miss clean, positive seeded | yes | | exceptions recorded with owner, only removed | yes | TestLintExceptionsAreNamedOwnedAndBounded, TestLintFailsUnlistedExceededAndStaleFindings, TestLintExceptionsOnlyShrinkAgainstMain | unchanged(boundary), raised(fail), lowered/dropped(pass) | yes | | end to end gate | | TestLintGateEndToEnd | | yes | | reaches main only through the gate | | live ruleset "main merge gate" active, requires check-round/check:round (linux/amd64), no bypass actors; reposettings_guard_test guards workflow shape; evidence EVD-SOL-PUBLIC-REPO-SETTINGS-C1-DEMO(-2) (BLOCKED state shown on failing and pending PRs; no actual merge attempt, stated) | positive+near-miss shown | yes (platform state) | Run: all PASS (LintScenarios ran, not skipped; e2e 30s); reposettings tests PASS; `gh api` shows rules. Residual: branch is not required up to date (owner's choice, DEC); a refused merge command was not run. Acceptable.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: PER-MAINTAINER-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

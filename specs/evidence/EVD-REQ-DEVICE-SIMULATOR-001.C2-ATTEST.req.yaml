@@ -1,0 +1,30 @@
+id: EVD-REQ-DEVICE-SIMULATOR-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-DEVICE-SIMULATOR-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:17Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-SIMULATOR-001.C2","synthesised_at":"2026-12-18T01:57:17.885976Z","entries":[{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEVICE-SIMULATOR-001.C2.
+
+  Final-state intent: every deviation the guards cover (link loss, implausible reports, refused commands, slow response, self-made state changes, faults, ignored fail-safe) can be set on a simulated device, and the system reports it or falls back.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause (deviation) | test | outside ok | |---|---|---| | charger link loss, implausible (out of range, NaN), refused, self state change (suspend, unplug), fault | internal/ocpp/deviations_test.go::TestDeviation{LinkLoss,ImplausibleReports,RefusedCommands,SelfMadeStateChanges,Fault} (real driver over OCPP to simcp, asserting report/binding/commands <= floor or 0) | yes (driver+simulator; decision capture) | | charger slow response, coarse resolution, site/energy disagreement, ignored fail-safe | internal/commission/check_test.go::TestEachDeviationFailsNamingIt (also last command <= floor; no command above step after fail-safe fail) | yes | | profile device: 16 continuous deviations, 5 on/off deviations, link loss, self-change | simprofile_test.go::TestEveryGuardedDeviationIsReported, boundary_test.go::TestEveryGuardedDeviationOfAnOnOffLoadIsReported, TestLinkLossIsAnInterruptionAndANewEstablishment, TestAStateChangeTheDeviceMakesItselfIsReported | yes | Conditions/thresholds are in the guards' own criteria (commissioning), not in this clause; each deviation has a positive (reported), and clean-run negative exists (C1). PASS. Owner: none open.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DEVICE-SIMULATOR-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

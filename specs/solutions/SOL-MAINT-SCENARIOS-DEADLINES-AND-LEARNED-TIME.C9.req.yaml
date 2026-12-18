@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C9
+type: criterion
+title: The prediction is the same immediately after a restart
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  After N completed runs, stopping the loop and starting a new one on the same state directory gives the same latest start at the first decision, and a mid-run pace is kept. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS.C9
+type: criterion
+title: Uncovered guaranteed draw is intended import shared by guaranteed draw, not by weight
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Two loads of one rank with unequal guaranteed draws and unequal weights have intended import in proportion to guaranteed draw. Across two ranks, the higher rank's guaranteed draw claims surplus first and the lower-ranked load's uncovered draw is its own intended import. Boundary: surplus exactly covering the first rank's draw leaves no intended import. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
+    type: criterion-of

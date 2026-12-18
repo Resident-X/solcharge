@@ -1,0 +1,30 @@
+id: EVD-REQ-GIVE-WAY-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-GIVE-WAY-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T01:57:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-GIVE-WAY-001.C2","synthesised_at":"2026-12-18T01:57:19.017966Z","entries":[{"input_id":"SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN","kind":"solution","state":"satisfied","status":"active","artifact_version":"99e4664e3032e2915219f0ac81383e3996d00660"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-GIVE-WAY-001.C2.
+
+  Final-state intent: surplus not persisting for the configured give-way time never makes a load give way.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary.
+
+  Intent fit: re-judged on 2026-12-18 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer who read the criterion's clauses, ran the proving tests (all passed) and checked each conditioned clause for a positive, a near-miss and a boundary case through the outside of the behaviour. Reviewer's clause table: | clause | cond? | test | cases | |---|---|---|---| | give way only after surplus persisted the configured time | yes | reqscenario/req_priority_order_test.go::TestLowerRankedLoadGivesWaySoAnOffHigherRankedLoadStartsOnItsStartNeed (not lowered before giveWay-tick; lowered after, >= giveWay; names higher-ranked demand); ::TestASurplusWithdrawnBeforeTheGiveWayTimeLowersNothing (withdrawn at giveWay-2 ticks: nothing lowered, first not started); ::TestALowerRankedContinuousLoadRisesToTakeATransientRise; loop/start_need_test.go::TestCarKeepsDrawing...; loop/give_way_midchange_test.go::TestAGiveWayDropIsJudgedOnlyOnAReadingAfterTheResponseTime | positive, near-miss (withdrawn early), boundary (decision at giveWay still sees less; lowered on the next tick, never earlier, asserted at>=giveWay and <= +2 ticks) | Slight softness: boundary pins "first tick after giveWay" via the rig's observed counting, with tolerance of two ticks; acceptable. Outside kind ok. PASS. Owner: none open.
+
+  Acknowledged scope boundary: none beyond any caveat stated in the table above.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-GIVE-WAY-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

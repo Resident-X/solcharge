@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C4
+type: criterion
+title: Several demands on one load never import more than the largest single allowance
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Two active windows with allowances of different sizes and no solar hold the load at no more than the larger allowance. Near-miss: one demand outside its window caps at the remaining one. Boundary: equal allowances. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES.C7
+type: criterion
+title: A range a limit cut short is later measured by the running system with no installer action
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load whose check was held back by the import limit, with solar then rising so control commands into the unreached range, has the extra step in the state record after a restart with no check run, and a finding that withdraws the pass if the load misbehaves there; near-miss: headroom that stays short of the held-back range leaves it unmeasured. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-REPORTING-JOURNEY.C2
+type: criterion
+title: The report forms ask in the user's terms, including the area
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each of the three forms asks the goal, what happened, importance where it applies, area as a dropdown of the canonical options, and reproduction, treats a suggested remedy as optional and asks for no knowledge of how the system is specified, warns against site identifiers; a form missing the area fails the check. Scope: the demonstration and checks only; no new behaviour.
+links:
+  - target: SOL-MAINT-PROVE-REPORTING-JOURNEY
+    type: criterion-of
