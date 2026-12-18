@@ -457,6 +457,21 @@ func (p *Publisher) round() {
 		p.sent, p.online = map[string]string{}, false
 	}
 	cfg, state := p.view(obs, p.o.Clock.Now())
+	// An entity announced before and not now (a plain control the standing
+	// policy no longer allows) is withdrawn: its retained announcement is
+	// cleared, as discovery says.
+	announced := make(map[string]bool, len(cfg))
+	for _, m := range cfg {
+		announced[m.topic] = true
+	}
+	for t := range p.sent {
+		if strings.HasSuffix(t, "/config") && !announced[t] {
+			if !p.send(conn, t, "", true) {
+				return
+			}
+			delete(p.sent, t)
+		}
+	}
 	for _, m := range append(cfg, state...) {
 		if p.sent[m.topic] == m.payload {
 			continue
