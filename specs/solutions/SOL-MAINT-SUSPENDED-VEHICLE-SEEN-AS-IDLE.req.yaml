@@ -1,0 +1,19 @@
+id: SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE
+type: deliverable
+category: solution
+title: A plugged-in vehicle that stops taking offered power by itself is treated as idle, not as not responding
+status: active
+version: 1
+text: |
+  Restores the idle handling of a load that stops taking energy by itself (REQ-SELF-STOPPED-LOAD-001.C1) for a plugged-in vehicle on the shipped charger path. Found 2026-12-18: the charger driver treats a vehicle the charger reports as suspended only as plugged in and never reports the load as satisfied, so the decision core resumes it and then flags it as not responding. The predecessor showed such a vehicle as idle after about five minutes offered power but not drawing, so this matches the predecessor and needs no entry among the intentional divergences.
+
+  Behaviour: a plugged-in vehicle that is offered power but stops drawing (the charger reports the vehicle suspended and its draw stays about zero for the configured response time) is treated as a self-stopped load: reported as satisfied, shown as idle, and neither retried as not responding nor shown as faulted. Power stays on offer, so a vehicle that resumes by itself picks up without any action. The system never claims the vehicle is full: the vehicle may be paused by its own schedule, and idle says only that it is not taking energy.
+
+  Placement: the charger driver's report of the load's state to the decision core; the decision core's existing handling of a satisfied load is unchanged. What is shown to the household waits on the home-automation state entity and is not proven here; the run proves the commands the load receives and the condition the core reports.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-SELF-STOPPED-LOAD-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

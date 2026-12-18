@@ -148,6 +148,12 @@ tasks:
     cmds:
       - go run ./internal/tools/checks repo-settings check
 
+  repo:reports:check:
+    desc: Judge the public repository's closed reports — first line match, differs or unknown, then each report closed without exactly one outcome label, a closing reason, or (for accepted, accepted in part, reframed) the work it became; fails unless they match
+    silent: true
+    cmds:
+      - go run ./internal/tools/checks reports
+
   lint:install:
     desc: Install the pinned golangci-lint release into LINT_BIN (repo-local, git-ignored), checked against its pinned checksums; nothing when the file there already has the pinned binary's SHA-256
     # The installed file is judged by its SHA-256 against the checks tool's pin, never by running it: a file

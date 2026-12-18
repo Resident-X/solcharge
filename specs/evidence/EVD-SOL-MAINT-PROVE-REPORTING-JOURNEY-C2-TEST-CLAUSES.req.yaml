@@ -1,0 +1,21 @@
+id: EVD-SOL-MAINT-PROVE-REPORTING-JOURNEY-C2-TEST-CLAUSES
+type: evidence
+title: Each form clause is refused on mutated forms (SOL-MAINT-PROVE-REPORTING-JOURNEY.C2)
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:58:35Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/public_readiness_test.go::TestFormClauseJudgementsRefuseMutatedForms
+    - cmd/solcharge/public_readiness_test.go::TestAreaFieldJudgementRefusesMutatedForms
+  artifact_version: e1697934f83792a68046e51c7833223fe97d060c
+  verifier: go test, operator session
+text: |
+  The form check judges each clause of what a report form asks on mutated copies of the forms, accepting the canonical form and refusing each departure: area (missing, wrong type, altered options, required), importance (dropped, free text, optional, present on the question form), reproduction (dropped or optional on the problem form, present on the request or question form), suggestion (dropped or made required), the site-identifier warning (dropped, reworded, moved out of the note) and graph vocabulary in any visible text. Run on the final tree: the three named tests pass.
+links:
+  - target: SOL-MAINT-PROVE-REPORTING-JOURNEY.C2
+    type: satisfies
