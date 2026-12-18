@@ -1,0 +1,20 @@
+id: EVD-REQ-RELEASE-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-RELEASE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-17T23:31:07Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RELEASE-001.C1","synthesised_at":"2026-12-17T23:31:07.278036Z","entries":[{"input_id":"SOL-MAINT-RELEASE-NOTES-MERGE-TITLE-PINNED","kind":"solution","state":"satisfied","status":"active","artifact_version":"7a1c6159d2371b45b9fec15db2e6673ba0c8b54c"},{"input_id":"SOL-RELEASE-ON-DEMAND","kind":"solution","state":"satisfied","status":"active","artifact_version":"5efa9a9e0fa2aafdb2a3c77ed00057392a8af047"},{"input_id":"TSK-PUBLIC-PROJECT","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY with a cold refute pass: positive, near-miss and boundary cases are proven at the release tool's boundary by injected-runner and real-repository tests, and the whole program by the v0.1.0 release run and the refused non-main start.
+links:
+  - target: REQ-RELEASE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

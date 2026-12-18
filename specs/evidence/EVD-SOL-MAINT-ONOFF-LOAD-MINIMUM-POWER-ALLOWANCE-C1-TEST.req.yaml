@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-ONOFF-LOAD-MINIMUM-POWER-ALLOWANCE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ONOFF-LOAD-MINIMUM-POWER-ALLOWANCE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-17T23:36:48.436723Z"
+artifact:
+  kind: external
+  references:
+    - internal/config/onoff_test.go::TestOnOffPolicyPowerIsJudgedAtTheOnDraw
+    - internal/reqscenario/req_onoff_test.go::TestOnOffAllowanceAtTheOnDrawHoldsTheLoad
+  artifact_version: 8a1812423cb0db32991f34e2fc7a6b03e598ab49
+attested_by: crun-6414d86630026317
+links:
+  - target: SOL-MAINT-ONOFF-LOAD-MINIMUM-POWER-ALLOWANCE.C1
+    type: satisfies
