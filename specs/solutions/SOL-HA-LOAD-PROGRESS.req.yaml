@@ -41,8 +41,6 @@ links:
     type: targets
   - target: JRN-UNATTENDED-DAY-001.C4
     type: targets
-  - target: JRN-REVIEW-ENERGY-001.C2
-    type: targets
   - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
     type: justified-by
 design_question_answers:

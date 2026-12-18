@@ -29,6 +29,8 @@ links:
     type: targets
   - target: JRN-OUTAGE-001.C2
     type: targets
+  - target: SOL-HA-LOAD-PROGRESS
+    type: depends-on
 design_question_answers:
   - answered_by: SOL-HA-ALERTS.C2
     class: new-condition

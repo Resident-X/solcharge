@@ -19,7 +19,7 @@ rationale: |
   The view built so far is read-only. TSK-HOME-AUTOMATION adds the household's one-off requests, the owner's standing-policy changes, and their answers and previews. Slicing it (plan PLAN-TSK-HOME-AUTOMATION-R1) left five slices waiting on how people act from the home-automation system, which nothing in the graph settled. The predecessor shipped a vanilla-JS card, acknowledged each command in its state, and clamped out-of-range values towards the safe side.
 
   ## Trade-offs
-  A card is code to maintain, but discovery entities alone cannot edit an ordered list with share groups and weights, nor show a preview before committing. Keeping the household's commonest actions as plain controls means a member who never opens the card still has them close at hand. A whole-policy replace costs a larger payload but makes validation one act with one answer, and reuses the configuration's checker instead of a second rule set. An answer topic keyed by the sender's id lets several people act at once without reading each other's answers.
+  A card is code to maintain, but discovery entities alone cannot edit an ordered list with share groups and weights, nor show a preview before committing. Keeping the household's commonest actions as plain controls means a member who never opens the card still has them close at hand. A whole-policy replace costs a larger payload but makes validation one act with one answer, and reuses the configuration's checker instead of a second rule set. One answer topic whose answers each carry the sender's id lets several people act at once without reading each other's answers.
 
   ## Reversibility
   The card is replaceable behind the command contract; the contract document (docs/MQTT.md) is the reference for both.

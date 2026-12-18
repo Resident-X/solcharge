@@ -43,3 +43,7 @@ links:
     type: uses-term
   - target: DEF-DEMAND
     type: uses-term
+  - target: REQ-HA-REQUEST-ANSWER-001.C3
+    type: targets
+  - target: OBL-SAFETY-001.C14
+    type: targets
