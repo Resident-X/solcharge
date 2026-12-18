@@ -3,10 +3,11 @@ type: decision
 category: tactical
 title: A stop request with no stated end holds the load off until it is withdrawn and is always shown as a stop
 status: active
-version: 1
+version: 2
 decided_by: david
-text: |
+text: |-
   A one-off stop request that states no end holds its load off until it is withdrawn, for any length of time, and the system never supplies an end of its own. A stop that states an end lapses there. For a load with sessions, a stop also lapses when its session ends. The household member may state any end, including one months away, so a stop for a holiday is a stop request like any other. A stop in force is always shown as a stop, with its end or the words "until withdrawn", so it is never taken for a fault or for waiting on surplus.
+   A stop that a device protection delays (a minimum on time, say) is shown as pending, with the time the protection ends, only while the stop would still be in force then; a stop that lapses or is withdrawn before the protection ends is shown with the protection's own reason alone, so the reason never promises a stop that will not happen.
 rationale: |
   ## Context
   REQ-ONE-OFF-LIFETIME-001 ends a request with its session or, for a load without sessions, at its stated time, but a stop need not state one. Nothing said how long a stop with no end lasts on a load without sessions (a hot water system has no unplug to end it).

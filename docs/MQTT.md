@@ -124,6 +124,25 @@ load's own availability and the decision freshness, so each shows
 is too old. They go unavailable on the publisher's tick, so up to one tick (one decision bound) after the decision goes stale, the same granularity as the load's other entities. When the battery is covering the site's draw and a demand is kept
 off it, the reason says so and names the battery.
 
+A load held off by a stop request says so in its reason, whatever else
+also holds it (a load that is lost or faulted shows that instead):
+`Stopped at the household's request until 17:30 on 3 Jan.` for a stop with an
+end (the year is added when it is not this year, and seconds only when the end
+has them), `… until its session ends or it is withdrawn.` for a stop with no end on a load with
+sessions, and `… until withdrawn.` for one on a load without. A stop with an end
+adds the other ways it can finish sooner: `… until 17:30 on 3 Jan, or sooner if
+its session ends or it is withdrawn.` on a load with sessions, and `… or sooner
+if it is withdrawn.` on a load without. The reason changes at the decision the
+stop lapses or is withdrawn. A stop that a device's minimum on time defers is
+not yet holding the load off, so the reason keeps that protection's words and
+adds when the stop takes effect: `… The stop asked for takes effect when the
+protection ends, at 14:05:00 UTC on 3 Jan.` The stop is named from the first
+decision at or after that time. That sentence is shown only while the stop would
+still be in force when the protection ends: a stop whose stated end is at or
+before the protection's end, or that is withdrawn first, shows the protection's
+own words alone, from the decision it lapses or is withdrawn. A stop with no end
+is shown as pending, since the end of its session is not known beforehand.
+
 ### What a load serves and has done
 
 Each load's device also shows the demand the latest decision served and what the
