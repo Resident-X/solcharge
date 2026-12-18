@@ -869,3 +869,160 @@ func TestRunningMemberLeavesAnOffGroupMatesStartNeed(t *testing.T) {
 	ceil(t, r, 0, 4200)
 	ceil(t, r, 1, 1400)
 }
+
+// REQ-START-SUSTAINED-001.C3, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS:
+// weights apply to a start. A member whose start need is covered still waits
+// when its weighted share would not reach its floor. The car weighs 3 and runs
+// at 3000 W, the van weighs 1 and needs 1500 W to start (floor 1400 W): the
+// van's quarter reaches its floor only at 5600 W. Near-miss: 3500 W and 5599 W
+// leave it off and the car's command untouched; boundary: 5600 W starts it;
+// positive: 8000 W gives it its quarter.
+func TestWeightsGateAStartThatItsNeedAloneWouldAllow(t *testing.T) {
+	car, van := ev("car", 1), ev("van", 1)
+	car.Weight, van.Weight = 3, 1
+	van.StartNeedW = 1500
+	car.CmdW, car.DrawW = 3000, 3000
+	for _, c := range []struct{ poolW, van float64 }{{3500, 0}, {5599, 0}, {5600, 1400}, {8000, 2000}} {
+		r := alloc(c.poolW, car, van)
+		ceil(t, r, 1, c.van)
+		if r.Grants[0].CeilW < car.CmdW {
+			t.Errorf("pool %v W: the car is lowered to %v W for a van that is not granted", c.poolW, r.Grants[0].CeilW)
+		}
+	}
+	if g := alloc(3500, car, van).Grants[1]; g.Wait != allocate.WaitShared {
+		t.Errorf("the van held off by its weight says %v, want it waiting on the shared rank", g.Wait)
+	}
+}
+
+// at runs two ticks, the first starting the give-way clock, and returns the
+// second, taken after d, on the given pool.
+func at(d time.Duration, pool allocate.Pool, loads ...allocate.Load) allocate.Result {
+	cfg := allocate.Config{GiveWay: giveWay}
+	_, st := allocate.Allocate(cfg, allocate.State{}, t0, pool, loads)
+	r, _ := allocate.Allocate(cfg, st, t0.Add(d), pool, loads)
+	return r
+}
+
+// mates is a running member and an off group-mate whose start need is 1500 W.
+func mates() (allocate.Load, allocate.Load) {
+	car, van := ev("car", 1), ev("van", 1)
+	van.StartNeedW = 1500
+	car.CmdW, car.DrawW = 3000, 3000
+	return car, van
+}
+
+// REQ-GIVE-WAY-001.C2, REQ-GUARANTEED-DRAW-FIRST-001.C4: the group-mate give-way
+// is not judged from a mid-change pool: each load is held at its command at any
+// time. Positive: a clean pool lowers the car at the give-way time; near-miss:
+// a second short of it, no lowering; boundary: at it.
+func TestGroupMateGiveWayHoldsEveryLoadOnAMidChangePool(t *testing.T) {
+	car, van := mates()
+	mid := allocate.Pool{W: 3000, OK: true, MidChange: true}
+	clean := allocate.Pool{W: 3000, OK: true}
+	for _, d := range []time.Duration{0, giveWay - time.Second, giveWay, 2 * giveWay} {
+		r := at(d, mid, car, van)
+		ceil(t, r, 0, 3000)
+		if r.Grants[0].Wait != allocate.WaitAwaiting {
+			t.Errorf("after %v on a mid-change pool the car says %v", d, r.Grants[0].Wait)
+		}
+		if r.Grants[1].CeilW > 0 && r.Grants[0].CeilW < car.CmdW {
+			t.Errorf("after %v the car is lowered for the van", d)
+		}
+	}
+	if r := at(giveWay-time.Second, clean, car, van); r.Grants[0].CeilW < 3000 {
+		t.Errorf("just under the time the car is lowered to %v W", r.Grants[0].CeilW)
+	}
+	ceil(t, at(giveWay, clean, car, van), 0, 1500)
+}
+
+// REQ-GIVE-WAY-001.C2, OBL-SAFETY-001: an off group-mate a protection holds is
+// not a member of the share, so nothing lowers for it, at any time. Positive:
+// the same mate without the hold lowers the car at the give-way time.
+func TestRunningMemberIsNotLoweredForAnOffMateHeldByAProtection(t *testing.T) {
+	car, van := mates()
+	pool := allocate.Pool{W: 3000, OK: true}
+	ceil(t, at(giveWay, pool, car, van), 0, 1500)
+	van.HeldBy = "minimum off time"
+	for _, d := range []time.Duration{0, giveWay - time.Second, giveWay, 10 * giveWay} {
+		r := at(d, pool, car, van)
+		ceil(t, r, 0, 3000)
+		ceil(t, r, 1, 0)
+	}
+}
+
+// REQ-GIVE-WAY-001.C1: a running member that cannot be lowered is never
+// lowered for an off mate and never waited for: the mate waits, and what it says
+// does not claim the surplus is being given. Positive: the same member that can
+// be lowered is waited for after the give-way time.
+func TestOffMateWaitsForARunningMemberThatCannotReduce(t *testing.T) {
+	car, van := mates()
+	pool := allocate.Pool{W: 3000, OK: true}
+	if g := at(giveWay, pool, car, van).Grants[1]; g.Wait != allocate.WaitGiveWay {
+		t.Fatalf("a reducible car: the van says %v %q, want a give-way", g.Wait, g.Why)
+	}
+	car.CannotReduce = true
+	for _, d := range []time.Duration{0, giveWay - time.Second, giveWay, 10 * giveWay} {
+		r := at(d, pool, car, van)
+		if r.Grants[0].Wait == allocate.WaitGiveWay {
+			t.Errorf("after %v the car that cannot reduce is waited for: %+v", d, r.Grants[0])
+		}
+		g := r.Grants[1]
+		if g.Wait == allocate.WaitGiveWay || strings.Contains(g.Why, "shared") || strings.Contains(g.Why, "give way") {
+			t.Errorf("after %v the van says %v %q, which claims the car gives way or shares", d, g.Wait, g.Why)
+		}
+		if !strings.Contains(g.Why, "car") {
+			t.Errorf("after %v the van says %q, want it to name the car", d, g.Why)
+		}
+	}
+}
+
+// REQ-START-SUSTAINED-001.C3, REQ-GUARANTEED-DRAW-FIRST-001.C4: three members
+// of a group start in order on their start needs beside the one running, the
+// margin counted once: the second needs 2900 W (two floors and the margin), the
+// third 4300 W. At 3000 W only the second starts (1500 W each); at 4400 W all
+// three are granted 1400 W. Near-miss: 2899 W and 4299 W start no further
+// member and lower nothing for it; boundary: 2900 W and 4300 W start it.
+func TestThreeGroupMembersStartInOrderAndSettle(t *testing.T) {
+	a, b, c := ev("a", 1), ev("b", 1), ev("c", 1)
+	b.StartNeedW, c.StartNeedW = 1500, 1500
+	a.CmdW, a.DrawW = 3000, 3000
+	for _, w := range []struct{ pool, a, b, c float64 }{
+		{2899, 3000, 0, 0}, {2900, 1400, 1400, 0}, {3000, 1500, 1500, 0},
+		{4299, 1500, 1500, 0}, {4300, 1400, 1400, 1400}, {4400, 1400, 1400, 1400},
+	} {
+		r := settled(w.pool, a, b, c)
+		if w.pool == 4299 { // the third stays off; the first two settle at their split
+			ceil(t, r, 2, 0)
+			continue
+		}
+		ceil(t, r, 0, w.a)
+		ceil(t, r, 1, w.b)
+		ceil(t, r, 2, w.c)
+	}
+	// With b held by its protection the rank is a and c: c starts in b's place.
+	b.HeldBy = "minimum off time"
+	r := settled(3000, a, b, c)
+	ceil(t, r, 1, 0)
+	ceil(t, r, 2, 1500)
+}
+
+// REQ-GUARANTEED-DRAW-FIRST-001.C4: a battery that runs as a group member
+// (floor 500 W, to 3000 W) lowers for an off mate after the give-way time, to
+// the mate's start need: at 3000 W each gets 1500 W. Near-miss: a second short
+// of the time, nothing lowers; 2999 W leaves the mate off and the battery whole.
+func TestRunningBatteryMemberLowersForAnOffMate(t *testing.T) {
+	_, van := mates()
+	bat := allocate.Load{Name: "bat", Rank: 1, FloorW: 500, MaxW: 3000, StepW: 100, TakesSpare: true, CmdW: 3000, DrawW: 3000}
+	pool := allocate.Pool{W: 3000, OK: true}
+	if r := at(giveWay-time.Second, pool, bat, van); r.Grants[0].CeilW < 3000 {
+		t.Errorf("just under the time the battery is lowered to %v W", r.Grants[0].CeilW)
+	}
+	r := at(giveWay, pool, bat, van)
+	ceil(t, r, 0, 1500)
+	ceil(t, r, 1, 1500)
+	r = at(giveWay, allocate.Pool{W: 1999, OK: true}, bat, van)
+	ceil(t, r, 1, 0)
+	if r.Grants[0].CeilW < 1999 {
+		t.Errorf("the battery is lowered to %v W for a start that cannot be made", r.Grants[0].CeilW)
+	}
+}

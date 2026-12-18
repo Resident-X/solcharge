@@ -457,7 +457,7 @@ func waitFor(loads []Load, i int, covered []float64, spareHolders, members []str
 		}
 	}
 	if len(others) > 0 {
-		return WaitShared, "surplus is shared with " + strings.Join(others, ", ") + ", which hold its rank"
+		return WaitShared, "surplus is in use by " + strings.Join(others, ", ") + ", which hold its rank"
 	}
 	return WaitNone, ""
 }
@@ -536,7 +536,9 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 // start in the installation's order, each one's floor part stacking on those
 // before it and the margin and hysteresis counted once for the group. A member
 // the surplus cannot cover this way is left out and the others share what
-// remains, so a member is never started on a share it could not keep
+// remains. A start is judged here on the start need alone: the weighted split
+// in share can still hold a member off whose share would not reach its floor,
+// and nothing lowers for a member that is not granted
 // (REQ-START-SUSTAINED-001.C3, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
 func startable(loads []Load, members []int, rem float64) []int {
 	out := make([]int, 0, len(members))
