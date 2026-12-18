@@ -129,7 +129,10 @@ func TestADemandKeptOffTheBatteryTakesItsEntitlementOnceItStopsDischarging(t *te
 // the battery discharges; a forced run states no battery setting, so none keeps
 // it off the battery. It draws a watt above the discharging threshold and well
 // above it (positive and boundary), while a demand kept off the battery with no
-// run is held (near-miss).
+// run is held (near-miss). A governing scheduled run carries no allowance, so
+// the battery hold cannot meet it: the exemption is structural. The one-off
+// forced request, where the exemption is a guard of its own, is proven once
+// household one-off requests reach the running program.
 func TestAScheduledForcedRunDrawsWhileTheBatteryDischarges(t *testing.T) {
 	p := rs.New(t, rs.Setup{Battery: true}).Params()
 	for _, c := range []struct {
