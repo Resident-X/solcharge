@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C6
+type: criterion
+title: A session target reached stops drawing until the session ends or a new target is set
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When delivered energy reaches the session target, drawing stops (one watt-hour short it continues, at the target it stops), stays stopped until the session ends, and resumes when a new target is set. Proven through the decision boundary against simulated devices in virtual time. Out of scope: the channel the request arrives on and the standing policy's permissions.
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK
+    type: criterion-of

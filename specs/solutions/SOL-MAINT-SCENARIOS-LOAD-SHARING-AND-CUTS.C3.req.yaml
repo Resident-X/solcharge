@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS.C3
+type: criterion
+title: A cut takes surplus-drawn power before guaranteed draw, lowest-ranked demand first
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Import over the cap by one step lowers only the lower-ranked load; with the lower-ranked load on guaranteed draw only, the higher-ranked surplus-drawn load is cut first (near-miss: one watt of excess cuts only the lower); swapping rank swaps the cut, so rank not size or order decides. Boundary: an excess exactly covered by the lowest load leaves the higher one unchanged. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
+    type: criterion-of

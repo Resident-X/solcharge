@@ -1,0 +1,45 @@
+id: SOL-MAINT-SCENARIOS-BATTERY
+type: deliverable
+category: solution
+title: The battery-draw and battery-priority clauses are proven by scenarios
+status: active
+version: 1
+text: |-
+  Restores eight requirement criteria (REQ-BATTERY-DRAW-001.C1, .C2, .C3, .C6 and REQ-BATTERY-PRIORITY-001.C1, .C2, .C3, .C4) whose re-judge found proof only inside the core or in one-off loop tests, with no battery-draw scenario at the outside and no case at the state-of-charge threshold or the battery freshness bound. The work is black-box scenarios on the requirement-scenario harness with a battery site: readings and requests in, commands and reasons out, in virtual time on synthetic data.
+
+  Scope boundary: scenario tests and the harness's own test support only; no new product behaviour. If a scenario shows the shipped behaviour differs from the criterion, that defect is fixed in the same change.
+
+  Settled before building:
+  - Locus: a new battery-draw scenario file and extensions to the loop's battery-rank tests, on the existing harness and one simulated site; no new seam.
+  - Test support allowed, named in the PR text: a fault that silences only the battery's state-of-charge reading while its power reading stays fresh (the shipped fault targets the power reading only); a deadline demand in the battery-rank fixture.
+  - Thresholds (battery discharge threshold, state-of-charge threshold, freshness bound) are read from the harness parameters, never hard-coded, so each boundary case follows the configured value.
+  - Each clause has a positive, a near-miss and a boundary case; scenarios fit the fast-suite budget; trace comments cite requirement criteria only.
+rationale: |-
+  The 2026-12-15 re-judge found these clauses proven only by core-internal tests or by single loop cases without near-miss or boundary. Remediation of work that shipped short belongs in the maintenance lane.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: depends-on
+  - target: REQ-BATTERY-DRAW-001.C1
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C2
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C3
+    type: targets
+  - target: REQ-BATTERY-DRAW-001.C6
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C1
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C2
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C3
+    type: targets
+  - target: REQ-BATTERY-PRIORITY-001.C4
+    type: targets

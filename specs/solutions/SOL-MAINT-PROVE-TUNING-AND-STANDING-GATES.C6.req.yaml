@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C6
+type: criterion
+title: A device of an existing control shape needs no change to scheduling, allocation or safety
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A gate fails if the decision core imports or names a device type or driver. As the supporting positive case, on a two-load site (a compiled charger and a profile-only continuous load) in virtual time, the profile load is allocated by rank and cut by import exactly as the charger is, with identical commands and reasons for equal limits. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES
+    type: criterion-of

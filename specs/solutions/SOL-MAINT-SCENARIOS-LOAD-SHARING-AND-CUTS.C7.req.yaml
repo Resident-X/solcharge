@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS.C7
+type: criterion
+title: A demand held back for guaranteed draw says so
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With surplus serving a forced run, the waiting demand's reported reason names guaranteed draw in plain words at the held level, and does not name it when the surplus is enough or the forced run is inactive. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
+    type: criterion-of

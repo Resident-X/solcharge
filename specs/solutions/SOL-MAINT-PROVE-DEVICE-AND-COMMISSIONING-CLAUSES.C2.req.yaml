@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES.C2
+type: criterion
+title: A proposed change from a failed check is adopted with one command and the load then passes and is controlled
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A check of a slow or coarse simulated charger fails, the printed proposal is adopted by the adopt command (response time, resolution and on-draw proposals), the load is checked again and passes, and a played day is controlled on the adopted value; near-miss: a stale proposal is refused. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES
+    type: criterion-of

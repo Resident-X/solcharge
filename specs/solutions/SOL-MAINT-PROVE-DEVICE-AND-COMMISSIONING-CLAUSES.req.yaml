@@ -1,0 +1,39 @@
+id: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES
+type: deliverable
+category: solution
+title: Configuration limits, proposals, adoption, held-back ranges, one-load checks and profile substitutes are proven through the program and simulated devices
+status: active
+version: 1
+text: |-
+  Restores seven requirement-chain criteria (JRN-CONFIGURE-SITE-001.C4, .C5, .C6 and .C7, REQ-COMMISSIONING-CHECK-001.C4, .C6 and .C11) whose re-judge found proof missing at the outside the decision names for configuration (the configuration given and what is reported or refused) and for commissioning (a run against a simulated device): equal-to-declared and smallest-step cases, a proposal carried from a real failed check into adoption, a state record from a real failed check, the program running two loads while one is checked, the running system finishing a held-back range.
+
+  Scope boundary: tests, plus the small rig helpers they need; no new product behaviour. A defect a test exposes in delivered behaviour is fixed in the same change.
+
+  Settled before building:
+  - Locus: the configuration tests, the commissioning and simulated-profile tests, and the released program's own tests on the release rig (a real configuration file, simulated chargers over their device protocol, a played day in virtual time); no new harness.
+  - Test support allowed, named in the PR text: an adopt helper and a repeat-check helper on the release rig, a second simulated charger, and a state-record reader.
+  - The state-record and proposal cases read the structured record the program keeps, never in-memory values.
+  - Each clause has a positive, a near-miss and a boundary case; slow tests are marked slow and run on demand and daily; trace comments cite requirement and journey criteria only.
+rationale: |-
+  The 2026-12-15 re-judge found these clauses proven by hand-built records or single cases. They are proved at the program and simulated-device outside, so one change builds the helpers once.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-CONFIGURE-SITE-001.C4
+    type: targets
+  - target: JRN-CONFIGURE-SITE-001.C5
+    type: targets
+  - target: JRN-CONFIGURE-SITE-001.C6
+    type: targets
+  - target: JRN-CONFIGURE-SITE-001.C7
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C4
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C6
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C11
+    type: targets

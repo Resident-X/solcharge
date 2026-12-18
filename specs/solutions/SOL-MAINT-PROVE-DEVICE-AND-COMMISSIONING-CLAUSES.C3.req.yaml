@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES.C3
+type: criterion
+title: A check's findings and proposal are kept in a structured record
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A failed check through the program leaves findings (kind and measured value) and a proposal (path, current, proposed, identifier) as decodable JSON in the state record, which a test also checks against the documented structure and the report the installer reads; near-miss: a passing check leaves no findings and no proposal. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-BATTERY.C7
+type: criterion
+title: An unknown battery state of charge is treated as below its threshold
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A scenario reports state of charge above the threshold so the load takes the charging, then lets only the state-of-charge reading go silent past its freshness bound: the load falls back to the held-off level at the bound, not before. An out-of-range reading is treated the same. Positive, near-miss and boundary. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY
+    type: criterion-of

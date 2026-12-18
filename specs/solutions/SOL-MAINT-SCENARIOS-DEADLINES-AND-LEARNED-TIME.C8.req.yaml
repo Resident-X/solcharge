@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C8
+type: criterion
+title: After N runs the prediction is within the configured tolerance of the true time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For a simulated load whose real rate differs from the default, the latest start after N runs is within the configured tolerance of the true time and after N minus one is not (near-miss); the boundary is a load whose real rate sits exactly the configured tolerance from the default. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C2
+type: criterion
+title: Loads sharing a rank are not stopped and started in turn
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  On a share group, surplus exactly both floors starts both and one watt short starts exactly one, with none stopped after it starts; surplus alternating around one floor over a long run produces no rotation. Near-miss: surplus one watt under both floors starts one load only. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
+    type: criterion-of
