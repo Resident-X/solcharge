@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Accounting clauses that need a second load or a one-off request are proven by scenarios
 status: active
-version: 3
+version: 4
 text: |
   Proves the accounting clauses the shipped program cannot yet receive the input for. Two need more than one controlled load: import conservation for any number of loads (the loads' attributed import together matches the site's, and none is blamed beyond its own draw), and missed surplus bounded by the summed room of the eligible loads and filled in priority order. One needs a one-off request: a load asked to stop counts no missed surplus, and a load asked to stop that keeps drawing by itself lowers the surplus offered to the other load by its measured draw (the second-load form of that clause is proven elsewhere). The work is black-box scenarios on the requirement-scenario harness, using the single-load accounting views and the opt-in second simulated load, each clause with positive, near-miss and boundary cases. No new behaviour; a scenario that exposes a defect is fixed in the same change.
 
@@ -12,6 +12,8 @@ text: |
   Judging: conservation is checked at the site level each interval (the sum over loads against the metered import), so it holds whatever the allocation across loads. Missed surplus is checked against export and the summed room of the loads eligible for surplus, with the higher-priority load's room filled first. Asked to stop: no missed surplus while the request holds, and missed surplus counted again once it ends. Near-miss: an ineligible second load adds no room. Boundary: export equal to the summed room.
 
   It also proves the accounting of a one-off forced run: import it causes is attributed to the load and classed as intended, and the run's own scenario cases wait on the same request entry. The scheduled-run form of that clause is proven elsewhere.
+
+  Decisions settled for the build. The harness's request verbs set the request on the decision step's own copy after the loop has read its request book, so the accounting never sees it. A stop or forced run for these scenarios is therefore entered through the loop's request path that the home-automation entry feeds (request and withdraw on the loop), following the existing target-request verb in the harness adapter, and the adapter's input overlay replaces the request only when the harness's own request is set, so a request entered through the loop reaches the decision and the accounting alike. This is test support in the harness adapter; the existing request verbs and their callers are unchanged. The stop and forced-run verbs it adds are reusable by the sibling scenario leaves that wait on the same entry. The second load, the per-load accounting views and the multi-load configuration parse are reused as they stand. An unplugged or otherwise ineligible second load is the near-miss for room; priority between the two loads is set through the configured standing demands.
 rationale: |
   ## Why
   Split from the single-load accounting scenarios when their readiness pass found these clause parts unreachable on the shipped path: the configuration refuses a second controlled load, and a one-off request never reaches the loop's accounting, so a scenario could only reach them by building a state the product refuses (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). The same refusal holds the uncertain-second-draw scenarios, whose second-load harness design this leaf reuses.
@@ -39,4 +41,6 @@ links:
   - target: SOL-HA-REQUEST-ENTRY
     type: depends-on
   - target: JRN-OVERRIDE-001.C3
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C1
     type: targets
