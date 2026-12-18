@@ -650,6 +650,17 @@ func startSimMeter(path string, sim config.Simulation, addr string, s *simsite.S
 	return stopMeter
 }
 
+// simPolicyHost holds the policy in force for a simulation: the site source and
+// the simulated site both follow it (JRN-SET-POLICY-001.C4).
+func simPolicyHost(inst *config.Installation, s *simsite.Site, src *sitelink.Site) *policyHost {
+	host := &policyHost{inst: inst, book: config.NewPolicyBook(inst.Policy()), start: inst.Policy(), source: ha.SourceFile, sim: s}
+	if src != nil {
+		src.FollowPolicy(host.book)
+	}
+	host.followedBySim(inst.Policy())
+	return host
+}
+
 func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	stderr = &lockedWriter{w: stderr}
 	sim := inst.Simulation()
@@ -678,11 +689,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	defer stop()
 	s, src := newSimSite(inst, clk)
-	host := &policyHost{inst: inst, book: config.NewPolicyBook(inst.Policy()), start: inst.Policy(), source: ha.SourceFile, sim: s}
-	if src != nil {
-		src.FollowPolicy(host.book)
-	}
-	host.followedBySim(inst.Policy())
+	host := simPolicyHost(inst, s, src)
 	loads, err := load.New(inst, clk, s, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
