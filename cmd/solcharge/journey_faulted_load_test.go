@@ -38,8 +38,12 @@ func (w *unreachableWalk) commandsAfter(name string, n int) []string {
 }
 
 const (
-	faultAlerts      = "solcharge/load/device/alerts"
-	otherLoadAlerts  = "solcharge/load/onoff-device/alerts"
+	faultAlerts     = "solcharge/load/device/alerts"
+	otherLoadAlerts = "solcharge/load/onoff-device/alerts"
+	// walkFaultedAvail is the availability topic of the faulted load. The shared
+	// unreachable-load walk names its topics by role in that walk (walkOther is the
+	// load that is not made unreachable, here the faulted one; walkLost is the
+	// on/off load), so this alias gives the faulted-load walk its own reading.
 	walkFaultedAvail = walkOther
 )
 
@@ -110,6 +114,12 @@ func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.
 			}
 		}
 
+		// the step before the report: the cause is not detected yet, so no alert
+		w.waitFor("no fault alert at the step before the fault is reported", func() bool {
+			c, kinds := w.alertKinds(faultAlerts)
+			return c == "0" && !hasKind(kinds, "fault")
+		})
+
 		// the fault is reported; the decision that follows stops it
 		faulty.SetFault(true)
 		faulty.Report()
@@ -125,8 +135,12 @@ func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.
 				t.Errorf("the faulted load was given %q, want off", p)
 			}
 		}
-		w.advance(w.alertTime())
-		w.waitFor("the fault alert on the faulted load's device within the alert time", func() bool {
+		// the bound: REQ-HA-ALERTS-001.C1 states only "within the configured time of
+		// detection", so the alert is judged present at the alert time after the
+		// report (the step at the bound), with virtual time held there while the
+		// view is read; it does not state that the alert is absent before it
+		w.advance(w.alertTime() - time.Second)
+		w.waitFor("the fault alert on the faulted load's device by the alert time after the report", func() bool {
 			_, kinds := w.alertKinds(faultAlerts)
 			return hasKind(kinds, "fault")
 		})
@@ -189,6 +203,12 @@ func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.
 			}
 		}
 
+		// the alert holds right up to the moment the fault clears
+		w.waitFor("the fault alert still present at the step before the fault clears", func() bool {
+			_, kinds := w.alertKinds(faultAlerts)
+			return hasKind(kinds, "fault")
+		})
+
 		// the fault clears: it restarts at no more than its floor
 		clearedAt := len(faulty.Commands())
 		faulty.SetFault(false)
@@ -219,6 +239,9 @@ func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.
 		if restart > faultFloorW {
 			t.Errorf("the load restarted at %.0f W after its fault, want no more than its floor %d W", restart, faultFloorW)
 		}
+		// REQ-HA-ALERTS-001.C2 gives no time for the clear; the alert is judged gone
+		// by the configured alert time after the clear (the longest the view lags a
+		// decision), well after the restart steps above
 		w.advance(w.alertTime())
 		w.waitFor("the fault alert gone once the fault cleared", func() bool {
 			_, kinds := w.alertKinds(faultAlerts)
@@ -254,5 +277,36 @@ func TestWalkAClearFaultReadingStopsNothing(t *testing.T) {
 		if faulty.DrawW(w.vclk.Now()) != 3000 || other.DrawW(w.vclk.Now()) != otherDraw {
 			t.Errorf("a clear fault reading changed a load's draw")
 		}
+	})
+}
+
+// JRN-CONFIGURE-SITE-001.C3, REQ-HA-ALERTS-001.C1, .C2 (near-miss): a fault that is
+// reported and clears again inside the configured alert time leaves no alert
+// behind: the load is stopped at the decision that took the report, and once the
+// alert time has passed since the clear its device shows no alert.
+func TestWalkAFaultClearedWithinTheAlertTimeLeavesNoAlert(t *testing.T) {
+	runUnreachableWalk(t, func(w *unreachableWalk) {
+		faulty := w.fleet.Device("device")
+		w.advance(20 * time.Minute)
+		atFault := len(faulty.Commands())
+		faulty.SetFault(true)
+		faulty.Report()
+		w.a.Quiesce()
+		w.advance(2 * time.Second)
+		stopped := false
+		for _, p := range w.commandsAfter("device", atFault) {
+			stopped = stopped || payloadW(t, p) == 0
+		}
+		if !stopped {
+			t.Fatalf("the fault was never taken: the load was not stopped")
+		}
+		faulty.SetFault(false)
+		faulty.Report()
+		w.a.Quiesce()
+		w.advance(w.alertTime())
+		w.waitFor("no fault alert once a fault that cleared inside the alert time", func() bool {
+			c, kinds := w.alertKinds(faultAlerts)
+			return c == "0" && !hasKind(kinds, "fault")
+		})
 	})
 }
