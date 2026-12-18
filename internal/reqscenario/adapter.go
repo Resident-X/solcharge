@@ -358,6 +358,11 @@ func installationText(t *testing.T, s Setup) string {
 	}
 	if s.Battery {
 		text = mustReplace(text, "ocpp:\n", "  battery:\n    power:\n      topic: meter/battery\n      unit: W\n      freshness: 50s\n      plausible: {min_w: -20000, max_w: 20000}\nocpp:\n")
+		if s.BatteryThresholdPct > 0 {
+			text = mustReplace(text, "ocpp:\n", "    state_of_charge:\n      topic: meter/battery_soc\n      unit: percent\n      freshness: 1m\n      plausible: {min_pct: 0, max_pct: 100}\nocpp:\n")
+		}
+	} else if s.BatteryThresholdPct > 0 {
+		t.Fatal("Setup.BatteryThresholdPct needs Setup.Battery")
 	}
 	if s.Alternative || s.Sessionless {
 		text = mustReplace(text, "type: ocpp-charger", "type: "+scenarioType)
@@ -453,6 +458,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.inst = r.parse(text)
 	r.clk = simsite.NewVirtual(r.start)
 	r.sim = simsite.New(r.clk)
+	r.sim.SetBatteryThreshold(r.inst.Policy().Battery.Threshold())
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
 	r.car = loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
@@ -525,6 +531,9 @@ func standingPolicy(t *testing.T, s Setup) string {
 		if w.Deadline != "" {
 			text += "      deadline: \"" + w.Deadline + "\"\n"
 		}
+		if s.Battery && kind != "run" {
+			text += "      from_battery: " + strconv.FormatBool(!w.KeptOffBattery) + "\n"
+		}
 		return text
 	}
 	out, runs, demands, secondDemands := "standing_policy:\n", "", "", ""
@@ -553,7 +562,11 @@ func standingPolicy(t *testing.T, s Setup) string {
 	}
 	// The site-wide priority lists each forced run and demand once, demands
 	// before runs: the order a demand and a run at one rank always had.
-	return out + "  priority:\n" + demands + runs
+	battery := ""
+	if s.BatteryThresholdPct > 0 {
+		battery = "    - battery:\n        threshold:\n          - state_of_charge: " + strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
+	}
+	return out + "  priority:\n" + battery + demands + runs
 }
 
 // build makes the load interface and a loop over it and starts both.
@@ -642,7 +655,9 @@ func (r *Rig) paramsOf(i int) Params {
 		// on/off kind's controller has no hysteresis of its own.
 		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(i, site.Reading{}, r.start)
 	}
-	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
+	th := r.inst.Policy().Battery.Threshold()
+	return Params{BatteryDischargingW: c.Site.DischargingW, BatteryFreshness: c.Site.Battery.MaxAge, SoCFreshness: c.Site.SoC.MaxAge,
+		BatteryThresholdPct: th.Percent, SoCMaxPct: c.Site.SoC.Max, LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
 		CycleCuts: k.CycleCuts, CycleInterval: k.CycleInterval,
@@ -755,6 +770,23 @@ func (r *Rig) SilenceBattery(silent bool) {
 		return
 	}
 	r.sim.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, Target: simsite.TargetBattery,
+		From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
+}
+
+// SetSoC sets the battery's state of charge in percent, delivered with the
+// site meter's readings on its cadence. The site must declare it
+// ([Setup.BatteryThresholdPct]).
+func (r *Rig) SetSoC(pct float64) { r.sim.SetSoC(pct) }
+
+// SilenceSoC makes the site meter deliver the battery's state of charge no
+// more (or again), the grid's and the battery's power readings clean and on
+// time throughout.
+func (r *Rig) SilenceSoC(silent bool) {
+	if !silent {
+		r.sim.SetMeterFaults(nil)
+		return
+	}
+	r.sim.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, Target: simsite.TargetSoC,
 		From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
 }
 

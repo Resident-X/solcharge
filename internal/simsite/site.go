@@ -38,6 +38,12 @@ type Site struct {
 	// socPct is the battery's state of charge in percent where socSet.
 	socPct float64
 	socSet bool
+	// socLatest is the state of charge the meter last delivered, and
+	// socMetered is set while the fault schedule has a fault aimed at the
+	// state of charge: the reading then ages with the meter's silence instead
+	// of being stamped at each read.
+	socLatest  site.Reading
+	socMetered bool
 	// follow is set for a battery run by its own controller
 	// ([Site.SetBatteryFollowing]), with the most it charges and discharges
 	// at; batLatest is the battery meter's latest delivered reading.
@@ -251,6 +257,9 @@ const (
 	// TargetBattery faults the battery's reading alone: the grid reading is
 	// delivered clean, fresh and on time throughout.
 	TargetBattery
+	// TargetSoC faults the battery's state of charge alone: the grid and
+	// battery power readings are delivered clean, fresh and on time throughout.
+	TargetSoC
 )
 
 // MeterFault is a stretch of time, from From until To, in which the meter
@@ -270,6 +279,12 @@ func (s *Site) SetMeterFaults(fs []MeterFault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.faults = append([]MeterFault(nil), fs...)
+	s.socMetered = false
+	for _, f := range fs {
+		if f.Target == TargetSoC {
+			s.socMetered = true
+		}
+	}
 }
 
 // Measure is the site meter delivering its grid reading now: it is recorded
@@ -294,6 +309,12 @@ func (s *Site) measure() (site.Reading, bool) {
 	}
 	prev, prevBat := s.latest, s.batLatest
 	s.mu.Unlock()
+	// A fault aimed at the state of charge touches that reading alone.
+	socFault := MeterFault{}
+	if fault.Target == TargetSoC {
+		socFault, fault = fault, MeterFault{}
+	}
+	s.deliverSoC(now, fault, socFault)
 
 	at := now
 	if fault.Kind == FaultLate && fault.Target == TargetAll {
@@ -351,6 +372,18 @@ func (s *Site) measure() (site.Reading, bool) {
 	s.latest, s.batLatest = r, bat
 	s.mu.Unlock()
 	return r, true
+}
+
+// deliverSoC is the meter delivering the battery's state of charge with its
+// other readings: stamped as received now, unless the meter is silent for it
+// (or wholly), when the last delivered reading ages.
+func (s *Site) deliverSoC(now time.Time, fault, socFault MeterFault) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.socSet || socFault.Kind == FaultSilent || fault.Kind == FaultSilent && fault.Target == TargetAll {
+		return
+	}
+	s.socLatest = site.Reading{Value: s.socPct, Received: now, SourceAvailable: true}
 }
 
 // MeasureSourced is [Site.Measure] for a reading the source stamped with the
@@ -420,6 +453,9 @@ func (s *Site) SoC() site.Reading {
 	defer s.mu.Unlock()
 	if !s.socSet {
 		return site.Reading{}
+	}
+	if s.socMetered {
+		return s.socLatest
 	}
 	return site.Reading{Value: s.socPct, Received: s.clock.Now(), SourceAvailable: true}
 }

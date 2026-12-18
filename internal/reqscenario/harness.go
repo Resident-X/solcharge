@@ -54,6 +54,10 @@
 //	Setup.Recording          the site recorder over a healthy, unwritable, blocked or failing location; Rig.RecordingWrites() the writes begun, Rig.RecordingDropped() the lines dropped
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
+//	Setup.BatteryThresholdPct the battery's own priority entry, above the loads' demands, with a threshold at this state of charge
+//	Window.KeptOffBattery    a standing demand's battery setting: it may not draw from the battery while it discharges
+//	Rig.SetSoC(pct)          the battery's state of charge, delivered with the site meter's readings
+//	Rig.SilenceSoC(bool)     the site meter delivers the battery's state of charge no more, the rest clean
 //	Rig.BatteryReplayed(bool) the battery's reading alone arrives marked buffered, retained or replayed
 //	Rig.SilenceBattery(bool)the site meter delivers the battery's reading no more, the grid's clean
 //	Rig.Fault(bool)          the load reports a fault
@@ -116,6 +120,13 @@ type Setup struct {
 	// controller and only measured: the site meter delivers its power beside
 	// the grid's.
 	Battery bool
+	// BatteryThresholdPct, above zero, gives the battery its own entry in the
+	// standing policy's priority list with a threshold at that state of
+	// charge in percent, ranked above every demand of the loads, so the loads
+	// are ranked below it. The site then declares the battery's state of
+	// charge, which a threshold is judged against. It needs Battery and the
+	// scenario's standing demands.
+	BatteryThresholdPct float64
 	// OnOff makes the load an on/off load: a synthetic discrete device type
 	// registered for the scenarios, declaring its on draw (2000 W) and device
 	// protections, read through the installation's real parse. The load's
@@ -226,6 +237,10 @@ type Window struct {
 	// Deadline, where set (hh:mm), is a standing demand's local time to reach
 	// the target by.
 	Deadline string
+	// KeptOffBattery is a standing demand's battery setting on a site with a
+	// battery: set, it may not draw from the battery while it discharges;
+	// unset, it may.
+	KeptOffBattery bool
 }
 
 // Storage is how the state storage behaves.
@@ -327,6 +342,15 @@ type Params struct {
 	StepW float64
 	// StartTime is how long surplus must sustain the floor before a start.
 	StartTime time.Duration
+	// BatteryDischargingW is the power in watts the battery's reading must
+	// exceed for it to be discharging; BatteryFreshness and SoCFreshness how
+	// old its power and its state of charge may be and still be fresh;
+	// BatteryThresholdPct the state of charge in percent its entry's
+	// threshold sets (zero for none) and SoCMaxPct the highest state of
+	// charge a reading may carry and be plausible.
+	BatteryDischargingW            float64
+	BatteryFreshness, SoCFreshness time.Duration
+	BatteryThresholdPct, SoCMaxPct float64
 	// SiteFreshness is how old a site measurement may be and still be fresh;
 	// GapBound the longest gap between consecutive fresh site measurements a
 	// run of surplus survives.
