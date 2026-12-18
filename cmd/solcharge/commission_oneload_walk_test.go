@@ -9,7 +9,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/commission"
 )
 
-// oneLoadChecked plays the two-load site through the released program: both
+// oneLoadRun is one play of the two-load site through the released program: both
 // loads are checked and pass, the system then runs with the surplus the site
 // offers, the charger is checked n times inside that one run (each by the
 // commission command as a client of the running system), and the day plays on

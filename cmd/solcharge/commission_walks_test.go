@@ -2,11 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
-	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -186,7 +183,3 @@ func between(sent []relEvent, from, to time.Time) []relEvent {
 	}
 	return out
 }
-
-var _ = fmt.Sprint
-var _ = reflect.TypeOf
-var _ = slices.Contains[[]int]
