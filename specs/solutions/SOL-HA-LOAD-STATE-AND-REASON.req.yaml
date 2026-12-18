@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Each load's home-automation device shows its state, its draw and, in plain words, the constraint behind the current choice, including a battery hold
 status: active
-version: 5
+version: 6
 text: |-
   Every controlled load's device in the home-automation view shows the load's state (reached and idle told apart from faulted) and, in plain words, the binding constraint behind its current command, naming the site battery whenever the battery holds it back.
 
@@ -46,8 +46,6 @@ links:
   - target: DEF-DEVICE-PROTECTION
     type: uses-term
   - target: REQ-HA-LOAD-PROGRESS-001.C5
-    type: targets
-  - target: REQ-ONE-OFF-LIFETIME-001.C5
     type: targets
   - target: DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN
     type: justified-by

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-STOP-WITHOUT-END.C1
+type: criterion
+title: A stop with no stated end holds until it is withdrawn
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A stop that states no end holds a load without sessions off through a day and a week of available surplus, and a withdrawal returns the load to its standing demands at that decision (positive, boundary), while a stop that states an end still lapses at it (near-miss). Proven through the loop in virtual time against the simulated site. Out of scope: how the stop is shown, and a stop with an end or across a restart.
+links:
+  - target: SOL-MAINT-SCENARIOS-STOP-WITHOUT-END
+    type: criterion-of

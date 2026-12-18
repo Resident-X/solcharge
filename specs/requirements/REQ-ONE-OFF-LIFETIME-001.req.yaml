@@ -4,9 +4,9 @@ category: functional
 title: A one-off request lasts for its session or its stated time, then the standing policy resumes
 status: active
 priority: must
-version: 2
+version: 3
 text: |
-  The system shall apply a one-off request only until its session ends or, for a load without sessions, its stated time passes, and then return the load to its standing demands; a stop that states no end applies until it is withdrawn.
+  The system shall apply a one-off request only until its session ends or, for a load without sessions, its stated time passes, and then return the load to its standing demands; a stop that states no end applies until its session ends or, for a load without sessions, until it is withdrawn.
 links:
   - target: PER-HOUSEHOLD-001.C1
     type: derives-from
