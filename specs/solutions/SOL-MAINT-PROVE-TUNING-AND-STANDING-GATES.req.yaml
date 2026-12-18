@@ -42,3 +42,7 @@ links:
     type: targets
   - target: PER-MAINTAINER-001.C4
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: b940c7eef99b3f21668f0f52bc0c1e3494e0e3f3e02e7ed6b0092f3d920e44ef
+  gating_profile: ""
