@@ -522,12 +522,7 @@ func standingPolicy(t *testing.T, s Setup) string {
 	if len(s.ScheduledRuns) == 0 && len(s.StandingDemands) == 0 && len(s.SecondDemands) == 0 && len(s.SecondScheduledRuns) == 0 {
 		return ""
 	}
-	if (len(s.SecondDemands) > 0 || len(s.SecondScheduledRuns) > 0 || s.Share != nil) && !s.SecondLoad {
-		t.Fatal("Setup.SecondDemands, SecondScheduledRuns and Share need Setup.SecondLoad")
-	}
-	if s.Share != nil && (len(s.StandingDemands) == 0 || len(s.SecondDemands) == 0) {
-		t.Fatal("Setup.Share groups the first demand of each load: both loads need a standing demand")
-	}
+	checkStandingSetup(t, s)
 	entry := func(loadName, kind string, i int, w Window, powerKey string) string {
 		for _, v := range append([]string{w.From, w.Until, w.Deadline}, w.Days...) {
 			if strings.ContainsFunc(v, unicode.IsControl) || strings.ContainsAny(v, "\"[]") {
@@ -579,20 +574,7 @@ func standingPolicy(t *testing.T, s Setup) string {
 		demands += secondDemands
 	}
 	if s.Share != nil {
-		// One rank: the first demand of each load in one share group, each
-		// with its weight where given; the other demands keep their places.
-		member := func(loadName, demand string, weight float64) string {
-			m := "{load: " + loadName + ", demand: " + demand
-			if weight > 0 {
-				m += ", weight: " + strconv.FormatFloat(weight, 'f', -1, 64)
-			}
-			return m + "}"
-		}
-		first := "    - {load: car, demand: demand0}\n"
-		second := "    - {load: " + secondName + ", demand: second-demand0}\n"
-		group := "    - group:\n        - " + member("car", "demand0", s.Share.FirstWeight) + "\n        - " +
-			member(secondName, "second-demand0", s.Share.SecondWeight) + "\n"
-		demands = strings.Replace(strings.Replace(demands, first, group, 1), second, "", 1)
+		demands = shareGroup(demands, *s.Share)
 	}
 	// The site-wide priority lists each forced run and demand once, demands
 	// before runs: the order a demand and a run at one rank always had.
@@ -601,6 +583,35 @@ func standingPolicy(t *testing.T, s Setup) string {
 		battery = "    - battery:\n        threshold:\n          - state_of_charge: " + strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
 	}
 	return out + "  priority:\n" + battery + demands + runs
+}
+
+// checkStandingSetup refuses a setup whose second-load or share fields have
+// no second load or no demands to act on.
+func checkStandingSetup(t *testing.T, s Setup) {
+	if (len(s.SecondDemands) > 0 || len(s.SecondScheduledRuns) > 0 || s.Share != nil) && !s.SecondLoad {
+		t.Fatal("Setup.SecondDemands, SecondScheduledRuns and Share need Setup.SecondLoad")
+	}
+	if s.Share != nil && (len(s.StandingDemands) == 0 || len(s.SecondDemands) == 0) {
+		t.Fatal("Setup.Share groups the first demand of each load: both loads need a standing demand")
+	}
+}
+
+// shareGroup puts the first demand of each load in one share group, each with
+// its weight where given, so they hold one rank; the other demands keep their
+// places.
+func shareGroup(demands string, sh Share) string {
+	member := func(loadName, demand string, weight float64) string {
+		m := "{load: " + loadName + ", demand: " + demand
+		if weight > 0 {
+			m += ", weight: " + strconv.FormatFloat(weight, 'f', -1, 64)
+		}
+		return m + "}"
+	}
+	first := "    - {load: car, demand: demand0}\n"
+	second := "    - {load: " + secondName + ", demand: second-demand0}\n"
+	group := "    - group:\n        - " + member("car", "demand0", sh.FirstWeight) + "\n        - " +
+		member(secondName, "second-demand0", sh.SecondWeight) + "\n"
+	return strings.Replace(strings.Replace(demands, first, group, 1), second, "", 1)
 }
 
 // build makes the load interface and a loop over it and starts both.
