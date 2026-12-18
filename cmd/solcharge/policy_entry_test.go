@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -686,6 +687,122 @@ func TestAPolicyChangeDoesNotCutARunInForceAndWithdrawsOnlyWhatIsNotHeld(t *test
 		}
 		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 1495, 30) {
 			fail("the forced run at the new limit draws %.0f W", c)
+		}
+	})
+	for _, f := range failures {
+		t.Error(f)
+	}
+}
+
+// demandJSON is one all-day demand of a load with extra members.
+func demandJSON(name, load, extra string) string {
+	return `{"name":"` + name + `","load":"` + load + `",` + allDays + extra + `}`
+}
+
+// windowJSON is one demand of a load with a window of its own.
+func windowJSON(name, load, from, until, extra string) string {
+	return `{"name":"` + name + `","load":"` + load + `","days":["mon","tue","wed","thu","fri","sat","sun"],"from":"` + from + `","until":"` + until + `"` + extra + `}`
+}
+
+// policyOf is a policy of the demands, listed in the order given.
+func policyOf(demands ...string) string {
+	var pr []string
+	for _, d := range demands {
+		var m struct{ Name, Load string }
+		_ = json.Unmarshal([]byte(d), &m)
+		pr = append(pr, `{"load":"`+m.Load+`","demand":"`+m.Name+`"}`)
+	}
+	return `{"demands":[` + strings.Join(demands, ",") + `],"priority":[` + strings.Join(pr, ",") + `]}`
+}
+
+// deliveredWh is the energy the load's demand in force has delivered, as the view shows it.
+func (w *policyWalk) deliveredWh(load string) float64 {
+	v, err := strconv.ParseFloat(w.view.get("solcharge/load/"+load+"/delivered_wh"), 64)
+	if err != nil {
+		return -1
+	}
+	return v
+}
+
+// toMinute advances to the next whole minute, a second at a time, and gives it.
+func (w *policyWalk) toMinute(atLeast time.Duration) time.Time {
+	r := w.r
+	was := r.step
+	r.step = time.Second
+	defer func() { r.step = was }()
+	target := r.vclk.Now().Add(atLeast).Truncate(time.Minute).Add(time.Minute)
+	r.advance(target.Sub(r.vclk.Now()))
+	return r.vclk.Now()
+}
+
+// SOL-HA-POLICY-ENTRY.C8, REQ-WINDOW-ENERGY-001.C1: a policy change keeps the
+// window progress of every demand still listed under the same name, and a
+// demand renamed or removed starts afresh. Positive: the heater's demand part-way
+// through its window keeps its delivered energy across a change of the charger's
+// target. Near-miss: the same demand renamed starts with none delivered.
+// Boundary: a demand whose window ends at the instant the change is accepted is
+// judged as ended and not served again.
+func TestAPolicyChangeKeepsTheWindowProgressOfADemandKeptByName(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
+	w := newPolicyWalk(t, filePolicy)
+	var failures []string
+	fail := func(f string, a ...any) { failures = append(failures, fmt.Sprintf(f, a...)) }
+	w.run(func() {
+		w.r.pubOn = true
+		w.solarOf(0)
+		hot := demandJSON("hot", "heater", `,"target_kwh":5`)
+		if a := w.change(policyOf(hot, demandJSON("charge", "charger", `,"target_kwh":3`))); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		w.solarOf(4000)
+		w.r.advance(5 * time.Minute)
+		before := w.deliveredWh("heater")
+		if before < 100 {
+			t.Fatalf("the heater's demand has delivered %.0f Wh after five minutes, want it under way", before)
+		}
+		// Another demand's target changes: the heater's progress is kept.
+		if a := w.change(policyOf(hot, demandJSON("charge", "charger", `,"target_kwh":4`))); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		w.r.advance(10 * time.Second)
+		if after := w.deliveredWh("heater"); after < before {
+			fail("a change of another demand's target reset the heater's progress from %.0f Wh to %.0f Wh", before, after)
+		}
+		// Renamed: it starts afresh.
+		if a := w.change(policyOf(demandJSON("hot2", "heater", `,"target_kwh":5`), demandJSON("charge", "charger", `,"target_kwh":4`))); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		w.r.advance(10 * time.Second)
+		if after := w.deliveredWh("heater"); after < 0 || after > before/3 {
+			fail("the renamed demand has %.0f Wh delivered, want it started afresh (it was %.0f Wh)", after, before)
+		}
+		// Boundary: a window that ends at the instant the change is accepted.
+		// The load is served until then, and not served again after.
+		end := w.toMinute(2 * time.Minute)
+		endAt := end.Add(2 * time.Minute)
+		clockOf := func(t time.Time) string { return t.Format("15:04") }
+		windowed := policyOf(windowJSON("hot2", "heater", "00:00", clockOf(endAt), `,"target_kwh":5`), demandJSON("charge", "charger", `,"target_kwh":4`))
+		if a := w.change(windowed); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		w.r.advance(endAt.Sub(w.r.vclk.Now()) - 5*time.Second)
+		if w.r.heaterDrawW(w.r.vclk.Now()) < 1900 {
+			fail("the heater is not served before its window ends")
+		}
+		w.r.step = time.Second
+		w.r.advance(endAt.Sub(w.r.vclk.Now()))
+		w.r.step = 2 * time.Second
+		if a := w.change(windowed); !a.Accepted {
+			fail("the change at the window's end was answered %+v", a)
+		}
+		w.r.advance(10 * time.Second)
+		if d := w.view.get("solcharge/load/heater/demand"); strings.Contains(d, "hot2") {
+			fail("the demand is served after its window ended: %q", d)
+		}
+		if _, h := w.drawsAfter(3 * time.Minute); h > 100 {
+			fail("the heater draws %.0f W after its window ended and the change was accepted", h)
 		}
 	})
 	for _, f := range failures {
