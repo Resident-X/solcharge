@@ -1,7 +1,9 @@
 package request_test
 
 import (
+	"encoding/json"
 	"math"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -122,7 +124,7 @@ func TestRequestLapsesAtItsStatedTime(t *testing.T) {
 // a forced run and a target alike, and a later session never inherits one.
 func TestRequestLapsesWithItsSession(t *testing.T) {
 	s := sessionAt(t0)
-	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000}, t0, s)
+	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6}, t0, s)
 	b = put(t, b, request.Request{Kind: request.Goal, WantWh: 5000}, t0, s)
 	_, v := b.At(t0.Add(step), s, false, request.Conversion{})
 	if v.Command != request.Forced || !v.Target.Set() {
@@ -147,7 +149,7 @@ func TestLaterRequestGovernsAndEarlierEnds(t *testing.T) {
 	s := sessionAt(t0)
 	conv := request.Conversion{}
 	stop := request.Request{Kind: request.Stop}
-	forced := request.Request{Kind: request.Forced, W: 4000}
+	forced := request.Request{Kind: request.Forced, W: 4000, EnergyWh: 1e6}
 	goal := func(wh float64) request.Request { return request.Request{Kind: request.Goal, WantWh: wh} }
 
 	b := put(t, put(t, request.Book{}, stop, t0, s), forced, t0.Add(step), s)
@@ -175,7 +177,7 @@ func TestLaterRequestGovernsAndEarlierEnds(t *testing.T) {
 // REQ-ONE-OFF-LIFETIME-001.C1: a request is withdrawn by its kind.
 func TestWithdrawEndsOnlyThatKind(t *testing.T) {
 	s := sessionAt(t0)
-	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000}, t0, s)
+	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6}, t0, s)
 	b = put(t, b, request.Request{Kind: request.Goal, WantWh: 800}, t0, s).Withdraw(request.Goal)
 	if _, v := b.At(t0.Add(step), s, false, request.Conversion{}); v.Command != request.Forced || v.Target.Set() {
 		t.Errorf("after withdrawing the target: %+v", v)
@@ -351,16 +353,16 @@ func TestRefusedRequestLeavesEarlierRequestsInForce(t *testing.T) {
 		{"end equal to now", request.Request{Kind: request.Stop, Until: t0.Add(step)}},
 		{"end before now", request.Request{Kind: request.Forced, W: 1000, Until: t0}},
 		{"goal with end passed", request.Request{Kind: request.Goal, WantWh: 500, Until: t0}},
-		{"forced NaN", request.Request{Kind: request.Forced, W: nan}},
-		{"forced +Inf", request.Request{Kind: request.Forced, W: inf}},
-		{"forced negative", request.Request{Kind: request.Forced, W: -1}},
+		{"forced NaN", request.Request{Kind: request.Forced, W: nan, EnergyWh: 1e6}},
+		{"forced +Inf", request.Request{Kind: request.Forced, W: inf, EnergyWh: 1e6}},
+		{"forced negative", request.Request{Kind: request.Forced, W: -1, EnergyWh: 1e6}},
 		{"target +Inf energy", request.Request{Kind: request.Goal, WantWh: inf}},
 		{"target NaN energy", request.Request{Kind: request.Goal, WantWh: nan}},
 		{"level +Inf capacity", request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: 0, Goal: 50, CapacityWh: inf}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := put(t, request.Book{}, request.Request{Kind: request.Goal, WantWh: 1000}, t0, s)
-			b = put(t, b, request.Request{Kind: request.Forced, W: 3000}, t0, s)
+			b = put(t, b, request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6}, t0, s)
 			nb, err := b.Set(c.r, t0.Add(step), s, true, conv)
 			if err == nil {
 				t.Fatal("an invalid request was accepted")
@@ -386,7 +388,106 @@ func TestRefusedRequestLeavesEarlierRequestsInForce(t *testing.T) {
 	if _, err := b.Set(request.Request{Kind: request.Stop, Until: t0.Add(step + 1)}, t0.Add(step), s, true, conv); err != nil {
 		t.Errorf("an end just after now was refused: %v", err)
 	}
-	if _, err := b.Set(request.Request{Kind: request.Forced, W: 0}, t0.Add(step), s, true, conv); err != nil {
+	if _, err := b.Set(request.Request{Kind: request.Forced, W: 0, EnergyWh: 1e6}, t0.Add(step), s, true, conv); err != nil {
 		t.Errorf("a forced run of 0 W was refused: %v", err)
+	}
+}
+
+// DEF-FORCED-RUN, REQ-ONE-OFF-LIFETIME-001.C1: a forced run bounded by an
+// amount of energy runs while the energy delivered since it was made is below
+// the amount (positive, and one watt-hour short), and ends at the amount
+// (boundary), whatever total the load had when it was made.
+func TestForcedRunEndsWhereItsEnergyIsDelivered(t *testing.T) {
+	const base, bound = 4000.0, 2000.0
+	s := request.Session{Start: t0, TotalWh: base}
+	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000, EnergyWh: bound}, t0, s)
+	for _, c := range []struct {
+		name      string
+		delivered float64
+		runs      bool
+	}{
+		{"positive: nothing delivered", 0, true},
+		{"near-miss: one watt-hour short", bound - 1, true},
+		{"boundary: at the amount", bound, false},
+		{"positive: over the amount", bound + 1, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			at := s
+			at.TotalWh = base + c.delivered
+			nb, v := b.At(t0.Add(step), at, false, request.Conversion{})
+			if got := v.Command == request.Forced; got != c.runs {
+				t.Fatalf("%v Wh delivered of %v: in force %v, want %v", c.delivered, bound, got, c.runs)
+			}
+			if !c.runs && (len(v.Lapsed) != 1 || v.Lapsed[0].Why != "its energy was delivered" || len(nb.Requests()) != 0) {
+				t.Errorf("the ended run lapsed as %+v, book %v", v.Lapsed, nb.Requests())
+			}
+		})
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C1: a forced run for a duration is held as the
+// absolute end it makes at the request, never as a duration to start again.
+func TestDurationBecomesAnAbsoluteEndAtTheRequest(t *testing.T) {
+	s := sessionAt(t0)
+	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000, For: 10 * time.Minute}, t0, s)
+	if got := b.Requests(); len(got) != 1 || !got[0].Until.Equal(t0.Add(10*time.Minute)) || got[0].For != 0 {
+		t.Fatalf("the request held is %+v, want an end at %v", got, t0.Add(10*time.Minute))
+	}
+	if _, v := b.At(t0.Add(10*time.Minute-step), s, false, request.Conversion{}); v.Command != request.Forced {
+		t.Errorf("one step before the end the run is %+v", v)
+	}
+	if _, v := b.At(t0.Add(10*time.Minute), s, false, request.Conversion{}); v.Command != request.None {
+		t.Errorf("at the end the run is %+v", v)
+	}
+}
+
+// OBL-SAFETY-001, DEF-FORCED-RUN: a forced run is bounded by an end or an
+// energy; one with neither is refused, as is a duration given beside an end,
+// and the refusal names every problem at once, leaving the book unchanged.
+func TestRefusalNamesEveryProblemAndAnUnboundedRunIsRefused(t *testing.T) {
+	held := put(t, request.Book{}, request.Request{Kind: request.Stop}, t0, sessionAt(t0))
+	nb, err := held.Set(request.Request{Kind: request.Forced, W: math.NaN(), EnergyWh: -1, By: t0.Add(time.Hour), For: time.Minute, Until: t0},
+		t0, request.Session{}, true, request.Conversion{})
+	if err == nil {
+		t.Fatal("admitted")
+	}
+	for _, want := range []string{"no session is open", "a duration is for a forced run with no stated end", "stated end is not after", "a deadline is for a target", "not a finite power", "not a finite amount"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+	if len(nb.Requests()) != 1 || nb.Requests()[0].Kind != request.Stop {
+		t.Errorf("the refusal changed the book: %v", nb.Requests())
+	}
+	if _, err := (request.Book{}).Set(request.Request{Kind: request.Forced, W: 3000}, t0, sessionAt(t0), true, request.Conversion{}); err == nil || !strings.Contains(err.Error(), "needs an end") {
+		t.Errorf("an unbounded forced run was admitted: %v", err)
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C2: the book kept in the state file is read back as
+// it was: every kind, a level target with its start, and every bound.
+func TestBookRoundTripsThroughJSON(t *testing.T) {
+	s := request.Session{Start: t0, TotalWh: 1500}
+	conv := request.Conversion{CapacityWh: 50000}
+	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000, EnergyWh: 800, Until: t0.Add(time.Hour)}, t0, s)
+	b = put(t, b, request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: 20, Goal: 80}, By: t0.Add(5 * time.Hour)}, t0, s, conv)
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back request.Book
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	at := t0.Add(step)
+	_, want := b.At(at, s, false, conv)
+	_, got := back.At(at, s, false, conv)
+	if !reflect.DeepEqual(want, got) || want.Command != request.Forced || !want.Target.Set() || want.Target.BaseWh != 1500 {
+		t.Errorf("the book read back says %+v, want %+v", got, want)
+	}
+	over := s
+	over.TotalWh = 1500 + 800
+	if _, v := back.At(at, over, false, conv); v.Command != request.None {
+		t.Errorf("the energy bound did not survive: %+v", v)
 	}
 }

@@ -7,6 +7,8 @@
 package request
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -32,6 +34,12 @@ const (
 type Session struct {
 	Start       time.Time
 	AbsentSince time.Time
+	// TotalWh is the load's delivered energy in total at the instant, from the
+	// energy record that covers every load and the time the program was down
+	// (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). A forced run bounded by an amount
+	// of energy counts from the total at its intake, and a target of a load
+	// with no sessions counts from it. [Session.Step] leaves it as given.
+	TotalWh float64
 }
 
 // Step advances the session at now: whether the load is available, and how
@@ -115,6 +123,9 @@ type Target struct {
 	// none, and Since when the target was set
 	// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
 	By, Since time.Time
+	// BaseWh is the load's delivered total when the target was set, which a
+	// load with no sessions counts its target's energy from.
+	BaseWh float64
 }
 
 // Set reports whether there is a target.
@@ -133,6 +144,15 @@ type Request struct {
 	By time.Time
 	// Until is the stated end; zero for none, so it lasts for its session.
 	Until time.Time
+	// For is a forced run's duration, taken as the end at the time of the
+	// request, so a restart does not start it again; it is never held.
+	For time.Duration
+	// EnergyWh is a forced run's other bound: it ends once the load has
+	// delivered this much since the request was made. A forced run has a
+	// bound, an end or an energy, so none runs unbounded (DEF-FORCED-RUN).
+	EnergyWh float64
+	// BaseWh is the load's delivered total when the request was made.
+	BaseWh float64
 	// SetAt is when it was made, and Session the start of the session it was
 	// made in, zero for a load with no sessions.
 	SetAt   time.Time
@@ -168,13 +188,24 @@ type Book struct {
 // is refused the same way, never held to lapse unexplained
 // (REQ-ONE-OFF-LIFETIME-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
 func (b Book) Set(r Request, now time.Time, s Session, hasSessions bool, c Conversion) (Book, error) {
+	var problems []error
 	if hasSessions && s.Start.IsZero() {
-		return b, fmt.Errorf("no session is open, so the request has nothing to apply to; make it once the load is available")
+		problems = append(problems, errors.New("no session is open, so the request has nothing to apply to; make it once the load is available"))
+	}
+	if r.For != 0 {
+		if r.Kind != Forced || r.For < 0 || !r.Until.IsZero() {
+			problems = append(problems, errors.New("a duration is for a forced run with no stated end, and is above zero"))
+		} else {
+			r.Until, r.For = now.Add(r.For), 0
+		}
 	}
 	if err := r.admit(now, c); err != nil {
-		return b, err
+		problems = append(problems, err)
 	}
-	r.SetAt, r.Session = now, s.Start
+	if len(problems) > 0 {
+		return b, errors.Join(problems...)
+	}
+	r.SetAt, r.Session, r.BaseWh = now, s.Start, s.TotalWh
 	var out []Request
 	for _, e := range b.reqs {
 		if !conflicts(e.Kind, r.Kind) {
@@ -186,32 +217,45 @@ func (b Book) Set(r Request, now time.Time, s Session, hasSessions bool, c Conve
 
 // admit is the one validity check every request passes before it is held
 // (REQ-CHARGE-LEVEL-TARGET-001.C1): a known kind, a stated end after now, a
-// forced run's power finite and not negative, and a target that converts.
+// forced run's power finite and not negative and its bound an end or an amount
+// of energy, and a target that converts. It names every problem it finds.
 func (r Request) admit(now time.Time, c Conversion) error {
+	var problems []error
+	add := func(format string, a ...any) { problems = append(problems, fmt.Errorf(format, a...)) }
 	switch r.Kind {
 	case Stop, Forced, Goal:
 	default:
 		return fmt.Errorf("the request kind %d is not one this load takes", int(r.Kind))
 	}
 	if !r.Until.IsZero() && !r.Until.After(now) {
-		return fmt.Errorf("the stated end is not after the time of the request")
+		add("the stated end is not after the time of the request")
 	}
 	if !r.By.IsZero() && r.Kind != Goal {
-		return fmt.Errorf("a deadline is for a target: this request is not one")
+		add("a deadline is for a target: this request is not one")
+	}
+	if r.EnergyWh != 0 && r.Kind != Forced {
+		add("an amount of energy to end on is for a forced run: this request is not one")
 	}
 	switch r.Kind {
 	case Forced:
 		if math.IsNaN(r.W) || math.IsInf(r.W, 0) || r.W < 0 {
-			return fmt.Errorf("the forced run's power %v W is not a finite power from 0 up", r.W)
+			add("the forced run's power %v W is not a finite power from 0 up", r.W)
+		}
+		if math.IsNaN(r.EnergyWh) || math.IsInf(r.EnergyWh, 0) || r.EnergyWh < 0 {
+			add("the forced run's energy %v Wh is not a finite amount above 0", r.EnergyWh)
+		}
+		if r.Until.IsZero() && !(r.EnergyWh > 0) {
+			add("a forced run needs an end: a duration, a stated end or an amount of energy")
 		}
 	case Goal:
 		if !r.By.IsZero() && !r.By.After(now) {
-			return fmt.Errorf("the deadline is not after the time of the request")
+			add("the deadline is not after the time of the request")
 		}
-		_, _, err := targetOf(r, c)
-		return err
+		if _, _, err := targetOf(r, c); err != nil {
+			problems = append(problems, err)
+		}
 	}
-	return nil
+	return errors.Join(problems...)
 }
 
 // Withdraw ends the request of the kind, if any.
@@ -269,6 +313,9 @@ func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View
 		case !r.Until.IsZero() && !now.Before(r.Until):
 			v.Lapsed = append(v.Lapsed, Lapse{r.Kind, "its stated time passed"})
 			continue
+		case r.Kind == Forced && r.EnergyWh > 0 && s.TotalWh-r.BaseWh >= r.EnergyWh:
+			v.Lapsed = append(v.Lapsed, Lapse{r.Kind, "its energy was delivered"})
+			continue
 		}
 		keep = append(keep, r)
 		ends := endsWords(r, s, now)
@@ -277,7 +324,7 @@ func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View
 			v.Command, v.W, v.Ends = r.Kind, r.W, ends
 		case Goal:
 			if wh, text, err := targetOf(r, c); err == nil {
-				v.Target, v.TargetEnds = Target{Wh: wh, Text: text, By: r.By, Since: r.SetAt}, ends
+				v.Target, v.TargetEnds = Target{Wh: wh, Text: text, By: r.By, Since: r.SetAt, BaseWh: r.BaseWh}, ends
 			}
 		}
 	}
@@ -307,6 +354,9 @@ func endsWords(r Request, s Session, now time.Time) string {
 	if !r.Until.IsZero() {
 		parts = append(parts, "its stated time passes at "+r.Until.In(now.Location()).Format("15:04:05 on 2 Jan"))
 	}
+	if r.Kind == Forced && r.EnergyWh > 0 {
+		parts = append(parts, fmt.Sprintf("%.2f kWh has been delivered", r.EnergyWh/1000))
+	}
 	if r.Kind == Goal {
 		parts = append(parts, "the target is reached")
 	}
@@ -320,4 +370,22 @@ func endsWords(r Request, s Session, now time.Time) string {
 		}
 	}
 	return "until " + out
+}
+
+// Requests are the requests in force, oldest first, for the record that keeps
+// them across a restart.
+func (b Book) Requests() []Request { return append([]Request(nil), b.reqs...) }
+
+// MarshalJSON writes the requests in force, so the book is kept in the state
+// file and read back as it was.
+func (b Book) MarshalJSON() ([]byte, error) { return json.Marshal(b.reqs) }
+
+// UnmarshalJSON reads the requests a book was written with.
+func (b *Book) UnmarshalJSON(data []byte) error {
+	var reqs []Request
+	if err := json.Unmarshal(data, &reqs); err != nil {
+		return err
+	}
+	b.reqs = reqs
+	return nil
 }
