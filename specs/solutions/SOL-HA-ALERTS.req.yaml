@@ -32,8 +32,8 @@ links:
   - target: SOL-HA-LOAD-PROGRESS
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 667e335e4a617d11ab32f8818b3b3e66ab0dec1f2539d5b0f001660dc12625e0
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: e4d0784aa5313ef4b45e18382d5c745582bffe8575cf1fb75e0f6dea3e5ca7c2
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-HA-ALERTS.C2
