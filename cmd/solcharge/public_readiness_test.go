@@ -21,6 +21,8 @@ func readRepoFile(t *testing.T, rel ...string) string {
 	return string(b)
 }
 
+var graphWords = regexp.MustCompile(`(?i:\b(requirement|criterion|criteria|obligation|decision|roadmap|epic|graph)\b)|\b[A-Z]{2,4}-[A-Z0-9-]+\b`)
+
 var outcomeLabels = []string{"accepted", "accepted in part", "reframed", "declined", "already covered", "needs information"}
 
 // REQ-USER-REPORT-001.C1, REQ-USER-REPORT-001.C3: a report form exists for a
@@ -45,7 +47,6 @@ func TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute(t *testing.T)
 	allowed := []string{"goal", "happened", "reproduce", "blocked", "question", "impact", "area", "version", "device", "suggestion", "excerpt"}
 	areas := []string{"Sharing solar between loads", "EV charging", "Hot water", "Setup and commissioning",
 		"Home-automation and broker", "Configuration", "Installing and releases", "Something else"}
-	graphWords := regexp.MustCompile(`(?i:\b(requirement|criterion|criteria|obligation|decision|roadmap|epic|graph)\b)|\b[A-Z]{2,4}-[A-Z0-9-]+\b`)
 	for _, f := range []struct {
 		file, kind string
 		mustAsk    []string
@@ -89,20 +90,13 @@ func TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute(t *testing.T)
 			if !slices.Contains(allowed, b.ID) {
 				t.Errorf("%s: asks %q, which is not a field of the brief", f.file, b.ID)
 			}
-			if graphWords.MatchString(b.Attributes.Label) {
-				t.Errorf("%s: label %q uses the graph's terms", f.file, b.Attributes.Label)
-			}
-			for _, text := range append([]string{b.Attributes.Description, b.Attributes.Placeholder}, b.Attributes.Options...) {
-				if graphWords.MatchString(text) {
-					t.Errorf("%s: field %q text %q uses the graph's terms", f.file, b.ID, text)
-				}
-			}
 			asked = append(asked, b.ID)
 			if b.Validations.Required {
 				required++
 			}
 		}
-		for _, p := range areaFieldProblems(raw, areas) {
+		for _, p := range slices.Concat(graphTermProblems(raw), impactProblems(raw, f.kind), reproduceProblems(raw, f.kind),
+			suggestionProblems(raw, f.kind), siteWarningProblems(raw), areaFieldProblems(raw, areas)) {
 			t.Errorf("%s: %s", f.file, p)
 		}
 		for _, id := range f.mustAsk {
@@ -297,6 +291,220 @@ func TestAreaFieldJudgementRefusesMutatedForms(t *testing.T) {
 	} {
 		if len(areaFieldProblems(raw, areas)) == 0 {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// formDoc is the part of an issue form the judgements read.
+type formDoc struct {
+	Body []struct {
+		Type       string `yaml:"type"`
+		ID         string `yaml:"id"`
+		Attributes struct {
+			Label       string   `yaml:"label"`
+			Description string   `yaml:"description"`
+			Placeholder string   `yaml:"placeholder"`
+			Value       string   `yaml:"value"`
+			Options     []string `yaml:"options"`
+		} `yaml:"attributes"`
+		Validations struct {
+			Required bool `yaml:"required"`
+		} `yaml:"validations"`
+	} `yaml:"body"`
+}
+
+func parseForm(raw string) (formDoc, []string) {
+	var f formDoc
+	if err := yaml.Unmarshal([]byte(raw), &f); err != nil {
+		return f, []string{"unreadable: " + err.Error()}
+	}
+	return f, nil
+}
+
+// field returns the type and requiredness of the field with the id, and whether it is asked.
+func (f formDoc) field(id string) (typ string, required, asked bool) {
+	for _, b := range f.Body {
+		if b.ID == id {
+			return b.Type, b.Validations.Required, true
+		}
+	}
+	return "", false, false
+}
+
+// impactProblems: importance is a required dropdown on a problem and a request,
+// and is not asked on a question.
+func impactProblems(raw, kind string) []string {
+	f, bad := parseForm(raw)
+	if bad != nil {
+		return bad
+	}
+	typ, required, asked := f.field("impact")
+	if kind == "question" {
+		if asked {
+			return []string{"a question does not ask the importance"}
+		}
+		return nil
+	}
+	if !asked {
+		return []string{"does not ask the importance"}
+	}
+	var p []string
+	if typ != "dropdown" {
+		p = append(p, fmt.Sprintf("importance is a %q, want a dropdown", typ))
+	}
+	if !required {
+		p = append(p, "importance is optional, want required")
+	}
+	return p
+}
+
+// reproduceProblems: how to reproduce it is a required field on the problem form
+// only.
+func reproduceProblems(raw, kind string) []string {
+	f, bad := parseForm(raw)
+	if bad != nil {
+		return bad
+	}
+	_, required, asked := f.field("reproduce")
+	if kind != "problem" {
+		if asked {
+			return []string{"only a problem asks how to reproduce it"}
+		}
+		return nil
+	}
+	if !asked {
+		return []string{"a problem does not ask how to reproduce it"}
+	}
+	if !required {
+		return []string{"reproduction is optional, want required"}
+	}
+	return nil
+}
+
+// suggestionProblems: a problem and a request offer a suggestion, optionally.
+func suggestionProblems(raw, kind string) []string {
+	f, bad := parseForm(raw)
+	if bad != nil {
+		return bad
+	}
+	_, required, asked := f.field("suggestion")
+	if kind == "question" {
+		return nil
+	}
+	if !asked {
+		return []string{"does not offer a suggestion"}
+	}
+	if required {
+		return []string{"suggestion is required, want optional"}
+	}
+	return nil
+}
+
+// siteWarningProblems: the form warns against site identifiers.
+func siteWarningProblems(raw string) []string {
+	f, bad := parseForm(raw)
+	if bad != nil {
+		return bad
+	}
+	for _, b := range f.Body {
+		if b.Type == "markdown" && strings.Contains(b.Attributes.Value, "addresses, hostnames, serial numbers, credentials") {
+			return nil
+		}
+	}
+	return []string{"does not warn against site identifiers"}
+}
+
+// graphTermProblems: no label, description, placeholder or option uses the
+// graph's vocabulary.
+func graphTermProblems(raw string) []string {
+	f, bad := parseForm(raw)
+	if bad != nil {
+		return bad
+	}
+	var p []string
+	for _, b := range f.Body {
+		if b.Type == "markdown" {
+			continue
+		}
+		for _, text := range append([]string{b.Attributes.Label, b.Attributes.Description, b.Attributes.Placeholder}, b.Attributes.Options...) {
+			if graphWords.MatchString(text) {
+				p = append(p, fmt.Sprintf("field %q text %q uses the graph's terms", b.ID, text))
+			}
+		}
+	}
+	return p
+}
+
+// REQ-USER-REPORT-001.C1: each remaining form clause is judged on the form text and
+// refuses a mutated form: importance, reproduction, suggestion, the site-identifier
+// warning and the graph vocabulary.
+func TestFormClauseJudgementsRefuseMutatedForms(t *testing.T) {
+	const warn = "  - type: markdown\n    attributes:\n      value: |\n        Leave out addresses, hostnames, serial numbers, credentials.\n"
+	const required = "    validations:\n      required: true\n"
+	impact := func(typ, req string) string {
+		return "  - type: " + typ + "\n    id: impact\n    attributes:\n      label: How much?\n      options:\n        - Cost\n" + req
+	}
+	repro := func(req string) string { return "  - type: textarea\n    id: reproduce\n" + req }
+	sugg := func(req string) string { return "  - type: textarea\n    id: suggestion\n" + req }
+	form := func(parts ...string) string { return "body:\n" + strings.Join(parts, "") }
+	goal := func(attrs string) string {
+		return "  - type: textarea\n    id: goal\n    attributes:\n" + attrs
+	}
+
+	cases := []struct {
+		name  string
+		judge func(raw, kind string) []string
+		kind  string
+		good  string
+		bad   map[string]string
+	}{
+		{"impact on a problem", impactProblems, "problem", form(impact("dropdown", required)), map[string]string{
+			"dropped": form(warn), "free text": form(impact("textarea", required)),
+			"input": form(impact("input", required)), "optional": form(impact("dropdown", "")),
+		}},
+		{"impact on a request", impactProblems, "request", form(impact("dropdown", required)), map[string]string{
+			"dropped": form(warn), "free text": form(impact("textarea", required)), "optional": form(impact("dropdown", "")),
+		}},
+		{"impact on a question", impactProblems, "question", form(warn), map[string]string{
+			"present": form(impact("dropdown", required)), "present optional": form(impact("dropdown", "")),
+		}},
+		{"reproduce on a problem", reproduceProblems, "problem", form(repro(required)), map[string]string{
+			"dropped": form(warn), "optional": form(repro("")),
+		}},
+		{"reproduce on a request", reproduceProblems, "request", form(warn), map[string]string{
+			"present": form(repro(required)), "present optional": form(repro("")),
+		}},
+		{"reproduce on a question", reproduceProblems, "question", form(warn), map[string]string{
+			"present": form(repro(required)), "present optional": form(repro("")),
+		}},
+		{"suggestion on a problem", suggestionProblems, "problem", form(sugg("")), map[string]string{
+			"dropped": form(warn), "required": form(sugg(required)),
+		}},
+		{"suggestion on a request", suggestionProblems, "request", form(sugg("")), map[string]string{
+			"dropped": form(warn), "required": form(sugg(required)),
+		}},
+		{"site warning", func(raw, _ string) []string { return siteWarningProblems(raw) }, "problem", form(warn), map[string]string{
+			"dropped":    form(sugg("")),
+			"reworded":   form("  - type: markdown\n    attributes:\n      value: |\n        Be careful what you share.\n"),
+			"not a note": form(goal("      value: addresses, hostnames, serial numbers, credentials\n")),
+		}},
+		{"graph vocabulary", func(raw, _ string) []string { return graphTermProblems(raw) }, "problem",
+			form(goal("      label: What do you need?\n      description: In your words.\n")),
+			map[string]string{
+				"in a label":       form(goal("      label: Which requirement?\n")),
+				"in a description": form(goal("      description: See the graph.\n")),
+				"in a placeholder": form(goal("      placeholder: REQ-X-001\n")),
+				"in an option":     form("  - type: dropdown\n    id: impact\n    attributes:\n      options:\n        - A decision\n"),
+			}},
+	}
+	for _, c := range cases {
+		if p := c.judge(c.good, c.kind); len(p) != 0 {
+			t.Errorf("%s: canonical form refused: %v", c.name, p)
+		}
+		for name, raw := range c.bad {
+			if len(c.judge(raw, c.kind)) == 0 {
+				t.Errorf("%s, %s: accepted", c.name, name)
+			}
 		}
 	}
 }
