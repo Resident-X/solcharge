@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  A one-off target, deadline, stop or forced run in force when the program restarts is in force afterwards to its original session, end time or energy, and one whose session or end has passed during the outage is not. Positive (restart mid-request, still in force), near-miss (restart after the end, not in force) and boundary (restart at exactly the end) cases, proven by stopping a running program and starting it again over the state file it wrote, against simulated devices. Out of scope: how a lost link is treated, which the safety rules own.
+  A one-off target, deadline, stop or forced run in force when the program restarts is in force afterwards to its original session, end time or energy, and one whose session or end has passed during the outage is not. Positive (restart mid-request, still in force), near-miss (restart after the end, not in force) and boundary (restart at exactly the end) cases, proven by stopping the loop and starting it again over the state directory it wrote, against simulated devices; the walk of the whole program waits for the channel that takes requests from home automation. Out of scope: how a lost link is treated, which the safety rules own.
 links:
   - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK
     type: criterion-of

@@ -302,7 +302,7 @@ func TestLaterRequestGovernsTheDecision(t *testing.T) {
 	if d := p.run(10 * time.Second); d.Command.W() != 0 || d.Binding != core.BindingRequest {
 		t.Fatalf("the stop: %+v", d)
 	}
-	p.set(request.Request{Kind: request.Forced, W: 3000})
+	p.set(request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6})
 	if d := p.tick(); d.Command.W() != 3000 || d.Binding != core.BindingRequest {
 		t.Fatalf("a forced run after the stop: %+v", d)
 	}
@@ -321,7 +321,7 @@ func TestLaterRequestGovernsTheDecision(t *testing.T) {
 func TestRequestMadeInTheStepASessionEndsLapsesWithIt(t *testing.T) {
 	p := newPlan(t, coretest.Cfg, 3000) // no absence: the session ends at the first step unavailable
 	p.l.Available = false
-	p.set(request.Request{Kind: request.Forced, W: 3000})
+	p.set(request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6})
 	d := p.tick()
 	if d.Binding == core.BindingRequest || d.Command.W() != 0 || len(p.view.Lapsed) != 1 {
 		t.Errorf("%+v lapsed %+v, want the request lapsed with its session", d, p.view.Lapsed)
@@ -368,7 +368,7 @@ func TestDecisionSessionFollowsTheConfiguredAbsence(t *testing.T) {
 func TestDecisionReasonsSayWhatEndsAStopAndAForcedRun(t *testing.T) {
 	for name, r := range map[string]request.Request{
 		"stop":       {Kind: request.Stop},
-		"forced run": {Kind: request.Forced, W: 3000},
+		"forced run": {Kind: request.Forced, W: 3000, EnergyWh: 1e6},
 	} {
 		p := newPlan(t, coretest.Cfg, 3000)
 		p.set(r)
@@ -497,7 +497,7 @@ func TestNightGuaranteedDrawEndsAtTheTarget(t *testing.T) {
 func TestForcedRunContinuesAfterTheTargetIsReached(t *testing.T) {
 	p := newPlan(t, coretest.Cfg, 3000)
 	p.set(request.Request{Kind: request.Goal, WantWh: 30})
-	p.set(request.Request{Kind: request.Forced, W: 3000})
+	p.set(request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6})
 	for range 60 {
 		p.tick()
 		if p.deliveredWh >= 30 {
@@ -523,7 +523,7 @@ func TestRequestWithNoSessionOpenIsRefused(t *testing.T) {
 	cfg := coretest.Cfg
 	for name, r := range map[string]request.Request{
 		"stop":   {Kind: request.Stop},
-		"forced": {Kind: request.Forced, W: 3000},
+		"forced": {Kind: request.Forced, W: 3000, EnergyWh: 1e6},
 		"goal":   {Kind: request.Goal, WantWh: 500},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -539,13 +539,13 @@ func TestRequestWithNoSessionOpenIsRefused(t *testing.T) {
 		})
 	}
 	t.Run("always available", func(t *testing.T) {
-		if _, err := (request.Book{}).Set(request.Request{Kind: request.Forced, W: 3000}, coretest.At(5*time.Second), request.Session{}, false, cfg.Load.Conversion()); err != nil {
+		if _, err := (request.Book{}).Set(request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6}, coretest.At(5*time.Second), request.Session{}, false, cfg.Load.Conversion()); err != nil {
 			t.Errorf("a load with no sessions refused a request: %v", err)
 		}
 	})
 	t.Run("earlier request stays in force", func(t *testing.T) {
 		p := newPlan(t, cfg, 3000)
-		p.set(request.Request{Kind: request.Forced, W: 3000})
+		p.set(request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6})
 		held := p.book
 		nb, err := p.book.Set(request.Request{Kind: request.Stop}, p.next(), request.Session{}, true, cfg.Load.Conversion())
 		if err == nil {
