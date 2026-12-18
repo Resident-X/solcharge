@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-ENTRY.C2
+type: criterion
+title: An invalid policy is refused with every problem named and the previous policy stays in force
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A policy with any problem the installation configuration's checker would find is refused, naming each problem in plain words, and changes nothing: for example a demand left out of the priority list or listed twice, a share group of fewer than two members, a weight not greater than zero or on an entry outside a group, a target or power beyond a load's hard limits, an unknown load or demand, and on a battery site a demand entitled to grid draw that leaves its battery setting unset (each such demand named). A policy with two problems names both. Commands to loads after the refusal are those the previous policy gives. Positive: a valid change is accepted; near-miss: the same change with one weight of zero is refused naming that weight; boundary: the smallest weight the checker accepts is accepted. Out of scope: adding any check the installation configuration's checker does not make.
+links:
+  - target: SOL-HA-POLICY-ENTRY
+    type: criterion-of

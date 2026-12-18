@@ -30,9 +30,9 @@ links:
     type: targets
   - target: TSK-MULTI-LOAD-CONTROL
     type: depends-on
-  - target: TSK-HOME-AUTOMATION
-    type: depends-on
   - target: SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD
     type: depends-on
   - target: SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES
+    type: depends-on
+  - target: SOL-HA-REQUEST-ENTRY
     type: depends-on

@@ -1,0 +1,12 @@
+id: SOL-HA-CARD.C2
+type: criterion
+title: Each role's common actions are within a few steps of where that role looks
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  In a home-automation instance against simulated devices, a household member sets a session target with a deadline, starts and cancels a forced run, and stops a load, each from that load's place in the card in no more than three steps; the owner reorders demands, groups two into a share group with a weight and saves, from the site's place in the card; every action shows its preview before it is confirmed. A one-off demonstration recorded with the steps taken. Out of scope: proving the outcomes of those actions, which SOL-HA-JOURNEY-WALK does.
+links:
+  - target: SOL-HA-CARD
+    type: criterion-of

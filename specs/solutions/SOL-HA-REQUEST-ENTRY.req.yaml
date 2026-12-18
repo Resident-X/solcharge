@@ -1,0 +1,39 @@
+id: SOL-HA-REQUEST-ENTRY
+type: deliverable
+category: solution
+title: A household member's one-off requests reach the running program from the home-automation system and each is answered
+status: active
+version: 1
+text: |
+  The running program receives one-off requests from the home-automation system and answers every one. A household member asks one load, by a command on that load's command topic (DEC-HA-CARD-AND-ANSWERED-COMMANDS), for a session target with an optional deadline (and, for a quantity the load does not report, a starting value), a forced run for a duration or an amount of energy, a stop, or the withdrawal of a request. The program checks the request against the installation configuration and the standing policy (forced runs allowed for that load and at no more than the forced power it allows, stop requests allowed, a target the load can take), hands an accepted request to the loop's existing request entry, which decides on it at once, and publishes the answer: acceptance, or refusal with every problem named in plain words. A refused request changes nothing. A retained, redelivered or malformed command, or one published before the program started, is ignored and never acted on. The commonest household actions are also plain discovered controls on each load's device (stop, forced run, session target).
+
+  This is the bounded entry through which anything outside the core reaches it with a one-off request; the loop's request entry, unexported today, becomes reachable only through it.
+
+  Scope boundary: one-off requests and the answer topic they share with policy changes. Not the standing-policy change, previews, or the card.
+links:
+  - target: TSK-HOME-AUTOMATION.C1
+    type: derives-from
+  - target: REQ-HA-REQUEST-ANSWER-001.C1
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C2
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C3
+    type: targets
+  - target: OBL-SAFETY-001.C14
+    type: targets
+  - target: JRN-OVERRIDE-001.C4
+    type: targets
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION
+    type: justified-by
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEF-FORCED-RUN
+    type: uses-term
+  - target: DEF-SESSION
+    type: uses-term

@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  The state and reason are delivered through the existing home-automation publisher and the decision's observation it already receives, announced by MQTT discovery on each load's existing device, published without holding up control, and recovered on reconnection and on the home-automation system's restart as every other entity is; no second publishing path is added. A whole-program run against simulated devices over a test broker shows them announced and updating. The MQTT contract document lists each new entity, its topic, payload and availability, in terms a home-automation user can follow with no reference to the source tree. Not in scope: a dashboard or card that lays these entities out, which waits on the open decision on the shipped view.
+  The state and reason are delivered through the existing home-automation publisher and the decision's observation it already receives, announced by MQTT discovery on each load's existing device, published without holding up control, and recovered on reconnection and on the home-automation system's restart as every other entity is; no second publishing path is added. A whole-program run against simulated devices over a test broker shows them announced and updating. The MQTT contract document lists each new entity, its topic, payload and availability, in terms a home-automation user can follow with no reference to the source tree. Not in scope: a dashboard or card that lays these entities out, which is SOL-HA-CARD.
 links:
   - target: SOL-HA-LOAD-STATE-AND-REASON
     type: criterion-of

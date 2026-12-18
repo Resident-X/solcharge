@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-ENTRY.C4
+type: criterion
+title: The policy in force is published whole and the contract is documented
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The policy in force, from the file or from the owner's last accepted change, is published on the site device as one retained document in the same shape the change command takes, so a reader can edit what they read and send it back. The MQTT contract document gives the policy document, its checks and every refusal reason in terms a home-automation user can follow with no reference to the source tree. Out of scope: presenting the policy for reading in the site's own terms, and today's plan.
+links:
+  - target: SOL-HA-POLICY-ENTRY
+    type: criterion-of

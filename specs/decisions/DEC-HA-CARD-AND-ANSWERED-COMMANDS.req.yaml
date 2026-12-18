@@ -1,0 +1,51 @@
+id: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+type: decision
+title: People act through a no-build card and plain controls, by commands that are each answered and never partly applied
+status: active
+version: 1
+decided_by: david
+text: |
+  People act on the system from the home-automation system in two ways, over the same message broker the view is published on.
+
+  The shipped view is one dependency-free card with no build step, released with the artefact. It reads only what the system announces by discovery (entity states and their attributes) and acts only by publishing the system's commands through the home-automation system's own publish action. It lays out the site and each load, the standing-policy editor (the ordered list, share groups and weights, demands and their schedules) and each role's common actions. The most common household actions (stop, a forced run, a session target) are also plain discovered controls on each load's device, so they work without the card.
+
+  Every action is one command: a JSON payload on a command topic of the site (standing policy) or of one load (one-off request), carrying an id the sender chooses. The system acts only on a command published while it runs: a retained, redelivered or malformed one is ignored. Each command is answered on one answer topic with its id, acceptance or refusal, and every reason in plain words. A refused command changes nothing: nothing is clamped, trimmed or partly applied.
+
+  A standing-policy change replaces the whole policy as one document, checked by the same checker as the installation configuration's standing-policy section, so a policy that the file would refuse is refused over the broker too. An accepted policy is kept in the state file and used in place of the file's section from then on, and is published back whole so it can be read in one place.
+
+  A command may ask for a preview instead: it is checked and answered as if it were applied, with what the system expects it to do (expected completion, whether grid import is needed, what the policy would do today), and changes nothing.
+rationale: |
+  ## Context
+  The view built so far is read-only. TSK-HOME-AUTOMATION adds the household's one-off requests, the owner's standing-policy changes, and their answers and previews. Slicing it (plan PLAN-TSK-HOME-AUTOMATION-R1) left five slices waiting on how people act from the home-automation system, which nothing in the graph settled. The predecessor shipped a vanilla-JS card, acknowledged each command in its state, and clamped out-of-range values towards the safe side.
+
+  ## Trade-offs
+  A card is code to maintain, but discovery entities alone cannot edit an ordered list with share groups and weights, nor show a preview before committing. Keeping the household's commonest actions as plain controls means a member who never opens the card still has them close at hand. A whole-policy replace costs a larger payload but makes validation one act with one answer, and reuses the configuration's checker instead of a second rule set. An answer topic keyed by the sender's id lets several people act at once without reading each other's answers.
+
+  ## Reversibility
+  The card is replaceable behind the command contract; the contract document (docs/MQTT.md) is the reference for both.
+
+  ## Consequences
+  The card reads nothing the discovery contract does not publish, so every value it shows is also available to any automation. The configuration file's standing-policy section becomes the starting policy only (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). Authority stays with the home-automation system (DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION); safety never depends on who sent a command.
+options_considered:
+  - option: A dependency-free card over the discovery entities plus plain controls for the commonest household actions; every action a non-retained command answered with its id; whole-policy replace checked by the configuration's checker; preview by the same command
+    reason_rejected: ""
+  - option: Discovery entities and a dashboard only, no card
+    reason_rejected: cannot edit an ordered list with share groups and weights or show a preview before committing
+  - option: A custom home-automation integration (Python component)
+    reason_rejected: already rejected by DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION; code in another runtime to maintain
+  - option: Clamp an out-of-range request towards the safe side, as the predecessor did
+    reason_rejected: REQ-HA-REQUEST-ANSWER-001.C2 forbids adjusting a request to fit its bounds
+  - option: Edit the policy one field at a time
+    reason_rejected: each edit is validated alone, so a reorder that is valid only as a whole needs invalid intermediate states
+chosen: A dependency-free card over the discovery entities plus plain controls for the commonest household actions; every action a non-retained command answered with its id; whole-policy replace checked by the configuration's checker; preview by the same command
+links:
+  - target: PER-HOUSEHOLD-001.C1
+    type: addresses
+  - target: JRN-SET-POLICY-001.C8
+    type: addresses
+  - target: REQ-HA-REQUEST-ANSWER-001.C2
+    type: addresses
+  - target: OBL-USABILITY-001.C3
+    type: addresses
+  - target: DEF-STANDING-POLICY
+    type: uses-term

@@ -1,0 +1,12 @@
+id: SOL-HA-CARD.C4
+type: criterion
+title: Each release carries the card and its installation steps
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The release built from main contains the card's module beside the artefact for every deployment platform, the example configurations and device profile, and the setup documentation, which gives the card's installation steps. The release check fails if the card is missing or differs from the repository's copy. Out of scope: how a release is started or verified, which the release work already owns.
+links:
+  - target: SOL-HA-CARD
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-TODAY-AND-PREVIEW.C4
+type: criterion
+title: A preview answers what a request or policy change is expected to do and changes nothing
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A one-off request or policy change sent as a preview is answered within the configured answer time with what the system expects it to do: for a target with a deadline, whether it is expected to be met by the deadline and whether that needs grid import; for a forced run, its power and end; for a policy change, today's expected runs under it and any problem that would refuse it. After a preview every setting, demand and request is unchanged. Positive: a target and deadline surplus can meet previews met and no import. Near-miss: a deadline before the latest start that surplus alone can reach previews needing grid import. Boundary: a previewed request then sent for real gives the same expectation as the preview. Out of scope: the card's confirmation step that shows the preview.
+links:
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
+    type: criterion-of

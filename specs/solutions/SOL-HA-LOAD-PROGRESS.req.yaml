@@ -4,8 +4,8 @@ category: solution
 title: Each load's home-automation device shows the demand it serves, where the demand comes from, its target, deadline, progress and expected completion, and when it is overdue
 status: active
 version: 1
-text: |-
-  Every controlled load's device in the home-automation view shows the demand it is serving and its source, that demand's target, deadline and progress, when the target is expected to be reached or that it will miss its deadline and whether that needs grid import, and that the load is overdue once a deadline passes short of target.
+text: |
+  Every controlled load's device in the home-automation view shows the demand it is serving and its source, that demand's target, deadline and progress, when the target is expected to be reached or that it will miss its deadline and whether that needs grid import, and that the load is overdue once a deadline passes short of target. It also shows what each load did: its energy split for today and in total, its recent sessions and its deadline outcomes, read from the records the system already keeps.
 links:
   - target: TSK-HOME-AUTOMATION.C1
     type: derives-from
@@ -37,6 +37,14 @@ links:
     type: uses-term
   - target: DEF-LATEST-START
     type: uses-term
+  - target: JRN-SESSION-TARGET-001.C5
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: targets
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: targets
+  - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
+    type: justified-by
 design_question_answers:
   - answered_by: SOL-HA-LOAD-PROGRESS.C3
     class: new-condition
