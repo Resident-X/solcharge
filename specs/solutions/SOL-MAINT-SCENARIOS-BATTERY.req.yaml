@@ -47,3 +47,7 @@ links:
     type: targets
   - target: REQ-BATTERY-PRIORITY-001.C4
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 7fbba7f13bd2ab4b1143ccb90a370d69fa13127b72076ef22108e7b9fb31cd35
+  gating_profile: ""
