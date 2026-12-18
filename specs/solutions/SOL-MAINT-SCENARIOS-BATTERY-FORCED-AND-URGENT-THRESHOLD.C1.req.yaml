@@ -1,0 +1,15 @@
+id: SOL-MAINT-SCENARIOS-BATTERY-FORCED-AND-URGENT-THRESHOLD.C1
+type: criterion
+title: A scheduled forced run and an urgent deadline demand draw their guaranteed draw at the discharge threshold, beside a demand kept off the battery
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary in virtual time on a battery site, with a demand kept off the battery on the load and no surplus:
+  - A scheduled forced run governing the load beside the kept-off demand draws its guaranteed draw while the battery discharges (positive), where the same kept-off demand without the run is held to surplus (near-miss).
+  - An urgent deadline demand from its latest start draws its guaranteed draw with the battery discharging one watt above the configured discharge threshold (boundary).
+  Thresholds are read from the harness's parameters, never restated.
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY-FORCED-AND-URGENT-THRESHOLD
+    type: criterion-of
