@@ -379,7 +379,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	var l *loop.Loop
 	var pub *ha.Publisher
 	intake := requestIntake(inst, clk, &lateLoop{get: func() *loop.Loop { return l }}, func() { pub.Refresh() }, stderr)
-	pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+	pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr, Requests: intake})
 	publisherMade(pub)
 	record, stopRecording := startRecording(inst, clk, false, stderr)
@@ -391,7 +391,8 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		Keep:       func(sec commission.Section) error { return l.Keep(commission.SectionName, sec) },
 		ConfigPath: path, Ended: func(name, failure string) { l.CheckEnded(name, failure) }})
 	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: passes, ConfigFile: path, Passed: fin.Passed,
-		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, Write: stateWrite})
+		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, MaxAlerts: inst.Tuning().AlertHistoryLen, Write: stateWrite})
+	pub.ReadAlerts(l.Alerts)
 	loopMade(l)
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
 	// at once.
@@ -685,7 +686,10 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	record, stopRecording := startRecording(inst, clk, true, stderr)
 	defer stopRecording()
 	sec := commission.Section{Loads: map[string]commission.Record{}}
-	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: commission.NewCoverage(inst, sec), ConfigFile: path})
+	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: commission.NewCoverage(inst, sec), ConfigFile: path, MaxAlerts: inst.Tuning().AlertHistoryLen})
+	if pub != nil {
+		pub.ReadAlerts(l.Alerts)
+	}
 	// The control loop decides only once every simulated device has been
 	// checked: until then the site's reading is kept current for the check
 	// alone.
@@ -868,7 +872,7 @@ func newSimSite(inst *config.Installation, clk clock.Clock) (*simsite.Site, *sit
 // devices' controls.
 func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, fl *fleet, keep func(), intake *ha.Intake) *ha.Publisher {
 	st, sim := inst.Site(), inst.Simulation()
-	o := ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+	o := ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
 		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: append(simControls(fl, keep), satisfiedControls(fl, keep)...)}
 	if intake != nil {

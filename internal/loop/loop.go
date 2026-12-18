@@ -106,6 +106,9 @@ type Options struct {
 	// ConfigFile is the installation configuration file the system runs on,
 	// named in the report of an uncommissioned load.
 	ConfigFile string
+	// MaxAlerts is the length of the history of cleared alerts, the oldest
+	// dropped first (REQ-HA-ALERTS-001.C3); zero keeps none.
+	MaxAlerts int
 }
 
 // Observation is what one decision saw, as the home-automation view shows it.
@@ -156,6 +159,9 @@ type LoadView struct {
 	// StopHeld and ForcedHeld are whether a one-off stop or forced run is in
 	// force on the load at this decision.
 	StopHeld, ForcedHeld bool
+	// Alerts are the load's active alerts, in the order raised
+	// (REQ-HA-ALERTS-001).
+	Alerts []Alert
 }
 
 // Stall is the loop's record of its latest stall: a gap in deciding longer
@@ -234,6 +240,9 @@ type Loop struct {
 	restarted time.Time  // when counting restarted from zero, until a write succeeds
 	failing   bool       // whether a write failure has been reported and not cleared
 
+	// alerts is the alert record, under its own lock, never held while deciding.
+	alerts alertBook
+
 	smu   sync.Mutex // the stall record; never held while deciding
 	last  time.Time  // the last decision taken within the bound
 	began time.Time  // when the decision in progress began; zero while none is
@@ -250,6 +259,7 @@ func New(o Options) *Loop {
 		reqs:       map[string]request.Book{},
 		learnedNow: map[string]onoff.Saved{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
+	l.alerts.max = o.MaxAlerts
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
 	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
 	l.progress = map[string]Progress{}
@@ -658,6 +668,7 @@ func (l *Loop) decide() {
 		}
 	}
 	l.account(snap, ps, now)
+	l.settleAlerts(snap, ps, now)
 	l.observe(snap, ps, now)
 	l.arm()
 	// OBL-SAFETY-001.C4: no command is sent from a decision older than the
@@ -746,19 +757,14 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	if len(ps) < 2 && !batteryMember {
 		return nil
 	}
-	var draws []site.LoadDraw
-	paired, midChange := true, false
+	var draws []site.PairedDraw
+	midChange := false
 	var giveWay time.Duration
 	loads := make([]allocate.Load, len(ps))
 	for i, p := range ps {
 		r, _ := snap.Report(p.name)
-		draws = append(draws, site.LoadDraw{Reading: r.Draw, Bounds: p.cfg.Load.Draw})
+		draws = append(draws, site.PairedDraw{Window: p.prev.Window, Reading: r.Draw, Bounds: p.cfg.Load.Draw})
 		fresh := p.cfg.DrawFresh(r.Draw, now)
-		// A site measurement is used only once every load has been measured at
-		// or after it (REQ-NO-OVERSTATED-SURPLUS-001.C4).
-		if fresh && r.Draw.Received.Before(p.in.Site.Grid.Received) {
-			paired = false
-		}
 		if p.cfg.MidChange(p.prev, p.in.Site.Grid.Received) {
 			midChange = true
 		}
@@ -779,15 +785,21 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		ld.CannotReduce = !reducible
 		ld.TakesSpare = reducible && !in.Satisfied &&
 			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
+		ld.Satisfied = in.Satisfied && p.cfg.Kind != core.KindOnOff
 		ld.HeldBy = l.heldBy(p, now)
 		if p.claimed {
 			// The check commands it: it is counted at its draw, and is neither
 			// reduced nor offered spare surplus by the allocator.
-			ld.CannotReduce, ld.TakesSpare = true, false
+			ld.CannotReduce, ld.TakesSpare, ld.Satisfied = true, false, false
 		}
 		loads[i] = ld
 	}
-	surplus, ok := ps[0].cfg.Site.Surplus(ps[0].in.Site, draws, now)
+	// Each load is counted at its draw when the site measurement was taken,
+	// the lower of its measurements either side, and a site measurement is used
+	// only once every load has been measured at or after it
+	// (REQ-NO-OVERSTATED-SURPLUS-001.C4,
+	// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+	surplus, paired, ok := ps[0].cfg.Site.PairedSurplus(ps[0].in.Site, draws, now)
 	if batteryMember {
 		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
 	}
@@ -925,12 +937,18 @@ func (l *Loop) restoreWindows() {
 func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override) core.Inputs {
 	entries := l.standing[name]
 	l.progress[name] = Progress{} // this tick's demand only, none until one is served
-	if len(entries) == 0 && ov.TargetWh <= 0 {
-		return in
-	}
 	r, _ := snap.Report(name)
 	tr, zone := l.windows[name], l.o.Loads.Zone()
 	drawFresh := snap.Config(name).DrawFresh(r.Draw, now)
+	if len(entries) == 0 && ov.TargetWh <= 0 {
+		// Nothing is served now, but an occurrence a one-off target began is
+		// still open when its session ended or it was withdrawn: closing it
+		// leaves its record (REQ-DEADLINE-OUTCOME-001.C1).
+		if b := l.books[name]; b != nil && len(b.Pending) > 0 {
+			l.planDeadlines(name, r, in, prev, cfg, drawFresh, nil, zone, now)
+		}
+		return in
+	}
 	if tr == nil { // a one-off target served as a demand of its own
 		tr = &demand.Tracker{}
 	} else {
@@ -1013,6 +1031,7 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why, State: string(core.StateOf(p.d, p.claimed, p.in)), Progress: l.progress[p.name], Energy: l.ledger.Loads[p.name],
 			StopHeld: p.in.Request.Kind == core.RequestStop, ForcedHeld: p.in.Request.Kind == core.RequestForced}
 		l.recordsOf(&v)
+		l.alertsOf(&v)
 		o.Loads = append(o.Loads, v)
 	}
 	o.Site = l.ledger.Site.Totals
@@ -1194,6 +1213,7 @@ func (l *Loop) written(err error) {
 	l.pmu.Lock()
 	defer l.pmu.Unlock()
 	if err == nil {
+		l.alerts.clear(l.o.Clock.Now(), "", AlertStateFile)
 		l.restarted = time.Time{}
 		if l.failing {
 			l.failing = false
@@ -1201,6 +1221,7 @@ func (l *Loop) written(err error) {
 		}
 		return
 	}
+	l.alerts.raise(l.o.Clock.Now(), "", AlertStateFile, fmt.Sprintf("the state file cannot be written, so energy totals since the last write would be lost on a restart: %v", err))
 	if !l.failing {
 		l.failing = true
 		l.log.say("the state file cannot be written, so energy totals since the last write would be lost on a restart: %v", err)
@@ -1326,6 +1347,7 @@ func (l *Loop) current(now time.Time) {
 		l.begin()
 	}
 	if l.stall.Active {
+		l.alerts.clear(now, "", AlertStall)
 		l.stall = Stall{Began: l.stall.Began, Ended: now, Lasted: now.Sub(l.stall.Began)}
 		l.log.say("deciding has resumed at %s after a stall: it began at %s and lasted %s; the loads are refreshed again",
 			l.at(now), l.at(l.stall.Began), l.stall.Lasted)
@@ -1372,6 +1394,7 @@ func (l *Loop) begin() {
 		return
 	}
 	l.stall = Stall{Active: true, Began: l.last}
+	l.alerts.raise(l.o.Clock.Now(), "", AlertStall, fmt.Sprintf("deciding has stalled: no decision has been taken since %s, longer than the %s allowed; the loads are no longer refreshed, so each falls back to its own fail-safe until deciding resumes", l.at(l.last), l.bound))
 	l.log.say("deciding has stalled: no decision has been taken since %s, longer than the %s allowed; the loads are no longer refreshed, so each falls back to its own fail-safe until deciding resumes",
 		l.at(l.last), l.bound)
 }

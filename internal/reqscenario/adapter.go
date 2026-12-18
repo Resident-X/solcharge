@@ -22,6 +22,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -101,6 +102,10 @@ type Rig struct {
 	rec record // the first load's decisions
 	// second is the opt-in second load ([Setup.SecondLoad]), nil when none.
 	second *Load
+	// progress is the first load's demand progress at each decision, and
+	// outcomes its deadline outcomes as of the latest.
+	progress []Progress
+	outcomes []Outcome
 	// request and observed are what the scenario feeds the decision beside
 	// the load's report; shown and reports what the latest decision gave out.
 	request  core.Request
@@ -120,7 +125,7 @@ const secondName = "second"
 
 // secondLoad is the installation text of the second load: a continuous
 // charger on its own charge point, surplus-only, listed after the first.
-const secondLoad = `  - name: second
+const secondLoadText = `  - name: second
     type: ocpp-charger
     variant: single-phase
     hard_limit_a: 20
@@ -130,6 +135,24 @@ const secondLoad = `  - name: second
       freshness: 25s
       plausible: {min_w: -40, max_w: 9000}
 `
+
+// secondLoadFor is the installation text of the second load: the continuous
+// charger, or the synthetic on/off device type with its own on draw.
+func secondLoadFor(s Setup) string {
+	if !s.SecondOnOff {
+		return secondLoadText
+	}
+	text := secondLoadText
+	text = mustReplace(text, "    charge_point_id: cp-2\n", "")
+	text = mustReplace(text, "type: ocpp-charger", "type: "+onOffTypeName)
+	text = mustReplace(text, "variant: single-phase", "variant: mains")
+	text = mustReplace(text, "    hard_limit_a: 20\n", "    hard_limit_a: 10\n")
+	text = mustReplace(text, "plausible: {min_w: -40, max_w: 9000}", "plausible: {min_w: -40, max_w: 4000}")
+	if s.SecondOnDrawW != "" {
+		text = mustReplace(text, "    fail_safe_confirm_time: 90s\n", "    fail_safe_confirm_time: 90s\n    on_draw_w: "+s.SecondOnDrawW+"\n")
+	}
+	return text
+}
 
 // Load is the second load of a rig built with [Setup.SecondLoad], the
 // harness's own handle for the per-load verbs; the rig's own verbs keep
@@ -255,6 +278,14 @@ var onOffType = device.Declaration{
 
 // registry is the device types the installation is read against.
 func (s Setup) registry(t *testing.T) *device.Registry {
+	if s.SecondOnOff {
+		types := []device.Declaration{onOffType, device.Charger}
+		reg, err := device.NewRegistry(types...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reg
+	}
 	if s.OnOff {
 		types := []device.Declaration{onOffType}
 		if s.SecondLoad {
@@ -358,6 +389,11 @@ func installationText(t *testing.T, s Setup) string {
 	}
 	if s.Battery {
 		text = mustReplace(text, "ocpp:\n", "  battery:\n    power:\n      topic: meter/battery\n      unit: W\n      freshness: 50s\n      plausible: {min_w: -20000, max_w: 20000}\nocpp:\n")
+		if s.BatteryThresholdPct > 0 {
+			text = mustReplace(text, "ocpp:\n", "    state_of_charge:\n      topic: meter/battery_soc\n      unit: percent\n      freshness: 1m\n      plausible: {min_pct: 0, max_pct: 100}\nocpp:\n")
+		}
+	} else if s.BatteryThresholdPct > 0 {
+		t.Fatal("Setup.BatteryThresholdPct needs Setup.Battery")
 	}
 	if s.Alternative || s.Sessionless {
 		text = mustReplace(text, "type: ocpp-charger", "type: "+scenarioType)
@@ -379,6 +415,12 @@ func installationText(t *testing.T, s Setup) string {
 			}
 			text = mustReplace(text, anchor, anchor+"    on_draw_w: "+s.OnDrawW+"\n")
 		}
+	}
+	if s.CautiousRateW != "" {
+		if strings.ContainsFunc(s.CautiousRateW, unicode.IsControl) {
+			t.Fatalf("cautious rate %q: control characters are not allowed", s.CautiousRateW)
+		}
+		text = mustReplace(text, anchor, anchor+"    cautious_rate_w: "+s.CautiousRateW+"\n")
 	}
 	if s.ImportValue != "" {
 		text = setValue(t, text, "import_value", s.ImportValue)
@@ -402,10 +444,10 @@ func installationText(t *testing.T, s Setup) string {
 		text = mustReplace(text, anchor, anchor+block)
 	}
 	if s.SecondLoad {
-		if s.Alternative || s.Sessionless || len(s.ScheduledRuns) > 0 {
-			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off); either may carry standing demands, but not scheduled forced runs")
+		if s.Alternative || s.Sessionless {
+			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off) and declares no alternative reduction or sessionless type")
 		}
-		text += secondLoad
+		text += secondLoadFor(s)
 	}
 	if len(s.Tuning) > 0 {
 		keys := make([]string, 0, len(s.Tuning))
@@ -453,10 +495,11 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.inst = r.parse(text)
 	r.clk = simsite.NewVirtual(r.start)
 	r.sim = simsite.New(r.clk)
+	r.sim.SetBatteryThreshold(r.inst.Policy().Battery.Threshold())
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
 	r.car = loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
-		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter})
+		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield})
 	r.sim.Register(r.car)
 	if s.SecondLoad {
 		r.second = &Load{r: r, sim: loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
@@ -502,12 +545,10 @@ func setValue(t testing.TB, text, key, v string) string {
 // standingPolicy renders the setup's scheduled forced runs and standing
 // demands as the installation's standing policy section, for the one load.
 func standingPolicy(t *testing.T, s Setup) string {
-	if len(s.ScheduledRuns) == 0 && len(s.StandingDemands) == 0 && len(s.SecondDemands) == 0 {
+	if len(s.ScheduledRuns) == 0 && len(s.StandingDemands) == 0 && len(s.SecondDemands) == 0 && len(s.SecondScheduledRuns) == 0 {
 		return ""
 	}
-	if len(s.SecondDemands) > 0 && !s.SecondLoad {
-		t.Fatal("Setup.SecondDemands needs Setup.SecondLoad")
-	}
+	checkStandingSetup(t, s)
 	entry := func(loadName, kind string, i int, w Window, powerKey string) string {
 		for _, v := range append([]string{w.From, w.Until, w.Deadline}, w.Days...) {
 			if strings.ContainsFunc(v, unicode.IsControl) || strings.ContainsAny(v, "\"[]") {
@@ -525,14 +566,21 @@ func standingPolicy(t *testing.T, s Setup) string {
 		if w.Deadline != "" {
 			text += "      deadline: \"" + w.Deadline + "\"\n"
 		}
+		if s.Battery && kind != "run" {
+			text += "      from_battery: " + strconv.FormatBool(!w.KeptOffBattery) + "\n"
+		}
 		return text
 	}
 	out, runs, demands, secondDemands := "standing_policy:\n", "", "", ""
-	if len(s.ScheduledRuns) > 0 {
+	if len(s.ScheduledRuns) > 0 || len(s.SecondScheduledRuns) > 0 {
 		out += "  forced_runs:\n"
 		for i, w := range s.ScheduledRuns {
 			out += entry("car", "run", i, w, "power_w")
 			runs += "    - {load: car, demand: run" + strconv.Itoa(i) + "}\n"
+		}
+		for i, w := range s.SecondScheduledRuns {
+			out += entry(secondName, "second-run", i, w, "power_w")
+			runs += "    - {load: " + secondName + ", demand: second-run" + strconv.Itoa(i) + "}\n"
 		}
 	}
 	if len(s.StandingDemands) > 0 || len(s.SecondDemands) > 0 {
@@ -546,14 +594,60 @@ func standingPolicy(t *testing.T, s Setup) string {
 			secondDemands += "    - {load: " + secondName + ", demand: second-demand" + strconv.Itoa(i) + "}\n"
 		}
 	}
-	if s.SecondFirst {
+	if s.ShareGroup {
+		if len(s.StandingDemands) == 0 || len(s.SecondDemands) == 0 {
+			t.Fatal("Setup.ShareGroup needs standing demands on both loads")
+		}
+		members := strings.ReplaceAll(demands+secondDemands, "    - {", "        - {")
+		return out + "  priority:\n    - group:\n" + members + runs
+	}
+	if s.SecondBetween {
+		head, rest, _ := strings.Cut(demands, "\n")
+		demands = head + "\n" + secondDemands + rest
+	} else if s.SecondFirst {
 		demands = secondDemands + demands
 	} else {
 		demands += secondDemands
 	}
+	if s.Share != nil {
+		demands = shareGroup(demands, *s.Share)
+	}
 	// The site-wide priority lists each forced run and demand once, demands
 	// before runs: the order a demand and a run at one rank always had.
-	return out + "  priority:\n" + demands + runs
+	battery := ""
+	if s.BatteryThresholdPct > 0 {
+		battery = "    - battery:\n        threshold:\n          - state_of_charge: " + strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
+	}
+	return out + "  priority:\n" + battery + demands + runs
+}
+
+// checkStandingSetup refuses a setup whose second-load or share fields have
+// no second load or no demands to act on.
+func checkStandingSetup(t *testing.T, s Setup) {
+	if (len(s.SecondDemands) > 0 || len(s.SecondScheduledRuns) > 0 || s.Share != nil) && !s.SecondLoad {
+		t.Fatal("Setup.SecondDemands, SecondScheduledRuns and Share need Setup.SecondLoad")
+	}
+	if s.Share != nil && (len(s.StandingDemands) == 0 || len(s.SecondDemands) == 0) {
+		t.Fatal("Setup.Share groups the first demand of each load: both loads need a standing demand")
+	}
+}
+
+// shareGroup puts the first demand of each load in one share group, each with
+// its weight where given, so they hold one rank; the other demands keep their
+// places.
+func shareGroup(demands string, sh Share) string {
+	member := func(loadName, demand string, weight float64) string {
+		m := "{load: " + loadName + ", demand: " + demand
+		if weight > 0 {
+			m += ", weight: " + strconv.FormatFloat(weight, 'f', -1, 64)
+		}
+		return m + "}"
+	}
+	first := "    - {load: car, demand: demand0}\n"
+	second := "    - {load: " + secondName + ", demand: second-demand0}\n"
+	group := "    - group:\n        - " + member("car", "demand0", sh.FirstWeight) + "\n        - " +
+		member(secondName, "second-demand0", sh.SecondWeight) + "\n"
+	return strings.Replace(strings.Replace(demands, first, group, 1), second, "", 1)
 }
 
 // build makes the load interface and a loop over it and starts both.
@@ -580,13 +674,17 @@ func (r *Rig) build() {
 	}
 	r.cpath = ps.Commissioning
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: passes,
-		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.view.observe(),
+		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.observeWith(r.view.observe()),
+		MaxSessions: r.inst.Tuning().SessionHistoryLen, MaxAlerts: r.inst.Tuning().AlertHistoryLen,
 		OnWrite: func(err error) {
 			if err == nil {
 				r.savedOnce.Do(func() { close(r.savedCh) })
 			}
 		}})
 	r.t.Cleanup(r.lp.Stop)
+	if r.view.pub != nil {
+		r.view.pub.ReadAlerts(r.lp.Alerts)
+	}
 	r.lp.Start()
 	r.schedule()
 }
@@ -642,7 +740,9 @@ func (r *Rig) paramsOf(i int) Params {
 		// on/off kind's controller has no hysteresis of its own.
 		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(i, site.Reading{}, r.start)
 	}
-	return Params{LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
+	th := r.inst.Policy().Battery.Threshold()
+	return Params{StaleGrace: c.StaleGrace, BatteryDischargingW: c.Site.DischargingW, BatteryFreshness: c.Site.Battery.MaxAge, SoCFreshness: c.Site.SoC.MaxAge,
+		BatteryThresholdPct: th.Percent, SoCMaxPct: c.Site.SoC.Max, LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
 		CycleCuts: k.CycleCuts, CycleInterval: k.CycleInterval,
@@ -652,6 +752,8 @@ func (r *Rig) paramsOf(i int) Params {
 		MinOn:      c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
 		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
 		CapInterval: k.CapInterval, FloorHoldImportWh: k.FloorHoldImportWh, FloorHoldTime: k.FloorHoldTime,
+		DeadlineMargin: c.Deadline.Margin, DeadlineRuns: c.Deadline.Runs, DeadlineMinRun: c.Deadline.MinRun, DeadlineTolerance: c.Deadline.Tolerance,
+		CautiousRateW: c.Deadline.DefaultRateW, SessionHistoryLen: r.inst.Tuning().SessionHistoryLen, SessionAbsence: c.SessionAbsence,
 		LearnRuns: c.OnOff.LearnRuns, LearnTolerance: c.OnOff.LearnTolerance, DeclaredOnW: c.OnOff.DeclaredW,
 		RiseEvidence: func(riseW float64) time.Duration {
 			d := time.Duration(math.Round(riseW*float64(k.EvidencePerW)/float64(time.Millisecond))) * time.Millisecond
@@ -758,6 +860,23 @@ func (r *Rig) SilenceBattery(silent bool) {
 		From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
 }
 
+// SetSoC sets the battery's state of charge in percent, delivered with the
+// site meter's readings on its cadence. The site must declare it
+// ([Setup.BatteryThresholdPct]).
+func (r *Rig) SetSoC(pct float64) { r.sim.SetSoC(pct) }
+
+// SilenceSoC makes the site meter deliver the battery's state of charge no
+// more (or again), the grid's and the battery's power readings clean and on
+// time throughout.
+func (r *Rig) SilenceSoC(silent bool) {
+	if !silent {
+		r.sim.SetMeterFaults(nil)
+		return
+	}
+	r.sim.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, Target: simsite.TargetSoC,
+		From: r.clk.Now(), To: r.clk.Now().Add(365 * 24 * time.Hour)}})
+}
+
 // BatteryReplayed makes the battery's reading alone arrive marked by the
 // transport as buffered, retained or replayed (or no longer), the grid's clean.
 func (r *Rig) BatteryReplayed(replayed bool) {
@@ -783,6 +902,23 @@ func (r *Rig) StopByItself() { r.car.StopByItself() }
 
 // SilenceLoadMeter stops the load's own meter reading.
 func (r *Rig) SilenceLoadMeter() { r.car.Silence() }
+
+// RestoreLoadMeter lets the load's own meter read again.
+func (r *Rig) RestoreLoadMeter() { r.car.Unsilence() }
+
+// RenewLink establishes the link to the load anew with no loss of reports: the
+// link time it reports is now, and its device fail-safe stays confirmed only
+// for the link before, until [Rig.ArmFailSafe].
+func (r *Rig) RenewLink() { r.car.RenewLink() }
+
+// ArmFailSafe confirms the load's device fail-safe armed for its current link.
+func (r *Rig) ArmFailSafe() { r.car.ArmFailSafe() }
+
+// StopByItself makes the load stop with no command from the system.
+func (l *Load) StopByItself() { l.sim.StopByItself() }
+
+// RestoreMeter lets the load's own meter read again.
+func (l *Load) RestoreMeter() { l.sim.Unsilence() }
 
 // Restart restarts the system: the loop and the load interface are built
 // again over the same site and load, the first command after it passing
@@ -857,6 +993,12 @@ func (r *Rig) Accounts() Accounts {
 		a.Ended = append(a.Ended, session(s))
 	}
 	return a
+}
+
+// Account is the second load's energy, cost and losses as of the latest
+// decision, as [Rig.Accounts] gives the first load's.
+func (l *Load) Account() Account {
+	return account(l.r.lp.Ledger().Loads[secondName])
 }
 
 // Snapshots is the accounts after each step Run took, in order.
@@ -1050,6 +1192,10 @@ func changesOf(ds []Delivery) []Delivery {
 	return out
 }
 
+// LoadMeterPhase is how long after each multiple of its cadence the load's own
+// meter takes a reading.
+func (r *Rig) LoadMeterPhase() time.Duration { return r.setup.Load.MeterOffset }
+
 // Epoch is the virtual time the rig began at; every elapsed time a scenario
 // reads is counted from it.
 func (r *Rig) Epoch() time.Time { return r.start }
@@ -1151,7 +1297,7 @@ func newView(inst *config.Installation, clk *simsite.Virtual, l Link, delay time
 	v := &view{link: l, recording: k, clk: clk, delay: delay, gate: make(chan struct{})}
 	if l != LinkNone {
 		st := inst.Site()
-		v.pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+		v.pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 			Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: io.Discard})
 		v.pub.Attach(v)
 	}
@@ -1276,3 +1422,97 @@ func (r *Rig) RecordingDropped() int {
 	}
 	return int(r.view.rec.Dropped())
 }
+
+// observeWith is the loop's observe hook: it keeps the first load's progress
+// and deadline outcomes as each decision shows them, then hands the decision to
+// the view's own hook where there is one.
+func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
+	return func(o loop.Observation) {
+		for _, l := range o.Loads {
+			if l.Name != carName {
+				continue
+			}
+			p := l.Progress
+			var outs []Outcome
+			for _, x := range l.Outcomes {
+				outs = append(outs, Outcome{Name: x.Name, Deadline: x.Deadline, Met: x.Met, ReachedAt: x.ReachedAt,
+					ShortfallWh: x.ShortfallWh, Cause: x.Cause, EndedAt: x.EndedAt})
+			}
+			r.mu.Lock()
+			r.progress = append(r.progress, Progress{At: o.At, Demand: p.Demand, HasTarget: p.HasTarget, TargetWh: p.TargetWh,
+				DeliveredWh: p.DeliveredWh, Deadline: p.Deadline, LatestStart: p.LatestStart, Urgent: p.ImportNeeded, Overdue: p.Overdue})
+			r.outcomes = outs
+			r.mu.Unlock()
+		}
+		if next != nil {
+			next(o)
+		}
+	}
+}
+
+// Progress is the demand the load serves as a decision showed it: its target
+// and the energy delivered toward it, its deadline, the latest start, whether
+// the demand is urgent (the grid is drawn from to meet it) and whether the
+// deadline passed with the target short.
+type Progress struct {
+	At                    time.Time
+	Demand                string
+	HasTarget             bool
+	TargetWh, DeliveredWh float64
+	Deadline, LatestStart time.Time
+	Urgent, Overdue       bool
+}
+
+// Outcome is the record of one ended deadline occurrence: met or missed, when
+// the target was reached (zero when it never was), how far short it fell at the
+// deadline, the binding constraint that held a miss, and when the record closed.
+type Outcome struct {
+	Name        string
+	Deadline    time.Time
+	Met         bool
+	ReachedAt   time.Time
+	ShortfallWh float64
+	Cause       string
+	EndedAt     time.Time
+}
+
+// Progress is the load's demand progress as of the latest decision, the zero
+// value before any.
+func (r *Rig) Progress() Progress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.progress) == 0 {
+		return Progress{}
+	}
+	return r.progress[len(r.progress)-1]
+}
+
+// Progresses is the load's demand progress at every decision, in order.
+func (r *Rig) Progresses() []Progress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Progress(nil), r.progress...)
+}
+
+// Outcomes are the load's deadline outcomes as of the latest decision, the
+// newest last.
+func (r *Rig) Outcomes() []Outcome {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Outcome(nil), r.outcomes...)
+}
+
+// RequestTarget is a one-off request for the load to reach wh watt-hours by the
+// given time, made through the loop's request path, as the home-automation
+// view's request is. It lasts for the load's session.
+func (r *Rig) RequestTarget(wh float64, by time.Time) error {
+	return r.lp.Request(carName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
+}
+
+// WithdrawTarget withdraws the one-off target request through the loop's request
+// path, leaving the load's session as it is.
+func (r *Rig) WithdrawTarget() error { return r.lp.Withdraw(carName, request.Goal) }
+
+// RegisterWh is the load's energy register in watt-hours now, what it counts as
+// delivered since the rig began.
+func (r *Rig) RegisterWh() float64 { return r.car.RegisterWh(r.clk.Now()) }

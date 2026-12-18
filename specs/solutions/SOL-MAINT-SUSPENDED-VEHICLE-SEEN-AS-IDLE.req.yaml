@@ -3,13 +3,20 @@ type: deliverable
 category: solution
 title: A plugged-in vehicle that stops taking offered power by itself is treated as idle, not as not responding
 status: active
-version: 1
+version: 3
 text: |
-  Restores the idle handling of a load that stops taking energy by itself (REQ-SELF-STOPPED-LOAD-001.C1) for a plugged-in vehicle on the shipped charger path. Found 2026-12-18: the charger driver treats a vehicle the charger reports as suspended only as plugged in and never reports the load as satisfied, so the decision core resumes it and then flags it as not responding. The predecessor showed such a vehicle as idle after about five minutes offered power but not drawing, so this matches the predecessor and needs no entry among the intentional divergences.
+  Restores the idle handling of a load that stops taking energy by itself (REQ-SELF-STOPPED-LOAD-001.C1) for a plugged-in vehicle on the shipped charger path. Found 2026-12-18: the charger driver treats a vehicle the charger reports as suspended only as plugged in and never reports the load as satisfied, so the decision core resumes it and then flags it as not responding. The predecessor showed a vehicle not drawing for about five minutes as idle, judged from draw alone and not from the charger's status; this solution judges from the charger's suspended report together with draw, so a vehicle that reports charging at about zero draw is still handled as not responding. Parity for the idle case is already excluded, so no entry among the intentional divergences is needed.
 
-  Behaviour: a plugged-in vehicle that is offered power but stops drawing (the charger reports the vehicle suspended and its draw stays about zero for the configured response time) is treated as a self-stopped load: reported as satisfied, shown as idle, and neither retried as not responding nor shown as faulted. Power stays on offer, so a vehicle that resumes by itself picks up without any action. The system never claims the vehicle is full: the vehicle may be paused by its own schedule, and idle says only that it is not taking energy.
+  Behaviour: a plugged-in vehicle that is offered power but stops taking it (the charger reports it suspended and its draw is at or below the configured tolerance) is treated as a self-stopped load: reported as satisfied, shown as idle, and neither retried as not responding nor shown as faulted. It keeps a minimum offer, never raised, so a vehicle that resumes by itself picks up without any action, and the spare it is not taking passes to the next load in order. The system never claims the vehicle is full: the vehicle may be paused by its own schedule, and idle says only that it is not taking energy.
 
-  Placement: the charger driver's report of the load's state to the decision core; the decision core's existing handling of a satisfied load is unchanged. What is shown to the household waits on the home-automation state entity and is not proven here; the run proves the commands the load receives and the condition the core reports.
+  Settled (readiness, 2026-12-18):
+  - About zero draw means at or below the configured tolerance, judged by the one shared drawing rule; no new setting. A load is not left or not responding within the response time of a command, which is the decision core's existing rule, so the driver adds no timer of its own. The driver is given the one configured tolerance when it is built, from the same configuration the core reads, and judges draw with the shared drawing rule, so the two never hold different values; it reports satisfied from the first fresh report of a suspended vehicle whose fresh draw is at or below the tolerance, on the current link. At exactly the response time after a command the vehicle is not yet judged to have left; at the first reading after it, it is.
+  - A stale or missing status or draw, a report from before a new link, a replayed report and an unplugged vehicle are never satisfied, so the load falls to the floor by the core's freshness rule and power is never raised on them.
+  - It is satisfied only while the offer last sent to the charger is at or above its floor, so a charger that reports suspended while offered nothing is never stuck.
+  - The minimum offer to a satisfied continuous load is its floor, the load's lowest running level. The allocation gives the satisfied load that floor as its grant, never more, and the floor offer is not counted against the spare passed to the next load (the vehicle is not drawing it); if the vehicle wakes and draws it, the cost is that draw for one decision, which the decision accepts. This is a change to the decision core's allocation of a satisfied load (the linked decision); a load whose offer cannot be held at a minimum is handled as before.
+  - A vehicle that is satisfied stops being satisfied at the first decision with a status that is no longer suspended or a draw above the tolerance.
+
+  Placement: the charger driver's report of the load's state to the decision core (its status mapping where it builds the load's report), and the decision core's allocation of a satisfied load. The core's handling of a satisfied load for resume and not-responding is unchanged. What is shown to the household waits on the home-automation state entity and is not proven here; the run proves the commands the load receives and the condition the core reports.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -17,3 +24,11 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+  - target: DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 64eb61d25dd943c15694968b9c342cfe7c08d98331a27cd0667704c2813fd60b
+  gating_profile: ""

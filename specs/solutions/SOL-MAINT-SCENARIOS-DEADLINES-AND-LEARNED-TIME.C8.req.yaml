@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  For a simulated load whose real rate differs from the default, the latest start after N runs is within the configured tolerance of the true time and after N minus one is not (near-miss); the boundary is a load whose real rate sits exactly the configured tolerance from the default. Out of scope: new product behaviour; the scenario, test or gate only.
+text: |
+  For a simulated load whose real time to target is more than the configured tolerance (the configured learn tolerance, as a share of the true time) from the cautious default, the latest start after N runs is within that tolerance of the true time and after N minus one is not (near-miss); the boundary is a load whose real time sits exactly the configured tolerance from the cautious default, which counts as within. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME
     type: criterion-of

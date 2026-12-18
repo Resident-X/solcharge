@@ -2,11 +2,11 @@ id: SOL-HA-ALERTS.C2
 type: criterion
 title: An alert stops being active once its cause no longer holds
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  An alert stops being presented as active at the decision where its cause no longer holds, and is then moved to the history. A cause that persists is one alert, not raised again each decision; a cause that clears and returns raises a new alert. Two conditions on one load at once are two alerts, each clearing with its own cause. An alert stays active while the system is unable to judge its cause, and the view shows unavailable rather than a stale alert state whenever it cannot be kept current. Near-miss: an alert whose cause still holds after another condition on the same load clears stays active. Does not cover suppressing or acknowledging an alert by hand.
+  An alert stops being presented as active at the decision where its cause no longer holds, and is then moved to the history. A cause that persists is one alert, not raised again each decision; a cause that clears and returns raises a new alert. Two conditions on one load at once are two alerts, each clearing with its own cause. An alert stays active while the system is unable to judge its cause, and the view shows unavailable rather than a stale alert state whenever it cannot be kept current. Near-miss: an alert whose cause still holds after another condition on the same load clears stays active. Does not cover suppressing or acknowledging an alert by hand. Settled: a load's alert entity lists the system status and decision freshness as its availability but not the load's own availability, so a load that cannot be read shows its alert rather than going unavailable; the site's alert and history entities list only the system status, so a stall can be shown while the view is up and the view shows unavailable whenever the system itself is gone. A stall alert clears at the first decision taken within the decision bound again.
 links:
   - target: SOL-HA-ALERTS
     type: criterion-of

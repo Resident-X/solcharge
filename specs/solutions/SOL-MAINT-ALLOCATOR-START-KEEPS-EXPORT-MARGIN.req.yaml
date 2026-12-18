@@ -1,0 +1,23 @@
+id: SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN
+type: deliverable
+category: solution
+title: A start or raise the allocator grants keeps the export margin
+status: active
+version: 1
+text: |
+  Restores the export margin on a start or raise the allocator grants. A second load that starts on its allocator ceiling beside a running first load settled one control step above the surplus less the configured export margin (observed at about 23 W): it never imported, but exported less than the margin. The requirement says no raise takes a load above what the newest site measurement supports with the margin.
+
+  Scope: find where an allocator-granted start or raise is not held to the margin, fix it at that one seam, and restore the strict upper bound in the scenario that now asserts only that nothing is imported (the beyond-the-higher-ranked-load's-maximum pass-on scenario). Proof is a scenario through the requirement-scenario harness with a positive, a near-miss and a boundary case at the margin, one control step each way.
+rationale: |-
+  Found 2026-12-18 while proving the start, share and stale scenarios: a second load started beside a running first settled about 23 W above the surplus less the margin, never importing. The scenario's bound was relaxed to no import until this is fixed.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-RAISE-BOUND-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by

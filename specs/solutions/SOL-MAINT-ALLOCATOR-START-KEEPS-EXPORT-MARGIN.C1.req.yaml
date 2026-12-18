@@ -1,0 +1,12 @@
+id: SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN.C1
+type: criterion
+title: A start or raise the allocator grants keeps the export margin
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load started or raised on a ceiling the allocator grants, beside a running higher-ranked load, settles no higher than the surplus the newest site measurement supports less the configured export margin; near-miss: one control step under it is granted as asked; boundary: the grant at the margin itself, one control step either way. The scenario for a lower-ranked load passing on beyond a higher-ranked load's maximum asserts the margin, not only that nothing is imported. Out of scope: a change to the margin's value.
+links:
+  - target: SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN
+    type: criterion-of

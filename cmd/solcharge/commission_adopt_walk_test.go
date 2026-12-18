@@ -127,11 +127,20 @@ func TestWalkHeaterOnDrawIsAdoptedChecksAgainAndIsControlled(t *testing.T) {
 	if got := chargerOf(); got != charger {
 		t.Errorf("the adoption changed the charger's entry: %s, was %s", got, charger)
 	}
-	if code, out := r.commission(); code != exitOK || !strings.Contains(out, "load heater: commissioning check PASSED") {
+	// Only the heater is checked again: the charger's check is no part of what
+	// is adopted, and the system, controlling the heater as surplus allows, may
+	// start it beside the charger inside the charger's check.
+	var code int
+	runCode, log, _ := r.control(func() { code, out = r.client("commission", "heater") })
+	if runCode != exitOK {
+		t.Fatalf("the system exited %d while it checked the heater again:\n%s", runCode, log)
+	}
+	r.vclk.Advance(time.Second)
+	if code != exitOK || !strings.Contains(out, "load heater: commissioning check PASSED") {
 		t.Fatalf("the heater checked again on the adopted value: exit %d\n%s", code, out)
 	}
 	from := len(r.sample)
-	code, log, _ := r.control(func() { r.play([]relSeg{{d: 3 * time.Minute, solar: 9000}}) })
+	code, log, _ = r.control(func() { r.play([]relSeg{{d: 3 * time.Minute, solar: 9000}}) })
 	if code != exitOK {
 		t.Fatalf("the control mode exited %d:\n%s", code, log)
 	}

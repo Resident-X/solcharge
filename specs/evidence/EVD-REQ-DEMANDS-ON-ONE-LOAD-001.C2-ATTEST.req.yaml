@@ -1,0 +1,20 @@
+id: EVD-REQ-DEMANDS-ON-ONE-LOAD-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-DEMANDS-ON-ONE-LOAD-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T08:31:37Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEMANDS-ON-ONE-LOAD-001.C2","synthesised_at":"2026-12-18T08:31:37.537703Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE","kind":"solution","state":"satisfied","status":"active","artifact_version":"f7937078e9435b9d2c02747e7667d672fa47650f"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven through the harness: when one demand reaches its target (1 Wh under, at, over) the load carries on at the next demand's allowance, and at that demand's own rank when another load's rank lies between. An independent refute pass and cold review found no remaining gap.
+links:
+  - target: REQ-DEMANDS-ON-ONE-LOAD-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

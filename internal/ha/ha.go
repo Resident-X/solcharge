@@ -123,11 +123,13 @@ type Publisher struct {
 	o        Options
 	commands map[string]Control // by command topic
 
-	mu     sync.Mutex
-	obs    loop.Observation
-	have   bool
-	full   bool // everything is to be published again
-	conn   Conn
+	mu   sync.Mutex
+	obs  loop.Observation
+	have bool
+	full bool // everything is to be published again
+	conn Conn
+	// alerts reads the loop's alert record, nil until given.
+	alerts func() loop.Alerts
 	closed bool
 	timer  clock.Timer
 	// wanted is a round has been asked for and not yet begun; rounding is one
@@ -603,6 +605,8 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 	}
 	ann, st := p.siteEnergy(o, site1, device, status)
 	announce, state = append(announce, ann...), append(state, st...)
+	ann, st = p.siteAlerts(site1, device, status)
+	announce, state = append(announce, ann...), append(state, st...)
 	for i, s := range slugs(o.Loads) {
 		l := o.Loads[i]
 		node := site1 + "_" + s
@@ -637,6 +641,8 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 		announce, state, vals = append(announce, a2...), append(state, st2...), append(vals, v2...)
 		a3, s3 := p.requestEntities(l, s, node, dev, status)
 		announce, state = append(announce, a3...), append(state, s3...)
+		a4, st4 := p.loadAlerts(l, s, node, dev, status)
+		announce, state = append(announce, a4...), append(state, st4...)
 	}
 	return announce, append(state, vals...)
 }
