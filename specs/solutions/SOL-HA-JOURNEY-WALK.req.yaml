@@ -1,0 +1,51 @@
+id: SOL-HA-JOURNEY-WALK
+type: deliverable
+category: solution
+title: The owner's and household member's journeys are walked end to end from the home-automation system
+status: active
+version: 1
+text: |
+  Proves the task as a whole, from outside: the site owner's and the household member's journeys are walked end to end through the home-automation contract alone, on the whole program against simulated devices over a test broker in virtual time. The walk acts only as the card does (publishing the documented commands, including previews) and judges only what the card reads (the announced entities and the answers), never setting anything past the decision boundary or reading the program's internals; the commands the simulated devices receive are the second witness. It is an ongoing test: a short walk in every build and the full walk slow (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY). A one-off demonstration in a home-automation instance with the released card closes the same journeys by hand.
+
+  Journeys walked: the owner sets and changes the standing policy (order, share groups and weights; an invalid change refused; the change kept across a restart; the whole policy and today's plan read), reviews what each load did (state, reason, energy split today and in total, sessions and deadline outcomes) and is alerted to a failure and sees it clear; the household member sets a session target with a deadline and learns before relying on it whether it will be met, sees it reached and the session recorded, stops a load, starts, is refused and cancels a forced run.
+
+  No new behaviour: a walk that exposes a defect in a delivered slice is fixed in the same change.
+links:
+  - target: TSK-HOME-AUTOMATION.C1
+    type: derives-from
+  - target: TSK-HOME-AUTOMATION.C2
+    type: derives-from
+  - target: JRN-SET-POLICY-001.C8
+    type: targets
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C5
+    type: targets
+  - target: JRN-OVERRIDE-001.C4
+    type: targets
+  - target: JRN-OUTAGE-001.C2
+    type: targets
+  - target: JRN-SET-POLICY-001.C6
+    type: targets
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: SOL-HA-CARD
+    type: depends-on
+  - target: SOL-HA-LOAD-STATE-AND-REASON
+    type: depends-on
+  - target: SOL-HA-LOAD-PROGRESS
+    type: depends-on
+  - target: SOL-HA-ALERTS
+    type: depends-on
+  - target: SOL-HA-REQUEST-ENTRY
+    type: depends-on
+  - target: SOL-HA-POLICY-ENTRY
+    type: depends-on
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
+    type: depends-on

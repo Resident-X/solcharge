@@ -1,0 +1,12 @@
+id: SOL-HA-LOAD-STATE-AND-REASON.C2
+type: criterion
+title: A load that has reached its target or stopped taking energy by itself shows as such, not as faulted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load whose demand has reached its target, or that has stopped taking energy by itself (for example a full vehicle, or an on/off load that reports itself satisfied), is shown as reached or as idle, and never as faulted; a load that reports a fault is shown as faulted. The reached or idle state ends at the decision where the load takes energy again, its demand changes or its session ends, and the view shows the new state from that decision. Near-miss: a load held at off for want of surplus is shown as held, not as idle. Boundary: the state changes at the decision where the load is first judged reached or idle. Does not cover alerting on a fault, which is SOL-HA-ALERTS.
+links:
+  - target: SOL-HA-LOAD-STATE-AND-REASON
+    type: criterion-of

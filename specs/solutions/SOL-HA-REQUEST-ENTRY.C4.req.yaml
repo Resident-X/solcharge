@@ -1,0 +1,12 @@
+id: SOL-HA-REQUEST-ENTRY.C4
+type: criterion
+title: A command from before the program started, or retained or redelivered, is never acted on
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A request retained on the broker before the program starts, a redelivered copy of an accepted request (one the broker marks as redelivered, or whose id was already answered in this run), and a malformed payload are each ignored: no answer, no change, and no command to any load. A request published after the program has started is acted on. Proven by a whole-program run that starts against a broker already holding a retained request. Out of scope: the existing ignore rule for simulated devices' household controls and for site measurements, which stay as they are.
+links:
+  - target: SOL-HA-REQUEST-ENTRY
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-HA-ALERTS.C1
+type: criterion
+title: Every reportable condition is raised as an alert within the configured time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every condition the requirements oblige the system to report to the site owner (for example a load that reports a fault, a load that cannot be read or lacks a capability, an unconfirmed device fail-safe, a load that should be drawing but does not respond, a load without a covering commissioning pass, stale site measurements, a deadline expected to be missed, a state file that cannot be written, a stall in deciding) is presented in the home-automation view as an alert, in plain words, against the load or the site it concerns, within the configured alert time of the condition being detected. Positive: a load fault is shown as an alert on that load's device within the time. Near-miss: a fault reading that is clear raises no alert. Boundary: an alert presented exactly at the configured time meets it. Out of scope: notifying anyone outside the home-automation system (push, mail), and the whole-program walk of a faulted load (SOL-MAINT-WALK-FAULTED-LOAD-ALERT).
+links:
+  - target: SOL-HA-ALERTS
+    type: criterion-of

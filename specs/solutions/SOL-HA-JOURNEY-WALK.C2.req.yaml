@@ -1,0 +1,12 @@
+id: SOL-HA-JOURNEY-WALK.C2
+type: criterion
+title: The household member's journeys are walked end to end from the home-automation contract
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The same walk sets a session target with a deadline on a newly available load and sees, before relying on it, whether it is expected to be met and whether that needs grid import (JRN-SESSION-TARGET-001 main scenario and extensions 2a, 2b, 3a, 3b), sees the target reached and the session recorded after the load becomes unavailable, and starts, cancels and is refused a forced run with the reason shown (JRN-OVERRIDE-001 steps 1 to 3 and extensions 1a, 1b, 2a). A forced run at exactly the allowed power is accepted and one above it refused. Out of scope: the installer's and maintainer's journeys, and any new behaviour.
+links:
+  - target: SOL-HA-JOURNEY-WALK
+    type: criterion-of

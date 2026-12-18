@@ -1,0 +1,41 @@
+id: SOL-HA-POLICY-TODAY-AND-PREVIEW
+type: deliverable
+category: solution
+title: The owner reads the whole policy and today's plan in one place, and every request and policy change can be previewed before it is committed
+status: active
+version: 1
+text: |
+  The owner reads the whole standing policy and what it will do today in one place, and anyone sees what a request or policy change is expected to do before committing it. The site device presents the policy in force in the site's own terms (each demand named by its load and its own name, schedules in local time, grid allowance and rank, share groups and weights), and, for each standing demand that applies today, when it is expected to run and whether it is expected to be met, from the same planning the decisions use (time to target learned per load, latest start, the priority order). A deadline demand is presented with what happens if its deadline is missed: it keeps drawing, from the grid if needed, until its target is reached or its window or session ends (DEC-MISSED-DEADLINE-STAYS-URGENT). A request or policy command marked as a preview (DEC-HA-CARD-AND-ANSWERED-COMMANDS) is checked as if applied and answered with what the system expects it to do, and changes nothing.
+
+  Scope boundary: the policy and today's presentation and previews. It reuses the expected-completion prediction the load progress slice publishes and the request and policy entries, adding no second planner. Not the card's layout.
+links:
+  - target: TSK-HOME-AUTOMATION.C1
+    type: derives-from
+  - target: TSK-HOME-AUTOMATION.C2
+    type: derives-from
+  - target: JRN-SET-POLICY-001.C5
+    type: targets
+  - target: JRN-SET-POLICY-001.C6
+    type: targets
+  - target: JRN-SET-POLICY-001.C7
+    type: targets
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
+    type: justified-by
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-HA-POLICY-ENTRY
+    type: depends-on
+  - target: SOL-HA-REQUEST-ENTRY
+    type: depends-on
+  - target: SOL-HA-LOAD-PROGRESS
+    type: depends-on
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-LATEST-START
+    type: uses-term

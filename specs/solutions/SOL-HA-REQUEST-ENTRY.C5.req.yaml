@@ -1,0 +1,12 @@
+id: SOL-HA-REQUEST-ENTRY.C5
+type: criterion
+title: The commonest household actions are plain controls on each load's device and the contract is documented
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each load's device announces, by discovery, controls for stop, a forced run and a session target, which publish the same commands and get the same answers; they are announced only where the standing policy allows the action for that load. The MQTT contract document gives each command, its payload, the answer and every refusal reason in terms a home-automation user can follow with no reference to the source tree. Out of scope: the card's layout of these controls.
+links:
+  - target: SOL-HA-REQUEST-ENTRY
+    type: criterion-of

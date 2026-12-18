@@ -31,5 +31,7 @@ links:
     type: justified-by
   - target: OBL-LOCAL-CORE-001.C3
     type: targets
-  - target: TSK-HOME-AUTOMATION
+  - target: SOL-HA-REQUEST-ENTRY
+    type: depends-on
+  - target: SOL-HA-POLICY-ENTRY
     type: depends-on

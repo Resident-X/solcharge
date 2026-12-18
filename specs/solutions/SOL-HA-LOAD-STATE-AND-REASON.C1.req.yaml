@@ -1,0 +1,12 @@
+id: SOL-HA-LOAD-STATE-AND-REASON.C1
+type: criterion
+title: Every load shows its state and the plain-words reason for its current command
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For every controlled load the installation configuration lists, the load's device in the home-automation view shows the load's state, its draw (as today) and the reason for the decision's current command, in words a household member can read without knowing how the system decides. Every binding constraint the decision core can name has a plain-words reason, so no load shows an internal identifier, or an empty reason while it holds a command. The state and reason shown follow the latest decision: they change at the decision where the binding changes. They show as unavailable, never as their last value, whenever the system or that load cannot keep them current (REQ-HA-UNAVAILABLE-001). Proven through the decision boundary and the published view: a positive case (a load held for want of sustained surplus shows that reason), a near-miss (a load raised by sustained surplus does not show the held reason) and a boundary (the reason changes at exactly the decision where the binding does). Out of scope: the demand served, its source, target, deadline, progress and expected completion (SOL-HA-LOAD-PROGRESS), alerts, and any control accepted from the home-automation system.
+links:
+  - target: SOL-HA-LOAD-STATE-AND-REASON
+    type: criterion-of

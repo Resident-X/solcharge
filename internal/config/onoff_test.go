@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -163,5 +164,36 @@ func TestRefusalOfJudgesAnEntryPatchByStrictValidation(t *testing.T) {
 		if why := in.RefusalOf(0, func(l *Load) { l.Floor = c.w }); (why != "") != c.refused {
 			t.Errorf("%s: an on draw of %v W (lowest voltage %v): refusal %q, want refused=%v", c.name, c.w, minV, why, c.refused)
 		}
+	}
+}
+
+// DEF-FLOOR, JRN-SET-POLICY-001.C2: an on/off load's one level is its on draw, so
+// a policy entry's power is judged against that alone: accepted at the on draw
+// (the boundary), refused with the entry named one watt above it, at twice it
+// (a step above) and one watt below it. A forced run's set power is judged the
+// same way. A continuous load keeps its own range (TestStandingPolicyRefusals).
+func TestOnOffPolicyPowerIsJudgedAtTheOnDraw(t *testing.T) {
+	policy := "standing_policy:\n  %s:\n    - name: a\n      load: car\n      days: [mon]\n      from: \"09:00\"\n      until: \"17:00\"\n      %s: %s\n  priority:\n    - {load: car, demand: a}\n"
+	for _, k := range []struct{ list, key, path string }{
+		{"demands", "minimum_power_w", "standing_policy.demands[0]"},
+		{"forced_runs", "power_w", "standing_policy.forced_runs[0]"},
+	} {
+		file := func(w string) string {
+			return onOffFile(t, "") + fmt.Sprintf(policy, k.list, k.key, w)
+		}
+		t.Run(k.key, func(t *testing.T) {
+			in, rep := parseOnOff(t, file("2000"))
+			if in == nil || len(rep) > 0 {
+				t.Fatalf("the on draw was refused:\n%s", rep.Error())
+			}
+			for _, w := range []string{"2001", "4000", "1999"} {
+				in, rep := parseOnOff(t, file(w))
+				if in != nil || !slices.ContainsFunc(rep, func(p Problem) bool {
+					return p.Path == k.path && strings.Contains(p.Message, "outside the load's limits")
+				}) {
+					t.Errorf("%s W was not refused naming %s; report:\n%s", w, k.path, rep.Error())
+				}
+			}
+		})
 	}
 }

@@ -1,0 +1,72 @@
+id: SOL-HA-LOAD-PROGRESS
+type: deliverable
+category: solution
+title: Each load's home-automation device shows the demand it serves, where the demand comes from, its target, deadline, progress and expected completion, and when it is overdue
+status: active
+version: 1
+text: |
+  Every controlled load's device in the home-automation view shows the demand it is serving and its source, that demand's target, deadline and progress, when the target is expected to be reached or that it will miss its deadline and whether that needs grid import, and that the load is overdue once a deadline passes short of target. It also shows what each load did: its energy split for today and in total, its recent sessions and its deadline outcomes, read from the records the system already keeps.
+links:
+  - target: TSK-HOME-AUTOMATION.C1
+    type: derives-from
+  - target: REQ-HA-LOAD-PROGRESS-001.C1
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C2
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C4
+    type: targets
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by
+  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
+    type: justified-by
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: DEC-PRIORITY-ATTACHES-TO-DEMANDS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-SESSION
+    type: uses-term
+  - target: DEF-FORCED-RUN
+    type: uses-term
+  - target: DEF-STANDING-POLICY
+    type: uses-term
+  - target: DEF-LATEST-START
+    type: uses-term
+  - target: JRN-SESSION-TARGET-001.C5
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: targets
+  - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
+    type: justified-by
+design_question_answers:
+  - answered_by: SOL-HA-LOAD-PROGRESS.C3
+    class: new-condition
+  - answered_by: SOL-HA-LOAD-PROGRESS.C1
+    class: whole-set
+  - answered_by: SOL-HA-LOAD-PROGRESS.C1
+    class: served-statement
+  - answered_by: SOL-HA-LOAD-PROGRESS.C4
+    class: existing-capability
+  - answered_by: SOL-HA-LOAD-PROGRESS.C1
+    class: consumer-intent
+  - answered_by: SOL-HA-LOAD-PROGRESS.C4
+    class: consumer-self-sufficiency
+interfaces:
+  - the home-automation MQTT discovery contract
+  - the loop's standing demands, deadline plans and one-off requests
+  - the loop's observation of each decision
+locus:
+  - marking: existing
+    ref: home-automation view publisher (internal/ha)
+  - marking: existing
+    ref: the decision observation handed to the view (internal/loop Observation, LoadView)
+  - marking: existing
+    ref: MQTT contract document (docs/MQTT.md)
+plan_provenance:
+  approved_plan_id: PLAN-TSK-HOME-AUTOMATION-R1
+  target: TSK-HOME-AUTOMATION

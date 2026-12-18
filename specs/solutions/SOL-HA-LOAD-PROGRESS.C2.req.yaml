@@ -1,0 +1,12 @@
+id: SOL-HA-LOAD-PROGRESS.C2
+type: criterion
+title: Expected completion is shown, or that the deadline will be missed and whether grid import is needed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For a demand with a target, the view shows the predicted time its target will be reached, from the load's learned time to target, or that it is not expected by its deadline; for a demand with a deadline, it also shows whether meeting it is expected to need grid import. Positive: a deadline demand that surplus alone can meet shows its expected time and no import needed. Near-miss: a deadline demand whose latest start has passed shows that it needs grid import. Boundary: a demand whose expected time equals its deadline shows as expected by its deadline. Does not cover showing the expectation before a person confirms a request, which is SOL-HA-POLICY-TODAY-AND-PREVIEW's preview.
+links:
+  - target: SOL-HA-LOAD-PROGRESS
+    type: criterion-of

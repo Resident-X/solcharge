@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-TODAY-AND-PREVIEW.C2
+type: criterion
+title: Each standing demand that applies today shows when it is expected to run and whether it is expected to be met
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For each standing demand that applies today the presentation shows the expected time it runs (from surplus, or from its latest start when surplus cannot meet it) and whether it is expected to be met, from the same prediction the decisions use. Positive: a deadline demand surplus can meet shows a run time and met. Near-miss: a demand whose day is not today is not shown as applying today. Boundary: a demand whose expected completion equals its deadline shows met. Proven in virtual time through the decision boundary and the published view. Out of scope: days other than today, and any new prediction beyond the one the decisions use.
+links:
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
+    type: criterion-of

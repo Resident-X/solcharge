@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-ENTRY.C1
+type: criterion
+title: The owner orders demands, groups them into shared ranks and weights the shares, and the allocator follows at the next decision
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A policy change that reorders the priority list, puts demands of different loads into one share group, or changes a member's weight is accepted and governs the allocation from the next decision, without a restart: spare surplus within a group splits equally by default and by weight when weights are set; a share a member cannot use goes to the others; guaranteed draw is untouched by weights. Proven by a whole-program run with two simulated loads over a test broker: positive (two loads put into one group share spare surplus equally, then two to one after a weight of 2), near-miss (a reorder of two demands that never compete for surplus changes no command), boundary (surplus exactly covering both members' minimums is shared exactly). Out of scope: how the allocator splits surplus within a group, which the allocation work already proves; this proves only that a change made from the home-automation system reaches it.
+links:
+  - target: SOL-HA-POLICY-ENTRY
+    type: criterion-of

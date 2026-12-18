@@ -1,0 +1,12 @@
+id: SOL-HA-LOAD-PROGRESS.C5
+type: criterion
+title: Each load shows its energy split, its sessions and its deadline outcomes
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each load's device shows its energy for today and in total split into solar, intended import and other load-caused import, its recent sessions with their energy, solar share and cost, and each recent deadline occurrence as met or missed with its shortfall and the constraint that caused a miss, all read from the records the system already keeps and in the site's own units and local times. The classes shown add up to the energy shown. Positive: a session that ended shows its record; near-miss: a session still open is shown as current, not as recorded; boundary: today's figures restart at local midnight. Out of scope: computing any record, which the accounting work already does.
+links:
+  - target: SOL-HA-LOAD-PROGRESS
+    type: criterion-of

@@ -1,0 +1,21 @@
+id: EVD-SOL-RELEASE-ON-DEMAND-C4-DEMONSTRATION
+type: evidence
+title: Release v0.1.0 published from main with checksums and provenance; a non-main start refuses (SOL-RELEASE-ON-DEMAND.C4)
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-17T23:30:07Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  references:
+    - https://github.com/Resident-X/solcharge/actions/runs/50183239282
+    - https://github.com/Resident-X/solcharge/releases/tag/v0.1.0
+    - https://github.com/Resident-X/solcharge/actions/runs/50183505826
+  artifact_version: 5efa9a9e0fa2aafdb2a3c77ed00057392a8af047
+text: |-
+  The release workflow was started by hand from main (run 50183239282) and published v0.1.0 at the commit the latest completed full run had verified. The release carries the archive solcharge-v0.1.0-linux-amd64.tar.gz, whose release directory holds the binary, the licence, the schemas, the examples and the docs, and a SHA256SUMS file. Downloaded afterwards, the checksum file verified the archive and gh attestation verify of the archive against the repository exited 0. Started from a branch other than main (run 50183505826), the workflow failed at its first step with 'a release starts only from main ... nothing was published', and v0.1.0 remained the only release.
+links:
+  - target: SOL-RELEASE-ON-DEMAND.C4
+    type: satisfies

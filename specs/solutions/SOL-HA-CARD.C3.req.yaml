@@ -1,0 +1,12 @@
+id: SOL-HA-CARD.C3
+type: criterion
+title: One name for one thing across every surface
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The card, the discovery entity names, the MQTT contract document, the setup documentation, refusal reasons and the reasons a load shows use one name for each thing (a demand, a share group, a forced run, a session, a target, surplus, an alert) and never two. Inspected against a list of terms, drawn from the graph's definitions, that a test checks every user-facing string against. Out of scope: renaming anything in the graph's definitions.
+links:
+  - target: SOL-HA-CARD
+    type: criterion-of
