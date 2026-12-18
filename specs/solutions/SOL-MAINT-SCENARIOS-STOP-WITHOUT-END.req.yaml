@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: A stop that states no end holds a load without sessions until it is withdrawn, proven by scenarios
 status: active
-version: 1
+version: 2
 text: |
   The request book already holds a stop that states no end until it is withdrawn, because nothing in the loop or the book lapses it; the behaviour is not proven. This proves it from the outside, as scenarios through the loop in virtual time against the one simulated site, in the loop's request-book scenarios: a stop on a load without sessions, with surplus available throughout, still holds the load off after a day and after a week, a stop that states an end still lapses at it, and a withdrawal returns the load to its standing demands at that decision. A defect the scenarios expose is fixed in place. No new product behaviour is intended. Scope boundary: the loop's holding of the stop; how the stop is shown on the home-automation device is the state-and-reason solution's, and a stop with an end or across a restart is already proven by the request-book scenarios. The household chose that a stop with no end lasts until withdrawn, and the decision records it.
+
+  Placement: the scenarios extend the loop's request-book scenarios (internal/loop/request_scenarios_test.go), built on the loop test rig with a registry whose charger type is declared always available, so the load has no sessions; the shared requirement-scenario rig is not used because its overlay replaces the request the loop takes from the book with its own. The stop enters through the loop's request call and leaves through its withdraw call, the same calls the home-automation request entry will use. The standing demand covers every day around the clock, so a held-off load at each checkpoint proves the stop and not an absent demand; surplus is metered more often than the site's freshness bound. Withdrawal is asserted as: the decision taken at the withdrawal instant carries no stop, and the load is then started only after the confirmed-draw and sustained-surplus allowance the lapse scenario already uses. A case that overruns the fast-suite target (the week) is marked slow and skipped in short mode, with the day, near-miss and withdrawal cases kept fast. No state directory is configured, because restart is out of scope.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -19,3 +21,7 @@ links:
     type: justified-by
   - target: DEC-ONE-SIMULATED-SITE
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 190dbbe2ba96e9a2b047e2b4524afface6162456d198f0d8abf712b70ba34a5f
+  gating_profile: ""

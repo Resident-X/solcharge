@@ -8,6 +8,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/request"
+	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/load/loadtest"
 	"github.com/Resident-X/solcharge/internal/loop"
@@ -873,4 +874,123 @@ func TestAnEnergyBoundedRunEndsAtItsAmountAcrossARestartWithEnergyDrawnWhileDown
 			t.Errorf("400 Wh drawn while down against a bound 100 Wh over the run's own energy did not end the run")
 		}
 	})
+}
+
+// withoutSessions is the car on a device type declared always available, so
+// the load has no sessions (DEF-SESSION), with one surplus-only demand that
+// applies every day around the clock, so a stop or a withdrawal has the
+// standing demand to return to on any day.
+func withoutSessions(t *testing.T, solarW float64) *rig {
+	t.Helper()
+	d := device.Charger
+	d.AlwaysAvailable = true
+	reg, err := device.NewRegistry(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := "standing_policy:\n  demands:\n    - name: car solar\n      load: car\n      days: [mon, tue, wed, thu, fri, sat, sun]\n      from: \"00:00\"\n      until: \"00:00\"\n" +
+		"  priority:\n    - {load: car, demand: car solar}\n"
+	r := newRigIn(t, t0, reg, fixture+policy, load.Passes{"car": true}, nil, nil)
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(500 + solarW))
+	return r
+}
+
+// metered advances the virtual clock d with the site meter reading every 40 s,
+// inside the freshness of the site's measurement.
+func (r *rig) metered(d time.Duration) {
+	stop := r.meter(40 * time.Second)
+	r.clock.Advance(d)
+	stop()
+}
+
+// stopWithNoEnd stops a load without sessions with no stated end, runs the
+// stretches given with surplus available throughout, checks the load is held
+// off at every decision through each, then withdraws the stop.
+func stopWithNoEnd(t *testing.T, stretches ...time.Duration) {
+	t.Helper()
+	r := withoutSessions(t, 5000)
+	r.loop.Start()
+	r.metered(3 * time.Minute)
+	if d := r.last(); d.cmd.W() <= 0 {
+		t.Fatalf("the surplus does not start the load before the stop: %v W", d.cmd.W())
+	}
+	mustRequest(t, r, request.Request{Kind: request.Stop})
+	skip := len(r.rec.decisions()) - 1
+	from := r.last().at
+	if d := r.last(); !held(d, request.Stop) || d.cmd.W() != 0 {
+		t.Fatalf("the stop is not in force at the decision of the request: %+v, %v W", d.in.Request, d.cmd.W())
+	}
+	var total time.Duration
+	for _, s := range stretches {
+		r.metered(s)
+		total += s
+		ds := r.rec.decisions()[skip:]
+		for _, d := range ds {
+			if !held(d, request.Stop) || d.cmd.W() != 0 {
+				t.Fatalf("after %v: at %v the stop is in force %v and the load is commanded %v W", total, d.at.Sub(t0), held(d, request.Stop), d.cmd.W())
+			}
+		}
+		last := ds[len(ds)-1]
+		if last.at.Sub(from) < total-time.Minute || last.in.Site.Grid.Received.Before(last.at.Add(-time.Minute)) {
+			t.Fatalf("after %v the last decision is at %v on a measurement from %v: surplus was not available throughout", total, last.at.Sub(from), last.in.Site.Grid.Received.Sub(from))
+		}
+	}
+	before := len(r.rec.decisions())
+	if err := r.loop.Withdraw("car", request.Stop); err != nil {
+		t.Fatal(err)
+	}
+	ds := r.rec.decisions()
+	if len(ds) != before+1 || !ds[before].at.Equal(r.clock.Now()) || held(ds[before], request.Stop) {
+		t.Fatalf("the withdrawal was not decided on at once, without the stop: %d decisions, was %d", len(ds), before)
+	}
+	r.metered(3 * time.Minute)
+	if d := r.last(); held(d, request.Stop) || d.cmd.W() <= 0 {
+		t.Errorf("after the withdrawal the load is commanded %v W on 5 kW of surplus", d.cmd.W())
+	}
+	r.loop.Stop()
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN: a
+// stop that states no end holds a load without sessions off through available
+// surplus, the load commanded above off at no decision, and a withdrawal takes
+// it out of the very decision it is made at and returns the load to its
+// standing demand, which starts it on the surplus. This is the fast case, an
+// hour; the day and the week are the slow case below.
+func TestAStopWithNoEndHoldsALoadWithoutSessionsUntilWithdrawn(t *testing.T) {
+	stopWithNoEnd(t, 30*time.Minute, 30*time.Minute)
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN: the
+// same stop still holds after a day and after a week of available surplus,
+// however long. Slow: a week of decisions is over the per-test target.
+func TestAStopWithNoEndStillHoldsAfterADayAndAWeek(t *testing.T) {
+	if testing.Short() {
+		t.Skip("a week of virtual time is over the per-test target; it runs on demand and in the daily run")
+	}
+	stopWithNoEnd(t, 24*time.Hour, 6*24*time.Hour)
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C5: on a load without sessions a stop that states
+// an end still lapses at it, one tick before it in force and at the instant
+// not, the load returning to its demand.
+func TestAStopWithAnEndOnALoadWithoutSessionsLapsesAtIt(t *testing.T) {
+	r := withoutSessions(t, 5000)
+	r.loop.Start()
+	r.metered(3 * time.Minute)
+	end := r.clock.Now().Add(5 * time.Minute)
+	mustRequest(t, r, request.Request{Kind: request.Stop, Until: end})
+	r.advance(end.Add(-time.Second).Sub(r.clock.Now()))
+	if d := r.last(); !d.at.Equal(end.Add(-time.Second)) || !held(d, request.Stop) || d.cmd.W() != 0 {
+		t.Errorf("one tick before the end the decision at %v has the stop in force: %v, %v W", d.at.Sub(t0), held(d, request.Stop), d.cmd.W())
+	}
+	r.advance(time.Second)
+	if d := r.at(end); !d.at.Equal(end) || held(d, request.Stop) {
+		t.Errorf("at the end instant the decision at %v has the stop in force", d.at.Sub(t0))
+	}
+	r.advance(3 * time.Minute)
+	if d := r.last(); held(d, request.Stop) || d.cmd.W() <= 0 {
+		t.Errorf("after the stop ended the load is commanded %v W on 5 kW of surplus", d.cmd.W())
+	}
+	r.loop.Stop()
 }

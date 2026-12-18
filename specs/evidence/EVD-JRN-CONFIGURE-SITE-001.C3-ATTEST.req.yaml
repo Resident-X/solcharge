@@ -1,0 +1,20 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C3-ATTEST
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T11:17:39Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C3","synthesised_at":"2026-12-18T11:17:39.855406Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7d1a6409e73031a25261fb0c0c838359262568b"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED","kind":"solution","state":"satisfied","status":"active","artifact_version":"e1e878e088a0ce08a7b19aa4eb1038a84e026f55"},{"input_id":"SOL-MAINT-SCENARIOS-UNCERTAIN-DRAW-SECOND-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"ed624dde689458234943154557f8aed8003cd1ed"},{"input_id":"SOL-MAINT-WALK-FAULTED-LOAD-ALERT","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae5144909b4a7cd7a665d4646ffe4a84c88fc2a0"},{"input_id":"SOL-MAINT-WALK-ONE-LOAD-FAULTED","kind":"solution","state":"satisfied","status":"active","artifact_version":"b171eecd192a158a6fd0355ba299ef4609f61a58"},{"input_id":"SOL-MAINT-WALK-ONE-LOAD-UNREACHABLE","kind":"solution","state":"satisfied","status":"active","artifact_version":"55237079033d557007a4ae7bf952cc5d5c6e7ef0"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-TRIAL-HOME-AUTOMATION-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"bdc36db4fed084b95065f737bfce155b9c72a3e2"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2: unreachable, faulted-and-alerted and remaining-loads-controlled clauses each proven by whole-program walks (positive, near-miss, boundary): journey_unreachable_load_test.go and journey_faulted_load_test.go; fresh refute pass found no missing clause.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
