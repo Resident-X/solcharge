@@ -1,17 +1,22 @@
 id: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES
 type: deliverable
 category: solution
-title: Configuration limits, proposals, adoption, held-back ranges, one-load checks and profile substitutes are proven through the program and simulated devices
+title: Configuration limits, proposals, adoption, held-back ranges and one-load checks are proven through the program and simulated devices
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Restores seven requirement-chain criteria (JRN-CONFIGURE-SITE-001.C4, .C5, .C6 and .C7, REQ-COMMISSIONING-CHECK-001.C4, .C6 and .C11) whose re-judge found proof missing at the outside the decision names for configuration (the configuration given and what is reported or refused) and for commissioning (a run against a simulated device): equal-to-declared and smallest-step cases, a proposal carried from a real failed check into adoption, a state record from a real failed check, the program running two loads while one is checked, the running system finishing a held-back range.
 
   Scope boundary: tests, plus the small rig helpers they need; no new product behaviour. A defect a test exposes in delivered behaviour is fixed in the same change.
 
   Settled before building:
-  - Locus: the configuration tests, the commissioning and simulated-profile tests, and the released program's own tests on the release rig (a real configuration file, simulated chargers over their device protocol, a played day in virtual time); no new harness.
-  - Test support allowed, named in the PR text: an adopt helper and a repeat-check helper on the release rig, a second simulated charger, and a state-record reader.
+  - Locus: configuration cases extend the configuration tests; the proposal cases extend the simulated-profile tests; the adoption, state-record, one-load and held-back-range cases are new walks on the released program's release rig (a real configuration file, simulated devices over their device protocol, a played day in virtual time); no new harness.
+  - Two loads: the release rig's charger plus its bridged profile heater, as the decision on the release rig's multi-load day already rules. No second simulated charger is added.
+  - A device type's protections and fail-safe time reach the configuration only through a profile file, so the loosening cases are given as a site file plus profile file and judged by what validation prints, never through a test-only device type the program cannot receive.
+  - Smallest step looser means one stop for a maximum number of stops, one second for a duration and one command step for a floor or ceiling. Each limit gets an equal-to-declared case (accepted), the smallest step tighter (accepted) and the smallest step looser (refused). The comparisons are strict, so one second looser is a real boundary.
+  - The checked load receives only check commands: the test compares the commands seen at the device tap between the "under commissioning" progress line and the report with the steps the check recorded in the state record, while the other load keeps receiving control commands. The check is repeated inside one running system, not across restarts.
+  - The fail-safe boundary of a proposal is set with a tighter fail-safe time taken from the measured response, which is a valid configuration: equal to the bound is a fault with no proposal; one second more yields one proposal. The measured value is rounded up to the second with no added margin.
+  - Test support allowed, named in the PR text: an adopt helper and a repeat-check helper on the release rig (the helper reads the proposal id from the printed adopt line), a raw state-record reader that compares field paths against the documented record, and a profile fixture declaring protections and a fail-safe time.
   - The state-record and proposal cases read the structured record the program keeps, never in-memory values.
   - Each clause has a positive, a near-miss and a boundary case; slow tests are marked slow and run on demand and daily; trace comments cite requirement and journey criteria only.
 rationale: |-
