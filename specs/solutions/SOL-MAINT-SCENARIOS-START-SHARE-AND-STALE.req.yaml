@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Start, pass-on, one-load demands, silent site readings and link re-establishment are proven by scenarios
 status: active
-version: 2
+version: 3
 text: |
   Restores nine requirement-chain criteria (REQ-START-SUSTAINED-001.C1 and .C3, REQ-SURPLUS-PASSES-ON-001.C1, REQ-DEMANDS-ON-ONE-LOAD-001.C1 and .C2, REQ-NO-OVERSTATED-SURPLUS-001.C4, OBL-OBJECTIVE-001.C7, OBL-SAFETY-001.C12, REQ-LINK-ESTABLISHMENT-001.C4) whose re-judge found a clause with no near-miss or boundary, no multi-load case, or no proof at all at the outside. The work is black-box scenarios on the requirement-scenario harness: readings and requests in, commands and reasons out, in virtual time on synthetic data.
 
