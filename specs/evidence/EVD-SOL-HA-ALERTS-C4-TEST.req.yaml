@@ -1,0 +1,19 @@
+id: EVD-SOL-HA-ALERTS-C4-TEST
+type: evidence
+title: test evidence for SOL-HA-ALERTS.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T10:03:38.259288Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/alerts_walk_test.go::TestWalkAnAlertIsRaisedClearedAndKeptInTheHistory
+    - internal/config/alert_tuning_test.go::TestAlertTimeAndHistoryLengthAreConfigured
+    - internal/ha/doc_test.go::TestDocumentationStatesEveryPublishedTopic
+  artifact_version: 485d336a3181ef9f4ed541c995b035b7598d8e2f
+attested_by: crun-40b190d0bca7818e
+links:
+  - target: SOL-HA-ALERTS.C4
+    type: satisfies
