@@ -644,6 +644,9 @@ func standingPolicy(t *testing.T, s Setup) string {
 	if s.BatteryThresholdPct > 0 {
 		battery = "    - battery:\n        threshold:\n          - state_of_charge: " + strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
 	}
+	if s.RunsFirst {
+		return out + "  priority:\n" + battery + runs + demands
+	}
 	return out + "  priority:\n" + battery + demands + runs
 }
 
