@@ -118,3 +118,118 @@ func TestSecondLoadIsNotStartedOnADipProneSurplusLeftAfterTheFirst(t *testing.T)
 		}
 	})
 }
+
+// shareSetup is two continuous loads holding one rank together, each with a
+// surplus-only standing demand.
+func shareSetup() rs.Setup {
+	return rs.Setup{SecondLoad: true, SiteHardLimitA: "60", ShareGroup: true,
+		StandingDemands: []rs.Window{allowanceAllDay(0, 0)}, SecondDemands: []rs.Window{allowanceAllDay(0, 0)}}
+}
+
+// REQ-START-SUSTAINED-001.C3: with the surplus alternating, over two hours,
+// between what covers one floor but not both and what covers none, the same
+// load runs each time and the other is never started: loads holding one rank
+// are not stopped and started in turn.
+func TestShareGroupDoesNotRotateOnASurplusAlternatingAroundOneFloor(t *testing.T) {
+	probe := rs.New(t, shareSetup())
+	p := probe.Params()
+	for _, dwell := range []time.Duration{3 * time.Minute, 7 * time.Minute} {
+		r := rs.New(t, shareSetup())
+		for k := 0; k < 2*60/(int(dwell/time.Minute)); k++ {
+			if k%2 == 0 {
+				r.SetSurplus(p.FloorW + p.ExportMarginW + p.HysteresisW + p.StepW)
+			} else {
+				r.SetSurplus(p.FloorW / 2)
+			}
+			r.Run(dwell)
+		}
+		first, second := len(r.Changes()), len(r.Second().Changes())
+		if first > 0 && second > 0 {
+			t.Errorf("dwell %v: both loads were started (%d changes of the first, %d of the second): they were rotated", dwell, first, second)
+		}
+		if first+second == 0 {
+			t.Errorf("dwell %v: no load was ever started on a surplus that covers one floor", dwell)
+		}
+	}
+}
+
+// onOffFirst is an on/off first load and a continuous second beside it.
+func onOffFirst() rs.Setup { return rs.Setup{OnOff: true, SecondLoad: true, SiteHardLimitA: "60"} }
+
+// continuousFirst is a continuous first load and an on/off second whose on
+// draw (1000 W) is below the first's floor.
+func continuousFirst() rs.Setup {
+	return rs.Setup{SecondLoad: true, SecondOnOff: true, SecondOnDrawW: "1000", SiteHardLimitA: "60"}
+}
+
+// REQ-SURPLUS-PASSES-ON-001.C1: a lower-ranked load fills in when the higher-
+// ranked one cannot start. With an on/off higher-ranked load that cannot start
+// on the surplus, the second continuous load runs once the surplus covers its
+// floor with the export margin and the hysteresis: one watt under runs
+// nothing (near-miss), exactly that runs it (boundary), above runs it
+// (positive).
+func TestLowerRankedContinuousLoadRunsWhenTheHigherRankedOnOffLoadCannotStart(t *testing.T) {
+	probe := rs.New(t, onOffFirst())
+	p, q := probe.Params(), probe.Second().Params()
+	edge := q.FloorW + q.ExportMarginW + q.HysteresisW
+	if edge+q.StepW >= p.FloorW+p.ExportMarginW {
+		t.Fatalf("the first would start on %v W, the cases need it unable to", edge+q.StepW)
+	}
+	for _, c := range []struct {
+		name    string
+		surplus float64
+		runs    bool
+	}{
+		{"near-miss: one watt under the floor with margin and hysteresis", edge - 1, false},
+		{"boundary: exactly the floor with margin and hysteresis", edge, true},
+		{"positive: a step over", edge + q.StepW, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := rs.New(t, onOffFirst())
+			r.SetSurplus(c.surplus)
+			r.Run(15 * time.Minute)
+			if r.LevelW() != 0 {
+				t.Errorf("the first, which cannot start on %v W, is at %v W", c.surplus, r.LevelW())
+			}
+			if got := r.Second().LevelW(); (got >= q.FloorW) != c.runs || (!c.runs && got != 0) {
+				t.Errorf("on %v W the second is at %v W (%q), want it running=%v", c.surplus, got, r.Second().Reason(), c.runs)
+			}
+		})
+	}
+}
+
+// REQ-SURPLUS-PASSES-ON-001.C1: the same with a continuous higher-ranked load
+// whose floor exceeds the surplus: the second, an on/off load whose on draw is
+// below that floor, runs once the surplus covers its on draw with the export
+// margin, and never before.
+func TestLowerRankedOnOffLoadRunsWhenTheHigherRankedContinuousLoadsFloorExceedsTheSurplus(t *testing.T) {
+	probe := rs.New(t, continuousFirst())
+	p, q := probe.Params(), probe.Second().Params()
+	edge := q.FloorW + q.ExportMarginW
+	if p.FloorW <= edge+100 {
+		t.Fatalf("the first's floor %v W does not exceed the surplus %v W the cases use", p.FloorW, edge+100)
+	}
+	for _, c := range []struct {
+		name    string
+		surplus float64
+		runs    bool
+	}{
+		{"near-miss: one watt under the on draw with margin", edge - 1, false},
+		{"boundary: exactly the on draw with margin", edge, true},
+		{"positive: above it, under the first's floor", edge + 100, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := rs.New(t, continuousFirst())
+			r.SetSurplus(c.surplus)
+			r.Run(15 * time.Minute)
+			if r.LevelW() != 0 {
+				t.Errorf("the first, whose floor %v W exceeds %v W, is at %v W", p.FloorW, c.surplus, r.LevelW())
+			}
+			if got := r.Second().LevelW(); (got > 0) != c.runs {
+				t.Errorf("on %v W the second is at %v W (%q), want it running=%v", c.surplus, got, r.Second().Reason(), c.runs)
+			}
+		})
+	}
+}

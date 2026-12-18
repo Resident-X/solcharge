@@ -246,6 +246,31 @@ func TestShareGroupSplitsSpareSurplusByWeightWithoutRotation(t *testing.T) {
 	}
 }
 
+// REQ-START-SUSTAINED-001.C3, REQ-NO-OVERSTATED-SURPLUS-001.C4: two equal
+// members of one share group on a surplus covering one floor start one load,
+// and the load that started is never stopped nor the other started in turn:
+// the draw of the load that started is counted in the pool as it was when the
+// site measurement was taken, so the surplus is never counted twice.
+func TestEqualShareGroupMembersOnOneFloorOfSurplusStartOnlyOneAndNeverRotate(t *testing.T) {
+	group := "    - group:\n        - {load: car, demand: car solar}\n        - {load: van, demand: van solar}\n"
+	p := newPair(t, daytime("car solar", "car")+daytime("van solar", "van"), "", group)
+	p.site.SetHouse(simsite.Constant(500))
+	p.site.SetSolar(simsite.Constant(2500)) // 2000 W of surplus: one floor (1380 W) with margin, not two
+	p.run(30 * time.Minute)
+	on := 0
+	for _, n := range []string{"car", "van"} {
+		if !p.firstOn(n).IsZero() {
+			on++
+		}
+		if p.stoppedAfterStart(n) {
+			t.Errorf("%s was started and stopped in turn", n)
+		}
+	}
+	if on != 1 {
+		t.Errorf("%d loads started on a surplus covering one floor, want 1", on)
+	}
+}
+
 // REQ-INTENDED-IMPORT-001.C5, REQ-GUARANTEED-DRAW-FIRST-001.C4: the loop hands
 // the energy ledger each load's rank and share group from the allocator:
 // guaranteed draws claim surplus in the priority list's order, and a group

@@ -1117,3 +1117,83 @@ func (c Config) Surplus(in Inputs, loads []LoadDraw, now time.Time) (w float64, 
 	}
 	return w, true
 }
+
+// PairedDraw is one load's part of [Config.PairedSurplus]: the window it held
+// before this tick, its latest measurement of its own draw and the bounds that
+// judge it.
+type PairedDraw struct {
+	Window  Window
+	Reading Reading
+	Bounds  Bounds
+}
+
+// drawAt is the load's draw at the site measurement received at at, counted
+// as [NextWindow] counts it for that site measurement: at the lower of its
+// measurements just before and just after, or at the lowest it can plausibly
+// be where it has no fresh measurement before it. paired is false while the
+// site measurement still waits for the load's next measurement, which a start
+// or raise waits for (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+func (d PairedDraw) drawAt(at, now time.Time) (lowW float64, paired bool) {
+	fresh := d.Bounds.Fresh(d.Reading, now)
+	lowest := unmeasured(d.Bounds)
+	for _, a := range d.Window.Awaiting {
+		if !a.At.Equal(at) {
+			continue
+		}
+		switch {
+		case a.Drawn:
+			return a.Draw.LowW, true
+		case !fresh:
+			return lowest, true
+		case !d.Reading.Received.Before(at):
+			return math.Min(a.BeforeW, d.Reading.Value), true
+		default:
+			return a.BeforeW, false
+		}
+	}
+	if x, ok := d.Window.At(at); ok {
+		return x.Draw.LowW, true
+	}
+	// First seen on this tick: the load's draw just before it is this tick's
+	// reading when no newer, else the one the last tick saw.
+	before := d.Reading
+	if d.Reading.Received.After(at) {
+		before = d.Window.Draw
+	}
+	after := fresh && !d.Reading.Received.Before(at)
+	switch {
+	case !fresh || before.Received.IsZero() || before.Received.After(at) || at.Sub(before.Received) >= d.Bounds.MaxAge:
+		return lowest, true
+	case after:
+		return math.Min(before.Value, d.Reading.Value), true
+	default:
+		return before.Value, false
+	}
+}
+
+// PairedSurplus is the surplus the loads share, as [Config.Surplus] works it
+// out but with each load's draw counted as it was when the newest site
+// measurement was taken, not as it is now: at the lower of its measurements
+// just before and just after that site measurement, so a load that has only
+// just started drawing never makes surplus look larger than the site
+// measurement shows (REQ-NO-OVERSTATED-SURPLUS-001.C4,
+// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). paired is
+// false while any load's draw has not been measured at or after that site
+// measurement, and ok is false, with no figure, while the site's required
+// measurements are stale.
+func (c Config) PairedSurplus(in Inputs, loads []PairedDraw, now time.Time) (w float64, paired, ok bool) {
+	if !c.Fresh(in, now) {
+		return 0, false, false
+	}
+	paired = true
+	for _, l := range loads {
+		low, p := l.drawAt(in.Grid.Received, now)
+		w += low
+		paired = paired && p
+	}
+	w -= in.Grid.Value
+	if c.BatteryDeclared {
+		w -= in.Battery.Value
+	}
+	return w, paired, true
+}

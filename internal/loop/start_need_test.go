@@ -244,7 +244,7 @@ func TestRunningHeaterInsideMinimumOnTimeIsNotWaitedOnByAReduction(t *testing.T)
 	d.site.SetSolar(func(at time.Time) float64 {
 		switch {
 		case at.Before(t0.Add(6 * time.Minute)):
-			return 6000
+			return 7000
 		case at.Before(t0.Add(20 * time.Minute)):
 			return 3550
 		}
