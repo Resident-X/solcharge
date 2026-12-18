@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T03:45:24Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C4","synthesised_at":"2026-12-18T03:45:24.462816Z","entries":[{"input_id":"SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"51eecc099ec45c32e6b239f67061e86b4aa3403d"},{"input_id":"SOL-ONBOARD-PROPOSE-AND-ADOPT","kind":"solution","state":"satisfied","status":"active","artifact_version":"76417c0e43fdaed86e4a9ee25b602ef40d3f8b64"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven through the outside of the behaviour (configuration given and what validation reports or refuses; checks, adoption, records and held-back ranges through the released program against simulated devices) with positive, near-miss and boundary cases; refute pass found no unproven clause. Tests: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES walks.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 3
