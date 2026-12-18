@@ -125,7 +125,7 @@ const secondName = "second"
 
 // secondLoad is the installation text of the second load: a continuous
 // charger on its own charge point, surplus-only, listed after the first.
-const secondLoad = `  - name: second
+const secondLoadText = `  - name: second
     type: ocpp-charger
     variant: single-phase
     hard_limit_a: 20
@@ -135,6 +135,24 @@ const secondLoad = `  - name: second
       freshness: 25s
       plausible: {min_w: -40, max_w: 9000}
 `
+
+// secondLoadFor is the installation text of the second load: the continuous
+// charger, or the synthetic on/off device type with its own on draw.
+func secondLoadFor(s Setup) string {
+	if !s.SecondOnOff {
+		return secondLoadText
+	}
+	text := secondLoadText
+	text = mustReplace(text, "    charge_point_id: cp-2\n", "")
+	text = mustReplace(text, "type: ocpp-charger", "type: "+onOffTypeName)
+	text = mustReplace(text, "variant: single-phase", "variant: mains")
+	text = mustReplace(text, "    hard_limit_a: 20\n", "    hard_limit_a: 10\n")
+	text = mustReplace(text, "plausible: {min_w: -40, max_w: 9000}", "plausible: {min_w: -40, max_w: 4000}")
+	if s.SecondOnDrawW != "" {
+		text = mustReplace(text, "    fail_safe_confirm_time: 90s\n", "    fail_safe_confirm_time: 90s\n    on_draw_w: "+s.SecondOnDrawW+"\n")
+	}
+	return text
+}
 
 // Load is the second load of a rig built with [Setup.SecondLoad], the
 // harness's own handle for the per-load verbs; the rig's own verbs keep
@@ -260,6 +278,14 @@ var onOffType = device.Declaration{
 
 // registry is the device types the installation is read against.
 func (s Setup) registry(t *testing.T) *device.Registry {
+	if s.SecondOnOff {
+		types := []device.Declaration{onOffType, device.Charger}
+		reg, err := device.NewRegistry(types...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reg
+	}
 	if s.OnOff {
 		types := []device.Declaration{onOffType}
 		if s.SecondLoad {
@@ -421,7 +447,7 @@ func installationText(t *testing.T, s Setup) string {
 		if s.Alternative || s.Sessionless {
 			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off) and declares no alternative reduction or sessionless type")
 		}
-		text += secondLoad
+		text += secondLoadFor(s)
 	}
 	if len(s.Tuning) > 0 {
 		keys := make([]string, 0, len(s.Tuning))
@@ -568,7 +594,17 @@ func standingPolicy(t *testing.T, s Setup) string {
 			secondDemands += "    - {load: " + secondName + ", demand: second-demand" + strconv.Itoa(i) + "}\n"
 		}
 	}
-	if s.SecondFirst {
+	if s.ShareGroup {
+		if len(s.StandingDemands) == 0 || len(s.SecondDemands) == 0 {
+			t.Fatal("Setup.ShareGroup needs standing demands on both loads")
+		}
+		members := strings.ReplaceAll(demands+secondDemands, "    - {", "        - {")
+		return out + "  priority:\n    - group:\n" + members + runs
+	}
+	if s.SecondBetween {
+		head, rest, _ := strings.Cut(demands, "\n")
+		demands = head + "\n" + secondDemands + rest
+	} else if s.SecondFirst {
 		demands = secondDemands + demands
 	} else {
 		demands += secondDemands
@@ -705,7 +741,7 @@ func (r *Rig) paramsOf(i int) Params {
 		k.HysteresisW = r.inst.Tuning().HysteresisA * r.inst.Voltage(i, site.Reading{}, r.start)
 	}
 	th := r.inst.Policy().Battery.Threshold()
-	return Params{BatteryDischargingW: c.Site.DischargingW, BatteryFreshness: c.Site.Battery.MaxAge, SoCFreshness: c.Site.SoC.MaxAge,
+	return Params{StaleGrace: c.StaleGrace, BatteryDischargingW: c.Site.DischargingW, BatteryFreshness: c.Site.Battery.MaxAge, SoCFreshness: c.Site.SoC.MaxAge,
 		BatteryThresholdPct: th.Percent, SoCMaxPct: c.Site.SoC.Max, LoadFreshness: c.Load.Draw.MaxAge, EvidenceMin: k.EvidenceMin, FloorW: c.Load.FloorW, MaxW: k.MaxW, StepW: k.StepW, StartTime: k.StartTime,
 		SiteFreshness: c.Site.Grid.MaxAge, GapBound: gap, ResponseTime: k.ResponseTime,
 		ExportMarginW: k.ExportMarginW, ImportLimitW: c.ImportLimitW, ImportLimitTime: k.CapTime, HysteresisW: k.HysteresisW, ToleranceW: k.ToleranceW,
@@ -866,6 +902,23 @@ func (r *Rig) StopByItself() { r.car.StopByItself() }
 
 // SilenceLoadMeter stops the load's own meter reading.
 func (r *Rig) SilenceLoadMeter() { r.car.Silence() }
+
+// RestoreLoadMeter lets the load's own meter read again.
+func (r *Rig) RestoreLoadMeter() { r.car.Unsilence() }
+
+// RenewLink establishes the link to the load anew with no loss of reports: the
+// link time it reports is now, and its device fail-safe stays confirmed only
+// for the link before, until [Rig.ArmFailSafe].
+func (r *Rig) RenewLink() { r.car.RenewLink() }
+
+// ArmFailSafe confirms the load's device fail-safe armed for its current link.
+func (r *Rig) ArmFailSafe() { r.car.ArmFailSafe() }
+
+// StopByItself makes the load stop with no command from the system.
+func (l *Load) StopByItself() { l.sim.StopByItself() }
+
+// RestoreMeter lets the load's own meter read again.
+func (l *Load) RestoreMeter() { l.sim.Unsilence() }
 
 // Restart restarts the system: the loop and the load interface are built
 // again over the same site and load, the first command after it passing
@@ -1138,6 +1191,10 @@ func changesOf(ds []Delivery) []Delivery {
 	}
 	return out
 }
+
+// LoadMeterPhase is how long after each multiple of its cadence the load's own
+// meter takes a reading.
+func (r *Rig) LoadMeterPhase() time.Duration { return r.setup.Load.MeterOffset }
 
 // Epoch is the virtual time the rig began at; every elapsed time a scenario
 // reads is counted from it.

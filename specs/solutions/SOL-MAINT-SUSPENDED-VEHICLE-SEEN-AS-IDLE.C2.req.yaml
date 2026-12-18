@@ -2,12 +2,11 @@ id: SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE.C2
 type: criterion
 title: A suspended vehicle that resumes by itself picks up without action and is never called full
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A vehicle reported satisfied by being suspended resumes without action: when its draw rises above the idle threshold, or the charger stops reporting it suspended, the load is no longer reported satisfied from that decision and is commanded and measured as any running load. The system never states or implies that the vehicle is full. Proven through the decision boundary in virtual time. Positive: a suspended vehicle that starts drawing is running at the next decision. Near-miss: a vehicle that is unplugged is not reported satisfied. Boundary: the report ends at the decision where the draw first exceeds the threshold.
-   Out of scope: showing the load as idle, which waits on the home-automation state entity, and any change to the offered power.
+  A vehicle reported satisfied by being suspended resumes without action: when its draw rises above the configured tolerance, or the charger stops reporting it suspended, the load is no longer reported satisfied from that decision and is commanded and measured as any running load. The system never states or implies that the vehicle is full. Proven through the decision boundary in virtual time. Positive: a suspended vehicle that starts drawing is running at the next decision. Near-miss: a vehicle that is unplugged is not reported satisfied. Boundary: the report ends at the decision where the draw first exceeds the tolerance. Out of scope: showing the load as idle, which waits on the home-automation state entity.
 links:
   - target: SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE
     type: criterion-of

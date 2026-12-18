@@ -141,8 +141,9 @@ type ChargePoint struct {
 	tx         int
 	txStart    time.Time
 	txPending  bool
-	stopped    bool // stopped remotely: it does not start again by itself
-	suspended  bool // the vehicle stopped taking power by itself
+	stopped    bool    // stopped remotely: it does not start again by itself
+	suspended  bool    // the vehicle stopped taking power by itself
+	leakA      float64 // the current a suspended vehicle still draws
 	fault      bool
 	refuse     bool
 	noSmart    bool
@@ -489,6 +490,14 @@ func (cp *ChargePoint) Suspend(on bool) {
 	cp.reconcileLocked(false)
 }
 
+// SetSuspendedDraw makes a vehicle that reports itself suspended still draw a
+// amps, a vehicle that stops taking power only in part.
+func (cp *ChargePoint) SetSuspendedDraw(a float64) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.leakA = a
+}
+
 // SetFault makes it report a fault, or clear it.
 func (cp *ChargePoint) SetFault(on bool) {
 	cp.mu.Lock()
@@ -709,8 +718,11 @@ func (cp *ChargePoint) limitLocked(at time.Time) float64 {
 // drawingA is the current it draws at its own time at: through a running,
 // unsuspended transaction, its limit if that lets the vehicle charge.
 func (cp *ChargePoint) drawingA(at time.Time) float64 {
-	if !cp.plugged || cp.tx == 0 || cp.suspended || cp.fault {
+	if !cp.plugged || cp.tx == 0 || cp.fault {
 		return 0
+	}
+	if cp.suspended {
+		return cp.leakA
 	}
 	a := math.Min(cp.limitLocked(at), cp.o.MaxA)
 	if cp.coarse > 0 {

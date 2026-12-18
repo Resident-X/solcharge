@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  Surplus sustained to one tick under the start time then a re-establishment with no loss starts nothing until surplus has been sustained over measurements taken since, and a change confirmation from before it is not used to raise after it; near-miss: no interruption starts on time; boundary: the interruption at the tick the start would have happened. Out of scope: new product behaviour; the scenario, test or gate only.
+text: |
+  Surplus sustained to one tick under the start time then a re-establishment with no loss starts nothing until surplus has been sustained over measurements taken since, and a fail-safe confirmation from before it is not used to raise after it; near-miss: no interruption starts on time; boundary: the interruption at the tick the start would have happened. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
     type: criterion-of

@@ -19,7 +19,13 @@ import (
 // optional measurement: a stale or missing one never makes surplus stale
 // (DEC-INSTALLATION-CONFIG-STRICT-YAML).
 func (in *Installation) Voltage(i int, reported site.Reading, now time.Time) float64 {
-	l := in.loads[i]
+	return in.loads[i].VoltageAt(reported, now)
+}
+
+// VoltageAt is the voltage the load is reckoned at, as [Installation.Voltage]
+// chooses it: the reported one when fresh and plausible, else its variant's
+// nominal voltage.
+func (l Load) VoltageAt(reported site.Reading, now time.Time) float64 {
 	b := site.Bounds{MaxAge: l.Draw.Freshness, Min: l.Variant.MinV, Max: l.Variant.MaxV}
 	if b.Fresh(reported, now) {
 		return reported.Value

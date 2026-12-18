@@ -734,19 +734,14 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	if len(ps) < 2 && !batteryMember {
 		return nil
 	}
-	var draws []site.LoadDraw
-	paired, midChange := true, false
+	var draws []site.PairedDraw
+	midChange := false
 	var giveWay time.Duration
 	loads := make([]allocate.Load, len(ps))
 	for i, p := range ps {
 		r, _ := snap.Report(p.name)
-		draws = append(draws, site.LoadDraw{Reading: r.Draw, Bounds: p.cfg.Load.Draw})
+		draws = append(draws, site.PairedDraw{Window: p.prev.Window, Reading: r.Draw, Bounds: p.cfg.Load.Draw})
 		fresh := p.cfg.DrawFresh(r.Draw, now)
-		// A site measurement is used only once every load has been measured at
-		// or after it (REQ-NO-OVERSTATED-SURPLUS-001.C4).
-		if fresh && r.Draw.Received.Before(p.in.Site.Grid.Received) {
-			paired = false
-		}
 		if p.cfg.MidChange(p.prev, p.in.Site.Grid.Received) {
 			midChange = true
 		}
@@ -767,15 +762,21 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		ld.CannotReduce = !reducible
 		ld.TakesSpare = reducible && !in.Satisfied &&
 			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
+		ld.Satisfied = in.Satisfied && p.cfg.Kind != core.KindOnOff
 		ld.HeldBy = l.heldBy(p, now)
 		if p.claimed {
 			// The check commands it: it is counted at its draw, and is neither
 			// reduced nor offered spare surplus by the allocator.
-			ld.CannotReduce, ld.TakesSpare = true, false
+			ld.CannotReduce, ld.TakesSpare, ld.Satisfied = true, false, false
 		}
 		loads[i] = ld
 	}
-	surplus, ok := ps[0].cfg.Site.Surplus(ps[0].in.Site, draws, now)
+	// Each load is counted at its draw when the site measurement was taken,
+	// the lower of its measurements either side, and a site measurement is used
+	// only once every load has been measured at or after it
+	// (REQ-NO-OVERSTATED-SURPLUS-001.C4,
+	// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+	surplus, paired, ok := ps[0].cfg.Site.PairedSurplus(ps[0].in.Site, draws, now)
 	if batteryMember {
 		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
 	}
