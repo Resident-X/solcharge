@@ -46,6 +46,6 @@ links:
   - target: DEF-LATEST-START
     type: uses-term
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 8dc5e977f8a1f4b75a66e53ac2817ed7d15e344ba5a235bbb70243f0a7486aff
+  confirmer: claude-sonnet-5-5 (independent reviewer executor)
+  fingerprint: 17d3c1cd4bcca6827d79a5fbaf706e5b03f08d93a8ea5a758cb2ead9d44a9438
   gating_profile: ""
