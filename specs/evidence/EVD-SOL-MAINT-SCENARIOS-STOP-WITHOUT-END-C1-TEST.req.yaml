@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-STOP-WITHOUT-END-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-STOP-WITHOUT-END.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T11:06:45.829618Z"
+artifact:
+  kind: external
+  reference: internal/loop/request_scenarios_test.go::TestAStopWithNoEndHoldsALoadWithoutSessionsUntilWithdrawn,TestAStopWithNoEndStillHoldsAfterADayAndAWeek,TestAStopWithAnEndOnALoadWithoutSessionsLapsesAtIt
+  artifact_version: 9058248ca482013b10278c2980e22509d88c438e
+attested_by: crun-c70ebf413140b142
+links:
+  - target: SOL-MAINT-SCENARIOS-STOP-WITHOUT-END.C1
+    type: satisfies
