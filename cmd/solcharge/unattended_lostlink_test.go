@@ -12,10 +12,11 @@ import (
 
 // The lost-link walk: a short single-load script on the unattended-day rig in
 // which the charger's link is lost three times while a standing policy's
-// minimum-power allowance is its guaranteed draw. It differs between the three
-// gaps only in the minute the allowance's window ends (the policy's times are to
-// the minute): after the gap has settled, one minute before the link returns,
-// and the minute the link returns.
+// minimum-power allowance is its guaranteed draw. The first three gaps differ
+// only in the minute the allowance's window ends (the policy's times are to the
+// minute): after the gap has settled, one minute before the link returns, and the
+// minute the link returns. In the fourth no window is open at any decision of the
+// gap; in the fifth a window opens inside the gap.
 
 // lostLinkGuaranteeW is the allowance the walk's policy sets, in watts.
 const lostLinkGuaranteeW = 1380.0
@@ -26,6 +27,8 @@ const (
 	lostHeldUntil    = 12 // case A: ends after the gap has settled
 	lostLapsesUntil  = 26 // case B: ends one minute before the gap's link returns
 	lostSettlesUntil = 45 // case C: ends the minute the gap's link returns
+	lostOpensAt      = 80 // case E: the window opens inside the gap, after the link is judged lost
+	lostOpensUntil   = 91
 )
 
 func lostLinkPolicy(d daySpec) string {
@@ -35,7 +38,11 @@ func lostLinkPolicy(d daySpec) string {
 			"\"\n      until: \"" + d.clock(until) + "\"\n      minimum_power_w: 1380\n"
 	}
 	return "standing_policy:\n  demands:\n" + w("held", 0, lostHeldUntil) + w("lapses", 14, lostLapsesUntil) + w("settles", 32, lostSettlesUntil) +
-		"  priority:\n    - {load: charger, demand: held}\n    - {load: charger, demand: lapses}\n    - {load: charger, demand: settles}\n"
+		w("opens", lostOpensAt, lostOpensUntil) +
+		// a surplus-only demand (a target and no deadline), so the charger draws spare
+		// surplus where no allowance is open and has no guaranteed draw of its own
+		"    - name: spare\n      load: charger\n" + all + "      from: \"00:00\"\n      until: \"00:00\"\n      target_kwh: 50\n" +
+		"  priority:\n    - {load: charger, demand: held}\n    - {load: charger, demand: lapses}\n    - {load: charger, demand: settles}\n    - {load: charger, demand: opens}\n    - {load: charger, demand: spare}\n"
 }
 
 func lostLinkStretches(name string, rise, gap, back int) []dayStretch {
@@ -54,6 +61,10 @@ var lostLinkScript = func() []dayStretch {
 	s = append(s, lostLinkStretches("B", 10, 3, 3)...)
 	s = append(s, dayStretch{name: "idleB", d: 2 * dayMin, solar: 4400, house: 400})
 	s = append(s, lostLinkStretches("C", 10, 3, 3)...)
+	s = append(s, dayStretch{name: "idleC", d: 2 * dayMin, solar: 4400, house: 400})
+	s = append(s, lostLinkStretches("D", 10, 3, 3)...)
+	s = append(s, dayStretch{name: "idleD", d: 2 * dayMin, solar: 4400, house: 400})
+	s = append(s, lostLinkStretches("E", 10, 3, 3)...)
 	return s
 }()
 
@@ -208,5 +219,47 @@ func TestLostLinkWhereTheGuaranteeLapsesAtTheSettlingDecisionIsCreditedInFull(t 
 	want := guaranteeWh(g.lastObs, g.settle.to)
 	if got := g.settle.d.IntendedWh; math.Abs(got-want) > lostSlackWh {
 		t.Errorf("lapses at the settling decision: %.2f Wh intended, the guarantee over the whole gap is %.2f Wh", got, want)
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2, JRN-UNATTENDED-DAY-001.C2: no guarantee in force
+// at any decision of the gap (the last window ended before the link was lost and
+// none returns): nothing is intended, every unit of the gap's import is
+// unintended and attributed to the lost link.
+func TestLostLinkWithNoGuaranteeInForceIsAllUnintended(t *testing.T) {
+	p := sharedLostLinkDay(t)
+	g := p.lostGap(t, "gapD")
+	p.checkLostGapIsImport(t, "none", g)
+	if !g.lastObs.After(dayStart.Add(time.Duration(lostSettlesUntil) * dayMin)) {
+		t.Fatalf("the last window ends at minute %d, not before the gap's last observed decision %s", lostSettlesUntil, g.lastObs)
+	}
+	if got := g.settle.d.IntendedWh; got > lostSlackWh {
+		t.Errorf("no guarantee in force: %.2f Wh intended, want none", got)
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2, JRN-UNATTENDED-DAY-001.C2: the guarantee is
+// absent at the start of the gap and begins inside it: the intended import is
+// the guarantee over the time it was in force, which is less than the guarantee
+// over the whole gap, and the rest is attributed.
+func TestLostLinkWhereTheGuaranteeBeginsInsideTheGapIsIntendedOnlyWhileInForce(t *testing.T) {
+	p := sharedLostLinkDay(t)
+	g := p.lostGap(t, "gapE")
+	p.checkLostGapIsImport(t, "begins", g)
+	open := dayStart.Add(time.Duration(lostOpensAt) * dayMin)
+	if !g.lastObs.Before(open) || !open.Before(g.settle.from) {
+		t.Fatalf("the guarantee begins at %s, outside the gap %s to %s", open, g.lastObs, g.settle.from)
+	}
+	// The guarantee is in force from the minute it opens; the program learns it
+	// at its first decision after that, so the credit is at most the guarantee
+	// over the time in force and falls short of it by under one decision's worth.
+	inForce := guaranteeWh(open, g.settle.to)
+	late := lostLinkGuaranteeW * p.inst.Tuning().DecisionBound.Hours()
+	got := g.settle.d.IntendedWh
+	if got > inForce+lostSlackWh || got < inForce-late {
+		t.Errorf("begins inside the gap: %.2f Wh intended, the guarantee over the time in force is %.2f Wh (at most %.2f Wh less)", got, inForce, late)
+	}
+	if whole := guaranteeWh(g.lastObs, g.settle.to); got > whole-lostLinkGuaranteeW*dayMin.Hours() {
+		t.Errorf("begins inside the gap: %.2f Wh intended, not a minute less than the %.2f Wh a guarantee held throughout credits", got, whole)
 	}
 }
