@@ -1,0 +1,56 @@
+id: SOL-HA-ALERTS
+type: deliverable
+category: solution
+title: Every condition the site owner must be told of is raised as an alert on the load or site it concerns, clears with its cause, and stays readable in a bounded history
+status: active
+version: 1
+text: |-
+  The home-automation view presents each condition the system is required to report to the site owner as an alert against the load or the site it concerns, within the configured time, clears it when its cause no longer holds, and keeps cleared alerts readable with their raised and cleared times in a bounded history.
+links:
+  - target: TSK-HOME-AUTOMATION.C1
+    type: derives-from
+  - target: REQ-HA-ALERTS-001.C1
+    type: targets
+  - target: REQ-HA-ALERTS-001.C2
+    type: targets
+  - target: REQ-HA-ALERTS-001.C3
+    type: targets
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEF-CONTROLLED-LOAD
+    type: uses-term
+  - target: DEF-STALE-MEASUREMENT
+    type: uses-term
+design_question_answers:
+  - answered_by: SOL-HA-ALERTS.C2
+    class: new-condition
+  - answered_by: SOL-HA-ALERTS.C1
+    class: whole-set
+  - answered_by: SOL-HA-ALERTS.C1
+    class: served-statement
+  - answered_by: SOL-HA-ALERTS.C4
+    class: existing-capability
+  - answered_by: SOL-HA-ALERTS.C1
+    class: consumer-intent
+  - answered_by: SOL-HA-ALERTS.C4
+    class: consumer-self-sufficiency
+interfaces:
+  - the home-automation MQTT discovery contract
+  - the loop's load conditions (internal/load Condition)
+  - the loop's observation of each decision
+locus:
+  - marking: existing
+    ref: home-automation view publisher (internal/ha)
+  - marking: existing
+    ref: the loop's condition tracking and the decision observation (internal/loop)
+  - marking: existing
+    ref: alert time and history length tuning in the installation configuration (internal/config)
+  - marking: existing
+    ref: MQTT contract document (docs/MQTT.md)
+plan_provenance:
+  approved_plan_id: PLAN-TSK-HOME-AUTOMATION-R1
+  target: TSK-HOME-AUTOMATION

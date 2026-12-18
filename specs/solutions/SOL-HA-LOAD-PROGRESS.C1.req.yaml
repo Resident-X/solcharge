@@ -1,0 +1,12 @@
+id: SOL-HA-LOAD-PROGRESS.C1
+type: criterion
+title: Every load shows the demand it serves, its source, target, deadline and progress
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For every controlled load, its device in the home-automation view shows the demand or one-off request it is serving, named as the standing policy or the request names it; whether that demand comes from the standing policy, a scheduled forced run or a one-off request; its target and deadline where it has them; and the progress toward its target. A load serving no demand shows that it serves none. What is shown follows the latest decision and shows as unavailable, never as its last value, whenever it cannot be kept current. Positive: a load serving a standing deadline demand shows it, its source, target, deadline and progress. Near-miss: a load whose window has ended shows no demand. Boundary: the demand shown changes at the decision where the demand in force changes. Out of scope: making a one-off request or changing the policy from the home-automation system, which wait on the open decision on how people act from it.
+links:
+  - target: SOL-HA-LOAD-PROGRESS
+    type: criterion-of
