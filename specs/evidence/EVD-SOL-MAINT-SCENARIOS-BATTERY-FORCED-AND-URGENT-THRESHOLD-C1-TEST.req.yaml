@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-BATTERY-FORCED-AND-URGENT-THRESHOLD-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-BATTERY-FORCED-AND-URGENT-THRESHOLD.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T12:58:09.644571Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_battery_draw_test.go::TestAScheduledForcedRunBesideAKeptOffDemandDrawsWhileTheBatteryDischarges,TestAUrgentDeadlineDemandDrawsWhileTheBatteryDischarges
+  artifact_version: 2351f6e048aad2883c9a968c5dbd319ed263e8a4
+attested_by: crun-7444a920e3f1ae4b
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY-FORCED-AND-URGENT-THRESHOLD.C1
+    type: satisfies

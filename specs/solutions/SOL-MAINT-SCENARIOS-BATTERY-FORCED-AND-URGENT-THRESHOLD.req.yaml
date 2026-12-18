@@ -1,0 +1,27 @@
+id: SOL-MAINT-SCENARIOS-BATTERY-FORCED-AND-URGENT-THRESHOLD
+type: deliverable
+category: solution
+title: A scheduled forced run and an urgent deadline demand's draw from the battery is proven at the discharge threshold and beside a kept-off demand
+status: active
+version: 2
+text: |-
+  Proves, from the outside, the remaining cases of REQ-BATTERY-DRAW-001.C3 that the attestation refute found missing: (1) the scheduled forced run next to a demand kept off the battery, on one rig where the run is ranked above that demand in the standing policy (a run ranked below a live demand stays held, which is correct, so it is not a defect), asserting the run draws its guaranteed draw (its set power) while the battery discharges and the kept-off demand does not draw from the battery on the same rig; and (2) the urgent deadline demand one watt above the configured discharge threshold, drawing at least its floor, with the near-miss at the threshold itself (exactly at the threshold is not discharging). Placement: extend the existing battery-draw scenario file and extend the harness setup and adapter with a way to rank a load's scheduled runs ahead of its demands, following the existing second-load ordering precedent; no new seam. If proving it shows the shipped program holds either to the battery when ranked first, that defect is fixed here.
+rationale: |-
+  The attestation judge of REQ-BATTERY-DRAW-001.C3 after the one-off request scenarios found these two cases unproven. Remediation of work that shipped short belongs in the maintenance lane.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-BATTERY-DRAW-001.C3
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-MAINT-SCENARIOS-BATTERY-ONE-OFF-FORCED-RUN
+    type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: ef96fea195a6cc607b13331430b49e771fce5e94bb41f4a101d58e33cdb23639
+  gating_profile: ""

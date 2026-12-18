@@ -359,7 +359,10 @@ func (l *Loop) Request(name string, r request.Request) error {
 		return err
 	}
 	l.reqs[name] = book
-	if !r.By.IsZero() {
+	// A target with no deadline is predicted by the load's learned rate, as a
+	// standing one is, so the load keeps its rate across a restart
+	// (REQ-HA-LOAD-PROGRESS-001.C2).
+	if !r.By.IsZero() || r.Kind == request.Goal {
 		l.deadlined[name] = true
 	}
 	// The session the request was made in is in the energy record by the time
@@ -448,7 +451,7 @@ func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, now time
 	in.Request = core.Request{}
 	switch v.Command {
 	case request.Stop:
-		in.Request = core.Request{Kind: core.RequestStop, Ends: v.Ends}
+		in.Request = core.Request{Kind: core.RequestStop, Ends: v.Ends, EndsAt: v.EndsAt}
 	case request.Forced:
 		in.Request = core.Request{Kind: core.RequestForced, W: v.W, Ends: v.Ends}
 	}
@@ -525,7 +528,7 @@ func (l *Loop) restoreRequests() {
 		}
 		l.reqs[n] = b
 		for _, r := range b.Requests() {
-			if !r.By.IsZero() {
+			if !r.By.IsZero() || r.Kind == request.Goal {
 				l.deadlined[n] = true
 			}
 		}

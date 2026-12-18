@@ -72,6 +72,7 @@
 //	Rig.Outcomes()           the load's ended deadline occurrences, met or missed
 //	Rig.RequestTarget(wh, by) a one-off target with a deadline, through the loop's request path
 //	Load.RequestTarget(wh, by) the second load's one-off target, through the loop's request path
+//	Rig.RequestForcedFor(w, d) a one-off forced run at w for d, through the loop's request path
 //	Rig.RegisterWh()         the load's energy register now; LoadModel.Yield the share of its draw the register counts
 //	Setup.CautiousRateW      the load's cautious rate as the installation states it
 //	Rig.Satisfy(bool)        the load reports itself satisfied
@@ -168,6 +169,10 @@ type Setup struct {
 	// load, and StandingDemands its standing demands (PowerW the minimum
 	// power; the demand may carry a TargetKWh), rendered through the installation's real parse.
 	ScheduledRuns, StandingDemands []Window
+	// RunsFirst ranks the load's scheduled forced runs ahead of its standing
+	// demands in the standing policy's priority order, so a run governs the
+	// load beside a live demand; the default lists demands first.
+	RunsFirst bool
 	// SecondOnOff makes the second load (Setup.SecondLoad needed) an on/off load
 	// of the synthetic discrete device type beside a continuous first, and
 	// SecondOnDrawW is the installation's own statement of its on draw in
