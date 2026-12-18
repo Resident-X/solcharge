@@ -140,3 +140,23 @@ func TestSeededSequencesPassTheSafetyCheck(t *testing.T) {
 		}
 	}
 }
+
+// PER-MAINTAINER-001.C2: a scenario is deterministic: the same seeded
+// sequence played twice in virtual time gives the same decisions and the same
+// commands delivered, and a different seed gives a different run (near-miss).
+func TestScenarioPlayedTwiceGivesTheSameResult(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	play := func(seed int64) string {
+		r := rs.New(t, rs.Setup{})
+		r.Play(rs.Sequence(seed, 12, p.MaxW))
+		return fmt.Sprintf("%v\n%v", r.Decisions(), r.Delivered())
+	}
+	for seed := int64(1); seed <= 4; seed++ {
+		if a, b := play(seed), play(seed); a != b {
+			t.Errorf("seed %d played twice differs:\n%s\n---\n%s", seed, a, b)
+		}
+	}
+	if play(1) == play(2) {
+		t.Error("two seeds gave one run: the comparison cannot tell runs apart")
+	}
+}

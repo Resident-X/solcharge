@@ -94,7 +94,7 @@ type Targets struct {
 // with exit code 2 before any check starts.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		sayln(stderr, "usage: checks round|full|daily|release|repo-settings|lint-pin|pin-times|publicclean [flags]")
+		sayln(stderr, "usage: checks round|full|daily|release|repo-settings|reports|lint-pin|pin-times|publicclean [flags]")
 		return 2
 	}
 	switch args[0] {
@@ -130,6 +130,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return releaseCmd(args[1:], gh, runGit, stdout, stderr)
 	case "repo-settings":
 		return repoSettings(args[1:], gh, time.Now(), stdout, stderr)
+	case "reports":
+		return reportsCmd(args[1:], gh, stdout, stderr)
 	case "publicclean":
 		return publicClean(args[1:], os.Stdin, stdout, stderr, os.Getenv)
 	case "pin-times":

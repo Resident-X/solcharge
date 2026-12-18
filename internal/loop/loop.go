@@ -135,8 +135,8 @@ type LoadView struct {
 	// Lost is whether the decision carries the lost condition, and Linked
 	// whether the load's report has a link.
 	Lost, Linked bool
-	// Reason is what governs the load by its standing demands and what ends it,
-	// in plain words; empty for a load with none.
+	// Reason is the decision's reason for the load's command in plain words:
+	// its binding constraint, and what governs it by its standing demands.
 	Reason string
 	// Progress is the demand the decision served and how far it has come
 	// (REQ-HA-LOAD-PROGRESS-001), worked out once by the decision.
@@ -151,6 +151,8 @@ type LoadView struct {
 	// Outcomes are the load's recent deadline occurrences that ended, the
 	// newest last, in the site's zone.
 	Outcomes []deadline.Record
+	// State is what the load is doing, in one word (core.StateOf).
+	State string
 }
 
 // Stall is the loop's record of its latest stall: a gap in deciding longer
@@ -909,7 +911,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 	if tr == nil { // a one-off target served as a demand of its own
 		tr = &demand.Tracker{}
 	} else {
-		tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), drawFresh && r.Draw.Value > 0, l.bound)
+		tr.Observe(zone, entries, now, r.Energy.Value, energyReadable(r.Energy), drawFresh && r.Draw.Value > 0, l.bound)
 	}
 	served := demand.ServedDemands(zone, entries, tr.Occ, now, ov)
 	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, served, zone, now)
@@ -925,6 +927,15 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 	return in
 }
 
+// energyReadable reports whether a load's cumulative energy reading is a
+// number it can count: one that never arrived, or arrived unreadable (a profile
+// load whose energy could not be read through its profile), is passed on as no
+// energy, as for a device type that reports none, and counting resumes at the
+// next readable value (REQ-DEVICE-PROFILE-001.C5).
+func energyReadable(e site.Reading) bool {
+	return !e.Received.IsZero() && !math.IsNaN(e.Value) && !math.IsInf(e.Value, 0)
+}
+
 // planDeadlines brings the load's learned rate and deadline occurrences up to
 // date at the decision and gives each deadline demand's plan: its latest start
 // from the energy still to deliver, the learned rate, what the load can draw and
@@ -937,7 +948,7 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	if book == nil {
 		return nil
 	}
-	lr.Observe(cfg.Deadline, now, r.Energy.Value, !r.Energy.Received.IsZero(), r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
+	lr.Observe(cfg.Deadline, now, r.Energy.Value, energyReadable(r.Energy), r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
 	achievable := cfg.AchievableW(in)
 	// A load commanded the most it can draw is held there by its limit: the
 	// import cap where that is what bounds it, and its full draw otherwise,
@@ -976,7 +987,7 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 			why = "its latest commissioning check failed: " + fail
 		}
 		v := LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
-			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why, Progress: l.progress[p.name], Energy: l.ledger.Loads[p.name]}
+			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why, State: string(core.StateOf(p.d, p.claimed, p.in)), Progress: l.progress[p.name], Energy: l.ledger.Loads[p.name]}
 		l.recordsOf(&v)
 		o.Loads = append(o.Loads, v)
 	}

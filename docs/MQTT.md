@@ -106,6 +106,24 @@ unavailable alone: the site and every other load keep their state. This is the
 load's reachability, not whether a vehicle is plugged in, which is a different
 report.
 
+### A load's state and reason
+
+Two entities on each load's device say what the load is doing and why, in
+words a household member can read:
+
+| Entity | Topic | Meaning |
+| --- | --- | --- |
+| `state` (State, an enum sensor) | `<base>/load/<load>/state` | One of `faulted`, `not responding`, `under commissioning`, `reached`, `idle`, `running`, `held` or `off`, retained. The first that applies wins, in that order. `reached`: the load's demands have reached their target (a request in force masks it: a forced run is held, a stop is off). `idle`: the load reports itself satisfied, which is never a fault. `running`: it is commanded above zero. `off`: a stop request, or no demand covers the time, or the load has no standing demand at all. `held`: command zero while a demand or a forced run governs it. A lost load shows unavailable, not a state. |
+| `reason` (Reason) | `<base>/load/<load>/reason` | The reason for the load's current command in plain words, retained. Where it is longer than 255 characters, the state is cut at a word boundary to at most 255 characters and ends with `…`. |
+| attributes | `<base>/load/<load>/reason/attributes` | JSON `{"reason": "<the whole reason>"}`, retained: the reason is always here in full. |
+| freshness | `<base>/load/<load>/decision/freshness` | `online` or `offline`, retained: `offline` once the latest decision is older than the decision bound (`tuning.decision_bound`); a decision exactly that old is still `online`. |
+
+Both entities list, with `availability_mode: all`, the system status, the
+load's own availability and the decision freshness, so each shows
+**unavailable**, never its last value, while the load is lost or the decision
+is too old. They go unavailable on the publisher's tick, so up to one tick (one decision bound) after the decision goes stale, the same granularity as the load's other entities. When the battery is covering the site's draw and a demand is kept
+off it, the reason says so and names the battery.
+
 ### What a load serves and has done
 
 Each load's device also shows the demand the latest decision served and what the
@@ -176,6 +194,8 @@ Each entity is announced, retained, as JSON on
 <prefix>/sensor/<node>/<entity>/config              site sensors
 <prefix>/binary_sensor/<node>/<entity>_fresh/config site fresh/stale indicators
 <prefix>/sensor/<node>_<load>/draw_w/config         a load's draw
+<prefix>/sensor/<node>_<load>/state/config          a load's state
+<prefix>/sensor/<node>_<load>/reason/config         a load's reason
 <prefix>/sensor/<node>_<load>/<entity>/config       a load's progress and energy entities
 <prefix>/binary_sensor/<node>_<load>/<entity>/config  a load's grid_import_needed and overdue
 <prefix>/sensor/<node>/run_mode/config              a simulated run's mode

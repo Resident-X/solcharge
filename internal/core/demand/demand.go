@@ -394,6 +394,10 @@ type Outcome struct {
 	// the most it may (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST).
 	Deadline, LatestStart time.Time
 	Urgent                bool
+	// Reached is whether no entry governs because every covering demand has
+	// reached its target or bound, or a one-off target is reached
+	// (REQ-HA-LOAD-PROGRESS-001.C3).
+	Reached bool
 }
 
 // Override is a one-off target in force at an instant: the energy that
@@ -615,6 +619,7 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 	if ov.set() && !replaced {
 		if ov.reached() {
 			out.Reason = ov.Text + " has been reached, so the load is off"
+			out.Reached = true
 			return out
 		}
 		out.Entry, out.Kind = OwnEntry, KindDemand
@@ -627,9 +632,11 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 	}
 	if ov.set() && replaced && ov.reached() {
 		out.Reason = ov.Text + " has been reached, so the load is off"
+		out.Reached = true
 		return out
 	}
 	if covered {
+		out.Reached = true
 		out.Reason = "every standing demand in its window has reached its target or bound, so the load is off"
 	} else {
 		out.Reason = "no standing demand covers this time, so the load is off"

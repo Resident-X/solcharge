@@ -3,9 +3,23 @@ type: deliverable
 category: solution
 title: Each load's home-automation device shows its state, its draw and, in plain words, the constraint behind the current choice, including a battery hold
 status: active
-version: 1
-text: |-
+version: 4
+text: |
   Every controlled load's device in the home-automation view shows the load's state (reached and idle told apart from faulted) and, in plain words, the binding constraint behind its current command, naming the site battery whenever the battery holds it back.
+
+  Placement (settled): extend the existing path from the decision's observation (the load view the loop hands the publisher) to the home-automation publisher's per-load view; no new publishing path. The load view gains a State field, and the decision's demand outcome gains a reached fact: true where every covering demand has reached its target, or a one-off target is reached. State is derived from the decision's typed conditions (lost, fault, idle, not responding, unconfirmed fail-safe), the command, the load's in-force inputs (its standing demands and the effective one-off request) and whether a commissioning check claims the load, never by matching reason text, and by one function so no caller can omit an input. State values: faulted, not responding, under commissioning, reached, idle, running, held, off. A lost load is shown as unavailable through the load's availability list, not as a state value. Precedence, highest first: faulted, not responding, under commissioning, reached (only when no request is in force), idle, running (command above zero), off (a stop request in force, or no demand), held (command zero while a demand or a forced run governs). The precedence is a pure function in the decision core.
+
+  Requests (settled): a forced run is a demand in force, so at zero command (stale reading, fail-safe hold, import cap) it is held. A request of either kind masks reached: a forced run shows running or held, never reached (a load drawing power under a forced run shows running), and a stop shows off. A member's stop request asks for no energy, so it shows off, not held, even where a standing demand would otherwise govern, and a stop request on a reached load shows off, because the request masks reached. A load that reports itself satisfied still shows idle under a forced run.
+
+  Ownership (settled): this solution owns publishing the decision's existing reason (unchanged in content) and the State field with its set of values. The sibling load-progress solution must not publish, parse or change the reason; it reads each load's demand, source, target, deadline and urgency itself, and "overdue" is its own entity, not a state value. This solution adds the decision-freshness availability topic for state and reason, which the sibling reuses rather than adding a second.
+
+  Long reasons (settled): a reason longer than 255 characters (the home-automation limit for an entity state) is published in full in a JSON attribute; the entity state is the reason cut at a word boundary to at most 255 characters, ending with an ellipsis.
+
+  Freshness (settled): state and reason go unavailable when the decision is older than the decision bound; a decision exactly at the bound is still fresh.
+
+  Idle (settled): a load is idle only when it reports itself satisfied; a load at zero command under a governing demand is held, and a stop request is off, not held, and never reached or idle-by-target. The reached or idle state ends when the demand window ends (a standing target has no other session). A charger whose vehicle stops taking offered power being shown as idle is separate maintenance work and is not part of this solution.
+
+  Proof limit (settled): raising a standing target mid-window is a configuration change that the running program does not receive until a one-off target entry ships, so that exit is proven at the demand outcome (just short of, at and over the target) and is left unattested through the loop until then.
 links:
   - target: TSK-HOME-AUTOMATION.C1
     type: derives-from
@@ -29,6 +43,10 @@ links:
     type: uses-term
   - target: DEF-DEVICE-PROTECTION
     type: uses-term
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: 62d77fae7c8519f013235b46b5d69efcedc1cc74cc8c562a5258a1a83cb7e4fc
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-HA-LOAD-STATE-AND-REASON.C2
     class: new-condition

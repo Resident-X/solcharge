@@ -1,0 +1,20 @@
+id: EVD-JRN-TUNE-CONTROL-001.C5-ATTEST
+type: evidence
+title: Attestation of JRN-TUNE-CONTROL-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T04:08:21Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C5","synthesised_at":"2026-12-18T04:08:21.963731Z","entries":[{"input_id":"SOL-BENCH-SCENARIO-GENERATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"60e620aa583932c8df8f88cb204cbc8e8513cf31"},{"input_id":"SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES","kind":"solution","state":"satisfied","status":"active","artifact_version":"3b98aa03855d521298145cca3ff4e4fa16e6bcdd"},{"input_id":"SOL-MULTI-LOAD-BENCH-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"43a6f59d48ae159e75a10361f9814759f71b4902"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  The default scenario set resolves to broken-sky and spiking or cycling house classes whose generated days carry non-zero cloud and house events and the cycle, with a steady-only near-miss that fails (TestDefaultScenarioSetCarriesFastChangingSolarAndHouseLoad). Blind refute pass: attest.
+links:
+  - target: JRN-TUNE-CONTROL-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

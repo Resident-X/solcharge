@@ -1,0 +1,16 @@
+reference	import_value	0.300	export_value	0.050
+broken-summer/2	unintended-import-wh	21.190	21.190	0.000	no change
+broken-summer/2	intended-import-wh	0.000	0.000	0.000	no change
+broken-summer/2	solar-used-wh	1697.101	1697.101	0.000	no change
+broken-summer/2	missed-surplus-wh	0.000	0.000	0.000	no change
+broken-summer/2	net-cost	-0.078	-0.078	0.000	no change
+clear-equinox/1	unintended-import-wh	0.000	0.000	0.000	no change
+clear-equinox/1	intended-import-wh	0.000	0.000	0.000	no change
+clear-equinox/1	solar-used-wh	1100.646	1100.646	0.000	no change
+clear-equinox/1	missed-surplus-wh	118.793	118.793	0.000	no change
+clear-equinox/1	net-cost	-0.055	-0.055	0.000	no change
+total	unintended-import-wh	21.190	21.190	0.000	no change
+total	intended-import-wh	0.000	0.000	0.000	no change
+total	solar-used-wh	2797.747	2797.747	0.000	no change
+total	missed-surplus-wh	118.793	118.793	0.000	no change
+total	net-cost	-0.134	-0.134	0.000	no change

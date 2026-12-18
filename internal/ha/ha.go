@@ -621,6 +621,8 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 		}
 		ann, st := p.loadEntities(l, s, node, dev, status, avail)
 		announce, vals = append(announce, ann...), append(vals, st...)
+		a2, st2, v2 := p.loadStateEntities(o, now, l, s, node, dev, status)
+		announce, state, vals = append(announce, a2...), append(state, st2...), append(vals, v2...)
 	}
 	return announce, append(state, vals...)
 }

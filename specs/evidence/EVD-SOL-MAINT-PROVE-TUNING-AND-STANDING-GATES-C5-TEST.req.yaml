@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES-C5-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:51:32.480276Z"
+artifact:
+  kind: external
+  references:
+    - internal/tools/citecheck/coverage_test.go::TestEveryControlCriterionHasAScenarioOrANamedException,TestCoverageGateRules
+    - internal/reqscenario/harness_test.go::TestScenarioPlayedTwiceGivesTheSameResult
+    - internal/core/purity_test.go::TestCoreIsPureAndLayered
+  artifact_version: 3b98aa03855d521298145cca3ff4e4fa16e6bcdd
+attested_by: crun-56c01a9570b13de7
+links:
+  - target: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C5
+    type: satisfies

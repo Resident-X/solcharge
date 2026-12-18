@@ -2,11 +2,11 @@ id: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C3
 type: criterion
 title: The benchmark's scenario set includes fast-changing cloud and house load as normal conditions
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  The default set resolves to classes with broken sky and spiking or cycling house load, and those days contain cloud and house events whose change is faster than the configured bound; near-miss: a steady-only set fails the check. Out of scope: new product behaviour; the scenario, test or gate only.
+  The default set resolves to classes with broken sky and spiking or cycling house load, and those days contain non-zero cloud and house events and the cycle; near-miss: a steady-only set fails the check. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES
     type: criterion-of

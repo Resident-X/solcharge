@@ -136,6 +136,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	rep := bench.Compare(base, cand, c)
+	_, _ = fmt.Fprint(stdout, bench.ReferenceText(c))
 	_, _ = fmt.Fprint(stdout, rep.Text())
 	// the multi-load verdicts of the candidate's days: a failing verdict is
 	// printed with its causes and never changes the exit status
