@@ -33,6 +33,10 @@ type Behaviour struct {
 	// EnergyMeter makes every report carry the load's cumulative energy in
 	// watt-hours, the integral of the draw it truly has, counted from start.
 	EnergyMeter bool
+	// Yield is the share of the energy the load draws that its energy register
+	// counts as delivered, so a load that delivers less than its draw predicts
+	// can be shown; zero is one (the register counts the whole draw).
+	Yield float64
 }
 
 // cmdAt is the level the load follows from a moment on.
@@ -186,6 +190,23 @@ func (m *Simulated) Report() load.Report {
 	return rep
 }
 
+// yield is the share of the draw the energy register counts.
+func (m *body) yield() float64 {
+	if m.b.Yield > 0 {
+		return m.b.Yield
+	}
+	return 1
+}
+
+// RegisterWh is the load's cumulative energy register in watt-hours as of t,
+// whether or not its reports carry it.
+func (m *Simulated) RegisterWh(t time.Time) float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.advanceEnergy(t)
+	return m.energyWh
+}
+
 // advanceEnergy integrates the true draw up to t in steps of a second, each
 // at the draw at its start.
 func (m *Simulated) advanceEnergy(t time.Time) {
@@ -194,7 +215,7 @@ func (m *Simulated) advanceEnergy(t time.Time) {
 	}
 	for m.energyAt.Before(t) {
 		step := min(time.Second, t.Sub(m.energyAt))
-		m.energyWh += m.drawAt(m.energyAt) * step.Hours()
+		m.energyWh += m.drawAt(m.energyAt) * step.Hours() * m.yield()
 		m.energyAt = m.energyAt.Add(step)
 	}
 }

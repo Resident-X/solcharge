@@ -1,0 +1,126 @@
+package reqscenario_test
+
+import (
+	"testing"
+	"time"
+
+	rs "github.com/Resident-X/solcharge/internal/reqscenario"
+)
+
+// REQ-DEADLINE-OUTCOME-001.C1: every deadline occurrence that ends leaves a
+// record, met or missed, with when the target was reached or how far short it
+// fell.
+//   - Positive: a target reached in the step the deadline falls in is met, with
+//     the time it was reached.
+//   - Near-miss: a target reached one step later is missed, with the shortfall
+//     at the deadline and the time it was reached.
+//   - Boundary: a target reached a step before the deadline is met at that
+//     step; a window that ends with the target not reached closes its record at
+//     the window's end, missed, with the shortfall and no reached time, and not
+//     a step before; a one-off session that ends mid-occurrence leaves a record
+//     too, once the session has ended and not before.
+func TestEveryEndedDeadlineOccurrenceLeavesAMetOrMissedRecord(t *testing.T) {
+	const until, deadline = "13:00", "12:30"
+	far := dlWindow(until, deadline, 100000)
+	t1 := firstDrawAt(t, far)
+	probe := dlRig(t, far)
+	probe.Run(time.Minute)
+	step := decisionStep(t, probe)
+	dl := rs.New(t, rs.Setup{}).Epoch().Add(30 * time.Minute)
+	stepWh := dlCapW * step.Hours()
+	atDeadline := deliveredBy(t1, dl)
+	// The program counts the energy of a decision step at the decision that
+	// ends it: the energy at the deadline's decision is what the load drew
+	// since it began.
+	runTo(probe, step, dl)
+	if p, ok := progressAt(probe, dl); !ok || !wi(p.DeliveredWh, atDeadline, 1e-6) {
+		t.Fatalf("the program counts %+v delivered at the deadline, the load drew %v Wh by then", p, atDeadline)
+	}
+
+	t.Run("positive: reached in the step the deadline falls in is met, with when", func(t *testing.T) {
+		r := dlRig(t, dlWindow(until, deadline, atDeadline-stepWh/2))
+		runTo(r, step, dl.Add(2*step))
+		got := r.Outcomes()
+		if len(got) != 1 || !got[0].Met || !got[0].ReachedAt.Equal(dl) || got[0].ShortfallWh != 0 {
+			t.Fatalf("outcomes %+v, want one met, reached at the deadline %v", got, dl)
+		}
+	})
+	t.Run("near-miss: reached one step later is missed, with the shortfall and when", func(t *testing.T) {
+		target := atDeadline + stepWh/2
+		r := dlRig(t, dlWindow(until, deadline, target))
+		runTo(r, step, dl.Add(2*step))
+		got := r.Outcomes()
+		if len(got) != 1 || got[0].Met || !got[0].ReachedAt.Equal(dl.Add(step)) || !wi(got[0].ShortfallWh, target-atDeadline, 1e-6) {
+			t.Fatalf("outcomes %+v, want one missed, short %v Wh at the deadline, reached a step later at %v", got, target-atDeadline, dl.Add(step))
+		}
+	})
+	t.Run("boundary: reached a step before the deadline is met at that step", func(t *testing.T) {
+		r := dlRig(t, dlWindow(until, deadline, atDeadline-stepWh-stepWh/2))
+		runTo(r, step, dl.Add(2*step))
+		got := r.Outcomes()
+		if len(got) != 1 || !got[0].Met || !got[0].ReachedAt.Equal(dl.Add(-step)) {
+			t.Fatalf("outcomes %+v, want one met, reached at %v", got, dl.Add(-step))
+		}
+	})
+	t.Run("boundary: a window ending with the target not reached closes a missed record at its end", func(t *testing.T) {
+		r := dlRig(t, far)
+		end := r.Epoch().Add(time.Hour)
+		runTo(r, step, end.Add(-step))
+		if got := r.Outcomes(); len(got) != 0 {
+			t.Fatalf("a step before the window ends there are outcomes %+v, want none", got)
+		}
+		runTo(r, step, end)
+		got := r.Outcomes()
+		if len(got) != 1 || got[0].Met || !got[0].ReachedAt.IsZero() || !got[0].EndedAt.Equal(end) || !wi(got[0].ShortfallWh, 100000-atDeadline, 1e-6) {
+			t.Fatalf("outcomes %+v, want one missed at the window's end %v, short %v Wh at the deadline, never reached", got, end, 100000-atDeadline)
+		}
+	})
+	t.Run("near-miss: a one-off load away for the configured absence keeps its session and leaves no record, a step more ends it", func(t *testing.T) {
+		for _, c := range []struct {
+			name  string
+			away  time.Duration
+			ended bool
+		}{{"the absence", r0absence(t), false}, {"a step more than the absence", r0absence(t) + step, true}} {
+			r := rs.New(t, rs.Setup{Load: rs.LoadModel{EnergyMeter: true}})
+			r.Cap(dlCapW)
+			r.Run(time.Minute)
+			if err := r.RequestTarget(100000, r.Epoch().Add(2*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			r.Run(time.Minute)
+			r.Plug(false)
+			runTo(r, step, r.Epoch().Add(r.Elapsed()+c.away))
+			r.Plug(true)
+			r.Run(30 * time.Second)
+			if got := len(r.Outcomes()) == 1; got != c.ended {
+				t.Errorf("away for %s (%v): a record %v, want %v", c.name, c.away, got, c.ended)
+			}
+		}
+	})
+	t.Run("boundary: a one-off session ending mid-occurrence leaves a record", func(t *testing.T) {
+		r := rs.New(t, rs.Setup{Load: rs.LoadModel{EnergyMeter: true}})
+		r.Cap(dlCapW)
+		r.Run(time.Minute)
+		by := r.Epoch().Add(2 * time.Hour)
+		if err := r.RequestTarget(100000, by); err != nil {
+			t.Fatal(err)
+		}
+		r.Run(5 * time.Minute)
+		if got := r.Outcomes(); len(got) != 0 || r.Progress().Demand == "" {
+			t.Fatalf("while the session lasts: outcomes %+v, demand %q, want none and the one-off target served", got, r.Progress().Demand)
+		}
+		drawn := r.RegisterWh()
+		r.Plug(false)
+		r.Run(r.Params().SessionAbsence + 2*every)
+		got := r.Outcomes()
+		if len(got) != 1 || got[0].Met || !got[0].ReachedAt.IsZero() || !got[0].Deadline.Equal(by) || got[0].ShortfallWh < 100000-drawn-1e-6 || got[0].ShortfallWh > 100000 {
+			t.Fatalf("outcomes %+v after the session ended, want one missed, never reached, short by what was not delivered (drawn %v Wh)", got, drawn)
+		}
+	})
+}
+
+// r0absence is how long a load must be unavailable for its session to have ended.
+func r0absence(t *testing.T) time.Duration {
+	t.Helper()
+	return rs.New(t, rs.Setup{}).Params().SessionAbsence
+}
