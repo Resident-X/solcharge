@@ -234,16 +234,22 @@ func TestStateLeavesReachedAtTheFirstDecisionOfEachExit(t *testing.T) {
 	if got := lastState(obs); got != "running" {
 		t.Errorf("during the forced run the load is %q, want running", got)
 	}
-	r.loop.Withdraw("car", request.Forced)
+	if err := r.loop.Withdraw("car", request.Forced); err != nil {
+		t.Fatalf("withdrawing the forced run: %v", err)
+	}
 	if got := lastState(obs); got != "reached" {
 		t.Errorf("at the decision withdrawing the forced run the load is %q, want reached", got)
 	}
 	// A stop request on a reached load: off.
-	r.loop.Request("car", request.Request{Kind: request.Stop})
+	if err := r.loop.Request("car", request.Request{Kind: request.Stop}); err != nil {
+		t.Fatalf("stop refused: %v", err)
+	}
 	if got := lastState(obs); got != "off" {
 		t.Errorf("at the decision accepting a stop the load is %q, want off", got)
 	}
-	r.loop.Withdraw("car", request.Stop)
+	if err := r.loop.Withdraw("car", request.Stop); err != nil {
+		t.Fatalf("withdrawing the stop: %v", err)
+	}
 	r.clock.Advance(15 * time.Second)
 	if got := lastState(obs); got != "reached" {
 		t.Fatalf("with the requests withdrawn the load is %q, want reached", got)
