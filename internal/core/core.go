@@ -803,12 +803,23 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 		// ends them beside the binding.
 		d.Reason += " " + in.Standing.Reason
 	}
-	if d.Binding == BindingRequest && in.Request.Ends != "" {
+	stopNamed := in.Request.Kind == RequestStop && !d.Conditions.Lost && !d.Conditions.Fault &&
+		!d.Command.Keep() && d.Command.W() == 0
+	if stopNamed {
+		// A stop holding the load off is named whatever else binds the
+		// command: never as waiting on surplus, reached or faulted
+		// (REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN).
+		d.Reason = "Stopped at the household's request"
+		if in.Request.Ends != "" {
+			d.Reason += " " + in.Request.Ends
+		}
+		d.Reason += "."
+	} else if d.Binding == BindingRequest && in.Request.Ends != "" {
 		d.Reason += " It holds " + in.Request.Ends + "."
 	}
 	// The allocator's waiting reasons name what holds the load back
 	// (REQ-GUARANTEED-DRAW-FIRST-001.C3).
-	if in.Alloc.Set && in.Alloc.Why != "" && allocBinding(d.Binding, in.Alloc.Wait) {
+	if !stopNamed && in.Alloc.Set && in.Alloc.Why != "" && allocBinding(d.Binding, in.Alloc.Wait) {
 		d.Reason = in.Alloc.Why + "."
 	}
 	return d, t.next

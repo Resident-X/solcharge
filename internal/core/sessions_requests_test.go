@@ -245,7 +245,7 @@ func TestStopHoldsUntilItsStatedTimeThenTheLoadReturnsToSurplus(t *testing.T) {
 		if d.Command.W() != 0 || d.Binding != core.BindingRequest {
 			t.Fatalf("at %s before its stated time: %+v, want off naming the request", until.Sub(p.l.Now), d)
 		}
-		if !strings.Contains(d.Reason, "until the session ends") || !strings.Contains(d.Reason, "stated time passes at 12:") {
+		if !strings.Contains(d.Reason, "Stopped at the household's request until 12:") || !strings.Contains(d.Reason, "its session ends or it is withdrawn") {
 			t.Errorf("reason %q lacks what ends the stop", d.Reason)
 		}
 		plainWords(t, "the stop's reason", d.Reason)
@@ -374,7 +374,13 @@ func TestDecisionReasonsSayWhatEndsAStopAndAForcedRun(t *testing.T) {
 		p.set(r)
 		d := p.run(10 * time.Second)
 		plainWords(t, name+" reason", d.Reason)
-		for _, want := range []string{"until the session ends", "a later request replaces it", "it is withdrawn"} {
+		wants := []string{"until the session ends", "a later request replaces it", "it is withdrawn"}
+		if r.Kind == request.Stop {
+			// REQ-HA-LOAD-PROGRESS-001.C5: a stop is named as a stop, and a
+			// later request does not replace it (a conflicting one ends it).
+			wants = []string{"Stopped at the household's request", "until its session ends or it is withdrawn"}
+		}
+		for _, want := range wants {
 			if !strings.Contains(d.Reason, want) {
 				t.Errorf("%s: reason %q lacks %q", name, d.Reason, want)
 			}

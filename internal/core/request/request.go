@@ -369,8 +369,41 @@ func targetOf(r Request, c Conversion) (wh float64, text string, err error) {
 	return wh, fmt.Sprintf("a one-off target of %.0f %% from %.0f %%", r.WantLevel.Goal, r.WantLevel.Start), nil
 }
 
+// stopTime is a stated end in plain words: no seconds unless it has some, and
+// the year only when it is not the current one.
+func stopTime(t, now time.Time) string {
+	t = t.In(now.Location())
+	layout := "15:04 on 2 Jan"
+	if t.Second() != 0 || t.Nanosecond() != 0 {
+		layout = "15:04:05 on 2 Jan"
+	}
+	if t.Year() != now.Year() {
+		layout += " 2006"
+	}
+	return t.Format(layout)
+}
+
+// stopEndsWords says in plain words how a stop ends, never with an end it was
+// not given (DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN,
+// REQ-HA-LOAD-PROGRESS-001.C5): its stated end, and on a load with sessions
+// its session's end, and always its withdrawal.
+func stopEndsWords(r Request, s Session, now time.Time) string {
+	switch {
+	case !r.Until.IsZero() && !s.Start.IsZero():
+		return "until " + stopTime(r.Until, now) + ", or sooner if its session ends or it is withdrawn"
+	case !r.Until.IsZero():
+		return "until " + stopTime(r.Until, now) + ", or sooner if it is withdrawn"
+	case !s.Start.IsZero():
+		return "until its session ends or it is withdrawn"
+	}
+	return "until withdrawn"
+}
+
 // endsWords says in plain words what ends the request.
 func endsWords(r Request, s Session, now time.Time) string {
+	if r.Kind == Stop {
+		return stopEndsWords(r, s, now)
+	}
 	var parts []string
 	if !s.Start.IsZero() {
 		parts = append(parts, "the session ends")

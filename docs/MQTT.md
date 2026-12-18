@@ -124,6 +124,14 @@ load's own availability and the decision freshness, so each shows
 is too old. They go unavailable on the publisher's tick, so up to one tick (one decision bound) after the decision goes stale, the same granularity as the load's other entities. When the battery is covering the site's draw and a demand is kept
 off it, the reason says so and names the battery.
 
+A load held off by a stop request says so in its reason, whatever else
+also holds it (a load that is lost or faulted shows that instead):
+`Stopped at the household's request until 17:30 on 3 Jan.` for a stop with an
+end (the year is added when it is not this year, and seconds only when the end
+has them), `… until its session ends or it is withdrawn.` for a stop with no end on a load with
+sessions, and `… until withdrawn.` for one on a load without. The reason
+changes at the decision the stop lapses or is withdrawn.
+
 ### What a load serves and has done
 
 Each load's device also shows the demand the latest decision served and what the

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/request"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -371,5 +372,91 @@ func TestStateLeavesReachedWhenASecondDemandWindowOpens(t *testing.T) {
 	}
 	if firstAt.IsZero() || firstAt.Sub(open) > 2*time.Second || (first != "running" && first != "held") {
 		t.Errorf("at the first decision at or after the opening (%s after it) the load is %q, want running or held", firstAt.Sub(open), first)
+	}
+}
+
+// stopRun runs the pair with a stop made at t0+10m, with the end given (zero:
+// none), and withdrawn at withdraw after t0 when that is set; the reason the
+// load shows at each decision is read from the published observations.
+func stopRun(t *testing.T, until time.Time, withdraw time.Duration) map[time.Time]string {
+	t.Helper()
+	p := newPairOn(t, fixture+van, daytime("car solar", "car"), "", "    - {load: car, demand: car solar}\n")
+	p.site.SetHouse(simsite.Constant(300))
+	p.site.SetSolar(simsite.Constant(5000))
+	p.loop.Start()
+	stop := p.site.Meter(5*time.Second, func(_ site.Reading) {
+		switch now := p.clock.Now(); {
+		case now.Equal(t0.Add(10 * time.Minute)):
+			if err := p.loop.Request("car", request.Request{Kind: request.Stop, Until: until}); err != nil {
+				t.Errorf("the stop was refused: %v", err)
+			}
+		case withdraw > 0 && now.Equal(t0.Add(withdraw)):
+			if err := p.loop.Withdraw("car", request.Stop); err != nil {
+				t.Error(err)
+			}
+		}
+		p.loop.Measured()
+	})
+	p.clock.Advance(30 * time.Minute)
+	stop()
+	p.loop.Stop()
+	out := map[time.Time]string{}
+	for _, o := range p.obs {
+		if v, ok := p.viewAt(o, "car"); ok {
+			out[o.At] = v.Reason
+		}
+	}
+	return out
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5: through the loop and its published view, a stop
+// with an end is named as stopped with that end from the decision it takes
+// effect up to the decision before its end, and is not named at the end
+// instant; a stop with no end says it lasts until its session ends or it is
+// withdrawn and names no clock end, and is not named from the decision it is
+// withdrawn.
+func TestAStopIsShownInTheReasonUntilItLapsesOrIsWithdrawn(t *testing.T) {
+	end := t0.Add(20 * time.Minute)
+	got := stopRun(t, end, 0)
+	var first, lastNamed time.Time
+	for at, r := range got {
+		if strings.HasPrefix(r, "Stopped at the household's request") {
+			if first.IsZero() || at.Before(first) {
+				first = at
+			}
+			if at.After(lastNamed) {
+				lastNamed = at
+			}
+			if !strings.Contains(r, "until 10:20 on 1 Jun") {
+				t.Errorf("at %s the stop says %q, want its stated end", at, r)
+			}
+		}
+	}
+	if first.IsZero() || first.Before(t0.Add(10*time.Minute)) || first.After(t0.Add(10*time.Minute+15*time.Second)) {
+		t.Errorf("the stop is first named at %s, want from the decision it takes effect (10:10)", first)
+	}
+	if !lastNamed.Before(end) || lastNamed.Before(end.Add(-15*time.Second)) {
+		t.Errorf("the stop is last named at %s, want the decision before its end %s", lastNamed, end)
+	}
+	if r := got[end]; r != "" && strings.Contains(r, "Stopped at the household's request") {
+		t.Errorf("at its end the reason is still %q", r)
+	}
+	// No end, withdrawn at 10:20.
+	w := stopRun(t, time.Time{}, 20*time.Minute)
+	var last time.Time
+	for at, r := range w {
+		if !strings.HasPrefix(r, "Stopped at the household's request") {
+			continue
+		}
+		if r != "Stopped at the household's request until its session ends or it is withdrawn." {
+			t.Errorf("at %s a stop with no end says %q", at, r)
+		}
+		if at.After(last) {
+			last = at
+		}
+	}
+	wd := t0.Add(20 * time.Minute)
+	if last.IsZero() || !last.Before(wd) || last.Before(wd.Add(-15*time.Second)) {
+		t.Errorf("a withdrawn stop is last named at %s, want just before %s", last, wd)
 	}
 }
