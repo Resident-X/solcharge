@@ -1,0 +1,19 @@
+id: EVD-SOL-HA-REQUEST-ENTRY-C3-TEST
+type: evidence
+title: test evidence for SOL-HA-REQUEST-ENTRY.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T11:28:30.009087Z"
+artifact:
+  kind: external
+  references:
+    - internal/ha/intake_test.go::TestTheAnswerIsPublishedWithinTheAnswerTime
+    - internal/ha/intake_bounds_test.go::TestAPlainPressIsAnsweredWithinTheAnswerTime
+    - internal/ha/intake_matrix_test.go::TestUnsetAnswerTimeAndMostTargetTakeTheirDefaults,TestAnAnswerPublishedAfterTheAnswerTimeIsGivenTheFloorNotANegativeBound
+  artifact_version: e4bd0bf392439064aadfbd202933f1899a72d900
+attested_by: crun-5e7c8ea7c2857b55
+links:
+  - target: SOL-HA-REQUEST-ENTRY.C3
+    type: satisfies

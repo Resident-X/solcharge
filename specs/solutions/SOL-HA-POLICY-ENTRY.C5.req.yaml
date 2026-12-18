@@ -2,11 +2,11 @@ id: SOL-HA-POLICY-ENTRY.C5
 type: criterion
 title: A policy change is answered in time, and one from before the program started, retained or redelivered is never acted on
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A policy command is answered within the configured answer time of reaching the program, without holding up control, and is never acted on when it was retained on the broker before the program started, is a redelivered copy (one the broker marks as redelivered, or whose id was already answered in this run), or is malformed: such a command gets no answer and changes nothing. A policy change published after the program started is acted on. Positive: an answer within the time; boundary: an answer at exactly the configured time meets it; near-miss: a retained policy waiting on the broker at start changes nothing. Out of scope: the one-off request entry's own copy of these rules, which it proves for requests.
+  A policy command is answered within the configured answer time of reaching the program, without holding up control, and is never acted on when it was retained on the broker before the program started, is a redelivered copy (one the broker marks as redelivered, or whose id belongs to a request already accepted in this run), or is malformed: such a command gets no answer and changes nothing. A policy change published after the program started is acted on. Positive: an answer within the time; boundary: an answer at exactly the configured time meets it; near-miss: a retained policy waiting on the broker at start changes nothing. Out of scope: the one-off request entry's own copy of these rules, which it proves for requests.
 links:
   - target: SOL-HA-POLICY-ENTRY
     type: criterion-of

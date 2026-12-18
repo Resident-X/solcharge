@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -268,7 +269,7 @@ func TestRunReadsTheSiteFromTheBroker(t *testing.T) {
 		t.Fatalf("%d connections, want 1", len(*seen))
 	}
 	o := (*seen)[0]
-	if o.URL != "tcp://broker.example:1883" || o.Username != "solcharge" || o.Password != "s3cret" || len(o.Topics) != 2 || o.Topics[0] != "site/grid" || o.Topics[1] != "homeassistant/status" {
+	if o.URL != "tcp://broker.example:1883" || o.Username != "solcharge" || o.Password != "s3cret" || len(o.Topics) < 2 || o.Topics[0] != "site/grid" || o.Topics[1] != "homeassistant/status" || !slices.Contains(o.Topics[2:], "solcharge/load/+/command") {
 		t.Errorf("connected with %+v", o)
 	}
 	if len(m.Sent()) != before+1 {

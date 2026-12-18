@@ -1,0 +1,76 @@
+package ha
+
+import (
+	"encoding/json"
+	"strconv"
+
+	"github.com/Resident-X/solcharge/internal/loop"
+)
+
+// Refresh has the view published again, for a change the publisher is not
+// handed by a decision, such as a new answer to a request. It only hands off.
+func (p *Publisher) Refresh() { p.signal() }
+
+// requestEntities are the plain controls of a load's device and its latest
+// request's answer, where the publisher has a request panel: each control only
+// where the standing policy allows its action. The controls publish the same
+// commands the load's command topic takes and are answered the same way; the
+// answer is shown on the device so a household member without the card sees
+// why a request was refused.
+func (p *Publisher) requestEntities(l loop.LoadView, slug, node string, dev map[string]any, status map[string]string) (announce, state []msg) {
+	pn := p.o.Requests
+	if pn == nil {
+		return nil, nil
+	}
+	of := pn.Offers(l.Name)
+	st := pn.State(l.Name)
+	avail := []map[string]string{status, {"topic": p.loadTopic(slug, "availability")}}
+	base := func(key, name string) map[string]any {
+		return map[string]any{"name": name, "unique_id": node + "_" + key, "command_topic": p.loadTopic(slug, key+"/set"),
+			"state_topic": p.loadTopic(slug, key), "availability": avail, "availability_mode": "all",
+			"payload_available": Online, "payload_not_available": Offline, "device": dev}
+	}
+	onOff := func(b map[string]any) map[string]any {
+		b["payload_on"], b["payload_off"] = "ON", "OFF"
+		return b
+	}
+	onOffWord := func(on bool) string {
+		if on {
+			return "ON"
+		}
+		return "OFF"
+	}
+	number := func(b map[string]any, lo, hi, step float64, unit string) map[string]any {
+		b["min"], b["max"], b["step"], b["mode"], b["unit_of_measurement"] = lo, hi, step, "box", unit
+		return b
+	}
+	if of.Stop {
+		announce = append(announce, p.config("switch", node, keyStop, onOff(base(keyStop, "Stop"))))
+		state = append(state, msg{p.loadTopic(slug, keyStop), onOffWord(l.StopHeld)})
+	}
+	if of.ForcedRun {
+		announce = append(announce,
+			p.config("number", node, keyMinutes, number(base(keyMinutes, "Forced run minutes"), 1, MaxForcedMinutes, 1, "min")),
+			p.config("switch", node, keyForced, onOff(base(keyForced, "Forced run"))))
+		state = append(state, msg{p.loadTopic(slug, keyForced), onOffWord(l.ForcedHeld)})
+		if st.HaveMinutes {
+			state = append(state, msg{p.loadTopic(slug, keyMinutes), strconv.FormatFloat(st.Minutes, 'f', -1, 64)})
+		}
+	}
+	if of.Target {
+		announce = append(announce, p.config("number", node, keyTargetKWh, number(base(keyTargetKWh, "Session target"), 0.1, pn.MaxTarget(), 0.1, "kWh")))
+		if st.HaveTarget {
+			state = append(state, msg{p.loadTopic(slug, keyTargetKWh), strconv.FormatFloat(st.TargetKWh, 'f', -1, 64)})
+		}
+	}
+	announce = append(announce, p.config("sensor", node, keyAnswer, map[string]any{
+		"name": "Latest request answer", "unique_id": node + "_" + keyAnswer, "state_topic": p.loadTopic(slug, keyAnswer),
+		"json_attributes_topic": p.loadTopic(slug, keyAnswer+"/attributes"),
+		"availability":          []map[string]string{status}, "payload_available": Online, "payload_not_available": Offline, "device": dev,
+	}))
+	if st.HaveAnswer {
+		full, _ := json.Marshal(map[string]string{"answer": st.AnswerFull})
+		state = append(state, msg{p.loadTopic(slug, keyAnswer+"/attributes"), string(full)}, msg{p.loadTopic(slug, keyAnswer), st.Answer})
+	}
+	return announce, state
+}

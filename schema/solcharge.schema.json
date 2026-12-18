@@ -656,6 +656,9 @@
         "decision_bound": {
           "$ref": "#/$defs/duration"
         },
+        "answer_time": {
+          "$ref": "#/$defs/duration"
+        },
         "call_timeout": {
           "$ref": "#/$defs/duration"
         },
@@ -724,6 +727,32 @@
         "max_target_kwh": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "one_off_requests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "load": {
+                "type": "string",
+                "minLength": 1
+              },
+              "forced_runs_allowed": {
+                "type": "boolean"
+              },
+              "forced_run_max_w": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "stops_allowed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "load"
+            ]
+          }
         },
         "demands": {
           "type": "array",

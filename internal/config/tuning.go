@@ -50,6 +50,10 @@ type Tuning struct {
 	// in deciding is a stall (REQ-DECISION-TIMING-001).
 	DecisionBound time.Duration
 
+	// AnswerTime is how soon after a one-off request reaches the program its
+	// answer, accepted or refused, is published (REQ-HA-REQUEST-ANSWER-001.C3).
+	AnswerTime time.Duration
+
 	// CallTimeout is how long a charger has to answer each call sent to it,
 	// and LinkTimeout how long its link may stay silent before it is
 	// dropped, so the charger reconnects (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM).
@@ -169,6 +173,7 @@ var tuningRecord = []tuningEntry{
 	{"retry_count", 1, true, func(t *Tuning) any { return &t.RetryCount }},
 	{"report_interval", 10 * time.Second, false, func(t *Tuning) any { return &t.ReportInterval }},
 	{"decision_bound", 5 * time.Second, false, func(t *Tuning) any { return &t.DecisionBound }},
+	{"answer_time", 5 * time.Second, false, func(t *Tuning) any { return &t.AnswerTime }},
 	{"call_timeout", 10 * time.Second, false, func(t *Tuning) any { return &t.CallTimeout }},
 	{"link_timeout", 90 * time.Second, false, func(t *Tuning) any { return &t.LinkTimeout }},
 	{"clock_skew_share", 0.2, false, func(t *Tuning) any { return &t.ClockSkewShare }},

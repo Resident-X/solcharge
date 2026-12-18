@@ -2,11 +2,11 @@ id: SOL-HA-REQUEST-ENTRY.C2
 type: criterion
 title: A refused request changes nothing, and nothing is clamped to fit
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  After a refused request every setting, demand and request in force is as it was, and the load's next command is the one it would have had without the request; no request is partly applied or adjusted to fit its bounds. Proven through the published view and the commands the simulated device receives, for a refused forced run, a refused target and a refused stop. Out of scope: what an accepted request then does, which the request rules already prove.
+  After a refused request every setting, demand and request in force is as it was, and the load's next command is the one it would have had without the request; no request is partly applied or adjusted to fit its bounds. Proven through the published view and the commands the simulated device receives, for a refused forced run, a refused target and a refused stop. Out of scope: what an accepted request then does, which the request rules already prove. A request to a load under a commissioning check is refused with a plain reason and changes nothing; a withdrawal is still accepted.
 links:
   - target: SOL-HA-REQUEST-ENTRY
     type: criterion-of
