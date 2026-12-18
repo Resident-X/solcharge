@@ -3,11 +3,11 @@ type: deliverable
 category: solution
 title: Benchmark determinism and reporting, view freshness and the scenario-coverage gate are proven by running the tools and gates
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Restores six requirement-chain criteria (JRN-TUNE-CONTROL-001.C1, .C2 and .C5, OBL-USABILITY-001.C5, PER-MAINTAINER-001.C2 and .C4) whose re-judge found no run of the whole tool, no boundary case, or no mechanical gate for a standing obligation: the benchmark's equal scores run to run and on both platforms, its stated reference import and export values, its fast-changing days; every value in the home-automation view being current or shown stale; and every control requirement criterion having a scenario.
 
-  Scope boundary: tests and gates only; no new product behaviour; the benchmark's output gains the reference import and export values it already uses. A defect a test exposes is fixed in the same change.
+  Scope boundary: tests and gates only; no new product behaviour; the benchmark's output gains a reference line stating the import and export values it already uses, and a total deadlines-met line beside the per-scenario counts. A defect a test exposes is fixed in the same change.
 
   Settled before building:
   - Locus: the benchmark tool's own tests, the home-automation package's tests, and the repository's mechanical checks (the gate that reads the graph); no new seam.
@@ -16,6 +16,10 @@ text: |-
   - Benchmark determinism: run the tool twice over a fixed short window and require byte-equal output, plus a checked-in score golden for two or three scenarios compared by the tool in the fast suite so the daily darwin/arm64 run proves the platform half.
   - The coverage gate reads the control requirement criteria from the graph and fails any with no scenario citing it, with exceptions named and only shrinking.
   - The view gate walks every discovered entity configuration and requires its availability and, for time-varying values, freshness.
+  - Placement: the benchmark clauses extend the benchmark tool and its tests; the reference line is a header row before the score table, which the row-completeness test skips as it skips the recorded-days line; C2 is proven with a non-default configuration file given to the tool.
+  - The scenario-set clause (C3) checks that the default set resolves to broken-sky and spiking or cycling house classes whose days carry non-zero cloud and house events and the cycle; scenario events are steps, so no speed bound exists to compare against; a steady-only set fails.
+  - The home-automation gate (C4) requires every discovered entity configuration to list the system status in its availability, and every measurement-class entity to list a freshness topic requiring all availability sources; the boundary is the configured freshness bound exactly and one publisher interval either side; the gate reads every discovered configuration, so entities added later are covered without rework.
+  - The control criteria on the gate's named list (C5) are those derived, transitively, from the safety and objective obligations; a scenario is a test in the requirement-scenario package whose comment cites the criterion; criteria with none today are the named exceptions, a listed exception that is now cited fails, and the list may not grow against main. The purity half of C5 and the import half of C6 already exist in the core's purity gate: this work adds their citations; the new part of C6's gate is that no identifier or string literal in the core's non-test files names a compiled device type or driver package (comments excluded). C6's positive case extends the loop's multi-load tests and reads commands and reasons from the loop's observation.
   - Each clause has a positive, a near-miss and a boundary case; trace comments cite requirement and obligation criteria only.
 rationale: |-
   The 2026-12-15 re-judge found these clauses proven by single runs or present compliance; standing obligations attest on the gate that enforces them (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
