@@ -47,7 +47,8 @@ file holds only the session steps and the operator's pause policy, never a copy 
    2. Under each roadmap, its open epics and phase tasks in the build order the read gives. Show each as
       `id — title` with its category (epic or task), and an epic's open tasks indented under it.
    3. **Maintenance**: each root the read returns that is not a roadmap (the continuous maintenance lane sits
-      outside the phases, so it appears as its own root). Show it with its open children, if any. On this pick,
+      outside the phases, so it appears as its own root). Show it with only the open children that can be actioned now (state `ready-build` or
+      `awaiting-confirmation`); leave out `blocked` children, and say how many were left out. On this pick,
       the operator says what needs fixing; find or author the child that owns it per AGENTS.md before building.
    4. **Other.** The operator names a node.
 
