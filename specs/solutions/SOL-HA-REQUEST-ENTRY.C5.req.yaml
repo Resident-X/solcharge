@@ -6,7 +6,7 @@ version: 3
 measurement_type: binary
 verification: test
 text: |-
-  Each load's device announces, by discovery, controls for stop (a switch), a forced run (minutes, with a switch) and a session target, whose off positions withdraw the held stop or forced run, which publish the same commands and get the same answers; they are announced only where the standing policy allows the action for that load. The MQTT contract document gives each command, its payload, the answer and every refusal reason in terms a home-automation user can follow with no reference to the source tree. The load's device also shows the latest request's answer, accepted or refused with every reason, so the answer is visible without the card. Out of scope: the card's layout of these controls.
+  Each load's device announces, by discovery, controls for stop (a switch), a forced run (minutes, with a switch that starts a run for the minutes last entered) and a session target, whose off positions withdraw the held stop or forced run, which publish the same commands and get the same answers; they are announced only where the standing policy allows the action for that load. The MQTT contract document gives each command, its payload, the answer and every refusal reason in terms a home-automation user can follow with no reference to the source tree. The load's device also shows the latest request's answer, accepted or refused with every reason, so the answer is visible without the card. Out of scope: the card's layout of these controls.
 links:
   - target: SOL-HA-REQUEST-ENTRY
     type: criterion-of
