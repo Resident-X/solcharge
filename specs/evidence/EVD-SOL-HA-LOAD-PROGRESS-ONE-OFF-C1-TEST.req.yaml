@@ -1,0 +1,18 @@
+id: EVD-SOL-HA-LOAD-PROGRESS-ONE-OFF-C1-TEST
+type: evidence
+title: test evidence for SOL-HA-LOAD-PROGRESS-ONE-OFF.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T12:50:24.293368Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/progress_oneoff_program_test.go::TestOneOffTargetWithADeadlineIsShownOnTheLoadsDeviceAsSoonAsItIsAccepted,TestOneOffTargetShowsGridImportAtTheLatestStart,TestOneOffTargetShowsOverdueAtItsDeadline,TestWithdrawnOneOffTargetIsNoLongerShown,TestWithdrawnOneOffTargetGivesBackTheStandingDemand,TestReplacedOneOffTargetShowsTheNewTargetAndDeadlineAndNoneOfTheOld,TestOneOffTargetIsNoLongerShownWhenItsSessionEndsOrItIsReached,TestRefusedTargetLeavesTheDemandShownAsItWas
+    - internal/loop/progress_oneoff_rate_test.go::TestOneOffTargetWithNoDeadlineKeepsTheLoadsLearnedRateAcrossARestart,TestRestoredOneOffTargetWithNoDeadlineHasItsLoadsRateLearned
+  artifact_version: 3736ba0edc41ce2dad01e9e95d87cbcb6977f874
+attested_by: crun-0f6d01b0d44ea7a1
+links:
+  - target: SOL-HA-LOAD-PROGRESS-ONE-OFF.C1
+    type: satisfies
