@@ -416,6 +416,12 @@ func installationText(t *testing.T, s Setup) string {
 			text = mustReplace(text, anchor, anchor+"    on_draw_w: "+s.OnDrawW+"\n")
 		}
 	}
+	if s.LoadHardLimitA != "" {
+		if strings.ContainsFunc(s.LoadHardLimitA, unicode.IsControl) {
+			t.Fatalf("load hard limit %q: control characters are not allowed", s.LoadHardLimitA)
+		}
+		text = mustReplace(text, "    hard_limit_a: "+loadLimitA(text)+"\n", "    hard_limit_a: "+s.LoadHardLimitA+"\n")
+	}
 	if s.CautiousRateW != "" {
 		if strings.ContainsFunc(s.CautiousRateW, unicode.IsControl) {
 			t.Fatalf("cautious rate %q: control characters are not allowed", s.CautiousRateW)
@@ -518,6 +524,12 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	t.Cleanup(r.view.close)
 	t.Cleanup(r.view.release)
 	return r
+}
+
+// loadLimitA is the first load's hard limit in amps as the installation text
+// has it now, which the template or the on/off kind set.
+func loadLimitA(text string) string {
+	return regexp.MustCompile(`(?m)^    hard_limit_a: (.*)$`).FindStringSubmatch(text)[1]
 }
 
 // parse reads installation text through the real configuration path.
