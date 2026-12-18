@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C1
+type: criterion
+title: Every kind of one-off request is carried by the loop and decided on at once
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A session target with a deadline and a starting value, a forced run for a duration, a forced run for an amount of energy, a stop, and the withdrawal of one kind of request each reach the load's decision in the tick that follows them, and the load's command reflects them. A forced run for an amount of energy ends when that energy has been delivered: positive (the run continues below the amount), near-miss (one watt-hour short it still runs), boundary (at the amount it ends). A withdrawal removes only the kind it names. A request made while no session is open is refused with that reason and changes nothing. Proven through the decision boundary against simulated devices in virtual time. Out of scope: the channel the request arrives on and the standing policy's permissions.
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK
+    type: criterion-of

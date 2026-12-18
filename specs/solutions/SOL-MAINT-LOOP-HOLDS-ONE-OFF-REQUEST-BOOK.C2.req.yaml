@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C2
+type: criterion
+title: A refused request changes nothing
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A request the book refuses (no session open, a target the load cannot take, an end already past) leaves every request in force, every demand and the load's next command exactly as they were, and the refusal names every problem found, not only the first. Proven through the decision boundary: the same inputs with and without the refused request give the same commands. Out of scope: the words shown to the household, which the answer channel owns.
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK
+    type: criterion-of
