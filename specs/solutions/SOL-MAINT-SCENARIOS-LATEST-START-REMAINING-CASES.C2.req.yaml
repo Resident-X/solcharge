@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES.C2
+type: criterion
+title: The latest start allows for the load's own hard limit, a start-delaying protection beyond the minimum off time, and an import cap equal to the predicted rate
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load's own hard limit below its predicted rate moves the latest start earlier by what the lower draw implies, a hard limit equal to the predicted rate leaves it where it was (near-miss), and one step below it moves it earlier (boundary); a start-delaying protection other than the minimum off time that the program applies moves the latest start earlier by the time that remains and not once it has passed; an import cap equal to the predicted rate leaves the latest start unmoved. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES
+    type: criterion-of

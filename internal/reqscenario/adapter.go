@@ -22,6 +22,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -101,6 +102,10 @@ type Rig struct {
 	rec record // the first load's decisions
 	// second is the opt-in second load ([Setup.SecondLoad]), nil when none.
 	second *Load
+	// progress is the first load's demand progress at each decision, and
+	// outcomes its deadline outcomes as of the latest.
+	progress []Progress
+	outcomes []Outcome
 	// request and observed are what the scenario feeds the decision beside
 	// the load's report; shown and reports what the latest decision gave out.
 	request  core.Request
@@ -385,6 +390,12 @@ func installationText(t *testing.T, s Setup) string {
 			text = mustReplace(text, anchor, anchor+"    on_draw_w: "+s.OnDrawW+"\n")
 		}
 	}
+	if s.CautiousRateW != "" {
+		if strings.ContainsFunc(s.CautiousRateW, unicode.IsControl) {
+			t.Fatalf("cautious rate %q: control characters are not allowed", s.CautiousRateW)
+		}
+		text = mustReplace(text, anchor, anchor+"    cautious_rate_w: "+s.CautiousRateW+"\n")
+	}
 	if s.ImportValue != "" {
 		text = setValue(t, text, "import_value", s.ImportValue)
 	}
@@ -462,7 +473,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
 	r.car = loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
-		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter})
+		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield})
 	r.sim.Register(r.car)
 	if s.SecondLoad {
 		r.second = &Load{r: r, sim: loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
@@ -593,7 +604,8 @@ func (r *Rig) build() {
 	}
 	r.cpath = ps.Commissioning
 	r.lp = loop.New(loop.Options{Clock: r.clk, Loads: ps.Control, Log: io.Discard, Passes: passes,
-		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.view.observe(),
+		Steps: func(name string) loop.Step { return steps[name] }, StateDir: r.inst.StateDir(), WriteInterval: time.Minute, Write: r.store.write(), Observe: r.observeWith(r.view.observe()),
+		MaxSessions: r.inst.Tuning().SessionHistoryLen,
 		OnWrite: func(err error) {
 			if err == nil {
 				r.savedOnce.Do(func() { close(r.savedCh) })
@@ -667,6 +679,8 @@ func (r *Rig) paramsOf(i int) Params {
 		MinOn:      c.Load.Protections.MinOn, MinOff: c.Load.Protections.MinOff, MaxStops: c.Load.Protections.MaxStops,
 		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
 		CapInterval: k.CapInterval, FloorHoldImportWh: k.FloorHoldImportWh, FloorHoldTime: k.FloorHoldTime,
+		DeadlineMargin: c.Deadline.Margin, DeadlineRuns: c.Deadline.Runs, DeadlineMinRun: c.Deadline.MinRun, DeadlineTolerance: c.Deadline.Tolerance,
+		CautiousRateW: c.Deadline.DefaultRateW, SessionHistoryLen: r.inst.Tuning().SessionHistoryLen, SessionAbsence: c.SessionAbsence,
 		LearnRuns: c.OnOff.LearnRuns, LearnTolerance: c.OnOff.LearnTolerance, DeclaredOnW: c.OnOff.DeclaredW,
 		RiseEvidence: func(riseW float64) time.Duration {
 			d := time.Duration(math.Round(riseW*float64(k.EvidencePerW)/float64(time.Millisecond))) * time.Millisecond
@@ -1308,3 +1322,97 @@ func (r *Rig) RecordingDropped() int {
 	}
 	return int(r.view.rec.Dropped())
 }
+
+// observeWith is the loop's observe hook: it keeps the first load's progress
+// and deadline outcomes as each decision shows them, then hands the decision to
+// the view's own hook where there is one.
+func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
+	return func(o loop.Observation) {
+		for _, l := range o.Loads {
+			if l.Name != carName {
+				continue
+			}
+			p := l.Progress
+			var outs []Outcome
+			for _, x := range l.Outcomes {
+				outs = append(outs, Outcome{Name: x.Name, Deadline: x.Deadline, Met: x.Met, ReachedAt: x.ReachedAt,
+					ShortfallWh: x.ShortfallWh, Cause: x.Cause, EndedAt: x.EndedAt})
+			}
+			r.mu.Lock()
+			r.progress = append(r.progress, Progress{At: o.At, Demand: p.Demand, HasTarget: p.HasTarget, TargetWh: p.TargetWh,
+				DeliveredWh: p.DeliveredWh, Deadline: p.Deadline, LatestStart: p.LatestStart, Urgent: p.ImportNeeded, Overdue: p.Overdue})
+			r.outcomes = outs
+			r.mu.Unlock()
+		}
+		if next != nil {
+			next(o)
+		}
+	}
+}
+
+// Progress is the demand the load serves as a decision showed it: its target
+// and the energy delivered toward it, its deadline, the latest start, whether
+// the demand is urgent (the grid is drawn from to meet it) and whether the
+// deadline passed with the target short.
+type Progress struct {
+	At                    time.Time
+	Demand                string
+	HasTarget             bool
+	TargetWh, DeliveredWh float64
+	Deadline, LatestStart time.Time
+	Urgent, Overdue       bool
+}
+
+// Outcome is the record of one ended deadline occurrence: met or missed, when
+// the target was reached (zero when it never was), how far short it fell at the
+// deadline, the binding constraint that held a miss, and when the record closed.
+type Outcome struct {
+	Name        string
+	Deadline    time.Time
+	Met         bool
+	ReachedAt   time.Time
+	ShortfallWh float64
+	Cause       string
+	EndedAt     time.Time
+}
+
+// Progress is the load's demand progress as of the latest decision, the zero
+// value before any.
+func (r *Rig) Progress() Progress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.progress) == 0 {
+		return Progress{}
+	}
+	return r.progress[len(r.progress)-1]
+}
+
+// Progresses is the load's demand progress at every decision, in order.
+func (r *Rig) Progresses() []Progress {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Progress(nil), r.progress...)
+}
+
+// Outcomes are the load's deadline outcomes as of the latest decision, the
+// newest last.
+func (r *Rig) Outcomes() []Outcome {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Outcome(nil), r.outcomes...)
+}
+
+// RequestTarget is a one-off request for the load to reach wh watt-hours by the
+// given time, made through the loop's request path, as the home-automation
+// view's request is. It lasts for the load's session.
+func (r *Rig) RequestTarget(wh float64, by time.Time) error {
+	return r.lp.Request(carName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
+}
+
+// WithdrawTarget withdraws the one-off target request through the loop's request
+// path, leaving the load's session as it is.
+func (r *Rig) WithdrawTarget() error { return r.lp.Withdraw(carName, request.Goal) }
+
+// RegisterWh is the load's energy register in watt-hours now, what it counts as
+// delivered since the rig began.
+func (r *Rig) RegisterWh() float64 { return r.car.RegisterWh(r.clk.Now()) }

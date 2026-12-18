@@ -64,6 +64,11 @@
 //	Rig.Accounts()           the energy accounts as of the latest decision; Rig.Snapshots() after each Run step
 //	ReportedBindings()       the binding names the program reports
 //	Rig.RestartWithValues(i, e)  a restart with the import and export values changed
+//	Rig.Progress()/Progresses()  the demand the load serves as a decision showed it (target, delivered, deadline, latest start, urgent, overdue)
+//	Rig.Outcomes()           the load's ended deadline occurrences, met or missed
+//	Rig.RequestTarget(wh, by) a one-off target with a deadline, through the loop's request path
+//	Rig.RegisterWh()         the load's energy register now; LoadModel.Yield the share of its draw the register counts
+//	Setup.CautiousRateW      the load's cautious rate as the installation states it
 //	Rig.Satisfy(bool)        the load reports itself satisfied
 //	Setup.ImportLimitW       the site's import limit, a hard limit from the installation
 //	Setup.Protections        the installation's tightening of the load's declared device protections
@@ -174,6 +179,10 @@ type Setup struct {
 	// blocked or slow publish is released at the rig's cleanup.
 	Link      Link
 	LinkDelay time.Duration
+	// CautiousRateW, where set, is the load's cautious rate in watts as the
+	// installation states it: the rate its time to target is predicted at until
+	// its own is known, in place of its lowest running power.
+	CautiousRateW string
 	// Recording is the site recorder's recording location: none (the zero
 	// value: nothing recorded), healthy, unwritable, blocked (each write waits
 	// until the rig's cleanup) or failing (every write fails). The recorder is
@@ -326,6 +335,9 @@ type LoadModel struct {
 	ActualOnW float64
 	// EnergyMeter makes each report of the load carry its cumulative energy.
 	EnergyMeter bool
+	// Yield is the share of the energy it draws that its energy register
+	// counts as delivered; zero is all of it.
+	Yield float64
 }
 
 // Params are the thresholds the configuration gives the decision.
@@ -413,6 +425,21 @@ type Params struct {
 	LearnRuns      int
 	LearnTolerance float64
 	DeclaredOnW    float64
+	// DeadlineMargin brings every latest start forward; DeadlineRuns is how
+	// many completed runs a load needs before its own rate is used and
+	// DeadlineMinRun how long a run must last to count; CautiousRateW is the
+	// rate a load is predicted at until then.
+	DeadlineMargin time.Duration
+	DeadlineRuns   int
+	DeadlineMinRun time.Duration
+	// DeadlineTolerance is the share below its rate a load's draw may fall and
+	// still count towards its learned rate.
+	DeadlineTolerance float64
+	CautiousRateW     float64
+	// SessionHistoryLen is how many ended sessions are kept and SessionAbsence
+	// how long a load must be unavailable before its session has ended.
+	SessionHistoryLen int
+	SessionAbsence    time.Duration
 }
 
 // Delivery is one command the load received after the command gate.

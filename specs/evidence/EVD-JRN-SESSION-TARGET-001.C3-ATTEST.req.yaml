@@ -1,0 +1,20 @@
+id: EVD-JRN-SESSION-TARGET-001.C3-ATTEST
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T07:18:20Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C3","synthesised_at":"2026-12-18T07:18:20.834003Z","entries":[{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"SOL-ACCT-SESSIONS-COST-AND-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"28d06aeda8e0211d60ba4c44bdd97a7682328160"},{"input_id":"SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK","kind":"solution","state":"satisfied","status":"active","artifact_version":"bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b80a5cda58340e1d61d0e39c731a67736b39e98"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"bf463ef568fef87c132999727e7bea9fccdfcff3"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"3fd46a44e1c43e97ddaa836019d400402aee99aa"},{"input_id":"SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"61f7fe0aab55e91b5d1399df4c8fe89bb08d3053"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Whole-loop scenarios in virtual time prove an ended session's energy, solar share and grid cost (positive; all-grid near-miss with exactly zero solar; history bound at L, L+1 and the default 20): req_session_history_test.go. Refute pass found no unproven clause.
+links:
+  - target: JRN-SESSION-TARGET-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
