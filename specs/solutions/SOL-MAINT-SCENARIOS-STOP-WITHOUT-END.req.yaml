@@ -21,3 +21,7 @@ links:
     type: justified-by
   - target: DEC-ONE-SIMULATED-SITE
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 190dbbe2ba96e9a2b047e2b4524afface6162456d198f0d8abf712b70ba34a5f
+  gating_profile: ""
