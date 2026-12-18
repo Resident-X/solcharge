@@ -1067,7 +1067,7 @@ func TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram(t *testing.T) {
 		w.r.advance(10 * time.Second)
 		until(t, "the plan in the new order", func() bool {
 			s := plan.get("solcharge/site/plan")
-			return strings.Index(s, `"demand":"hot"`) >= 0 && strings.Index(s, `"demand":"hot"`) < strings.Index(s, `"demand":"charge"`)
+			return strings.Contains(s, `"demand":"hot"`) && strings.Index(s, `"demand":"hot"`) < strings.Index(s, `"demand":"charge"`)
 		})
 	})
 	for _, f := range failures {
