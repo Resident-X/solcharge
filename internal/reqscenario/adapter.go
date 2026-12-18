@@ -640,16 +640,22 @@ func standingPolicy(t *testing.T, s Setup) string {
 		battery = "    - battery:\n        threshold:\n          - state_of_charge: " + strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
 	}
 	if s.BatteryShareWeight > 0 {
-		if s.BatteryThresholdPct <= 0 || len(s.StandingDemands) == 0 {
-			t.Fatal("Setup.BatteryShareWeight needs Setup.BatteryThresholdPct and a standing demand")
-		}
-		first := "    - {load: car, demand: demand0}\n"
-		group := "    - group:\n        - {load: car, demand: demand0, weight: 1}\n        - battery:\n            weight: " +
-			strconv.FormatFloat(s.BatteryShareWeight, 'f', -1, 64) + "\n            threshold:\n              - state_of_charge: " +
-			strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
-		return out + "  priority:\n" + mustReplace(demands, first, group) + runs
+		return out + "  priority:\n" + batteryBesideFirstDemand(t, s, demands) + runs
 	}
 	return out + "  priority:\n" + battery + demands + runs
+}
+
+// batteryBesideFirstDemand renders the priority entries with the battery in one
+// share group with the first load's first standing demand.
+func batteryBesideFirstDemand(t *testing.T, s Setup, demands string) string {
+	if s.BatteryThresholdPct <= 0 || len(s.StandingDemands) == 0 {
+		t.Fatal("Setup.BatteryShareWeight needs Setup.BatteryThresholdPct and a standing demand")
+	}
+	first := "    - {load: car, demand: demand0}\n"
+	group := "    - group:\n        - {load: car, demand: demand0, weight: 1}\n        - battery:\n            weight: " +
+		strconv.FormatFloat(s.BatteryShareWeight, 'f', -1, 64) + "\n            threshold:\n              - state_of_charge: " +
+		strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
+	return mustReplace(demands, first, group)
 }
 
 // checkStandingSetup refuses a setup whose second-load or share fields have
