@@ -644,13 +644,20 @@ func standingPolicy(t *testing.T, s Setup) string {
 	if s.BatteryThresholdPct > 0 {
 		battery = "    - battery:\n        threshold:\n          - state_of_charge: " + strconv.FormatFloat(s.BatteryThresholdPct, 'f', -1, 64) + "\n"
 	}
+	return out + "  priority:\n" + priorityEntries(t, s, battery, demands, runs)
+}
+
+// priorityEntries orders the site-wide priority entries: the battery beside
+// the first demand when it holds a share, runs ahead of demands when the setup
+// asks, otherwise the battery, then demands, then runs.
+func priorityEntries(t *testing.T, s Setup, battery, demands, runs string) string {
 	if s.BatteryShareWeight > 0 {
-		return out + "  priority:\n" + batteryBesideFirstDemand(t, s, demands) + runs
+		return batteryBesideFirstDemand(t, s, demands) + runs
 	}
 	if s.RunsFirst {
-		return out + "  priority:\n" + battery + runs + demands
+		return battery + runs + demands
 	}
-	return out + "  priority:\n" + battery + demands + runs
+	return battery + demands + runs
 }
 
 // batteryBesideFirstDemand renders the priority entries with the battery in one
