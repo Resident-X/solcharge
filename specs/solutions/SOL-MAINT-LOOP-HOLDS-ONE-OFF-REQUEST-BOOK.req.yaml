@@ -5,11 +5,19 @@ title: The loop holds every kind of one-off request in one request book per load
 status: active
 version: 2
 text: |
-  The running program holds each load's one-off requests in one request book per load, so every kind a household member can ask for is carried by the loop and decided on at once: a session target with an optional deadline and starting value, a forced run bounded by a duration, an amount of energy or a stated end, a stop, and the withdrawal of one kind of request. Every request passes the book's one validation (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION): a request made while no session is open is refused with that reason, and a refusal changes nothing. The requests in force are kept with the program's other state, so a request in force when the program restarts is still in force afterwards, to its original session, end time or energy.
+  The running program holds each load's one-off requests in one request book per load, so every kind a household member can ask for is carried by the loop and decided on at once: a session target with an optional deadline and starting value, a forced run bounded by a duration, an amount of energy or a stated end, a stop, and the withdrawal of one kind of request. The loop exposes one entry to hand a request in and one to withdraw a kind; each decides at once, and the entry that takes requests from home automation calls them.
+
+  Settled decisions (the loop's placement extends the core request book; no second request model):
+  - Every request passes the book's one validation, which names every problem found. A request made while no session is open is refused with that reason. A forced run with neither an end nor an energy bound is refused, not run unbounded (the predecessor dropped one silently; refusing is the listed divergence).
+  - The session a request is judged against is the session record's open session, which survives a restart, never a per-run start time that is empty after one.
+  - A forced run for a duration becomes an absolute end when accepted, so a restart does not restart the duration. A forced run for an amount of energy ends when the load's delivered energy since acceptance reaches the amount, counted from the energy record that covers every load, including energy drawn while the program was down; the predecessor's boundary holds (one watt-hour short still runs, at the amount it ends).
+  - A target counts the session's energy, or for an always-available load the energy since acceptance. A one-off deadline is planned like a standing deadline for every load, not only loads that have one.
+  - Withdrawing a kind removes only that kind; the withdrawal of none is not "clear everything".
+  - The requests in force are kept as their own section of the program's one state file, written off the decision path whenever a request is accepted, withdrawn or lapses, and restored at start. A request whose end or session has passed lapses, at exactly its end instant included. An unreadable section starts with no requests and is reported once, so the load falls back to its demands and is never raised.
 
   Today the loop keeps one stop-or-forced-run request per load with no bound and no target, clears it rather than withdrawing a kind, never passes a target to the decision, and loses it on a restart; the request book exists in the core but is reached only by tests. This closes that shortfall, so the intake from home automation has something to hand a request to. The scenarios that prove it from the outside also prove, through the same book, the request's lifetime and replacement, a forced run's requested power and end conditions, a session target's stopping of draw and its level conversion, and the ended session's record of the target.
 
-  Scope boundary: the loop's holding, deciding on and persisting requests, and the scenarios that prove what the book carries. Not the MQTT channel, the policy's permission settings, or the answers.
+  Scope boundary: the loop's holding, deciding on and persisting requests, and the scenarios that prove what the book carries. Not the MQTT channel, the policy's permission settings, or the answers. A whole-program walk of a forced run across a restart waits for the channel.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
