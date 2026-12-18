@@ -131,8 +131,8 @@ func TestADemandKeptOffTheBatteryTakesItsEntitlementOnceItStopsDischarging(t *te
 // above it (positive and boundary), while a demand kept off the battery with no
 // run is held (near-miss). A governing scheduled run carries no allowance, so
 // the battery hold cannot meet it: the exemption is structural. The one-off
-// forced request, where the exemption is a guard of its own, is proven once
-// household one-off requests reach the running program.
+// forced request, where the exemption is a guard of its own, is proven in
+// TestAOneOffForcedRunDrawsWhileTheBatteryDischarges.
 func TestAScheduledForcedRunDrawsWhileTheBatteryDischarges(t *testing.T) {
 	p := rs.New(t, rs.Setup{Battery: true}).Params()
 	for _, c := range []struct {
@@ -156,6 +156,56 @@ func TestAScheduledForcedRunDrawsWhileTheBatteryDischarges(t *testing.T) {
 			t.Errorf("a kept-off demand was commanded %v W while the battery discharged", r.LevelW())
 		}
 	})
+}
+
+// REQ-BATTERY-DRAW-001.C3: a one-off forced request draws its set power while
+// the battery discharges, whatever the demand's battery setting: it is entered
+// through the loop's request path for a duration on a battery site with a
+// demand kept off the battery and no surplus. The load is held at zero while
+// the battery discharges (near-miss), draws the set power at the decision at
+// which the request comes into force, a watt above the discharging threshold and
+// well above it (positive and boundary), keeps drawing one control interval
+// before the request's end, where the request still sets the decision, and the
+// request no longer sets the decision at its end, after which the demand is
+// held to surplus again (boundary).
+func TestAOneOffForcedRunDrawsWhileTheBatteryDischarges(t *testing.T) {
+	p := rs.New(t, rs.Setup{Battery: true}).Params()
+	const runFor = 3 * time.Minute
+	for _, c := range []struct {
+		name     string
+		batteryW float64
+	}{
+		{"positive well above the threshold", p.BatteryDischargingW + 500},
+		{"boundary a watt above the threshold", p.BatteryDischargingW + 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := batteryRig(t, keptOff(p), c.batteryW, 0, settleTime)
+			if r.LevelW() != 0 {
+				t.Fatalf("near-miss: the demand with no request was commanded %v W while the battery discharged", r.LevelW())
+			}
+			if err := r.RequestForcedFor(runW, runFor); err != nil {
+				t.Fatalf("the one-off forced run was refused: %v", err)
+			}
+			if r.LevelW() != runW {
+				t.Errorf("at the decision the request came into force the load was commanded %v W with the battery at %v W, want its set %v W", r.LevelW(), c.batteryW, float64(runW))
+			}
+			r.Run(runFor - every)
+			if r.LevelW() != runW {
+				t.Errorf("one interval before the request's end the load was commanded %v W, want its set %v W", r.LevelW(), float64(runW))
+			}
+			if r.Binding() != "request" {
+				t.Errorf("one interval before the request's end the decision was set by %s, want request", r.Binding())
+			}
+			r.Run(every)
+			if r.Binding() == "request" || r.LevelW() >= runW {
+				t.Errorf("at the request's end the decision was set by %s at %v W, want the request over", r.Binding(), r.LevelW())
+			}
+			r.Run(settleTime)
+			if r.LevelW() != 0 || r.Binding() != heldForBattery {
+				t.Errorf("after the request ended the demand was commanded %v W (%s) while the battery discharged, want it held for the battery", r.LevelW(), r.Binding())
+			}
+		})
+	}
 }
 
 // keptOffWindowStart is when the deadline demand's window begins (a Saturday
