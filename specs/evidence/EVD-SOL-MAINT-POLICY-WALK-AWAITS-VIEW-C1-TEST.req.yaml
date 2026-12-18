@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-POLICY-WALK-AWAITS-VIEW-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-POLICY-WALK-AWAITS-VIEW.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T23:33:22.188396Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/policy_entry_test.go::TestAnyOtherPartOfAPolicyChangeGovernsFromTheNextDecision
+  artifact_version: 7ffe5d614bd67a3b0ccafb5942740c9fe7448b09
+attested_by: crun-a0d2a6862ece80d5
+links:
+  - target: SOL-MAINT-POLICY-WALK-AWAITS-VIEW.C1
+    type: satisfies
