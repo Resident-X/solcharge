@@ -1063,3 +1063,207 @@ func TestRunningBatteryMemberLowersForAnOffMate(t *testing.T) {
 		t.Errorf("the battery is lowered to %v W for a start that cannot be made", r.Grants[0].CeilW)
 	}
 }
+
+func withMargin(marginW, poolW float64, loads ...allocate.Load) allocate.Result {
+	r, _ := allocate.Allocate(allocate.Config{GiveWay: giveWay, ExportMarginW: marginW}, allocate.State{}, t0, allocate.Pool{W: poolW, OK: true}, loads)
+	return r
+}
+
+func running(l allocate.Load, w float64) allocate.Load {
+	l.CmdW, l.DrawW = w, w
+	return l
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: what is passed on beyond a
+// higher-ranked load at its maximum is granted less the export margin, a step
+// of surplus either way of the margin's edge moving the ceiling by a step.
+func TestPassedOnCeilingKeepsTheExportMargin(t *testing.T) {
+	hi, lo := running(ev("car", 1), 7000), running(ev("van", 2), 1400)
+	for _, c := range []struct{ pool, want float64 }{
+		{7000 + 100 + 1500 - 100, 1400}, // one step under the margin's edge
+		{7000 + 100 + 1500, 1500},       // the edge: 1500 W beyond the car once the margin is left
+		{7000 + 100 + 1500 + 100, 1600}, // one step over
+		{7000 + 100 + 1500 + 99, 1500},  // under the next step
+	} {
+		ceil(t, withMargin(100, c.pool, hi, lo), 1, c.want)
+	}
+	// No margin: the ceiling is the whole surplus beyond the car.
+	ceil(t, withMargin(0, 8500, hi, lo), 1, 1500)
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: the margin is counted once for
+// the loads of one rank, not once each: two running loads of equal rank share
+// the surplus less one margin.
+func TestSharedRankCeilingsKeepTheExportMarginOnce(t *testing.T) {
+	a, b := running(ev("car", 1), 2000), running(ev("van", 1), 2000)
+	for _, c := range []struct{ pool, want float64 }{
+		{6000 - 200, 2800}, {6000, 2900}, {6000 + 200, 3000}, {6000 + 99, 2900},
+	} {
+		r := withMargin(100, c.pool, a, b)
+		ceil(t, r, 0, c.want)
+		ceil(t, r, 1, c.want)
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, REQ-START-SUSTAINED-001.C3: a sole load off starts on
+// a need that holds the margin already, which is not counted again: one watt
+// under the need reserves nothing, at it the load starts on the surplus less
+// the margin, rounded down to its step.
+func TestStartCeilingHoldsTheMarginOnceWithTheStartNeed(t *testing.T) {
+	hi, lo := running(ev("car", 1), 7000), ev("van", 2)
+	lo.StartNeedW = 1400 + 100 + 50
+	need := 7000 + lo.StartNeedW
+	ceil(t, withMargin(100, need-1, hi, lo), 1, 0)
+	ceil(t, withMargin(100, need, hi, lo), 1, 1400)
+	ceil(t, withMargin(100, need+100, hi, lo), 1, 1500)
+	ceil(t, withMargin(100, need+49, hi, lo), 1, 1400)
+}
+
+// REQ-RAISE-BOUND-001.C1: a running load is never granted under its floor for
+// the margin: the surplus left less the margin falls short of it and it keeps
+// the floor.
+func TestMarginNeverTakesARunningLoadBelowItsFloor(t *testing.T) {
+	hi, lo := running(ev("car", 1), 7000), running(ev("van", 2), 1400)
+	ceil(t, withMargin(100, 7000+1400+30, hi, lo), 1, 1400)
+}
+
+// guaranteedCar is a running load whose guaranteed draw is 3000 W.
+func guaranteedCar() allocate.Load {
+	l := running(ev("car", 1), 3000)
+	l.GuaranteedW = 3000
+	return l
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3, REQ-GUARANTEED-DRAW-FIRST-001:
+// the guaranteed draw is claimed from the whole surplus and the margin is cut
+// once from the spare left: 7500 W with 3000 W guaranteed gives 7400 W. A
+// spare one step under, at and one step over the margin moves the ceiling by a
+// step; a spare short of the margin leaves the guaranteed draw, never under it.
+func TestGuaranteedDrawIsClaimedBeforeTheExportMarginIsCut(t *testing.T) {
+	car := guaranteedCar()
+	ceil(t, withMargin(100, 7500, car), 0, 7000) // capped at its maximum
+	car.MaxW = 20000
+	for _, c := range []struct{ pool, want float64 }{
+		{7500, 7400},
+		{3000 + 100 - 100, 3000}, // spare one step under the margin
+		{3000 + 100, 3000},       // spare at the margin: nothing to give
+		{3000 + 100 + 100, 3100}, // one step over
+		{3000 + 100 + 99, 3000},  // under the next step
+		{3000 + 50, 3000},        // spare short of the margin
+	} {
+		ceil(t, withMargin(100, c.pool, car), 0, c.want)
+	}
+	// Margin zero: the whole spare.
+	ceil(t, withMargin(0, 7500, car), 0, 7500)
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3, REQ-GUARANTEED-DRAW-FIRST-001:
+// a guaranteed-draw load beside a higher-ranked one: the guaranteed draw comes
+// out of the raw surplus, the higher-ranked load takes the spare up to its
+// maximum, and what passes on is cut by the margin once.
+func TestGuaranteedDrawBesideAHigherRankedLoadKeepsTheMarginOnce(t *testing.T) {
+	hi := running(ev("hi", 1), 7000)
+	g := guaranteedCar()
+	g.Rank, g.Name = 2, "g"
+	g.MaxW = 20000
+	base := float64(7000 + 3000 + 100) // the car at its maximum, the guaranteed draw, the margin
+	for _, c := range []struct{ pool, want float64 }{
+		{base - 100, 3000}, {base, 3000}, {base + 100, 3100}, {base + 99, 3000},
+	} {
+		ceil(t, withMargin(100, c.pool, hi, g), 1, c.want)
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: a battery member above a load is
+// cut by the margin once: the load below gets the surplus beyond the battery's
+// maximum less the margin, one step either side of the edge moving it a step.
+func TestBatteryMemberAboveALoadKeepsTheMarginOnce(t *testing.T) {
+	bat := allocate.Load{Name: "bat", Rank: 1, FloorW: 500, MaxW: 3000, StepW: 100, TakesSpare: true, CmdW: 3000, DrawW: 3000}
+	van := running(ev("van", 2), 1400)
+	for _, c := range []struct{ pool, want float64 }{
+		{3000 + 100 + 1500 - 100, 1400}, {3000 + 100 + 1500, 1500}, {3000 + 100 + 1500 + 100, 1600}, {3000 + 100 + 1500 + 99, 1500},
+	} {
+		ceil(t, withMargin(100, c.pool, bat, van), 1, c.want)
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: a sole running load is granted
+// the surplus less the margin, and a sole starting load on its need is granted
+// the same; each moves a step with the surplus one step either side of the edge.
+func TestSoleLoadCeilingStepsAtTheExportMarginEdge(t *testing.T) {
+	run := running(ev("car", 1), 2000)
+	for _, c := range []struct{ pool, want float64 }{
+		{3000 + 100 - 100, 2900}, {3000 + 100, 3000}, {3000 + 100 + 100, 3100}, {3000 + 100 + 99, 3000},
+	} {
+		ceil(t, withMargin(100, c.pool, run), 0, c.want)
+	}
+	start := ev("van", 1)
+	start.StartNeedW = 1400 + 100
+	for _, c := range []struct{ pool, want float64 }{
+		{1500 - 1, 0}, {1500, 1400}, {1500 + 100, 1500}, {1500 + 99, 1400},
+	} {
+		ceil(t, withMargin(100, c.pool, start), 0, c.want)
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, REQ-GUARANTEED-DRAW-FIRST-001: a running sole load
+// given all the surplus less the margin is not reported as held by a guaranteed
+// draw; one that a guaranteed draw really holds still is.
+func TestWaitIsNotAGuaranteedDrawWhenTheMarginAloneLimitsTheCeiling(t *testing.T) {
+	first, forced := running(ev("first", 1), 2000), hw("water", 2)
+	forced.GuaranteedW, forced.TakesSpare = 2000, false
+	// Running, given the surplus left by the water's draw less the margin: no wait.
+	for _, pool := range []float64{2000 + 1400, 2000 + 1400 + 100, 6000} {
+		if g := withMargin(100, pool, first, forced).Grants[0]; g.Wait != allocate.WaitNone || g.Why != "" {
+			t.Errorf("at %v W the load limited by the surplus less the margin says %v %q, want no wait", pool, g.Wait, g.Why)
+		}
+	}
+	// One watt under what holds it at its floor, the water's draw really holds it.
+	if g := withMargin(100, 2000+1400-1, first, forced).Grants[0]; g.Wait != allocate.WaitGuaranteed {
+		t.Errorf("the running load the water's draw leaves short of its floor says %v, want the guaranteed draw", g.Wait)
+	}
+	// The same load off is held by the water's draw: it is named, margin or not.
+	off := ev("first", 1)
+	for _, m := range []float64{0, 100} {
+		if g := withMargin(m, 3399, off, forced).Grants[0]; g.Wait != allocate.WaitGuaranteed || !strings.Contains(g.Why, "water") {
+			t.Errorf("margin %v: the demand held by the water's guaranteed draw says %v %q", m, g.Wait, g.Why)
+		}
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3, REQ-GUARANTEED-DRAW-FIRST-001:
+// two running loads of one rank, one with a guaranteed draw: the guaranteed
+// draw is claimed from the whole surplus and the margin is cut once for the
+// rank, not once per member. 6100 W less 1000 W guaranteed and 100 W margin
+// leaves 5000 W, 2500 W each; a step either side of the edge moves both.
+func TestGuaranteedDrawInASharedRankKeepsTheExportMarginOnce(t *testing.T) {
+	a, b := running(ev("car", 1), 2000), running(ev("van", 1), 2000)
+	a.GuaranteedW = 1000
+	for _, c := range []struct{ pool, share float64 }{
+		{6100 - 200, 2400}, {6100 - 1, 2400}, {6100, 2500}, {6100 + 99, 2500}, {6100 + 200, 2600},
+	} {
+		r := withMargin(100, c.pool, a, b)
+		ceil(t, r, 0, 1000+c.share) // its guaranteed draw on top of its share
+		ceil(t, r, 1, c.share)
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3, REQ-START-SUSTAINED-001.C3: an
+// off member of a rank starts judged against the whole surplus, its need
+// holding the margin, and the rank's share is cut by the margin once. At 2900 W
+// (both floors and the need's margin) it starts; one watt short it stays off;
+// the shares then step with the surplus a step either side of the margin edge.
+func TestGroupMemberStartingKeepsTheExportMarginOnce(t *testing.T) {
+	run, off := running(ev("car", 1), 1400), ev("van", 1)
+	off.StartNeedW = 1400 + 100
+	run.Group, off.Group, run.Weight, off.Weight = "g", "g", 1, 1
+	r := withMargin(100, 2899, run, off)
+	ceil(t, r, 1, 0)
+	for _, c := range []struct{ pool, want float64 }{
+		{2900, 1400}, {3000, 1400}, {3099, 1400}, {3100, 1500}, {3299, 1500}, {3300, 1600},
+	} {
+		r := withMargin(100, c.pool, run, off)
+		ceil(t, r, 0, c.want)
+		ceil(t, r, 1, c.want)
+	}
+}

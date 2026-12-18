@@ -1020,11 +1020,9 @@ func sharesByWeight(t *testing.T, w1, w2 float64) {
 		return r.Second().LevelW(), r.LevelW()
 	}
 	spare := func(s float64) float64 { return s - p.ExportMarginW }
-	// A level may sit one step over its weighted share: a start the allocator
-	// grants settles above the surplus less the export margin without
-	// importing, a known gap (REQ-RAISE-BOUND-001.C1) tracked in the
-	// maintenance lane, so the strict upper bound waits on its fix.
-	within := func(got, want float64) bool { return got <= want+p.StepW && got > want-p.StepW }
+	// A level settles no higher than its weighted share of the surplus less the
+	// export margin, and within a step under it (REQ-RAISE-BOUND-001.C1).
+	within := func(got, want float64) bool { return got <= want && got > want-p.StepW }
 	t.Run("positive: weighted three to one", func(t *testing.T) {
 		r := rs.New(t, shareSetup(w1, w2))
 		r.SetSurplus(6000)

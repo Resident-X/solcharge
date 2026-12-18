@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T11:28:34.574575Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_raise_bound_margin_test.go::TestALoadStartedBesideAHigherRankedLoadSettlesAtTheExportMargin,TestLoadsOfOneRankShareTheSurplusLessTheExportMarginOnce
+    - internal/reqscenario/req_surplus_passes_on_test.go::TestSurplusPassesOnBeyondTheHigherRankedLoadsMaximum
+    - internal/reqscenario/req_load_sharing_cuts_test.go::TestDemandsOfOneRankShareSpareSurplusByWeight
+    - internal/core/allocate/allocate_test.go::TestPassedOnCeilingKeepsTheExportMargin,TestSharedRankCeilingsKeepTheExportMarginOnce,TestStartCeilingHoldsTheMarginOnceWithTheStartNeed,TestMarginNeverTakesARunningLoadBelowItsFloor,TestGuaranteedDrawIsClaimedBeforeTheExportMarginIsCut,TestGuaranteedDrawBesideAHigherRankedLoadKeepsTheMarginOnce,TestBatteryMemberAboveALoadKeepsTheMarginOnce,TestSoleLoadCeilingStepsAtTheExportMarginEdge,TestWaitIsNotAGuaranteedDrawWhenTheMarginAloneLimitsTheCeiling
+  artifact_version: e0d4111ae777d58d6cc585716414984b2268934a
+attested_by: crun-6b74d5d6693864d4
+links:
+  - target: SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN.C1
+    type: satisfies
