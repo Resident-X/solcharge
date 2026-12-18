@@ -1063,3 +1063,66 @@ func TestRunningBatteryMemberLowersForAnOffMate(t *testing.T) {
 		t.Errorf("the battery is lowered to %v W for a start that cannot be made", r.Grants[0].CeilW)
 	}
 }
+
+func withMargin(marginW, poolW float64, loads ...allocate.Load) allocate.Result {
+	r, _ := allocate.Allocate(allocate.Config{GiveWay: giveWay, ExportMarginW: marginW}, allocate.State{}, t0, allocate.Pool{W: poolW, OK: true}, loads)
+	return r
+}
+
+func running(l allocate.Load, w float64) allocate.Load {
+	l.CmdW, l.DrawW = w, w
+	return l
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: what is passed on beyond a
+// higher-ranked load at its maximum is granted less the export margin, a step
+// of surplus either way of the margin's edge moving the ceiling by a step.
+func TestPassedOnCeilingKeepsTheExportMargin(t *testing.T) {
+	hi, lo := running(ev("car", 1), 7000), running(ev("van", 2), 1400)
+	for _, c := range []struct{ pool, want float64 }{
+		{7000 + 100 + 1500 - 100, 1400}, // one step under the margin's edge
+		{7000 + 100 + 1500, 1500},       // the edge: 1500 W beyond the car once the margin is left
+		{7000 + 100 + 1500 + 100, 1600}, // one step over
+		{7000 + 100 + 1500 + 99, 1500},  // under the next step
+	} {
+		ceil(t, withMargin(100, c.pool, hi, lo), 1, c.want)
+	}
+	// No margin: the ceiling is the whole surplus beyond the car.
+	ceil(t, withMargin(0, 8500, hi, lo), 1, 1500)
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: the margin is counted once for
+// the loads of one rank, not once each: two running loads of equal rank share
+// the surplus less one margin.
+func TestSharedRankCeilingsKeepTheExportMarginOnce(t *testing.T) {
+	a, b := running(ev("car", 1), 2000), running(ev("van", 1), 2000)
+	for _, c := range []struct{ pool, want float64 }{
+		{6000 - 200, 2800}, {6000, 2900}, {6000 + 200, 3000}, {6000 + 99, 2900},
+	} {
+		r := withMargin(100, c.pool, a, b)
+		ceil(t, r, 0, c.want)
+		ceil(t, r, 1, c.want)
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, REQ-START-SUSTAINED-001.C3: a sole load off starts on
+// a need that holds the margin already, which is not counted again: one watt
+// under the need reserves nothing, at it the load starts on the surplus less
+// the margin, rounded down to its step.
+func TestStartCeilingHoldsTheMarginOnceWithTheStartNeed(t *testing.T) {
+	hi, lo := running(ev("car", 1), 7000), ev("van", 2)
+	lo.StartNeedW = 1400 + 100 + 50
+	need := 7000 + lo.StartNeedW
+	ceil(t, withMargin(100, need-1, hi, lo), 1, 0)
+	ceil(t, withMargin(100, need, hi, lo), 1, 1400)
+	ceil(t, withMargin(100, need+100, hi, lo), 1, 1500)
+	ceil(t, withMargin(100, need+49, hi, lo), 1, 1400)
+}
+
+// REQ-RAISE-BOUND-001.C1: a running load is never granted under its floor for
+// the margin: the surplus left less the margin falls short of it and it keeps
+// the floor.
+func TestMarginNeverTakesARunningLoadBelowItsFloor(t *testing.T) {
+	hi, lo := running(ev("car", 1), 7000), running(ev("van", 2), 1400)
+	ceil(t, withMargin(100, 7000+1400+30, hi, lo), 1, 1400)
+}

@@ -15,7 +15,10 @@ import (
 // surplus, and the car (floor 1380 W, hysteresis 92 W) runs on 1900 W at 1610 W.
 const (
 	heaterNeedW = 2100
-	heaterFirst = "    - {load: heater, demand: water}\n    - {load: car, demand: sun}\n"
+	// exportMarginW is the fixture's export margin: a ceiling the allocator
+	// grants leaves it going to the grid (REQ-RAISE-BOUND-001.C1).
+	exportMarginW = 100
+	heaterFirst   = "    - {load: heater, demand: water}\n    - {load: car, demand: sun}\n"
 )
 
 // stepSurplus is house-free solar at before until the step at 10 minutes, then at after.
@@ -92,8 +95,8 @@ func TestSurplusOneWattShortOfTheStartNeedLowersNothingAndStartsNothing(t *testi
 	if heater != 0 || carLowered(d, t0.Add(10*time.Minute)) || car < 1610 {
 		t.Errorf("car %v W, heater %v W, car lowered %v: want the heater off and the car kept", car, heater, carLowered(d, t0.Add(10*time.Minute)))
 	}
-	if got := carCeil(d); !stepsOf(got, heaterNeedW-1) {
-		t.Errorf("the car's ceiling is %v W, want the whole surplus %v passed on", got, heaterNeedW-1)
+	if got := carCeil(d); !stepsOf(got, heaterNeedW-1-exportMarginW) {
+		t.Errorf("the car's ceiling is %v W, want the whole surplus less the export margin, %v, passed on", got, heaterNeedW-1-exportMarginW)
 	}
 }
 
@@ -116,8 +119,8 @@ func TestRunningHeaterIsReservedOnlyItsFloor(t *testing.T) {
 	if heater != 2000 || car < 1380 {
 		t.Fatalf("car %v W, heater %v W, want both running", car, heater)
 	}
-	if got := carCeil(d); !stepsOf(got, 3700-2000) {
-		t.Errorf("the car's ceiling is %v W with the heater running, want %v", got, 3700-2000)
+	if got := carCeil(d); !stepsOf(got, 3700-2000-exportMarginW) {
+		t.Errorf("the car's ceiling is %v W with the heater running, want %v", got, 3700-2000-exportMarginW)
 	}
 }
 
@@ -171,8 +174,8 @@ func holdsHeaterOff(t *testing.T, d *duo) {
 			continue
 		}
 		seen++
-		if g := x.in.Alloc.Grant; g.CeilW < 3700-115 || g.Wait == allocate.WaitGiveWay {
-			t.Fatalf("at %v the car's ceiling is %v W (%v), want the whole 3700 W: nothing is reserved for a heater that cannot start", x.at.Sub(t0), g.CeilW, g.Wait)
+		if g := x.in.Alloc.Grant; g.CeilW < 3700-exportMarginW-115 || g.Wait == allocate.WaitGiveWay {
+			t.Fatalf("at %v the car's ceiling is %v W (%v), want the whole 3700 W less the export margin: nothing is reserved for a heater that cannot start", x.at.Sub(t0), g.CeilW, g.Wait)
 		}
 	}
 	if seen == 0 || carLowered(d, t0) {

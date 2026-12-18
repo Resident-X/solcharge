@@ -737,6 +737,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	var draws []site.PairedDraw
 	midChange := false
 	var giveWay time.Duration
+	var marginW float64
 	loads := make([]allocate.Load, len(ps))
 	for i, p := range ps {
 		r, _ := snap.Report(p.name)
@@ -746,6 +747,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 			midChange = true
 		}
 		giveWay = max(giveWay, p.cfg.Control.StartTime, p.cfg.OnOff.StartTime)
+		marginW = max(marginW, p.cfg.Control.ExportMarginW, p.cfg.OnOff.ExportMarginW)
 		o := p.in.Standing
 		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
 			MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
@@ -780,7 +782,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	if batteryMember {
 		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
 	}
-	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, MidChange: midChange}, loads)
+	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay, ExportMarginW: marginW}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, MidChange: midChange}, loads)
 	l.alloc = st
 	for i := range ps {
 		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}
