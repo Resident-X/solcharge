@@ -1,0 +1,20 @@
+id: EVD-REQ-DEVICE-SIMULATOR-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-DEVICE-SIMULATOR-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T03:37:37Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-SIMULATOR-001.C3","synthesised_at":"2026-12-18T03:37:37.304231Z","entries":[{"input_id":"SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"c87a26fce74d431e83fcd987d44cd25a9b7d6f9c"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by a fresh refute pass: every clause is proven at the adapter, loop or whole-program boundary with positive, near-miss and boundary cases (SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR evidence plus the earlier profile adapter and simulator tests).
+links:
+  - target: REQ-DEVICE-SIMULATOR-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
