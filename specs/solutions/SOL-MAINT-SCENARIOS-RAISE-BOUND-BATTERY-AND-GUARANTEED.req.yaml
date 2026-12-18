@@ -3,11 +3,15 @@ type: deliverable
 category: solution
 title: The export margin on a battery member, a guaranteed draw and the newest measurement is proven by scenarios
 status: active
-version: 1
-text: |-
-  Proves, from the outside, the margin clause of REQ-RAISE-BOUND-001.C1 on the paths the scenarios of the margin fix leave to unit tests: a battery member in the allocation, a load with a guaranteed draw, and the newest of two measurements. Found by the attestation refute pass of the export-margin fix, which left the criterion's re-attestation unrecorded for these cases (it stays satisfied on its earlier attestation).
+version: 2
+text: |
+  Proves, from the outside, the margin clause of REQ-RAISE-BOUND-001.C1 on the paths the scenarios of the margin fix leave to unit tests: a battery member in the allocation, a load with a guaranteed draw, and the newest of two measurements. Found by the attestation refute pass of the export-margin fix; the criterion's attestation was withdrawn on that finding, and it is re-attested once this closes.
 
-  Placement: extend the requirement-scenario harness files for the raise bound and the battery; no new seam. Thresholds are read from the harness's parameters. If proving a case shows the shipped program leaves less than the margin, that defect is fixed here.
+  Placement: extend the requirement-scenario margin file for the raise bound (req_raise_bound_margin_test.go), reusing the battery-ahead and guaranteed-draw rigs of the battery-priority scenarios. One harness extension is in scope: a setup option that puts the battery in a share group with a weight, rendered by the harness adapter in the configuration the program already accepts, so a battery member beside a load can be driven. No new package or seam. Thresholds are read from the harness's parameters.
+
+  Settled: the assertion is the load's commanded level, because the battery is watched and never commanded. A battery ahead of a load is held to the surplus less the battery's charging less the margin; beside a load, to the load's weighted share less one margin. A guaranteed draw is claimed from the raw pool first and is not itself bound by the margin; the second load is held to the surplus less the guaranteed draw less the margin. The newest-reading case uses two loads, so the allocator path runs, with a high reading followed by a lower one before the raise lands. Near-miss and boundary offsets follow the margin fix's scenarios: one control step under, at, and over the edge, rounded down to a step.
+
+  If proving a case shows the shipped program leaves less than the margin, or counts it twice when the battery is beside a load, that defect is fixed here.
 rationale: |-
   Remediation of work that shipped short: the refute pass for REQ-RAISE-BOUND-001.C1 found these three cases proven only by allocator unit tests, which DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY does not accept for attestation.
 links:
