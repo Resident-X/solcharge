@@ -1,0 +1,26 @@
+id: EVD-SOL-MAINT-PROVE-REPORTING-JOURNEY-C1-DEMO
+type: evidence
+title: Three synthetic reports were filed, triaged, closed with an outcome and read back (SOL-MAINT-PROVE-REPORTING-JOURNEY.C1)
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-18T03:45:56Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  references:
+    - https://github.com/Resident-X/solcharge/issues/194
+    - https://github.com/Resident-X/solcharge/issues/195
+    - https://github.com/Resident-X/solcharge/issues/196
+  artifact_version: 4650e385aaa6faa9f6a6a1bd872dedce299f4d79
+  verifier: operator session read-back (gh), claude-sonnet-5-5
+text: |
+  Three synthetic reports were filed on the public repository with bodies laid out as the problem, request and question forms render them (the web forms cannot be submitted from the command line, so the web form itself was bypassed; the form half is proven by the form check). Each carried its kind label, was triaged against the published outcome set, and was closed with one outcome label and a closing comment from the owner:
+  - #194 (problem): closed `accepted`; the comment says what it became (REQ-HA-REQUEST-ANSWER-001.C1 and .C3, planned as SOL-HA-REQUEST-ENTRY).
+  - #195 (request): closed `declined`; the comment gives the reason (a hard limit comes from the configuration file and cannot be raised remotely, OBL-SAFETY-001).
+  - #196 (question): closed `already covered`; the comment points to the README.
+  Read back as the reporter would with `gh issue view --json state,labels,comments`: each shows state CLOSED, its kind label plus exactly one outcome label, and one comment with authorAssociation OWNER. `task repo:reports:check` on the live repository then printed `match`, which also confirms that the listing carries comment author associations as the check assumes. Limits: the reports are synthetic and were filed by the owner who also closed them, so the walk shows the closing step and the read-back, not a separate reporter's experience; no needs-information or accepted-in-part path was walked.
+links:
+  - target: SOL-MAINT-PROVE-REPORTING-JOURNEY.C1
+    type: satisfies
