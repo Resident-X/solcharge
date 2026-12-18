@@ -5,8 +5,10 @@ title: A load that stops taking power by itself keeps a minimum offer and passes
 status: active
 version: 1
 decided_by: david
-text: |
+text: |-
   A load that stops taking the power it is offered by itself keeps a minimum offer, never raised, so it can pick up again without action, and the spare it is not taking passes to the next load in order. The offer to such a load is held at its minimum, not withdrawn and not raised, for as long as it is not taking power. Where a load's offer cannot be held at a minimum (an on/off load), it is handled as before.
+
+  A charger's suspended status has no age of its own: it is reported on change, so its currency is carried by the link. It is cleared on every new establishment, and a silent link is dropped after the link timeout. A suspended vehicle is satisfied only with a fresh draw at or below the tolerance on the current link while the last offer sent is at or above the floor; a suspended status with a draw above the tolerance, a draw gone stale, a status from a former link or an unplugged vehicle is never satisfied. A charger that keeps sending fresh zero draw and heartbeats while reporting a wrong status can only be wrongly satisfied, which holds its floor and never raises it.
 rationale: |
   ## Context
   A plugged-in vehicle can stop taking power by itself, for instance paused by its own schedule until the early hours. Until now a load reported as satisfied took no spare grant, which on a site with a second load leaves the offer to the paused vehicle falling toward nothing (contradicting power staying on offer so it can resume) and, if it were kept at its full offer instead, wastes the spare solar for hours.
