@@ -13,6 +13,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/ha"
+	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
@@ -31,6 +32,11 @@ type bookLoop struct {
 	gate    chan struct{}   // when set, Request waits for it
 	entered chan struct{}
 	calls   int
+	// canned is what a preview answers with; previews counts them, and
+	// withdrew the withdrawals made for real.
+	canned   loop.RequestPreview
+	previews int
+	withdrew int
 }
 
 func newBookLoop(clk *simsite.Virtual, loads ...string) *bookLoop {
@@ -84,9 +90,29 @@ func (b *bookLoop) Request(name string, r request.Request) error {
 	return err
 }
 
+func (b *bookLoop) PreviewRequest(name string, r request.Request) (loop.RequestPreview, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.previews++
+	_, err := b.set(name, r)
+	p := b.canned
+	p.Kind = r.Kind
+	return p, err
+}
+
+func (b *bookLoop) PreviewWithdraw(name string, k request.Kind) (loop.RequestPreview, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.previews++
+	p := b.canned
+	p.Kind, p.Withdrawn = k, true
+	return p, nil
+}
+
 func (b *bookLoop) Withdraw(name string, k request.Kind) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.withdrew++
 	if _, ok := b.books[name]; !ok {
 		return fmt.Errorf("there is no load %q", name)
 	}

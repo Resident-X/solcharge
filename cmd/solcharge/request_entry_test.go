@@ -30,6 +30,8 @@ type answerSeen struct {
 	Load     string   `json:"load"`
 	Accepted bool     `json:"accepted"`
 	Reasons  []string `json:"reasons"`
+	Preview  bool     `json:"preview"`
+	Words    string   `json:"words"`
 }
 
 func collectAnswers(t *testing.T, b *brokertest.Broker) *answerLog {

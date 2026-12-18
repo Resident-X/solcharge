@@ -125,7 +125,7 @@ func newPolicyWalkOn(t *testing.T, file, siteExtra string) *policyWalk {
 	if err := os.WriteFile(r.path, []byte(text+file), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w := &policyWalk{t: t, r: r, answers: collectAnswers(t, r.b), view: watchTopics(t, r.b, "solcharge/site/policy", "solcharge/site/policy/source", "solcharge/site/alerts/attributes", "solcharge/load/+/+", "homeassistant/+/+/+/config")}
+	w := &policyWalk{t: t, r: r, answers: collectAnswers(t, r.b), view: watchTopics(t, r.b, "solcharge/site/policy", "solcharge/site/policy/source", "solcharge/site/plan", "solcharge/site/plan/summary", "solcharge/site/alerts/attributes", "solcharge/load/+/+", "homeassistant/+/+/+/config")}
 	r.solar = func(time.Time) float64 { return 0 }
 	if code, out := r.commission(); code != exitOK {
 		t.Fatalf("the commissioning check did not pass: exit %d\n%s", code, out)
@@ -990,6 +990,85 @@ func TestAChangedBatteryThresholdChangesWhetherTheBatteryServesADemand(t *testin
 		if _, h := w.drawsAfter(time.Second); h < 1900 {
 			fail("with its charge over its threshold the battery still kept its charging power: the heater draws %.0f W", h)
 		}
+	})
+	for _, f := range failures {
+		t.Error(f)
+	}
+}
+
+// previewIn sends a command on the topic with preview set, under the id, and
+// gives its answer.
+func (w *policyWalk) previewIn(topic, id, body string) answerSeen {
+	w.t.Helper()
+	_, was := w.answers.to(id)
+	w.r.b.Publish(w.t, topic, []byte(`{"id":"`+id+`",`+body+`,"preview":true}`), false)
+	return w.wait(id, was)
+}
+
+// OBL-USABILITY-001.C3, JRN-SET-POLICY-001.C5, JRN-SET-POLICY-001.C6: through
+// the whole program, the site device presents the policy in force and what it
+// does today in one entity, and a request and a policy change sent as previews
+// are answered with what they would do and change nothing: the loads keep
+// drawing as they did, the policy and the plan keep what they said, and the
+// same policy sent for real is then accepted and governs.
+func TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
+	w := newPolicyWalk(t, filePolicy)
+	plan := w.view
+	var failures []string
+	fail := func(f string, a ...any) { failures = append(failures, fmt.Sprintf(f, a...)) }
+	w.run(func() {
+		w.r.pubOn = true
+		w.solarOf(3500)
+		doc := w.untilTopic("solcharge/site/policy", func(s string) bool { return s != "" })
+		var attrs struct {
+			Summary string
+			Demands []map[string]any
+		}
+		until(t, "the plan", func() bool {
+			return plan.get("solcharge/site/plan") != "" && plan.get("solcharge/site/plan/summary") != ""
+		})
+		if json.Unmarshal([]byte(plan.get("solcharge/site/plan")), &attrs) != nil || len(attrs.Demands) != 2 ||
+			attrs.Demands[0]["demand"] != "charge" || attrs.Demands[1]["load"] != "heater" || attrs.Summary != plan.get("solcharge/site/plan/summary") {
+			fail("the plan entity %s state %q does not present the file's two demands in order", plan.get("solcharge/site/plan"), plan.get("solcharge/site/plan/summary"))
+		}
+		c0, h0 := w.drawsAfter(4 * time.Minute)
+		planBefore := plan.get("solcharge/site/plan")
+
+		// A policy change with the heater first, previewed: answered with today's plan, nothing changes.
+		a := w.previewIn(policyTopic, "pv-1", `"policy":`+policyJSON(heaterFirst, ""))
+		if !a.Accepted || !a.Preview || !strings.Contains(a.Words, "Under this policy today") {
+			fail("a policy preview was answered %+v", a)
+		}
+		// A target preview on the charger.
+		a = w.previewIn("solcharge/load/charger/command", "pv-2", `"command":"target","kwh":3`)
+		if !a.Accepted || !a.Preview || !strings.Contains(a.Words, "Expected to reach 3 kWh") && !strings.Contains(a.Words, "already reached") {
+			fail("a target preview was answered %+v", a)
+		}
+		c1, h1 := w.drawsAfter(2 * time.Minute)
+		if !within(c1, c0, 300) || !within(h1, h0, 300) {
+			fail("previews moved the loads: charger %.0f to %.0f W, heater %.0f to %.0f W", c0, c1, h0, h1)
+		}
+		if got := w.view.get("solcharge/site/policy"); got != doc {
+			fail("a preview changed the policy in force: %s", got)
+		}
+		if got := plan.get("solcharge/site/plan"); got != planBefore {
+			fail("a preview changed the plan:\n%s\n%s", planBefore, got)
+		}
+		if st := w.view.get("solcharge/load/charger/request_answer"); strings.Contains(st, "Expected") || strings.Contains(st, "Under this policy") {
+			fail("a preview is the load's latest answer: %q", st)
+		}
+		// The same policy for real, under the same id the preview used, governs.
+		if a = w.send("pv-1", `"policy":`+policyJSON(heaterFirst, "")); !a.Accepted || a.Preview {
+			fail("the previewed policy sent for real was answered %+v", a)
+		}
+		w.r.advance(10 * time.Second)
+		until(t, "the plan in the new order", func() bool {
+			s := plan.get("solcharge/site/plan")
+			return strings.Contains(s, `"demand":"hot"`) && strings.Index(s, `"demand":"hot"`) < strings.Index(s, `"demand":"charge"`)
+		})
 	})
 	for _, f := range failures {
 		t.Error(f)

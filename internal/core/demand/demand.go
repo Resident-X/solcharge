@@ -258,6 +258,12 @@ func (e Entry) deadlineAt(loc *time.Location, start time.Time) time.Time {
 	return e.Deadline.At(loc, y, m, d, calendar.EndEdge)
 }
 
+// DeadlineOn is the instant of the entry's deadline in the occurrence that
+// starts at start, for a demand with a deadline.
+func (e Entry) DeadlineOn(loc *time.Location, start time.Time) time.Time {
+	return e.deadlineAt(loc, start)
+}
+
 // CheckSet judges a load's entries: each against the limits, and no name used
 // twice, naming the entry at fault.
 func CheckSet(entries []Entry, lim Limits) error {
