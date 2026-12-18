@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/allocate"
 	"github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/request"
 )
 
@@ -126,4 +128,139 @@ func TestAStopIsNamedWhateverElseBindsButNotOverAFault(t *testing.T) {
 	if d := q.run(10 * time.Second); strings.Contains(d.Reason, stopNamed) {
 		t.Errorf("a faulted load's reason is %q, want the fault to win", d.Reason)
 	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN: a
+// stop in force on a load that has stopped reporting is not named: the load is
+// lost, so the lost binding speaks and the stop's name does not, up to the
+// decision before it reports again, and is named again from the decision it
+// has reported.
+func TestAStopOnALostLoadIsNotNamedUntilItReportsAgain(t *testing.T) {
+	p := newPlan(t, coretest.Cfg, 3000)
+	p.run(3 * time.Minute)
+	p.set(request.Request{Kind: request.Stop})
+	p.l.Silent = true
+	lost := 0
+	for range 20 {
+		d := p.tick()
+		if d.Binding == core.BindingLost {
+			lost++
+			if strings.Contains(d.Reason, stopNamed) {
+				t.Errorf("%s: a lost load's reason is %q, want the stop not named", p.l.Now.Sub(coretest.T0), d.Reason)
+			}
+		} else if !strings.HasPrefix(d.Reason, stopNamed) {
+			t.Errorf("%s: before the load is lost the reason is %q, want the stop named", p.l.Now.Sub(coretest.T0), d.Reason)
+		}
+	}
+	if lost == 0 {
+		t.Fatal("the load never became lost")
+	}
+	p.l.Silent = false
+	if d := p.tick(); d.Binding == core.BindingLost || !strings.HasPrefix(d.Reason, stopNamed) {
+		t.Errorf("at the first decision after it reports again: binding %q reason %q, want the stop named", d.Binding, d.Reason)
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5: a stop is a command to draw nothing, so while
+// a measurement it relies on goes stale the load is held off and the stop is
+// named at every decision through the grace and past it, including the
+// decision the binding turns to stale data and every one after it, never as a
+// held command that leaves the stop unnamed. The command is 0 W throughout,
+// never kept above 0 W through the grace, so a stop holds the load off at
+// once and the name never lapses while stale data takes over the binding.
+func TestAStopStaysNamedThroughTheStaleGraceAndAfter(t *testing.T) {
+	p := newPlan(t, coretest.Cfg, 3000)
+	p.run(3 * time.Minute)
+	p.set(request.Request{Kind: request.Stop})
+	p.l.GridOff = true
+	lastFresh := p.l.Now // the last grid reading is the one received now
+	var graceEnd time.Time
+	for range 40 {
+		d := p.tick()
+		if d.Command.Keep() || d.Command.W() != 0 {
+			t.Errorf("%s: the stop leaves the command %+v, want 0 W", p.l.Now.Sub(coretest.T0), d.Command)
+		}
+		if !strings.HasPrefix(d.Reason, stopNamed) {
+			t.Errorf("%s (binding %s): reason %q, want the stop named", p.l.Now.Sub(coretest.T0), d.Binding, d.Reason)
+		}
+		if d.Binding == core.BindingStale && graceEnd.IsZero() {
+			graceEnd = p.l.Now
+		}
+	}
+	if age := graceEnd.Sub(lastFresh); graceEnd.IsZero() || age < coretest.Cfg.Site.Grid.MaxAge {
+		t.Errorf("the binding turned to stale data %v after the last reading, want no sooner than its %v freshness", age, coretest.Cfg.Site.Grid.MaxAge)
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5: the stop stays named, and never gives way to
+// what the allocator says it waits on, whichever way the allocator holds the
+// surplus, and while the site's import limit is over.
+func TestAStopIsNamedOverAnAllocatorWaitAndTheImportCap(t *testing.T) {
+	for name, w := range map[string]allocate.Wait{
+		"guaranteed draw": allocate.WaitGuaranteed, "higher rank": allocate.WaitPriority, "shared rank": allocate.WaitShared,
+		"give way": allocate.WaitGiveWay, "awaiting": allocate.WaitAwaiting,
+	} {
+		p := newPlanWith(t, coretest.Cfg, 3000, func(l *coretest.Loop) { l.In.Alloc = grant(0, w, "surplus serves the water", true) })
+		p.set(request.Request{Kind: request.Stop})
+		for range 3 {
+			d := p.tick()
+			if want := stopNamed + " until its session ends or it is withdrawn."; d.Reason != want {
+				t.Errorf("%s: reason %q, want %q", name, d.Reason, want)
+			}
+		}
+		// Near-miss: with no stop the same allocator wait is what the load shows.
+		q := newPlanWith(t, coretest.Cfg, 3000, func(l *coretest.Loop) { l.In.Alloc = grant(0, w, "surplus serves the water", true) })
+		if d := q.tick(); d.Reason != "surplus serves the water." {
+			t.Errorf("%s without a stop: reason %q, want the allocator's wait", name, d.Reason)
+		}
+	}
+	cfg := coretest.Cfg
+	cfg.ImportLimitW, cfg.CapTime, cfg.CapInterval = 3000, 0, 0
+	p := newPlan(t, cfg, 3000)
+	p.run(3 * time.Minute)
+	p.set(request.Request{Kind: request.Stop})
+	p.l.SurplusW = -3500 // the site imports over its limit
+	for range 3 {
+		d := p.tick()
+		if !strings.HasPrefix(d.Reason, stopNamed) || d.Command.W() != 0 {
+			t.Errorf("over the import limit: command %+v reason %q, want 0 W with the stop named", d.Command, d.Reason)
+		}
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5: a stop that a device's minimum on time defers
+// leaves the load running, so it is not held off and the stop is not named: the
+// protection's own reason is shown until the protection ends, and the stop is
+// named from the first decision after it, the one that stops the load.
+func TestAStopDeferredByMinimumOnTimeIsNamedWhenTheLoadIsStopped(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.Load.Protections = protect.Declared{MinOn: 5 * time.Minute}
+	p := newPlan(t, cfg, 3000)
+	p.run(2 * time.Minute)
+	p.set(request.Request{Kind: request.Stop})
+	var heldTo time.Time
+	for range 80 {
+		d := p.tick()
+		if d.Binding == core.BindingProtection {
+			heldTo = d.Hold.Ends
+			if d.Command.W() == 0 || strings.Contains(d.Reason, stopNamed) {
+				t.Fatalf("%s: deferred stop gives command %+v reason %q", p.l.Now.Sub(coretest.T0), d.Command, d.Reason)
+			}
+			if !strings.Contains(d.Reason, "minimum on time") {
+				t.Errorf("%s: deferred stop's reason %q does not name the protection", p.l.Now.Sub(coretest.T0), d.Reason)
+			}
+			continue
+		}
+		if heldTo.IsZero() {
+			t.Fatalf("%s: the stop was not deferred: %+v", p.l.Now.Sub(coretest.T0), d)
+		}
+		if p.l.Now.Before(heldTo) || p.l.Now.Sub(heldTo) > 5*time.Second {
+			t.Errorf("the load is stopped at %v, want the first decision at or after the hold ends %v", p.l.Now, heldTo)
+		}
+		if d.Command.W() != 0 || !strings.HasPrefix(d.Reason, stopNamed) {
+			t.Errorf("after the hold: command %+v reason %q, want 0 W with the stop named", d.Command, d.Reason)
+		}
+		return
+	}
+	t.Fatal("the stop never took effect")
 }

@@ -54,6 +54,27 @@ func (s *seenFor) set(o loop.Observation) {
 	}
 }
 
+// seenAll is the heater's reason at each of its decisions, by time.
+type seenAll struct {
+	mu sync.Mutex
+	at []time.Time
+	by map[time.Time]string
+}
+
+func (s *seenAll) add(o loop.Observation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range o.Loads {
+		if l.Name == "heater" {
+			if s.by == nil {
+				s.by = map[time.Time]string{}
+			}
+			s.at = append(s.at, o.At)
+			s.by[o.At] = l.Reason
+		}
+	}
+}
+
 func (s *seenFor) get() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -359,6 +380,7 @@ type duo struct {
 	loop        *loop.Loop
 	dir         string
 	heaterWhy   seenFor
+	heaterObs   seenAll
 	log         strings.Builder
 }
 
@@ -383,7 +405,14 @@ func newDuoProtected(t *testing.T, start time.Time, demands, priority string, de
 // over the same one is a restart.
 func newDuoIn(t *testing.T, start time.Time, demands, priority string, decl protect.Declared, dir string) *duo {
 	t.Helper()
+	return newDuoWith(t, start, demands, priority, decl, dir, func(*device.Declaration) {})
+}
+
+// newDuoWith is newDuoIn with the heater's declaration adjusted first.
+func newDuoWith(t *testing.T, start time.Time, demands, priority string, decl protect.Declared, dir string, tweak func(*device.Declaration)) *duo {
+	t.Helper()
 	hd := heater()
+	tweak(&hd)
 	hd.Protections = &decl
 	reg, err := device.NewRegistry(append(device.Compiled().All(), hd)...)
 	if err != nil {
@@ -412,7 +441,7 @@ func newDuoIn(t *testing.T, start time.Time, demands, priority string, decl prot
 		d.rec[n] = &recorder{check: check, clock: c}
 	}
 	d.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: &d.log, StateDir: d.dir,
-		WriteInterval: time.Minute, MaxUnaccounted: 4, MaxSessions: 3, Observe: d.heaterWhy.set,
+		WriteInterval: time.Minute, MaxUnaccounted: 4, MaxSessions: 3, Observe: func(o loop.Observation) { d.heaterWhy.set(o); d.heaterObs.add(o) },
 		Steps:  func(n string) loop.Step { return d.rec[n] },
 		Passes: load.Passes{"car": true, "heater": true}})
 	return d

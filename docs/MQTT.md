@@ -129,8 +129,13 @@ also holds it (a load that is lost or faulted shows that instead):
 `Stopped at the household's request until 17:30 on 3 Jan.` for a stop with an
 end (the year is added when it is not this year, and seconds only when the end
 has them), `… until its session ends or it is withdrawn.` for a stop with no end on a load with
-sessions, and `… until withdrawn.` for one on a load without. The reason
-changes at the decision the stop lapses or is withdrawn.
+sessions, and `… until withdrawn.` for one on a load without. A stop with an end
+adds the other ways it can finish sooner: `… until 17:30 on 3 Jan, or sooner if
+its session ends or it is withdrawn.` on a load with sessions, and `… or sooner
+if it is withdrawn.` on a load without. The reason changes at the decision the
+stop lapses or is withdrawn. A stop that a device's minimum on time defers is
+not yet holding the load off, so the reason is that protection's until the
+decision the load stops.
 
 ### What a load serves and has done
 
