@@ -222,14 +222,14 @@ func TestPolicyOrderGroupsAndWeightsReachTheAllocator(t *testing.T) {
 		w.idle()
 		accepted("equal group", policyJSON(equalGroup, ""))
 		w.solarOf(4000)
-		eqC, eqH := w.drawsAfter(4 * time.Minute)
-		t.Logf("equal group: charger %.0f heater %.0f", eqC, eqH)
+		_, eqH := w.drawsAfter(4 * time.Minute)
+
 		// Weighted group.
 		w.idle()
 		accepted("weighted group", policyJSON(weightedGroup, ""))
 		w.solarOf(4000)
 		wC, wH := w.drawsAfter(4 * time.Minute)
-		t.Logf("weighted group: charger %.0f heater %.0f", wC, wH)
+		_ = wC
 		if !(wH >= 1900) || wH <= eqH+500 {
 			fail("a weight of 2 on the heater left the heater at %.0f W (equal: %.0f W)", wH, eqH)
 		}
@@ -803,6 +803,74 @@ func TestAPolicyChangeKeepsTheWindowProgressOfADemandKeptByName(t *testing.T) {
 		}
 		if _, h := w.drawsAfter(3 * time.Minute); h > 100 {
 			fail("the heater draws %.0f W after its window ended and the change was accepted", h)
+		}
+	})
+	for _, f := range failures {
+		t.Error(f)
+	}
+}
+
+// SOL-HA-POLICY-ENTRY.C10: an accepted change to anything else the policy holds
+// governs the commands from the next decision. Positive: a raised target is
+// delivered toward on the next decision. Near-miss: a change to the charger's
+// allowance leaves the heater's commands unchanged. Boundary: a window changed
+// to start at exactly the current time governs that decision.
+func TestAnyOtherPartOfAPolicyChangeGovernsFromTheNextDecision(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
+	w := newPolicyWalk(t, filePolicy)
+	var failures []string
+	fail := func(f string, a ...any) { failures = append(failures, fmt.Sprintf(f, a...)) }
+	w.run(func() {
+		w.r.pubOn = true
+		w.solarOf(11000)
+		charge := demandJSON("charge", "charger", "")
+		// A small target is delivered and the heater stops; a raised one is
+		// delivered toward at once.
+		if a := w.change(policyOf(demandJSON("hot", "heater", `,"target_kwh":0.05`), charge)); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		w.r.advance(6 * time.Minute)
+		if h := w.r.heaterDrawW(w.r.vclk.Now()); h > 100 {
+			fail("the heater draws %.0f W after its target of 50 Wh was delivered", h)
+		}
+		if a := w.change(policyOf(demandJSON("hot", "heater", `,"target_kwh":5`), charge)); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		w.r.advance(2 * time.Minute)
+		if h := w.r.heaterDrawW(w.r.vclk.Now()); h < 1900 {
+			fail("a raised target was not delivered toward: the heater draws %.0f W", h)
+		}
+		// Near-miss: the charger's allowance changes, the heater's commands do not.
+		_, h0 := w.drawsAfter(time.Minute)
+		if a := w.change(policyOf(demandJSON("hot", "heater", `,"target_kwh":5`), demandJSON("charge", "charger", `,"minimum_power_w":1380`))); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		c1, h1 := w.drawsAfter(2 * time.Minute)
+		if !within(h1, h0, 50) {
+			fail("a change to the charger's allowance moved the heater from %.0f W to %.0f W", h0, h1)
+		}
+		if c1 < 1300 {
+			fail("the charger's minimum power of 1380 W was not governing: it draws %.0f W", c1)
+		}
+		// Boundary: the heater's window moved to start at exactly the current
+		// time governs that decision, not the next.
+		later := w.toMinute(time.Minute).Add(2 * time.Hour)
+		if a := w.change(policyOf(windowJSON("hot", "heater", later.Format("15:04"), later.Add(time.Hour).Format("15:04"), `,"target_kwh":5`), charge)); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		w.r.advance(10 * time.Second)
+		if d := w.view.get("solcharge/load/heater/demand"); d == "hot" {
+			fail("the heater's demand is served before its window")
+		}
+		now := w.toMinute(time.Minute)
+		if a := w.change(policyOf(windowJSON("hot", "heater", now.Format("15:04"), now.Add(time.Hour).Format("15:04"), `,"target_kwh":5`), charge)); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		w.r.advance(2 * time.Second)
+		if d := w.view.get("solcharge/load/heater/demand"); d != "hot" {
+			fail("a window changed to start at exactly now did not govern that decision: the demand is %q", d)
 		}
 	})
 	for _, f := range failures {

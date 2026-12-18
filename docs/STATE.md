@@ -20,7 +20,10 @@ section: the energy totals, written by the running system once per
 simulation mode never writes the file. A load with standing demands in the
 installation configuration's `standing_policy` also has the `demand-windows`
 section, and one with a demand that has a `deadline` the `time-to-target` and
-`deadlines` sections. Later records join the same file as
+`deadlines` sections. The `standing-policy` section holds the policy the site owner last changed from the
+home-automation system, whole, in the document shape `docs/MQTT.md` gives; once it is there it is used in
+place of the configuration file's `standing_policy` section at each start, unless it no longer fits the
+installation configuration, when the file's section is used and a site alert says why. Later records join the same file as
 further named sections.
 
 ## The energy section

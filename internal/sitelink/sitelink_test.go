@@ -685,3 +685,28 @@ func TestBatteryReadAsConfigured(t *testing.T) {
 		t.Errorf("with a 60 %% threshold configured the link serves %+v", th)
 	}
 }
+
+// JRN-SET-POLICY-001.C4, SOL-HA-POLICY-ENTRY.C6: the site link reads the
+// peak-import cap and the battery's entry from the standing policy in force, so
+// the file's values hold at the start and a change made at run time governs from
+// the next read; a policy that sets none leaves none.
+func TestSiteFollowsThePolicyInForce(t *testing.T) {
+	inst := parse(t, "", device.Compiled(), "")
+	s := sitelink.New(inst, simsite.NewVirtual(t0))
+	if s.PeakCapW() != 0 || s.BatteryThreshold().Set {
+		t.Fatalf("a file with no standing policy gave cap %v and threshold %+v", s.PeakCapW(), s.BatteryThreshold())
+	}
+	book := config.NewPolicyBook(config.Policy{PeakImportCapW: 4200, Battery: config.BatteryEntry{Listed: true, Rank: 2, ThresholdSet: true, ThresholdPct: 60}})
+	s.FollowPolicy(book)
+	if got, th := s.PeakCapW(), s.BatteryThreshold(); got != 4200 || !th.Set || th.Percent != 60 || th.Rank != 2 {
+		t.Errorf("the site link reads cap %v and threshold %+v, want 4200 W and 60 percent at rank 2", got, th)
+	}
+	book.Set(config.Policy{PeakImportCapW: 4199, Battery: config.BatteryEntry{Listed: true, Rank: 1, ThresholdSet: true, ThresholdPct: 75}})
+	if got, th := s.PeakCapW(), s.BatteryThreshold(); got != 4199 || th.Percent != 75 || th.Rank != 1 {
+		t.Errorf("after a change the site link reads cap %v and threshold %+v", got, th)
+	}
+	book.Set(config.Policy{})
+	if s.PeakCapW() != 0 || s.BatteryThreshold().Set {
+		t.Errorf("a policy that sets none left cap %v and threshold %+v", s.PeakCapW(), s.BatteryThreshold())
+	}
+}

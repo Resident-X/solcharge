@@ -102,3 +102,48 @@ func TestPolicyReorderGivesRanks(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 }
+
+// REQ-BATTERY-DRAW-001.C5: a policy document on a battery site that leaves the
+// battery setting of a demand entitled to grid draw unset is refused naming that
+// demand; the same demand with the setting stated is accepted; an unset setting
+// on a demand not entitled to grid draw, or on a site with no battery, is
+// accepted.
+func TestPolicyDocumentBatterySettingIsRequiredWhereGridDrawIsEntitled(t *testing.T) {
+	demand := func(extra string) string {
+		return `{"demands":[{"name":"keep","load":"car","days":["mon"],"from":"00:00","until":"00:00"` + extra + `}],"priority":[{"load":"car","demand":"keep"}]}`
+	}
+	bat, plain := batteryInstallation(t), accepted(t, validFile)
+	_, probs := bat.CheckPolicy([]byte(demand(`,"minimum_power_w":1500`)))
+	if len(probs) == 0 || !strings.Contains(probs[0], `"keep"`) || !strings.Contains(probs[0], "from_battery") {
+		t.Errorf("an entitled demand with no battery setting gave %q, want it refused naming the demand", probs)
+	}
+	if _, probs := bat.CheckPolicy([]byte(demand(`,"minimum_power_w":1500,"from_battery":false`))); len(probs) > 0 {
+		t.Errorf("the same demand with the setting stated was refused: %v", probs)
+	}
+	if _, probs := bat.CheckPolicy([]byte(demand(``))); len(probs) > 0 {
+		t.Errorf("a surplus-only demand with no setting was refused on a battery site: %v", probs)
+	}
+	if _, probs := plain.CheckPolicy([]byte(demand(`,"minimum_power_w":1500`))); len(probs) > 0 {
+		t.Errorf("an entitled demand with no setting was refused on a site with no battery: %v", probs)
+	}
+}
+
+// SOL-HA-POLICY-ENTRY.C6: the peak-import cap is a key of the standing policy
+// like any other: zero or more, and unset constrains nothing.
+func TestPolicyDocumentPeakImportCap(t *testing.T) {
+	in := accepted(t, validFile)
+	for _, c := range []struct {
+		doc string
+		ok  bool
+		w   float64
+	}{{`{}`, true, 0}, {`{"peak_import_cap_w":0}`, true, 0}, {`{"peak_import_cap_w":0.5}`, true, 0.5}, {`{"peak_import_cap_w":-0.5}`, false, 0}, {`{"peak_import_cap_w":"big"}`, false, 0}} {
+		p, probs := in.CheckPolicy([]byte(c.doc))
+		if (len(probs) == 0) != c.ok || p.PeakImportCapW != c.w {
+			t.Errorf("%s: cap %v, problems %v", c.doc, p.PeakImportCapW, probs)
+		}
+	}
+	file := accepted(t, validFile+"standing_policy:\n  peak_import_cap_w: 4500\n")
+	if file.Policy().PeakImportCapW != 4500 {
+		t.Errorf("the file's cap is %v", file.Policy().PeakImportCapW)
+	}
+}
