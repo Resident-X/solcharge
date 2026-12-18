@@ -83,11 +83,6 @@ func (l *answerLog) event(id string) (answerSeen, int) {
 	return out, n
 }
 
-func answersEventAccepted(l *answerLog, id string) bool {
-	ev, _ := l.event(id)
-	return ev.Type == "accepted"
-}
-
 func (l *answerLog) count() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
