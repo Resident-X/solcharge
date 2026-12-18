@@ -561,3 +561,134 @@ func TestAcceptedPolicySurvivesARestart(t *testing.T) {
 		t.Error(f)
 	}
 }
+
+// oneOff is the policy's bounds on the charger's and the heater's one-off
+// requests: whether forced runs are allowed and the most one may draw, or none
+// stated.
+func oneOff(chargerRuns bool, chargerMaxW float64, heaterRuns bool) string {
+	max := ""
+	if chargerMaxW > 0 {
+		max = fmt.Sprintf(`,"forced_run_max_w":%v`, chargerMaxW)
+	}
+	return fmt.Sprintf(`"one_off_requests":[{"load":"charger","forced_runs_allowed":%v%s},{"load":"heater","forced_runs_allowed":%v}],`, chargerRuns, max, heaterRuns)
+}
+
+const (
+	chargerRunConfig = "homeassistant/switch/solcharge_charger/forced_run/config"
+	heaterRunConfig  = "homeassistant/switch/solcharge_heater/forced_run/config"
+)
+
+// press presses a plain control and gives the answer to the press.
+func (w *policyWalk) press(load, key, payload string) answerSeen {
+	w.t.Helper()
+	w.answers.mu.Lock()
+	was := len(w.answers.list)
+	w.answers.mu.Unlock()
+	w.r.b.Publish(w.t, "solcharge/load/"+load+"/"+key+"/set", []byte(payload), false)
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		w.answers.mu.Lock()
+		if len(w.answers.list) > was {
+			a := w.answers.list[was]
+			w.answers.mu.Unlock()
+			w.r.settle()
+			return a
+		}
+		w.answers.mu.Unlock()
+	}
+	w.t.Fatalf("no answer to the press of %s/%s", load, key)
+	return answerSeen{}
+}
+
+// SOL-HA-POLICY-ENTRY.C7, .C9, JRN-OVERRIDE-001.C5: a policy change that stops
+// allowing forced runs is accepted and changes nothing for the run in force,
+// which keeps its commands, stays within the hard limits and can still be
+// cancelled from its plain control; the plain controls announce only what the
+// policy in force allows, so the control of a load with nothing in force is
+// withdrawn, and a control returns when a later change allows it again.
+// Positive: a new request beyond the new limit is refused; near-miss: the run in
+// force keeps its commands and its control stays announced, and a start from it
+// is refused with the reason; boundary: a request, and the control, at exactly
+// the new limit.
+func TestAPolicyChangeDoesNotCutARunInForceAndWithdrawsOnlyWhatIsNotHeld(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
+	w := newPolicyWalk(t, filePolicy)
+	var failures []string
+	fail := func(f string, a ...any) { failures = append(failures, fmt.Sprintf(f, a...)) }
+	announced := func(topic string) bool { return w.view.get(topic) != "" }
+	w.run(func() {
+		w.r.pubOn = true
+		w.solarOf(0)
+		w.untilTopic(chargerRunConfig, func(s string) bool { return s != "" })
+		w.untilTopic(heaterRunConfig, func(s string) bool { return s != "" })
+		if a := w.press("charger", "forced_run_minutes", "60"); !a.Accepted {
+			fail("the minutes were answered %+v", a)
+		}
+		if a := w.forcedRun("run-1", 2070); !a.Accepted {
+			fail("the forced run was answered %+v", a)
+		}
+		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 2070, 30) {
+			fail("the forced run draws %.0f W, want 2070 W", c)
+		}
+		// Forced runs are no longer allowed for either load.
+		if a := w.change(policyJSON(chargerFirst, oneOff(false, 0, false))); !a.Accepted {
+			fail("a change that stops allowing forced runs was answered %+v", a)
+		}
+		w.untilTopic(heaterRunConfig, func(s string) bool { return s == "" })
+		if !announced(chargerRunConfig) {
+			fail("the control of the load with a run in force was withdrawn")
+		}
+		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 2070, 30) {
+			fail("the change cut the run in force: the charger draws %.0f W", c)
+		}
+		if a := w.forcedRun("run-2", 2070); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "forced runs are not allowed for charger") {
+			fail("a new forced run was answered %+v", a)
+		}
+		if a := w.press("charger", "forced_run", "ON"); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "forced runs are not allowed for charger") {
+			fail("a start from the control was answered %+v", a)
+		}
+		if c, _ := w.drawsAfter(time.Minute); !within(c, 2070, 30) {
+			fail("a refused start changed the run in force: the charger draws %.0f W", c)
+		}
+		// The household member cancels it from the plain control.
+		if a := w.press("charger", "forced_run", "OFF"); !a.Accepted {
+			fail("the cancel from the control was answered %+v", a)
+		}
+		if c, _ := w.drawsAfter(3 * time.Minute); c > 100 {
+			fail("after the cancel the charger draws %.0f W", c)
+		}
+		w.untilTopic(chargerRunConfig, func(s string) bool { return s == "" })
+		// Boundary: the lowest power the load runs at, 1380 W, is the least a
+		// forced run can be; a policy allowing exactly it offers the control.
+		if a := w.change(policyJSON(chargerFirst, oneOff(true, 1379, true))); !a.Accepted {
+			fail("a limit under the lowest running power was answered %+v", a)
+		}
+		time.Sleep(300 * time.Millisecond)
+		w.r.advance(10 * time.Second)
+		if announced(chargerRunConfig) {
+			fail("a control was announced for a limit under the load's lowest running power")
+		}
+		if a := w.change(policyJSON(chargerFirst, oneOff(true, 1380, true))); !a.Accepted {
+			fail("a limit at the lowest running power was answered %+v", a)
+		}
+		w.untilTopic(chargerRunConfig, func(s string) bool { return s != "" })
+		// A new request is judged by the new bounds: exactly the limit is
+		// accepted, a watt above is refused.
+		if a := w.change(policyJSON(chargerFirst, oneOff(true, 1495, true))); !a.Accepted {
+			fail("a limit of 1495 W was answered %+v", a)
+		}
+		if a := w.forcedRun("run-3", 1496); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "1495 W") {
+			fail("a forced run a watt over the new limit was answered %+v", a)
+		}
+		if a := w.forcedRun("run-4", 1495); !a.Accepted {
+			fail("a forced run at exactly the new limit was answered %+v", a)
+		}
+		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 1495, 30) {
+			fail("the forced run at the new limit draws %.0f W", c)
+		}
+	})
+	for _, f := range failures {
+		t.Error(f)
+	}
+}
