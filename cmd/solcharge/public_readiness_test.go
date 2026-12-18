@@ -26,7 +26,8 @@ var outcomeLabels = []string{"accepted", "accepted in part", "reframed", "declin
 // problem, a request and a question; blank issues are off; each form asks only
 // the named fields in user terms, requires about four at most, offers the area as
 // a dropdown in user language, warns against site identifiers and links the
-// private security route; the problem form asks how to reproduce it.
+// private security route; the problem form asks how to reproduce it. Each form
+// asks the area, optionally.
 func TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute(t *testing.T) {
 	var cfg struct {
 		Blank *bool `yaml:"blank_issues_enabled"`
@@ -96,12 +97,18 @@ func TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute(t *testing.T)
 				}
 			}
 			asked = append(asked, b.ID)
+			if b.ID == "area" && b.Type != "dropdown" {
+				t.Errorf("%s: area is a %q, want a dropdown", f.file, b.Type)
+			}
 			if b.Validations.Required {
 				required++
 			}
 			if b.ID == "area" && !slices.Equal(b.Attributes.Options, areas) {
 				t.Errorf("%s: area options %v", f.file, b.Attributes.Options)
 			}
+		}
+		if !slices.Contains(asked, "area") {
+			t.Errorf("%s: does not ask the area", f.file)
 		}
 		for _, id := range f.mustAsk {
 			if !slices.Contains(asked, id) {
