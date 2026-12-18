@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PROVE-REPORTING-JOURNEY-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-REPORTING-JOURNEY.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:21:06.779762Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/public_readiness_test.go::TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute,TestAreaFieldJudgementRefusesMutatedForms
+  artifact_version: df72d750233f4ead16410280cdc87e8311e8dd6b
+attested_by: crun-1f1bce734a3dafec
+links:
+  - target: SOL-MAINT-PROVE-REPORTING-JOURNEY.C2
+    type: satisfies

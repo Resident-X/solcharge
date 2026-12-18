@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-PROVE-REPORTING-JOURNEY-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-REPORTING-JOURNEY.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:21:06.964062Z"
+artifact:
+  kind: external
+  references:
+    - internal/tools/checks/reports_test.go::TestClosedReportJudgement,TestClosedReportsFixture,TestClosedReportsUnreadableIsUnknown,TestReportsCommand,TestClosedIssueWithoutKindLabelIsNoReport
+    - internal/tools/checks/reports_gate_test.go::TestClosedReportCheckGatesNothing,TestClosedReportGuardCatchesEachEdit
+  artifact_version: df72d750233f4ead16410280cdc87e8311e8dd6b
+attested_by: crun-1f1bce734a3dafec
+links:
+  - target: SOL-MAINT-PROVE-REPORTING-JOURNEY.C3
+    type: satisfies
