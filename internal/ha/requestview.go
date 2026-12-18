@@ -44,6 +44,9 @@ func (p *Publisher) requestEntities(l loop.LoadView, slug, node string, dev map[
 		b["min"], b["max"], b["step"], b["mode"], b["unit_of_measurement"] = lo, hi, step, "box", unit
 		return b
 	}
+	// A control whose request is in force stays announced until the request
+	// ends, so it can be cancelled from it (SOL-HA-POLICY-ENTRY.C9).
+	of.Stop, of.ForcedRun = of.Stop || l.StopHeld, of.ForcedRun || l.ForcedHeld
 	if of.Stop {
 		announce = append(announce, p.config("switch", node, keyStop, onOff(base(keyStop, "Stop"))))
 		state = append(state, msg{p.loadTopic(slug, keyStop), onOffWord(l.StopHeld)})
@@ -72,5 +75,24 @@ func (p *Publisher) requestEntities(l loop.LoadView, slug, node string, dev map[
 		full, _ := json.Marshal(map[string]string{"answer": st.AnswerFull})
 		state = append(state, msg{p.loadTopic(slug, keyAnswer+"/attributes"), string(full)}, msg{p.loadTopic(slug, keyAnswer), st.Answer})
 	}
+	return announce, state
+}
+
+// sitePolicy is the standing policy in force on the site device: the one
+// document the owner changes the policy with, retained on the site's policy
+// topic and shown as the attributes of one entity whose state says where the
+// policy came from. The document goes first, so the entity never shows a new
+// source beside the previous policy.
+func (p *Publisher) sitePolicy(site1 string, dev map[string]any, status map[string]string) (announce, state []msg) {
+	if p.o.Policy == nil {
+		return nil, nil
+	}
+	doc, source := p.o.Policy.Policy()
+	announce = append(announce, p.config("sensor", site1, "policy", map[string]any{
+		"name": "Standing policy", "unique_id": site1 + "_policy", "state_topic": p.siteTopic("policy/source"),
+		"json_attributes_topic": p.siteTopic("policy"),
+		"availability":          []map[string]string{status}, "payload_available": Online, "payload_not_available": Offline, "device": dev,
+	}))
+	state = append(state, msg{p.siteTopic("policy"), doc}, msg{p.siteTopic("policy/source"), source})
 	return announce, state
 }

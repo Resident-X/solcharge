@@ -41,9 +41,12 @@ const (
 
 // Site is the site's measurements as they arrive from the broker.
 type Site struct {
-	clock  clock.Clock
-	roles  map[string][]role // by topic
-	policy config.Policy
+	clock clock.Clock
+	roles map[string][]role // by topic
+	// policy is the standing policy in force, which the owner can change
+	// while the system runs; the site link follows it
+	// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+	policy *config.PolicyBook
 
 	mu      sync.Mutex
 	grid    site.Reading
@@ -57,7 +60,7 @@ type Site struct {
 // New is the site's measurements for an installation, on the clock every
 // arrival is stamped by.
 func New(inst *config.Installation, clk clock.Clock) *Site {
-	s := &Site{clock: clk, roles: map[string][]role{}, draws: map[string]site.Reading{}, policy: inst.Policy()}
+	s := &Site{clock: clk, roles: map[string][]role{}, draws: map[string]site.Reading{}, policy: config.NewPolicyBook(inst.Policy())}
 	st := inst.Site()
 	s.add(st.Grid, role{kind: grid})
 	s.add(st.Solar, role{kind: solar})
@@ -157,9 +160,21 @@ func (s *Site) Draw(name string) (site.Reading, bool) {
 	return site.Reading{}, false
 }
 
-// PeakCapW is the standing policy's peak-import cap: none, as the standing
-// policy's section sets none yet.
-func (s *Site) PeakCapW() float64 { return 0 }
+// FollowPolicy has the site link read the standing policy from the book, so a
+// change the owner makes governs from the next decision.
+func (s *Site) FollowPolicy(b *config.PolicyBook) {
+	s.mu.Lock()
+	s.policy = b
+	s.mu.Unlock()
+}
+
+// PeakCapW is the standing policy's peak-import cap in force, zero for none
+// (JRN-SET-POLICY-001.C4).
+func (s *Site) PeakCapW() float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.policy.Get().PeakImportCapW
+}
 
 // Battery is the latest reading of a declared battery's power received; the
 // zero reading before the first or where none is bound.
@@ -177,10 +192,11 @@ func (s *Site) SoC() site.Reading {
 	return s.soc
 }
 
-// BatteryThreshold is the standing policy's battery threshold as the
-// installation configuration starts it, unset where it sets none
-// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET); changing it at
-// run time is the home-automation link's.
+// BatteryThreshold is the battery's entry in the standing policy in force,
+// unset where the policy sets none
+// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
 func (s *Site) BatteryThreshold() site.Threshold {
-	return s.policy.Battery.Threshold()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.policy.Get().Battery.Threshold()
 }

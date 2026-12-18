@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/broker"
@@ -70,7 +71,35 @@ type RequestOptions struct {
 	// Changed is told, from the worker, that what the plain controls show has
 	// changed, so the view is published again. It only hands off.
 	Changed func()
+	// Policy, where set, has the intake take the owner's changes of the
+	// standing policy on the site's policy command topic.
+	Policy *PolicyOptions
 }
+
+// PolicyOptions are what the intake takes a change of the standing policy
+// with (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
+type PolicyOptions struct {
+	// Start is the policy in force when the intake starts, and Source says in
+	// words where it came from.
+	Start  config.Policy
+	Source string
+	// Check names every problem the installation configuration's checker finds
+	// in a policy document, in plain words, and changes nothing.
+	Check func(doc []byte) (config.Policy, []string)
+	// Apply puts an accepted policy in force: the control loop, the site link
+	// and the state file. doc is the policy in the document shape it is
+	// published in.
+	Apply func(p config.Policy, doc json.RawMessage)
+}
+
+// Where the policy in force comes from, in words.
+const (
+	SourceFile  = "the installation configuration"
+	SourceOwner = "the owner's last accepted change"
+)
+
+// policyCmdLeaf is the policy command topic's place below the site device's.
+const policyCmdLeaf = "policy/command"
 
 // Offers is which plain controls a load's device announces.
 type Offers struct{ Stop, ForcedRun, Target bool }
@@ -121,7 +150,14 @@ type Intake struct {
 	slugs  map[string]string      // slug to load name, then names
 	byName map[string]string      // name to slug
 
+	// lim is the bounds the policy in force sets on one-off requests, read at
+	// the time a request is judged and a control offered, never from a copy
+	// made at the start.
+	lim atomic.Pointer[limits]
+
 	mu       sync.Mutex
+	polDoc   string
+	polFrom  string
 	conn     Conn
 	queue    []received
 	seen     map[string]bool // ids of accepted commands
@@ -136,8 +172,15 @@ type Intake struct {
 	done chan struct{}
 }
 
+// limits are the bounds of the standing policy in force on one-off requests.
+type limits struct {
+	byLoad    map[string]config.OneOffLimits
+	maxTarget float64
+}
+
 // received is one request waiting for the worker.
 type received struct {
+	policy   bool // a change of the standing policy, not a request of a load
 	at       time.Time
 	slug     string // the load as the topic named it
 	id       string
@@ -174,8 +217,44 @@ func NewIntake(o RequestOptions) *Intake {
 	for k, s := range slugsOf(names) {
 		i.slugs[s], i.byName[names[k]] = names[k], s
 	}
+	lm := &limits{byLoad: map[string]config.OneOffLimits{}, maxTarget: o.MaxTargetKWh}
+	for _, l := range o.Loads {
+		lm.byLoad[l.Name] = l.Policy
+	}
+	i.lim.Store(lm)
+	if o.Policy != nil {
+		i.polDoc, i.polFrom = policyDocument(o.Policy.Start), o.Policy.Source
+	}
 	go i.work()
 	return i
+}
+
+// policyDocument is the policy as the one document it is published in and the
+// change command takes it: the command's own shape, less its id.
+func policyDocument(p config.Policy) string {
+	b, _ := json.Marshal(map[string]any{"policy": p.Document()}) // maps of text and numbers: cannot fail
+	return string(b)
+}
+
+// load is the named load as the policy in force bounds it.
+func (i *Intake) load(name string) (RequestLoad, bool) {
+	l, ok := i.loads[name]
+	if ok {
+		l.Policy = i.lim.Load().byLoad[name]
+	}
+	return l, ok
+}
+
+// PolicyTopic is the topic the owner's changes of the standing policy are
+// published on.
+func (i *Intake) PolicyTopic() string { return i.o.Base + "/site/" + policyCmdLeaf }
+
+// Policy is the standing policy in force as the one document it is published
+// in, and where it came from.
+func (i *Intake) Policy() (doc, source string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.polDoc, i.polFrom
 }
 
 func (i *Intake) topic(slug, leaf string) string { return i.o.Base + "/load/" + slug + "/" + leaf }
@@ -191,24 +270,24 @@ func (i *Intake) CommandTopic(load string) string { return i.topic(i.byName[load
 // answered, and each plain control's.
 func (i *Intake) Topics() []string {
 	ts := []string{i.o.Base + "/load/+/" + commandLeaf}
-	for _, l := range i.o.Loads {
-		of := i.Offers(l.Name)
-		s := i.byName[l.Name]
-		if of.Stop {
-			ts = append(ts, i.topic(s, keyStop+"/set"))
-		}
-		if of.ForcedRun {
-			ts = append(ts, i.topic(s, keyForced+"/set"), i.topic(s, keyMinutes+"/set"))
-		}
-		if of.Target {
-			ts = append(ts, i.topic(s, keyTargetKWh+"/set"))
-		}
+	if i.o.Policy != nil {
+		ts = append(ts, i.PolicyTopic())
+	}
+	// Every plain control is listened on whatever the policy in force allows,
+	// since a change of the policy can withdraw a control while a request made
+	// from it is still in force, and it must still be cancelled from there; a
+	// press of a control that is not offered is ignored (see route).
+	for _, k := range []string{keyStop, keyForced, keyMinutes, keyTargetKWh} {
+		ts = append(ts, i.o.Base+"/load/+/"+k+"/set")
 	}
 	return ts
 }
 
 // Handles reports whether the topic is one the intake takes.
 func (i *Intake) Handles(topic string) bool {
+	if i.o.Policy != nil && topic == i.PolicyTopic() {
+		return true
+	}
 	_, _, ok := i.route(topic)
 	return ok
 }
@@ -232,14 +311,26 @@ func (i *Intake) route(topic string) (slug, key string, ok bool) {
 		of := i.Offers(s)
 		switch parts[1] {
 		case keyStop:
-			return parts[0], parts[1], of.Stop
-		case keyForced, keyMinutes:
+			return parts[0], parts[1], of.Stop || i.held(s, request.Stop)
+		case keyForced:
+			return parts[0], parts[1], of.ForcedRun || i.held(s, request.Forced)
+		case keyMinutes:
 			return parts[0], parts[1], of.ForcedRun
 		case keyTargetKWh:
 			return parts[0], parts[1], of.Target
 		}
 	}
 	return "", "", false
+}
+
+// held is whether a request of the kind is in force on the load: a control
+// whose request is in force stays answered, so the request can be cancelled
+// from it though the policy no longer allows a new one.
+func (i *Intake) held(load string, k request.Kind) bool {
+	h, ok := i.o.Loop.(interface {
+		Held(name string, kind request.Kind) bool
+	})
+	return ok && h.Held(load, k)
 }
 
 // Attach gives the intake its connection.
@@ -252,7 +343,7 @@ func (i *Intake) Attach(c Conn) {
 // Offers is which plain controls the load's device announces: a control only
 // where the standing policy allows its action.
 func (i *Intake) Offers(load string) Offers {
-	l, ok := i.loads[load]
+	l, ok := i.load(load)
 	if !ok {
 		return Offers{}
 	}
@@ -260,7 +351,7 @@ func (i *Intake) Offers(load string) Offers {
 }
 
 // MaxTarget is the most a session target may be, in kWh.
-func (i *Intake) MaxTarget() float64 { return i.o.MaxTargetKWh }
+func (i *Intake) MaxTarget() float64 { return i.lim.Load().maxTarget }
 
 // State is what the load's plain controls show beyond the decision.
 func (i *Intake) State(load string) PanelState {
@@ -281,6 +372,10 @@ func (i *Intake) State(load string) PanelState {
 // hands off and returns.
 func (i *Intake) Receive(m broker.Message) {
 	if m.Replayed {
+		return
+	}
+	if i.o.Policy != nil && m.Topic == i.PolicyTopic() {
+		i.receivePolicy(m)
 		return
 	}
 	slug, key, ok := i.route(m.Topic)
@@ -329,6 +424,36 @@ func (i *Intake) Receive(m broker.Message) {
 	if i.waiting() >= maxQueuedReqs {
 		r.overflow = true
 	}
+	i.queue = append(i.queue, r)
+	i.mu.Unlock()
+	select {
+	case i.wake <- struct{}{}:
+	default:
+	}
+}
+
+// receivePolicy takes a change of the standing policy: one whose payload
+// cannot be read or carries no id is ignored, as is one whose id was already
+// accepted or is being judged, like a request (OBL-SAFETY-001.C14); anything
+// else is queued with the requests, so each is judged one at a time in the
+// order it was accepted.
+func (i *Intake) receivePolicy(m broker.Message) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(m.Payload, &fields) != nil || fields == nil {
+		return
+	}
+	var id string
+	if json.Unmarshal(fields["id"], &id) != nil || strings.TrimSpace(id) == "" {
+		return
+	}
+	r := received{at: i.o.Clock.Now(), policy: true, id: id, fields: fields, reserved: strings.HasPrefix(id, plainIDPrefix)}
+	i.mu.Lock()
+	if i.closed || i.seen[id] || i.pending[id] {
+		i.mu.Unlock()
+		return
+	}
+	i.pending[id] = true
+	r.overflow = i.waiting() >= maxQueuedReqs
 	i.queue = append(i.queue, r)
 	i.mu.Unlock()
 	select {
@@ -393,7 +518,7 @@ func (i *Intake) work() {
 // answer is what a request is answered with.
 type answer struct {
 	ID       string   `json:"id"`
-	Load     string   `json:"load"`
+	Load     string   `json:"load,omitempty"`
 	Command  string   `json:"command,omitempty"`
 	Accepted bool     `json:"accepted"`
 	Reasons  []string `json:"reasons,omitempty"`
@@ -409,11 +534,18 @@ func (i *Intake) handle(r received) {
 	if known {
 		a.Load = name
 	}
+	if r.policy {
+		a.Load, a.Command = "", "policy change"
+	}
 	switch {
 	case r.overflow:
 		a.Reasons = []string{"too many requests arrived at once, so this one was not handled and nothing was changed; send it again"}
 	case i.o.Clock.Now().Sub(r.at) > i.o.AnswerTime:
 		a.Reasons = []string{fmt.Sprintf("the request could not be handled within %s of arriving, so nothing was changed; send it again", i.o.AnswerTime)}
+	case r.policy && r.reserved:
+		a.Reasons = []string{fmt.Sprintf("the id %q is reserved for the plain controls' answers (ids starting %q); send the command again with another id", r.id, plainIDPrefix)}
+	case r.policy:
+		a.Reasons = i.judgePolicy(r.fields)
 	case !known:
 		a.Reasons = []string{fmt.Sprintf("there is no load called %q; use a load's name as the home-automation system shows it", r.slug)}
 	case r.reserved:
@@ -447,6 +579,43 @@ func (i *Intake) handle(r received) {
 		i.mu.Unlock()
 	}
 	i.publish(a, name, known, r.at)
+}
+
+// judgePolicy judges a change of the standing policy: the whole policy in the
+// command is checked by the installation configuration's own checker, naming
+// every problem, and only a policy with none is put in force, whole. A refused
+// one changes nothing, so the previous policy stays in force
+// (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
+func (i *Intake) judgePolicy(f map[string]json.RawMessage) []string {
+	var reasons []string
+	for k := range f {
+		if k != "id" && k != "policy" {
+			reasons = append(reasons, fmt.Sprintf("%q is not a field of a policy change; it takes \"id\" and \"policy\"", k))
+		}
+	}
+	slices.Sort(reasons)
+	raw, ok := f["policy"]
+	if !ok {
+		return append(reasons, `"policy" is missing; give the whole standing policy, as it is published`)
+	}
+	p, probs := i.o.Policy.Check(raw)
+	if reasons = append(reasons, probs...); len(reasons) > 0 {
+		return reasons
+	}
+	doc, _ := json.Marshal(p.Document()) // maps of text and numbers: cannot fail
+	i.o.Policy.Apply(p, doc)
+	lm := &limits{byLoad: map[string]config.OneOffLimits{}, maxTarget: p.MaxTargetKWh}
+	if lm.maxTarget <= 0 {
+		lm.maxTarget = demand.DefaultMaxTargetKWh
+	}
+	for _, l := range i.o.Loads {
+		lm.byLoad[l.Name] = p.OneOffOf(l.Name)
+	}
+	i.lim.Store(lm)
+	i.mu.Lock()
+	i.polDoc, i.polFrom = policyDocument(p), SourceOwner
+	i.mu.Unlock()
+	return nil
 }
 
 // publish records the answer as the load's latest and publishes it, giving the
@@ -584,7 +753,8 @@ func (i *Intake) plainSpec(name string, p *plainPress) spec {
 		if !have {
 			return spec{cmd: "refuse", probs: []string{"set the minutes for the forced run first, then turn it on"}}
 		}
-		w := i.loads[name].MostForcedW()
+		l, _ := i.load(name)
+		w := l.MostForcedW()
 		return spec{cmd: "forced_run", power: &w, minutes: &minutes}
 	case keyMinutes:
 		return spec{cmd: "minutes", minutes: &num}
@@ -611,7 +781,7 @@ var kinds = map[string]request.Kind{"stop": request.Stop, "forced_run": request.
 // (REQ-HA-REQUEST-ANSWER-001.C1, REQ-HA-REQUEST-ANSWER-001.C2). It gives the
 // request in words and the reasons it was refused.
 func (i *Intake) judge(name string, sp spec) (string, []string) {
-	l := i.loads[name]
+	l, _ := i.load(name)
 	reasons := append([]string(nil), sp.probs...)
 	if sp.cmd == "refuse" {
 		return "forced run", reasons
@@ -703,8 +873,8 @@ func (i *Intake) forcedProblems(l RequestLoad, sp spec, req *request.Request) (o
 		}
 	}
 	if sp.energyKWh != nil {
-		if e := *sp.energyKWh; !(e > 0) || e > i.o.MaxTargetKWh {
-			out = append(out, fmt.Sprintf("the energy %s kWh is not above 0 and at most %s kWh", num(e), num(i.o.MaxTargetKWh)))
+		if e := *sp.energyKWh; !(e > 0) || e > i.MaxTarget() {
+			out = append(out, fmt.Sprintf("the energy %s kWh is not above 0 and at most %s kWh", num(e), num(i.MaxTarget())))
 		} else {
 			req.EnergyWh = e * 1000
 		}
@@ -719,8 +889,8 @@ func (i *Intake) targetProblems(sp spec, req *request.Request) (out []string) {
 	case sp.kwh != nil && sp.levelPct != nil:
 		out = append(out, `give the target as "kwh" or as "level_percent", not both`)
 	case sp.kwh != nil:
-		if e := *sp.kwh; !(e > 0) || e > i.o.MaxTargetKWh {
-			out = append(out, fmt.Sprintf("the target %s kWh is not above 0 and at most the most allowed, %s kWh", num(e), num(i.o.MaxTargetKWh)))
+		if e := *sp.kwh; !(e > 0) || e > i.MaxTarget() {
+			out = append(out, fmt.Sprintf("the target %s kWh is not above 0 and at most the most allowed, %s kWh", num(e), num(i.MaxTarget())))
 		} else {
 			req.WantWh = e * 1000
 		}

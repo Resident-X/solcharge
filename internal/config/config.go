@@ -325,6 +325,10 @@ type Policy struct {
 	// run's energy bound may be; zero where unset, which takes
 	// demand.DefaultMaxTargetKWh.
 	MaxTargetKWh float64
+	// PeakImportCapW is the site's peak-import cap in watts, which the system
+	// holds import under as far as reducing controlled loads can; zero where
+	// unset, which constrains nothing (JRN-SET-POLICY-001.C4).
+	PeakImportCapW float64
 	// Demands holds, by load name, each load's standing demands and scheduled
 	// forced runs, in the order the file lists them, demands first
 	// (REQ-DEMAND-WINDOWS-001). A load with none is not listed and runs as it
@@ -430,7 +434,7 @@ var (
 	haKeys           = []string{"base_topic", "discovery_prefix", "node_id"}
 	simKeys          = []string{"meter_interval", "live", "vehicle_kwh", "vehicle_taper_from_pct", "vehicle_start_pct"}
 	ocppKeys         = []string{"listen"}
-	policyKeys       = []string{"max_target_kwh", "demands", "forced_runs", "priority", "one_off_requests"}
+	policyKeys       = []string{"max_target_kwh", "peak_import_cap_w", "demands", "forced_runs", "priority", "one_off_requests"}
 	oneOffKeys       = []string{"load", "forced_runs_allowed", "forced_run_max_w", "stops_allowed"}
 	priorityKeys     = []string{"load", "demand", "weight"}
 	batteryEntryKeys = []string{"threshold", "weight"}
@@ -625,6 +629,9 @@ func readPolicy(top *section, st Site) (Policy, *section) {
 	s := top.sub("standing_policy", policyKeys)
 	if kwh, ok := s.atLeast("max_target_kwh", 0, true); ok {
 		p.MaxTargetKWh = kwh
+	}
+	if w, ok := s.atLeast("peak_import_cap_w", 0, false); ok {
+		p.PeakImportCapW = w
 	}
 	return p, s
 }

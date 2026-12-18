@@ -19,6 +19,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -28,6 +29,7 @@ import (
 	"os/signal"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -369,6 +371,12 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	adapterMade(profiles)
 	prof := profileLink{profiles}
 	src := sitelink.New(inst, clk)
+	// The standing policy in force: the owner's last accepted change where the
+	// state file kept one that fits, else the installation configuration's
+	// section (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
+	start, source, unfit := startPolicy(inst, stderr)
+	host := &policyHost{inst: inst, book: config.NewPolicyBook(start), start: start, source: source}
+	src.FollowPolicy(host.book)
 	loads, err := load.New(inst, clk, src, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
@@ -378,9 +386,10 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	st := inst.Site()
 	var l *loop.Loop
 	var pub *ha.Publisher
-	intake := requestIntake(inst, clk, &lateLoop{get: func() *loop.Loop { return l }}, func() { pub.Refresh() }, stderr)
+	host.get = func() *loop.Loop { return l }
+	intake := requestIntake(inst, clk, &lateLoop{get: host.get}, func() { pub.Refresh() }, stderr, host)
 	pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
-		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr, Requests: intake})
+		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr, Requests: intake, Policy: intake})
 	publisherMade(pub)
 	record, stopRecording := startRecording(inst, clk, false, stderr)
 	defer stopRecording()
@@ -391,7 +400,10 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		Keep:       func(sec commission.Section) error { return l.Keep(commission.SectionName, sec) },
 		ConfigPath: path, Ended: func(name, failure string) { l.CheckEnded(name, failure) }})
 	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: passes, ConfigFile: path, Passed: fin.Passed,
-		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, MaxAlerts: inst.Tuning().AlertHistoryLen, Write: stateWrite})
+		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, MaxAlerts: inst.Tuning().AlertHistoryLen, Write: stateWrite, Policy: &start})
+	if unfit != "" {
+		l.KeptPolicyUnusable(unfit)
+	}
 	pub.ReadAlerts(l.Alerts)
 	loopMade(l)
 	// REQ-DECISION-TIMING-001.C1: each measurement that arrives is decided on
@@ -666,6 +678,11 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	defer stop()
 	s, src := newSimSite(inst, clk)
+	host := &policyHost{inst: inst, book: config.NewPolicyBook(inst.Policy()), start: inst.Policy(), source: ha.SourceFile, sim: s}
+	if src != nil {
+		src.FollowPolicy(host.book)
+	}
+	host.followedBySim(inst.Policy())
 	loads, err := load.New(inst, clk, s, ds)
 	if err != nil {
 		say(stderr, "%s: %v\n", path, err)
@@ -691,7 +708,8 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	var l *loop.Loop
 	var observe func(loop.Observation)
 	if view {
-		intake = requestIntake(inst, clk, &lateLoop{get: func() *loop.Loop { return l }}, func() { pub.Refresh() }, stderr)
+		host.get = func() *loop.Loop { return l }
+		intake = requestIntake(inst, clk, &lateLoop{get: host.get}, func() { pub.Refresh() }, stderr, host)
 		pub = simPublisher(inst, clk, stderr, fl, keep, intake)
 		observe = pub.Observe
 	}
@@ -881,7 +899,7 @@ func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, 
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
 		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: append(simControls(fl, keep), satisfiedControls(fl, keep)...)}
 	if intake != nil {
-		o.Requests = intake
+		o.Requests, o.Policy = intake, intake
 	}
 	return ha.New(o)
 }
@@ -897,18 +915,83 @@ func (r *lateLoop) CheckRequest(name string, q request.Request) error {
 func (r *lateLoop) Request(name string, q request.Request) error { return r.get().Request(name, q) }
 func (r *lateLoop) Withdraw(name string, k request.Kind) error   { return r.get().Withdraw(name, k) }
 
+// Held is whether a request of the kind is in force on the load; before the
+// loop exists none is.
+func (r *lateLoop) Held(name string, k request.Kind) bool {
+	l := r.get()
+	return l != nil && l.Held(name, k)
+}
+
 // requestIntake is the intake of one-off requests the home-automation system
 // makes, over the installation's loads and standing policy: each request is
 // judged against their bounds and answered within the configured answer time
 // (REQ-HA-REQUEST-ANSWER-001.C3).
-func requestIntake(inst *config.Installation, clk clock.Clock, lp ha.RequestLoop, changed func(), stderr io.Writer) *ha.Intake {
+func requestIntake(inst *config.Installation, clk clock.Clock, lp ha.RequestLoop, changed func(), stderr io.Writer, host *policyHost) *ha.Intake {
 	var ls []ha.RequestLoad
 	for i, ld := range inst.Loads() {
 		floor, ceiling := inst.PowerLimits(i)
-		ls = append(ls, ha.RequestLoad{Name: ld.Name, FloorW: floor, CeilingW: ceiling, Policy: inst.Policy().OneOffOf(ld.Name)})
+		ls = append(ls, ha.RequestLoad{Name: ld.Name, FloorW: floor, CeilingW: ceiling, Policy: host.start.OneOffOf(ld.Name)})
 	}
 	return ha.NewIntake(ha.RequestOptions{Clock: clk, Base: inst.HomeAutomation().BaseTopic, Loop: lp, Loads: ls,
-		MaxTargetKWh: inst.Policy().MaxTargetKWh, AnswerTime: inst.Tuning().AnswerTime, Log: stderr, Changed: changed})
+		MaxTargetKWh: host.start.MaxTargetKWh, AnswerTime: inst.Tuning().AnswerTime, Log: stderr, Changed: changed,
+		Policy: &ha.PolicyOptions{Start: host.start, Source: host.source, Check: inst.CheckPolicy, Apply: host.apply}})
+}
+
+// policyHost is where the owner's change of the standing policy is put in
+// force: the one book the site link reads, the simulated site where the run
+// has one, the control loop, which keeps it in the state file
+// (SOL-HA-POLICY-ENTRY.C1, .C3, .C6).
+type policyHost struct {
+	inst   *config.Installation
+	book   *config.PolicyBook
+	start  config.Policy
+	source string
+	get    func() *loop.Loop
+	// sim, where the run has a simulated site, is told the policy's cap and
+	// battery threshold, as the site link reads them from the book.
+	sim *simsite.Site
+}
+
+func (h *policyHost) followedBySim(p config.Policy) {
+	if h.sim != nil {
+		h.sim.SetPeakCap(p.PeakImportCapW)
+		h.sim.SetBatteryThreshold(p.Battery.Threshold())
+	}
+}
+
+// apply puts an accepted policy in force.
+func (h *policyHost) apply(p config.Policy, doc json.RawMessage) {
+	h.book.Set(p)
+	h.followedBySim(p)
+	h.get().SetPolicy(p, doc)
+}
+
+// startPolicy is the standing policy the system starts from: the owner's last
+// accepted change, read from the state file, when it fits the installation
+// configuration, else the configuration's own section. A kept policy that does
+// not fit is not used, and the reason is given for the site alert
+// (SOL-HA-POLICY-ENTRY.C3).
+func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, source, unfit string) {
+	p, source = inst.Policy(), ha.SourceFile
+	f, err := state.Read(inst.StateDir())
+	if err != nil {
+		return p, source, ""
+	}
+	var raw json.RawMessage
+	if ok, err := f.Get(loop.PolicySection, &raw); !ok || err != nil {
+		if err != nil {
+			unfit = "the policy kept in the state file cannot be read (" + err.Error() + "), so the installation configuration's standing policy is in force; send a policy change to replace it"
+		}
+		return p, source, unfit
+	}
+	kept, probs := inst.CheckPolicy(raw)
+	if len(probs) > 0 {
+		unfit = "the policy kept from the owner's last change no longer fits the installation configuration (" + strings.Join(probs, "; ") + "), so the configuration's standing policy is in force; send a policy change to replace it"
+		say(stderr, "%s\n", unfit)
+		return p, source, unfit
+	}
+	say(stderr, "the standing policy is the owner's last accepted change, kept in the state file, not the installation configuration's standing_policy section\n")
+	return kept, ha.SourceOwner, ""
 }
 
 // commissionSimulated runs the real commissioning check on each simulated
