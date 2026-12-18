@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C1
+type: criterion
+title: The same version and scenario set gives the same benchmark scores on every run and on both platforms
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Two runs of the benchmark tool over a fixed window give byte-equal output, and a checked-in score golden for a few scenarios is compared in the fast suite so both platforms are held to it; near-miss: a changed scenario seed changes the output. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES
+    type: criterion-of

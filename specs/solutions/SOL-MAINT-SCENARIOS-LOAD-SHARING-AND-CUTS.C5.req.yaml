@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS.C5
+type: criterion
+title: A lower-ranked load held by a protection is not stopped to give way
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A lower-ranked on/off load running inside its minimum on time with a higher-ranked demand waiting on sustained surplus stays on one tick before the minimum on time ends, is stopped at its end, and only then does the higher start; the waiting demand's reason names the minimum on time. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
+    type: criterion-of

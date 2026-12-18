@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES.C1
+type: criterion
+title: A configuration that loosens a device type's range, fail-safe time or protections is refused; tightening is accepted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For the commandable range ceiling and floor, the fail-safe time and each protection (minimum on, minimum off, maximum stops, stop period), a value equal to the declared one is accepted, the smallest step looser is refused naming the key, and a tighter value is accepted. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES
+    type: criterion-of

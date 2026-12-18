@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-BATTERY.C2
+type: criterion
+title: A kept-off demand gets its grid entitlement once the battery stops discharging
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A scenario discharges the battery then lets it recover: the command rises to the grid entitlement at the configured threshold and stays held one watt of discharge above it. Positive, near-miss and boundary. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY
+    type: criterion-of

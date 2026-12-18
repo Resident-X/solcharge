@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES.C4
+type: criterion
+title: Every value in the home-automation view is current or shown stale or unavailable
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A boundary case at exactly the configured freshness bound and one tick either side, and a gate over every discovered entity configuration that fails if one lacks availability or, for a time-varying value, freshness. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES
+    type: criterion-of

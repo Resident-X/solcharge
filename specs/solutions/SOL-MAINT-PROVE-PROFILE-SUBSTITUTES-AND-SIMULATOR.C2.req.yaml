@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR.C2
+type: criterion
+title: A simulated device driven by any valid profile publishes and takes commands as the profile describes
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A profile with commands in amps, a command scale other than one, a draw role in kilowatts and a nested dotted field passes its check and the site's grid change equals the commanded amps times nominal volts; near-miss: a profile whose scale disagrees with its declaration is reported, not passed. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR
+    type: criterion-of

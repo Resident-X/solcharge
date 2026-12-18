@@ -1,0 +1,40 @@
+id: SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES
+type: deliverable
+category: solution
+title: Benchmark determinism and reporting, view freshness and the scenario-coverage gate are proven by running the tools and gates
+status: active
+version: 1
+text: |-
+  Restores six requirement-chain criteria (JRN-TUNE-CONTROL-001.C1, .C2 and .C5, OBL-USABILITY-001.C5, PER-MAINTAINER-001.C2 and .C4) whose re-judge found no run of the whole tool, no boundary case, or no mechanical gate for a standing obligation: the benchmark's equal scores run to run and on both platforms, its stated reference import and export values, its fast-changing days; every value in the home-automation view being current or shown stale; and every control requirement criterion having a scenario.
+
+  Scope boundary: tests and gates only; no new product behaviour; the benchmark's output gains the reference import and export values it already uses. A defect a test exposes is fixed in the same change.
+
+  Settled before building:
+  - Locus: the benchmark tool's own tests, the home-automation package's tests, and the repository's mechanical checks (the gate that reads the graph); no new seam.
+  - The benchmark's score golden uses synthetic scenarios only, never recorded days; the cross-platform half rests on the daily darwin/arm64 run.
+  - The gate picks control requirement criteria by a named list kept beside the gate, which the check also requires to cover every requirement derived from the control obligations.
+  - Benchmark determinism: run the tool twice over a fixed short window and require byte-equal output, plus a checked-in score golden for two or three scenarios compared by the tool in the fast suite so the daily darwin/arm64 run proves the platform half.
+  - The coverage gate reads the control requirement criteria from the graph and fails any with no scenario citing it, with exceptions named and only shrinking.
+  - The view gate walks every discovered entity configuration and requires its availability and, for time-varying values, freshness.
+  - Each clause has a positive, a near-miss and a boundary case; trace comments cite requirement and obligation criteria only.
+rationale: |-
+  The 2026-12-15 re-judge found these clauses proven by single runs or present compliance; standing obligations attest on the gate that enforces them (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-TUNE-CONTROL-001.C1
+    type: targets
+  - target: JRN-TUNE-CONTROL-001.C2
+    type: targets
+  - target: JRN-TUNE-CONTROL-001.C5
+    type: targets
+  - target: OBL-USABILITY-001.C5
+    type: targets
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: PER-MAINTAINER-001.C4
+    type: targets

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C7
+type: criterion
+title: Until the configured number of runs, predicted time to target is never shorter than the cautious default
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A simulated charger completing N minus one runs keeps urgency at the cautious time, the Nth run moves the latest start later, and short runs do not count. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME
+    type: criterion-of

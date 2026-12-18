@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C5
+type: criterion
+title: When one demand reaches its target the load carries on for the next unmet demand at its rank and allowance
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Two demands with different allowances on one load show the allowance before the first target and the next demand's allowance after it, with energy one watt-hour under, exactly at and over the first target. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
+    type: criterion-of

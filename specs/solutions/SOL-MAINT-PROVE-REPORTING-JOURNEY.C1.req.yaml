@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROVE-REPORTING-JOURNEY.C1
+type: criterion
+title: A report filed in the installer's own terms is closed with an outcome the reporter can read
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  A synthetic problem, question and request each filed through its form are triaged and closed with an outcome label, reason and, for an accepted one, the node it became, and the walk reads each back as the reporter would. Scope: the demonstration and checks only; no new behaviour.
+links:
+  - target: SOL-MAINT-PROVE-REPORTING-JOURNEY
+    type: criterion-of

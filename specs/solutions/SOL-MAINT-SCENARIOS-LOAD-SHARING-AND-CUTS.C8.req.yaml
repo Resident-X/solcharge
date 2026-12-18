@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS.C8
+type: criterion
+title: Demands of one rank split spare surplus equally or by weight and weights never change guaranteed draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Weighted three to one the shares are three to one within one step; with no weights they are equal (near-miss: surplus one watt under both floors starts one load only); a member at its maximum passes its share on; a large weight on the other member leaves a guaranteed draw unchanged. Boundary: surplus exactly both floors. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
+    type: criterion-of

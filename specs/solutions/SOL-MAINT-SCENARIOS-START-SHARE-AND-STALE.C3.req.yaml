@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE.C3
+type: criterion
+title: Surplus below a higher-ranked floor but covering a lower-ranked floor runs the lower-ranked load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With the higher-ranked load unable to start, surplus one watt under the lower's floor runs nothing, exactly its floor runs it, and above runs it (boundary at the floor with margin and hysteresis); the same with a continuous higher-ranked load whose floor exceeds the surplus. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE
+    type: criterion-of

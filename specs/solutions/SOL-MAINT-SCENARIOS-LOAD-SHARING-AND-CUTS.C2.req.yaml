@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS.C2
+type: criterion
+title: An import cut is applied at once, not held back by raise rates, confirmation or one-change-at-a-time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With both loads running on surplus and an import step larger than either's headroom, both are commanded down in the decision that sees it, timed against the single-load twin at the same decision tick; an on/off load stops with no evidence wait inside its protections. Near-miss: no import changes nothing. Boundary: one watt of import. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
+    type: criterion-of
