@@ -1,7 +1,5 @@
 package core
 
-import "github.com/Resident-X/solcharge/internal/core/demand"
-
 // LoadState is what a household member is told a load is doing, in one word.
 type LoadState string
 
@@ -21,15 +19,19 @@ const (
 var LoadStates = []LoadState{StateFaulted, StateNotResponding, StateCommissioning, StateReached,
 	StateIdle, StateRunning, StateHeld, StateOff}
 
-// StateOf is the load's state at a decision, from its typed conditions, its
-// command, whether a commissioning check claims it and what its standing
-// demands say, never from the reason's text: faulted, not responding, under
-// commissioning, reached, idle, running (command above zero), held (command
-// zero while a demand governs) or off (no demand covers the time, or the load has no standing demand at all). Idle is
-// only a load that reports itself satisfied; a load at zero command under a
-// governing demand is held (REQ-HA-LOAD-PROGRESS-001.C3,
-// REQ-SELF-STOPPED-LOAD-001.C1).
-func StateOf(c Conditions, commandW float64, claimed bool, standing demand.Outcome) LoadState {
+// StateOf is the load's state at a decision, from the decision's typed
+// conditions and command, whether a commissioning check claims the load, and
+// the in-force inputs (the standing demands and any request), never from the
+// reason's text. It judges the effective request itself, so no caller can
+// omit it. Precedence: faulted, not responding, under commissioning, reached
+// (only when no request is in force: a forced run masks it, and a stop is off), idle, running
+// (command above zero), off (a stop request, or no demand covers the time, or
+// no standing demand at all) and held (command zero while a demand or a
+// forced run governs). Idle is only a load that reports itself satisfied
+// (REQ-HA-LOAD-PROGRESS-001.C3, REQ-SELF-STOPPED-LOAD-001.C1).
+func StateOf(d Decision, claimed bool, in Inputs) LoadState {
+	c := d.Conditions
+	req, _ := effectiveRequest(in)
 	switch {
 	case c.Fault:
 		return StateFaulted
@@ -37,13 +39,13 @@ func StateOf(c Conditions, commandW float64, claimed bool, standing demand.Outco
 		return StateNotResponding
 	case claimed:
 		return StateCommissioning
-	case standing.Reached:
+	case in.Standing.Reached && req.Kind == RequestNone:
 		return StateReached
 	case c.Idle:
 		return StateIdle
-	case commandW > 0:
+	case d.Command.W() > 0:
 		return StateRunning
-	case standing.Entry == "":
+	case req.Kind == RequestStop, req.Kind == RequestNone && in.Standing.Entry == "":
 		return StateOff
 	}
 	return StateHeld

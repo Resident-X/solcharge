@@ -777,7 +777,7 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 		}
 		o.Loads = append(o.Loads, LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
 			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why,
-			State: string(core.StateOf(p.d.Conditions, p.d.Command.W(), p.claimed, p.in.Standing))})
+			State: string(core.StateOf(p.d, p.claimed, p.in))})
 	}
 	l.o.Observe(o)
 }

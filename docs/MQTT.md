@@ -113,7 +113,7 @@ words a household member can read:
 
 | Entity | Topic | Meaning |
 | --- | --- | --- |
-| `state` (State, an enum sensor) | `<base>/load/<load>/state` | One of `faulted`, `not responding`, `under commissioning`, `reached`, `idle`, `running`, `held` or `off`, retained. The first that applies wins, in that order. `reached`: the load's demands have reached their target. `idle`: the load reports itself satisfied, which is never a fault. `running`: it is commanded above zero. `held`: zero while a demand governs it. `off`: no demand covers the time. A lost load shows unavailable, not a state. |
+| `state` (State, an enum sensor) | `<base>/load/<load>/state` | One of `faulted`, `not responding`, `under commissioning`, `reached`, `idle`, `running`, `held` or `off`, retained. The first that applies wins, in that order. `reached`: the load's demands have reached their target (a request in force masks it: a forced run is held, a stop is off). `idle`: the load reports itself satisfied, which is never a fault. `running`: it is commanded above zero. `off`: a stop request, or no demand covers the time, or the load has no standing demand at all. `held`: command zero while a demand or a forced run governs it. A lost load shows unavailable, not a state. |
 | `reason` (Reason) | `<base>/load/<load>/reason` | The reason for the load's current command in plain words, retained. Where it is longer than 255 characters, the state is cut at a word boundary to at most 255 characters and ends with `…`. |
 | attributes | `<base>/load/<load>/reason/attributes` | JSON `{"reason": "<the whole reason>"}`, retained: the reason is always here in full. |
 | freshness | `<base>/load/<load>/decision/freshness` | `online` or `offline`, retained: `offline` once the latest decision is older than the decision bound (`tuning.decision_bound`); a decision exactly that old is still `online`. |
@@ -121,7 +121,7 @@ words a household member can read:
 Both entities list, with `availability_mode: all`, the system status, the
 load's own availability and the decision freshness, so each shows
 **unavailable**, never its last value, while the load is lost or the decision
-is too old. When the battery is covering the site's draw and a demand is kept
+is too old. They go unavailable on the publisher's tick, so up to one tick (one decision bound) after the decision goes stale, the same granularity as the load's other entities. When the battery is covering the site's draw and a demand is kept
 off it, the reason says so and names the battery.
 
 ## A simulated run

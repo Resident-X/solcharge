@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -179,5 +180,119 @@ func TestStateFollowsATargetThroughItsDecisions(t *testing.T) {
 	r.clock.Advance(10 * time.Minute)
 	if got, _ := latest(); got != "off" {
 		t.Errorf("after the window ends the load is %q, want off", got)
+	}
+}
+
+// stateRig is a rig at 11:35 local on the targeted demand (window 11:30 to
+// 15:00, target 1 kWh) whose observations are kept, its meter delivering a
+// reading every second. A one-off request reaches the loop through
+// loop.Request, the entry the scenario rig and the parity harness use.
+func stateRig(t *testing.T, obs *[]loop.Observation) (*rig, func()) {
+	t.Helper()
+	r := newRigAt(t, t0.Add(35*time.Minute), windowText(targeted), load.Passes{"car": true}, nil, func(o *loop.Options) {
+		o.Observe = func(ob loop.Observation) { *obs = append(*obs, ob) }
+	})
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(0))
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	return r, func() { stop(); r.loop.Stop() }
+}
+
+func lastState(obs []loop.Observation) string {
+	for _, v := range obs[len(obs)-1].Loads {
+		if v.Name == "car" {
+			return v.State
+		}
+	}
+	return "<none>"
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C3: a reached load leaves reached at the first
+// decision after each exit: a forced run starts (running, never reached, and
+// back to reached when it is withdrawn), a stop request is accepted (off), and
+// the demand's window ends (off, at the first decision at or after its end).
+func TestStateLeavesReachedAtTheFirstDecisionOfEachExit(t *testing.T) {
+	var obs []loop.Observation
+	r, done := stateRig(t, &obs)
+	defer done()
+	registerAt(r, 0)
+	r.clock.Advance(15 * time.Second)
+	registerAt(r, 1500)
+	r.clock.Advance(15 * time.Second)
+	if got := lastState(obs); got != "reached" {
+		t.Fatalf("over its target the load is %q, want reached", got)
+	}
+	// Forced run accepted: running at that very decision.
+	r.loop.Request("car", core.Request{Kind: core.RequestForced, W: 3000})
+	if got := lastState(obs); got != "running" {
+		t.Errorf("at the decision accepting a forced run the load is %q, want running", got)
+	}
+	r.clock.Advance(15 * time.Second)
+	if got := lastState(obs); got != "running" {
+		t.Errorf("during the forced run the load is %q, want running", got)
+	}
+	r.loop.Request("car", core.Request{})
+	if got := lastState(obs); got != "reached" {
+		t.Errorf("at the decision withdrawing the forced run the load is %q, want reached", got)
+	}
+	// A stop request on a reached load: off.
+	r.loop.Request("car", core.Request{Kind: core.RequestStop})
+	if got := lastState(obs); got != "off" {
+		t.Errorf("at the decision accepting a stop the load is %q, want off", got)
+	}
+	r.loop.Request("car", core.Request{})
+	r.clock.Advance(15 * time.Second)
+	if got := lastState(obs); got != "reached" {
+		t.Fatalf("with the requests withdrawn the load is %q, want reached", got)
+	}
+	// The window ends at 15:00 local (t0+4h): reached at the last decision
+	// before it, off at the first at or after it.
+	end := t0.Add(4 * time.Hour)
+	r.clock.Advance(end.Sub(r.clock.Now()) + 5*time.Second)
+	var before, first string
+	var firstAt time.Time
+	for _, o := range obs {
+		for _, v := range o.Loads {
+			if v.Name != "car" {
+				continue
+			}
+			if o.At.Before(end) {
+				before = v.State
+			} else if firstAt.IsZero() {
+				first, firstAt = v.State, o.At
+			}
+		}
+	}
+	if before != "reached" {
+		t.Errorf("at the last decision before the window ends the load is %q, want reached", before)
+	}
+	if firstAt.IsZero() || first != "off" || firstAt.Sub(end) > 2*time.Second {
+		t.Errorf("at the first decision at or after the window end (%s after it) the load is %q, want off", firstAt.Sub(end), first)
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C3: a forced run that a stale reading floors at 0 W
+// is held, not running, reached or off.
+func TestForcedRunFlooredAtZeroByAStaleReadingIsHeld(t *testing.T) {
+	var obs []loop.Observation
+	r := newRigAt(t, t0.Add(35*time.Minute), windowText(targeted), load.Passes{"car": true}, nil, func(o *loop.Options) {
+		o.Observe = func(ob loop.Observation) { obs = append(obs, ob) }
+	})
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(0))
+	r.loop.Start()
+	defer r.loop.Stop()
+	stop := r.meter(time.Second)
+	registerAt(r, 0)
+	r.clock.Advance(15 * time.Second)
+	registerAt(r, 1500)
+	r.clock.Advance(15 * time.Second)
+	stop() // the readings stop: the next ones are stale
+	r.clock.Advance(10 * time.Minute)
+	r.loop.Request("car", core.Request{Kind: core.RequestForced, W: 3000})
+	v, _ := (&pair{obs: obs}).viewAt(obs[len(obs)-1], "car")
+	if v.State != "held" {
+		t.Errorf("a forced run on stale readings is %q (%q), want held", v.State, v.Reason)
 	}
 }
