@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  With the first load drawing on a grid allowance and a surplus-only second load, the second is commanded nothing and never above the surplus left after the first's floor, at surplus zero, one watt under the allowance, at the allowance and above it. Near-miss: one watt under; boundary: exactly the allowance. Out of scope: new product behaviour; the scenario, test or gate only.
+text: |
+  With the first load drawing on a grid allowance and a surplus-only second load, the second is commanded nothing and never above the surplus left after the first's draw, at surplus zero, one watt under the allowance, at the allowance and above it. Near-miss: one watt under; boundary: exactly the allowance. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
     type: criterion-of

@@ -902,12 +902,18 @@ func (l *Loop) restoreWindows() {
 func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override) core.Inputs {
 	entries := l.standing[name]
 	l.progress[name] = Progress{} // this tick's demand only, none until one is served
-	if len(entries) == 0 && ov.TargetWh <= 0 {
-		return in
-	}
 	r, _ := snap.Report(name)
 	tr, zone := l.windows[name], l.o.Loads.Zone()
 	drawFresh := snap.Config(name).DrawFresh(r.Draw, now)
+	if len(entries) == 0 && ov.TargetWh <= 0 {
+		// Nothing is served now, but an occurrence a one-off target began is
+		// still open when its session ended or it was withdrawn: closing it
+		// leaves its record (REQ-DEADLINE-OUTCOME-001.C1).
+		if b := l.books[name]; b != nil && len(b.Pending) > 0 {
+			l.planDeadlines(name, r, in, prev, cfg, drawFresh, nil, zone, now)
+		}
+		return in
+	}
 	if tr == nil { // a one-off target served as a demand of its own
 		tr = &demand.Tracker{}
 	} else {

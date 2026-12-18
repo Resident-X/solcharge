@@ -1,0 +1,20 @@
+id: EVD-REQ-GUARANTEED-DRAW-FIRST-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-GUARANTEED-DRAW-FIRST-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T07:30:30Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-GUARANTEED-DRAW-FIRST-001.C4","synthesised_at":"2026-12-18T07:30:30.228408Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"4e7b98ecac189e757fef45202f0b76c71a71feb6"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by a blind refute pass. TestDemandsOfOneRankShareSpareSurplusByWeight (3:1, 1:3, equal, a member at its maximum, the floors boundary) and TestAWeightNeverChangesAGuaranteedDraw prove one-rank demands share spare surplus by weight and weights never change guaranteed draw.
+links:
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

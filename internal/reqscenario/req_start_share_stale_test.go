@@ -120,9 +120,9 @@ func TestSecondLoadIsNotStartedOnADipProneSurplusLeftAfterTheFirst(t *testing.T)
 	})
 }
 
-// shareSetup is two continuous loads holding one rank together, each with a
+// startShareSetup is two continuous loads holding one rank together, each with a
 // surplus-only standing demand.
-func shareSetup() rs.Setup {
+func startShareSetup() rs.Setup {
 	return rs.Setup{SecondLoad: true, SiteHardLimitA: "60", ShareGroup: true,
 		StandingDemands: []rs.Window{allowanceAllDay(0, 0)}, SecondDemands: []rs.Window{allowanceAllDay(0, 0)}}
 }
@@ -149,7 +149,7 @@ func ever(r *rs.Rig) (started int, stoppedAfter bool) {
 // starts and the other stays off (near-miss); a step over starts both
 // (positive). At no surplus is a load that started stopped and started again.
 func TestShareGroupStartsBothOnBothFloorsWithMarginAndHysteresisAndOneOneWattShort(t *testing.T) {
-	probe := rs.New(t, shareSetup())
+	probe := rs.New(t, startShareSetup())
 	p := probe.Params()
 	both := 2*p.FloorW + p.ExportMarginW + p.HysteresisW
 	for _, c := range []struct {
@@ -163,7 +163,7 @@ func TestShareGroupStartsBothOnBothFloorsWithMarginAndHysteresisAndOneOneWattSho
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r := rs.New(t, shareSetup())
+			r := rs.New(t, startShareSetup())
 			r.SetSurplus(c.surplus)
 			r.Run(60 * time.Minute)
 			started, stopped := ever(r)
@@ -187,7 +187,7 @@ func TestShareGroupStartsBothOnBothFloorsWithMarginAndHysteresisAndOneOneWattSho
 // of both (near-miss: the second stays off and the first is not disturbed),
 // exactly both (boundary: the second starts) and a step over (positive).
 func TestShareGroupMemberStartsBesideARunningMemberOnBothFloorsWithMarginAndHysteresis(t *testing.T) {
-	probe := rs.New(t, shareSetup())
+	probe := rs.New(t, startShareSetup())
 	p := probe.Params()
 	one := p.FloorW + p.ExportMarginW + p.HysteresisW
 	both := 2*p.FloorW + p.ExportMarginW + p.HysteresisW
@@ -202,7 +202,7 @@ func TestShareGroupMemberStartsBesideARunningMemberOnBothFloorsWithMarginAndHyst
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r := rs.New(t, shareSetup())
+			r := rs.New(t, startShareSetup())
 			r.SetSurplus(one)
 			r.Run(20 * time.Minute)
 			if r.LevelW() < p.FloorW || r.Second().LevelW() != 0 {
@@ -230,7 +230,7 @@ func TestShareGroupMemberStartsBesideARunningMemberOnBothFloorsWithMarginAndHyst
 // and the allocator test of the same ordering.)
 func TestShareGroupMemberThatCannotStartHoldsALaterCheaperMemberOff(t *testing.T) {
 	setup := func() rs.Setup {
-		s := shareSetup()
+		s := startShareSetup()
 		s.SecondOnOff, s.SecondOnDrawW = true, "1000"
 		return s
 	}
@@ -270,10 +270,10 @@ func TestShareGroupMemberThatCannotStartHoldsALaterCheaperMemberOff(t *testing.T
 // load runs each time and the other is never started: loads holding one rank
 // are not stopped and started in turn.
 func TestShareGroupDoesNotRotateOnASurplusAlternatingAroundOneFloor(t *testing.T) {
-	probe := rs.New(t, shareSetup())
+	probe := rs.New(t, startShareSetup())
 	p := probe.Params()
 	for _, dwell := range []time.Duration{3 * time.Minute, 7 * time.Minute} {
-		r := rs.New(t, shareSetup())
+		r := rs.New(t, startShareSetup())
 		for k := 0; k < 2*60/(int(dwell/time.Minute)); k++ {
 			if k%2 == 0 {
 				r.SetSurplus(p.FloorW + p.ExportMarginW + p.HysteresisW + p.StepW)

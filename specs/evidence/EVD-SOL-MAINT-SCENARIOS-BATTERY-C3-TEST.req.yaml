@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-BATTERY-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-BATTERY.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T06:51:37.91418Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_battery_draw_test.go::TestAScheduledForcedRunDrawsWhileTheBatteryDischarges,TestAUrgentDeadlineDemandDrawsWhileTheBatteryDischarges
+  artifact_version: 07a4fe2d16d19ae40be0bbfb53dabd27001c15fa
+attested_by: crun-2c49192ac18a975d
+links:
+  - target: SOL-MAINT-SCENARIOS-BATTERY.C3
+    type: satisfies
