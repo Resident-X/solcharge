@@ -1,0 +1,21 @@
+id: EVD-SOL-HA-POLICY-TODAY-AND-PREVIEW-C4-TEST
+type: evidence
+title: test evidence for SOL-HA-POLICY-TODAY-AND-PREVIEW.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T14:51:29.636656Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/policy_plan_program_test.go::TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame,TestAPreviewedTargetPastItsLatestStartNeedsGridNow,TestEveryCommandKindIsPreviewedAndARefusedChangeIsAnsweredAsARealRefusal,TestAPolicyPreviewGivesTodaysPlanUnderItAndChangesNothing,TestAPolicyPreviewEqualsTodaysPlanOnceTheSamePolicyIsApplied,TestAPreviewedTargetOfALoadThatCanDeliverNothingIsNotExpectedToBeReached
+    - internal/loop/preview_nothing_test.go::TestPreviewsLeaveEveryRecordAsTheSameRunWithNoneHasIt,TestAPreviewedTargetNeedsGridImportFromItsLatestStartAndNotBefore
+    - internal/ha/preview_intake_test.go::TestAPreviewNeverRecordsRemembersOrAppliesWhateverIsSentAndHowOften,TestAPreviewRecordsNoIdAndIsNotTheLoadsLatestAnswer,TestAPreviewSaysEachOutcomeInAPlainSentence,TestAPreviewIsAnsweredWithinTheAnswerTime,TestARefusedPreviewIsNotTheLatestAnswerButAMalformedOneIs,TestABogusCommandWithAMalformedPreviewNamesBothProblems,TestAPolicyPreviewWithNoWayToJudgeItIsRefused
+    - cmd/solcharge/policy_entry_test.go::TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram
+    - internal/loop/preview_target_internal_test.go::TestAPreviewedTargetWithNoOneOffServedChangesNothing
+  artifact_version: 73bc5289f41576a3fb650b37dcf919ca785cf30d
+attested_by: crun-9b2ad2993f4c076d
+links:
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW.C4
+    type: satisfies
