@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME-C8-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C8
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T07:15:08.854393Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_learned_time_test.go::TestPredictionConvergesWithinTheConfiguredTolerance
+  artifact_version: 3fd46a44e1c43e97ddaa836019d400402aee99aa
+attested_by: crun-0527c1d29dbb3bff
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME.C8
+    type: satisfies

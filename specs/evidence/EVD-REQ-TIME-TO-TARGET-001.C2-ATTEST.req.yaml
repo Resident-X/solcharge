@@ -1,0 +1,20 @@
+id: EVD-REQ-TIME-TO-TARGET-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-TIME-TO-TARGET-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T07:18:22Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-TIME-TO-TARGET-001.C2","synthesised_at":"2026-12-18T07:18:22.110434Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"3fd46a44e1c43e97ddaa836019d400402aee99aa"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Whole-loop scenarios prove the prediction is within the configured tolerance after N runs and not after N-1, at the tolerance edge, inside and just outside: req_learned_time_test.go.
+links:
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES.C1
+type: criterion
+title: A load still progressing slowly turns urgent no later than the pace-based latest start
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With a simulated load whose delivered energy is a fraction of its draw and surplus that continues past the latest start the slow pace implies, the demand turns urgent at the first decision at or after that pace-based latest start while the load is still running; a normal-rate load in the same setting turns urgent no earlier than the predicted-rate latest start (near-miss); urgency is judged one decision before and at the pace-based latest start (boundary). Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES
+    type: criterion-of
