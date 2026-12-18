@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-GO-TEST-BUILD-PHASE-HANG-AT-HARD-LIMIT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-GO-TEST-BUILD-PHASE-HANG-AT-HARD-LIMIT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T01:30:10.135335Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/e2e_test.go::TestChecksStopAHungTestBuildPass
+  artifact_version: edcf4d08c033ca35ad2bb19312f39c44af6d2f25
+attested_by: crun-039be0f7888b0739
+links:
+  - target: SOL-MAINT-GO-TEST-BUILD-PHASE-HANG-AT-HARD-LIMIT.C1
+    type: satisfies
