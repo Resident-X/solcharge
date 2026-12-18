@@ -629,3 +629,71 @@ func TestChecksStopOnInterrupt(t *testing.T) {
 		}
 	}
 }
+
+// slowGit writes a git wrapper first on the path that sleeps for secs seconds
+// before the named subcommand and then runs the real git, and returns the
+// environment that puts it there.
+func slowGit(t *testing.T, sub string, secs int) []string {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = " + sub + " ]; then sleep " + strconv.Itoa(secs) + "; fi\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")}
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: end to end, the
+// lint run's fetch of origin/main that hangs past the hard time limit for the
+// non-test checks is stopped and fails the round and the full run, named
+// through the log marker and the run summary, with exit 1; a fetch that
+// returns under the limit is not stopped. The fetch is the lint run's first
+// command, so the linter is not needed.
+// Slow: it builds and runs the checks in a throwaway module.
+func TestChecksNameAHungFetchOfMain(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs the checks in a throwaway module")
+	}
+	noSummaryLeak(t)
+	bin := buildChecks(t)
+	p := platform()
+	// A module in a git repository whose origin/main is not fetched yet.
+	module := func() string {
+		dir := fixtureModule(t)
+		fixture(t, dir, map[string]string{exceptionsFile: "[]\n"})
+		withOrigin(t, dir)
+		gitIn(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
+		return dir
+	}
+	round := func(limit string) []string {
+		return []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", limit}
+	}
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	for _, args := range [][]string{round("3s"), {"full", "-test-timeout", "3m", "-check-timeout", "3s"}} {
+		out, code := checks(t, bin, module(), append(slowGit(t, "fetch", 600), "GITHUB_STEP_SUMMARY="+summary), args...)
+		var named []string
+		for _, f := range FailuresInLog(out) {
+			if strings.HasPrefix(f, p+" (lint: ") && strings.Contains(f, "git fetch") && strings.HasSuffix(f, "stopped at the hard time limit 3s)") {
+				named = append(named, f)
+			}
+		}
+		if code != 1 || len(named) != 1 || !strings.Contains(out, marker+named[0]) {
+			t.Errorf("hung fetch in %s: exit %d, named %v\n%s", args[0], code, named, out)
+		}
+	}
+	b, err := os.ReadFile(summary)
+	if err != nil || !strings.Contains(string(b), "git fetch") || !strings.Contains(string(b), "stopped at the hard time limit 3s)`") {
+		t.Errorf("run summary: %v\n%s", err, b)
+	}
+
+	// Near-miss: a fetch that takes about a second under a 30-second limit is
+	// not stopped.
+	out, code := checks(t, bin, module(), slowGit(t, "fetch", 1), round("30s")...)
+	if !strings.Contains(out, "== git fetch origin main") || strings.Contains(out, "stopped at the hard time limit") {
+		t.Errorf("a fetch under its limit: exit %d\n%s", code, out)
+	}
+}

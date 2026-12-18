@@ -436,6 +436,13 @@ type workflowJob struct {
 // or the task a reusable workflow's input names.
 var runsTask = regexp.MustCompile(`\btask\s+(check:(?:round|full)\b|\$\{\{\s*inputs\.([\w-]+)\s*\}\})`)
 
+// runsChecksDirectly matches a step that starts the checks tool's round or full
+// subcommand itself, in any spelling of the path and across line
+// continuations, and not through the guarded task: the only allowed way to
+// either is `task check:round` or `task check:full`. Other subcommands
+// (pin-times, lint-pin, daily) do not match.
+var runsChecksDirectly = regexp.MustCompile(`internal/tools/checks(?:[^\n\\]|\\\n)*?[\s"'](?:round|full)\b`)
+
 // checkJob is one workflow job that runs the round or the full run, with the
 // minutes of its job limit, or why that cannot be judged.
 type checkJob struct {
@@ -477,6 +484,10 @@ func discoverCheckJobs(dir string) ([]checkJob, error) {
 		for _, name := range slices.Sorted(maps.Keys(workflows[file])) {
 			j := workflows[file][name]
 			for _, st := range j.Steps {
+				if runsChecksDirectly.MatchString(st.Run) {
+					jobs = append(jobs, checkJob{where: file + " " + name, why: "a step runs the checks tool's round or full directly, with a limit this guard cannot compare; the only allowed path is task check:round or task check:full"})
+					continue
+				}
 				m := runsTask.FindStringSubmatch(st.Run)
 				if m == nil {
 					continue
@@ -500,6 +511,11 @@ func discoverCheckJobs(dir string) ([]checkJob, error) {
 			}
 			cj := checkJob{where: file + " " + name}
 			task, _ := j.With[c.input].(string)
+			if task == "" {
+				cj.why = "it omits the input " + strconv.Quote(c.input) + " that names the task its workflow runs"
+				jobs = append(jobs, cj)
+				continue
+			}
 			if strings.Contains(task, "${{") {
 				cj.why = "its task " + strconv.Quote(task) + " is an expression"
 				jobs = append(jobs, cj)
@@ -698,6 +714,9 @@ func TestCheckTimeoutIsBelowEveryDiscoveredJob(t *testing.T) {
 	direct := func(minutes string) map[string]string {
 		return map[string]string{"direct.yml": "jobs:\n  mine:\n    timeout-minutes: " + minutes + "\n    steps:\n      - run: task check:full\n"}
 	}
+	directStep := func(run string) map[string]string {
+		return map[string]string{"direct.yml": "jobs:\n  mine:\n    timeout-minutes: 1000\n    steps:\n      - run: |\n          " + strings.ReplaceAll(run, "\n", "\n          ") + "\n"}
+	}
 	for _, c := range []struct {
 		name, limit string
 		extra       map[string]string
@@ -715,6 +734,12 @@ func TestCheckTimeoutIsBelowEveryDiscoveredJob(t *testing.T) {
 		{"a new job with an expression limit", "9m", newJob("${{ vars.MINUTES }}"), "cannot be judged"},
 		{"a new job with no limit", "9m", map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: check:round\n"}, "cannot be judged"},
 		{"a new job whose task is an expression", "9m", map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: ${{ vars.T }}\n      timeout-minutes: 30\n"}, "cannot be judged"},
+		{"a direct run of the round", "9m", directStep("go run ./internal/tools/checks round -check-timeout 99h"), "direct.yml mine"},
+		{"a direct run of the full run", "9m", directStep("go run ./internal/tools/checks full -test-timeout 3m -check-timeout 99h"), "direct.yml mine"},
+		{"a direct run across a line continuation", "9m", directStep("go run ./internal/tools/checks \\\n  round -check-timeout 99h"), "direct.yml mine"},
+		{"a built tool run directly", "9m", directStep("go build -o c ./internal/tools/checks && ./c full -check-timeout 99h"), "direct.yml mine"},
+		{"a direct pin-times", "9m", directStep("go run ./internal/tools/checks pin-times ."), ""},
+		{"a caller without the task input", "9m", map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      timeout-minutes: 30\n"}, "extra.yml more"},
 		{"a new job of another task", "9m", map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: release:clean-host\n      timeout-minutes: 1\n"}, ""},
 	} {
 		tf, dir := checkTimeoutFixture(t, c.limit, c.extra)

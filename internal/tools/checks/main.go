@@ -272,7 +272,7 @@ func sayln(w io.Writer, a ...any) { _, _ = fmt.Fprintln(w, a...) }
 
 func platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
-// gh, runGit and output below run unbounded: daily, release and repo-settings
+// gh and runGit below run unbounded: daily, release and repo-settings
 // are outside round and full, whose commands all go through limited.
 func gh(args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
@@ -286,15 +286,12 @@ func gh(args ...string) (string, error) {
 
 // runGit is the production git runner: it runs git and returns its
 // standard output.
-func runGit(args ...string) (string, error) { return output("git", args...) }
-
-// output runs a command and returns its standard output.
-func output(name string, args ...string) (string, error) {
+func runGit(args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command("git", args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.String(), nil
 }
