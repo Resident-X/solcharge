@@ -1377,6 +1377,10 @@ func (r *Rig) RequestTarget(wh float64, by time.Time) error {
 	return r.lp.Request(carName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
 }
 
+// WithdrawTarget withdraws the one-off target request through the loop's request
+// path, leaving the load's session as it is.
+func (r *Rig) WithdrawTarget() error { return r.lp.Withdraw(carName, request.Goal) }
+
 // RegisterWh is the load's energy register in watt-hours now, what it counts as
 // delivered since the rig began.
 func (r *Rig) RegisterWh() float64 { return r.car.RegisterWh(r.clk.Now()) }

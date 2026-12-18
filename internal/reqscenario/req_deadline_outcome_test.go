@@ -117,6 +117,27 @@ func TestEveryEndedDeadlineOccurrenceLeavesAMetOrMissedRecord(t *testing.T) {
 			t.Fatalf("outcomes %+v after the session ended, want one missed, never reached, short by what was not delivered (drawn %v Wh)", got, drawn)
 		}
 	})
+	t.Run("boundary: a one-off request withdrawn with its session still open leaves a record", func(t *testing.T) {
+		r := rs.New(t, rs.Setup{Load: rs.LoadModel{EnergyMeter: true}})
+		r.Cap(dlCapW)
+		r.Run(time.Minute)
+		by := r.Epoch().Add(2 * time.Hour)
+		if err := r.RequestTarget(100000, by); err != nil {
+			t.Fatal(err)
+		}
+		r.Run(5 * time.Minute)
+		if got := r.Outcomes(); len(got) != 0 {
+			t.Fatalf("while the request stands: outcomes %+v, want none", got)
+		}
+		if err := r.WithdrawTarget(); err != nil {
+			t.Fatal(err)
+		}
+		r.Run(2 * every)
+		got := r.Outcomes()
+		if len(got) != 1 || got[0].Met || !got[0].Deadline.Equal(by) || r.Accounts().Open == nil {
+			t.Fatalf("outcomes %+v after the withdrawal, want one missed record with the session still open", got)
+		}
+	})
 }
 
 // r0absence is how long a load must be unavailable for its session to have ended.

@@ -1,6 +1,7 @@
 package reqscenario_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -51,24 +52,23 @@ func TestEndedSessionRecordsEnergySolarShareAndGridCostAndHistoryIsBounded(t *te
 			t.Errorf("session %+v: want the %v Wh drawn, a solar share between none and all (%v) and its classes priced", s, drawn, share)
 		}
 	})
-	t.Run("near-miss: a session drawing all from the grid takes no solar once its draw is seen", func(t *testing.T) {
+	t.Run("near-miss: a session drawing all from the grid has no solar share and no solar cost", func(t *testing.T) {
 		r := sessionRig(t, nil)
-		r.SetSurplus(-2000) // the house imports before the load starts, so none of the load's draw is covered by solar
-		r.Run(time.Minute)
-		// Until the site meter has shown the load's own import, one reading
-		// interval, its draw cannot be told from solar; after that none is.
-		settled := r.Accounts().Open
-		if settled == nil || settled.Energy.SolarWh > r.Params().MaxW*2*every.Hours() {
-			t.Fatalf("setup: the session in progress %+v, want at most the first readings' energy as solar", settled)
-		}
-		r.Run(4 * time.Minute)
+		// The house already imports more than the load will draw, so from the
+		// first reading none of the load's draw is covered by solar.
+		r.SetSurplus(-(runW + 1000))
+		r.Run(5 * time.Minute)
 		oneSession(r, 0)
 		a := r.Accounts()
-		if len(a.Ended) != 1 || a.Ended[0].Energy.SolarWh != settled.Energy.SolarWh || a.Ended[0].Energy.Sum() <= 4*settled.Energy.Sum() {
-			t.Errorf("sessions %+v, want one that took no solar after the first minute (%+v) and drew the rest from the grid", a.Ended, settled.Energy)
+		if len(a.Ended) != 1 {
+			t.Fatalf("%d ended sessions, want one", len(a.Ended))
 		}
-		if a.Ended[0].Energy.SolarWh/a.Ended[0].Energy.Sum() > 0.01 {
-			t.Errorf("solar share %v, want none to speak of for a session drawn from the grid", a.Ended[0].Energy.SolarWh/a.Ended[0].Energy.Sum())
+		s := a.Ended[0]
+		// The ledger takes solar as the remainder of the energy, so zero is
+		// zero to float rounding (1e-9 Wh), not to any attribution error.
+		const zero = 1e-9
+		if s.Energy.Sum() < 100 || math.Abs(s.Energy.SolarWh) > zero || math.Abs(s.Cost.Solar) > zero {
+			t.Errorf("session %+v, want energy drawn with a solar share of exactly zero and no solar cost", s)
 		}
 	})
 	history := func(t *testing.T, tuning map[string]string, length int) {
