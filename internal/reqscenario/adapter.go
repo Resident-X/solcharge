@@ -352,7 +352,14 @@ func (r *Rig) overlay(rec *record, in core.Inputs) core.Inputs {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	in.Request, in.Observed = r.request, r.observed
+	// The harness's own request replaces the one the loop's request book gave
+	// the decision, so a request entered through the loop's request path
+	// ([Rig.AskStop], [Rig.AskForced]) reaches the decision and the accounting
+	// alike and is not cleared here.
+	if r.request.Kind != core.RequestNone {
+		in.Request = r.request
+	}
+	in.Observed = r.observed
 	return in
 }
 
@@ -1533,6 +1540,23 @@ func (r *Rig) RequestTarget(wh float64, by time.Time) error {
 // WithdrawTarget withdraws the one-off target request through the loop's request
 // path, leaving the load's session as it is.
 func (r *Rig) WithdrawTarget() error { return r.lp.Withdraw(carName, request.Goal) }
+
+// AskStop is a one-off request to stop the load, made through the loop's
+// request path as the home-automation entry makes it, so the loop's decision
+// and its accounting both read it. It lasts for the load's session.
+func (r *Rig) AskStop() error { return r.lp.Request(carName, request.Request{Kind: request.Stop}) }
+
+// WithdrawStop withdraws the one-off stop request through the loop's request path.
+func (r *Rig) WithdrawStop() error { return r.lp.Withdraw(carName, request.Stop) }
+
+// AskForced is a one-off request to run the load at w watts whatever the
+// surplus for d, made through the loop's request path as AskStop is.
+func (r *Rig) AskForced(w float64, d time.Duration) error {
+	return r.lp.Request(carName, request.Request{Kind: request.Forced, W: w, For: d})
+}
+
+// WithdrawForced withdraws the one-off forced run through the loop's request path.
+func (r *Rig) WithdrawForced() error { return r.lp.Withdraw(carName, request.Forced) }
 
 // RegisterWh is the load's energy register in watt-hours now, what it counts as
 // delivered since the rig began.
