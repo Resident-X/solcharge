@@ -493,19 +493,30 @@ func TestOffLoadIsReservedItsStartNeedWholeOrNothing(t *testing.T) {
 }
 
 // REQ-SURPLUS-PASSES-ON-001.C2, REQ-START-SUSTAINED-001.C3: only a rank of one is
-// reserved a start need. Two off members of one group keep the share rule: a
-// surplus that covers both floors starts both, and one watt short of it
-// withholds nothing from the lower rank.
-func TestShareGroupKeepsItsFloorShareStartRule(t *testing.T) {
+// reserved a start need; members of a group start on their own start need, the
+// first on its floor with the export margin, each further one off adding its
+// floor, the margin counted once. Boundary: at both floors and the margin both
+// start; near-miss: one watt short starts only the first and the rest passes on
+// to the lower rank; at the first's need alone only it starts.
+func TestShareGroupStartsMembersOnTheirStartNeedStackedInOrder(t *testing.T) {
 	a, b := starter(1), starter(1)
 	a.Name, b.Name = "a", "b"
 	a.Group, b.Group, a.Weight, b.Weight = "g", "g", 1, 1
-	r := settled(4000, a, b, runningEv(2)) // 2*floor: both start, though under 2*need
+	r := settled(4100, a, b, runningEv(2)) // 2*floor and the margin once: both start
 	ceil(t, r, 0, 2000)
 	ceil(t, r, 1, 2000)
 	ceil(t, r, 2, 0)
-	r = settled(3999, a, b, runningEv(2)) // 1 W short of both floors: none reserved
-	ceil(t, r, 2, 3900)
+	r = settled(4099, a, b, runningEv(2)) // 1 W short: only the first starts, the rest passes on
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 0)
+	ceil(t, r, 2, 2000)
+	r = settled(2100, a, b, runningEv(2)) // exactly the first's need: it alone starts
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 0)
+	r = settled(2099, a, b, runningEv(2)) // short of it: neither starts, nothing is reserved
+	ceil(t, r, 0, 0)
+	ceil(t, r, 1, 0)
+	ceil(t, r, 2, 3000)
 	// A group with one member held by a protection is a rank of one: counted after the filter.
 	b.HeldBy = "minimum off time"
 	ceil(t, settled(3700, a, b, runningEv(2)), 2, 1600)

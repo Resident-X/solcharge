@@ -464,7 +464,7 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 	// Only a rank of one is reserved a start need: members of a group start on
 	// their own floor share, alongside those running (REQ-START-SUSTAINED-001.C3).
 	sole := len(members) == 1
-	active := slicesClone(members)
+	active := startable(loads, members, rem)
 	for len(active) > 0 {
 		lo, hi := map[int]float64{}, map[int]float64{}
 		sumLo := 0.0
@@ -509,6 +509,50 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 	}
 	return out
 }
+
+// startable is the members of a rank that may take a share: those that run, and
+// those that are off and whose start the surplus covers. A member off starts on
+// its own start need, its floor with the export margin and hysteresis less its
+// grant allowance, the need a load outside any group has; several that are off
+// start in the installation's order, each one's floor part stacking on those
+// before it and the margin and hysteresis counted once for the group. A member
+// the surplus cannot cover this way is left out and the others share what
+// remains, so a member is never started on a share it could not keep
+// (REQ-START-SUSTAINED-001.C3, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
+func startable(loads []Load, members []int, rem float64) []int {
+	out := make([]int, 0, len(members))
+	avail := rem
+	for _, i := range members {
+		if l := loads[i]; !l.off() {
+			avail -= math.Max(l.FloorW-l.GuaranteedW, 0)
+		}
+	}
+	stacked, tail := 0.0, 0.0
+	stopped := false
+	for _, i := range members {
+		l := loads[i]
+		if !l.off() {
+			out = append(out, i)
+			continue
+		}
+		part := math.Max(l.FloorW-l.GuaranteedW, 0)
+		t := 0.0
+		if l.StartNeedW > 0 {
+			t = math.Max(l.StartNeedW-part, 0)
+		}
+		if stopped || avail < stacked+part+math.Max(tail, t) {
+			stopped = true // every member after it needs more
+			continue
+		}
+		stacked, tail = stacked+part, math.Max(tail, t)
+		out = append(out, i)
+	}
+	return out
+}
+
+// off is whether the load is a member that has still to start: it does not run
+// and its guaranteed draw does not reach its floor.
+func (l Load) off() bool { return !l.running() && l.GuaranteedW < l.FloorW }
 
 // largestStartDeficit rounds each member's share in s down to its step and
 // returns the member whose share falls furthest short of what its start needs

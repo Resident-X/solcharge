@@ -126,6 +126,59 @@ func shareSetup() rs.Setup {
 		StandingDemands: []rs.Window{allowanceAllDay(0, 0)}, SecondDemands: []rs.Window{allowanceAllDay(0, 0)}}
 }
 
+// ever reports how many loads were commanded above off at any time, and
+// whether any load was commanded off after it started.
+func ever(r *rs.Rig) (started int, stoppedAfter bool) {
+	for _, ds := range [][]rs.Delivery{r.Changes(), r.Second().Changes()} {
+		if len(ds) > 0 && ds[0].W > 0 {
+			started++
+		}
+		for _, d := range ds[min(1, len(ds)):] {
+			if d.W == 0 {
+				stoppedAfter = true
+			}
+		}
+	}
+	return
+}
+
+// REQ-START-SUSTAINED-001.C3: two loads holding one rank start together when
+// the surplus covers both floors with the export margin and the hysteresis,
+// counted once for the group (boundary), and when it is one watt short only one
+// starts and the other stays off (near-miss); a step over starts both
+// (positive). At no surplus is a load that started stopped and started again.
+func TestShareGroupStartsBothOnBothFloorsWithMarginAndHysteresisAndOneOneWattShort(t *testing.T) {
+	probe := rs.New(t, shareSetup())
+	p := probe.Params()
+	both := 2*p.FloorW + p.ExportMarginW + p.HysteresisW
+	for _, c := range []struct {
+		name    string
+		surplus float64
+		started int
+	}{
+		{"near-miss: one watt under both floors with margin and hysteresis", both - 1, 1},
+		{"boundary: exactly both floors with margin and hysteresis", both, 2},
+		{"positive: a step over", both + p.StepW, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := rs.New(t, shareSetup())
+			r.SetSurplus(c.surplus)
+			r.Run(60 * time.Minute)
+			started, stopped := ever(r)
+			if started != c.started {
+				t.Errorf("on %v W %d loads started (first %v W, second %v W), want %d", c.surplus, started, r.LevelW(), r.Second().LevelW(), c.started)
+			}
+			if stopped {
+				t.Errorf("a load that started was stopped on a steady %v W", c.surplus)
+			}
+			if c.started == 2 && (r.LevelW() < p.FloorW || r.Second().LevelW() < p.FloorW) {
+				t.Errorf("the loads run at %v W and %v W, want each at least its floor %v W", r.LevelW(), r.Second().LevelW(), p.FloorW)
+			}
+		})
+	}
+}
+
 // REQ-START-SUSTAINED-001.C3: with the surplus alternating, over two hours,
 // between what covers one floor but not both and what covers none, the same
 // load runs each time and the other is never started: loads holding one rank
