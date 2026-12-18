@@ -28,29 +28,47 @@ const (
 	lostLapsesUntil  = 26 // case B: ends one minute before the gap's link returns
 	lostSettlesUntil = 45 // case C: ends the minute the gap's link returns
 	lostOpensAt      = 80 // case E: the window opens inside the gap, after the link is judged lost
-	lostOpensUntil   = 91
+	// the window stays open past the gap's settle on purpose: the guarantee is in force at every decision after it
+	lostOpensUntil = 91
+)
+
+// The walk's last two gaps run at low solar, so the charger draws its floor
+// and nothing more: F under a guarantee a little above that draw (near-miss), G
+// under one equal to it (boundary; the configuration refuses a guarantee below
+// the floor). Each window spans its whole gap.
+const (
+	lostFFrom, lostFUntil = 92, 105
+	lostGFrom, lostGUntil = 109, 125
+	lostFGuaranteeW       = 1480.0
+	lostGGuaranteeW       = 1380.0
 )
 
 func lostLinkPolicy(d daySpec) string {
 	const all = "      days: [mon, tue, wed, thu, fri, sat, sun]\n"
-	w := func(name string, from, until int) string {
+	wW := func(name string, from, until int, watts string) string {
 		return "    - name: " + name + "\n      load: charger\n" + all + "      from: \"" + d.clock(from) +
-			"\"\n      until: \"" + d.clock(until) + "\"\n      minimum_power_w: 1380\n"
+			"\"\n      until: \"" + d.clock(until) + "\"\n      minimum_power_w: " + watts + "\n"
 	}
+	w := func(name string, from, until int) string { return wW(name, from, until, "1380") }
 	return "standing_policy:\n  demands:\n" + w("held", 0, lostHeldUntil) + w("lapses", 14, lostLapsesUntil) + w("settles", 32, lostSettlesUntil) +
 		w("opens", lostOpensAt, lostOpensUntil) +
+		wW("above", lostFFrom, lostFUntil, "1480") + wW("equal", lostGFrom, lostGUntil, "1380") +
 		// a surplus-only demand (a target and no deadline), so the charger draws spare
 		// surplus where no allowance is open and has no guaranteed draw of its own
 		"    - name: spare\n      load: charger\n" + all + "      from: \"00:00\"\n      until: \"00:00\"\n      target_kwh: 50\n" +
-		"  priority:\n    - {load: charger, demand: held}\n    - {load: charger, demand: lapses}\n    - {load: charger, demand: settles}\n    - {load: charger, demand: opens}\n    - {load: charger, demand: spare}\n"
+		"  priority:\n    - {load: charger, demand: held}\n    - {load: charger, demand: lapses}\n    - {load: charger, demand: settles}\n    - {load: charger, demand: opens}\n    - {load: charger, demand: above}\n    - {load: charger, demand: equal}\n    - {load: charger, demand: spare}\n"
 }
 
 func lostLinkStretches(name string, rise, gap, back int) []dayStretch {
+	return lostLinkStretchesAt(name, rise, gap, back, 4400)
+}
+
+func lostLinkStretchesAt(name string, rise, gap, back int, solar float64) []dayStretch {
 	m := func(n int) time.Duration { return time.Duration(n) * dayMin }
 	return []dayStretch{
-		{name: "rise" + name, d: m(rise), solar: 4400, house: 400},
-		{name: "gap" + name, d: m(gap), solar: 4400, house: 400, down: true},
-		{name: "back" + name, d: m(back), solar: 4400, house: 400},
+		{name: "rise" + name, d: m(rise), solar: solar, house: 400},
+		{name: "gap" + name, d: m(gap), solar: solar, house: 400, down: true},
+		{name: "back" + name, d: m(back), solar: solar, house: 400},
 	}
 }
 
@@ -65,6 +83,12 @@ var lostLinkScript = func() []dayStretch {
 	s = append(s, lostLinkStretches("D", 10, 3, 3)...)
 	s = append(s, dayStretch{name: "idleD", d: 2 * dayMin, solar: 4400, house: 400})
 	s = append(s, lostLinkStretches("E", 10, 3, 3)...)
+	// F, G: no spare solar (it equals the house load), so the charger draws
+	// its guarantee
+	s = append(s, dayStretch{name: "idleE", d: 2 * dayMin, solar: 4400, house: 400})
+	s = append(s, lostLinkStretchesAt("F", 10, 6, 3, 400)...)
+	s = append(s, dayStretch{name: "idleF", d: 4 * dayMin, solar: 400, house: 400})
+	s = append(s, lostLinkStretchesAt("G", 8, 3, 3, 400)...)
 	return s
 }()
 
@@ -100,9 +124,24 @@ type lostGap struct {
 
 func (p *unattendedPlay) lostGap(t *testing.T, stretch string) lostGap {
 	t.Helper()
+	return p.lostGapWhere(t, stretch, func(dc decision) bool { return dc.unint[core.BindingLost] >= 1 })
+}
+
+func (dc decision) imported() float64 { return dc.d.IntendedWh + dc.d.UnintendedWh }
+
+// lostGapOfIntended is the gap whose import is intended in whole or nearly so,
+// so nothing is filed under the lost link to find it by: the first decision of
+// the stretch that books more than a few decisions' worth of import at once.
+func (p *unattendedPlay) lostGapOfIntended(t *testing.T, stretch string) lostGap {
+	t.Helper()
+	return p.lostGapWhere(t, stretch, func(dc decision) bool { return dc.imported() > 10 })
+}
+
+func (p *unattendedPlay) lostGapWhere(t *testing.T, stretch string, settles func(decision) bool) lostGap {
+	t.Helper()
 	ds := p.decisions("charger")
 	for i, dc := range ds {
-		if dc.from.Before(p.begins[stretch]) || dc.unint[core.BindingLost] < 1 {
+		if dc.from.Before(p.begins[stretch]) || !settles(dc) {
 			continue
 		}
 		g := lostGap{settle: dc}
@@ -122,7 +161,7 @@ func (p *unattendedPlay) lostGap(t *testing.T, stretch string) lostGap {
 	return lostGap{}
 }
 
-func (g lostGap) imported() float64 { return g.settle.d.IntendedWh + g.settle.d.UnintendedWh }
+func (g lostGap) imported() float64 { return g.settle.imported() }
 
 // checkLostGapIsImport is REQ-UNOBSERVED-ENERGY-001.C2 and
 // JRN-UNATTENDED-DAY-001.C2 for any gap: the energy the meter showed while the
@@ -263,3 +302,77 @@ func TestLostLinkWhereTheGuaranteeBeginsInsideTheGapIsIntendedOnlyWhileInForce(t
 		t.Errorf("begins inside the gap: %.2f Wh intended, not a minute less than the %.2f Wh a guarantee held throughout credits", got, whole)
 	}
 }
+
+// checkLostGapUnderGuarantee is REQ-UNOBSERVED-ENERGY-001.C2 for a gap where
+// the guarantee is in force throughout and the charger's draw is within a
+// stated step of it: the gap's import is booked as import and never as solar,
+// no more of it is intended than the meter showed, and the unintended part
+// (the draw above the guarantee, if any) is filed under the lost link.
+func (p *unattendedPlay) checkLostGapUnderGuarantee(t *testing.T, name string, g lostGap) (rateW float64) {
+	t.Helper()
+	span := g.settle.from.Sub(g.lastObs)
+	if span < dayMin {
+		t.Fatalf("%s: the gap spans only %s", name, span)
+	}
+	rateW = g.unobservedWh / span.Hours()
+	drawn := p.drawn("charger", dayWindow{a: g.settle.from, b: g.settle.to})
+	peak := p.maxW(g.lastObs.Add(-dayMin), g.settle.to, chargerW)
+	tol := accountingRoundingWh + peak*p.inst.Tuning().DecisionBound.Hours()
+	if got := g.imported(); got < g.unobservedWh-tol || got > g.unobservedWh+drawn+tol {
+		t.Errorf("%s: %.2f Wh imported at the settling decision, the meter showed %.2f Wh unobserved (and %.2f Wh over the decision)", name, got, g.unobservedWh, drawn)
+	}
+	if g.settle.d.SolarWh > drawn+1 {
+		t.Errorf("%s: %.2f Wh of solar booked at the settling decision, the charger drew %.2f Wh over it", name, g.settle.d.SolarWh, drawn)
+	}
+	if lost := g.settle.unint[core.BindingLost]; math.Abs(lost-g.settle.d.UnintendedWh) > 0.5 {
+		t.Errorf("%s: %.2f Wh unintended, %.2f Wh of it attributed to the lost link (%v)", name, g.settle.d.UnintendedWh, lost, g.settle.unint)
+	}
+	return rateW
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2, JRN-UNATTENDED-DAY-001.C2: near-miss, the
+// guarantee is in force throughout and the charger draws a little less than it
+// (its draw steps in whole increments of current, so the guarantee falls
+// between two): everything the meter showed is intended, none is attributed to
+// the lost link, and no more is intended than the meter showed, though the
+// guarantee over the gap is more.
+func TestLostLinkWhereTheChargerDrawsJustBelowTheGuaranteeIsIntendedOnlyUpToWhatItDrew(t *testing.T) {
+	p := sharedLostLinkDay(t)
+	g := p.lostGapOfIntended(t, "gapF")
+	rate := p.checkLostGapUnderGuarantee(t, "below", g)
+	if rate >= lostFGuaranteeW || rate < lostFGuaranteeW-150 {
+		t.Fatalf("the charger drew %.1f W, not just below its %.0f W guarantee", rate, lostFGuaranteeW)
+	}
+	intended := g.settle.d.IntendedWh
+	if intended > g.unobservedWh+lostSlackWh {
+		t.Errorf("below the guarantee: %.2f Wh intended, the meter showed %.2f Wh unobserved", intended, g.unobservedWh)
+	}
+	if over := guaranteeWh2(lostFGuaranteeW, g.lastObs, g.settle.to); intended > over-3 {
+		t.Errorf("below the guarantee: %.2f Wh intended, within 3 Wh of the %.2f Wh the guarantee over the gap covers: credited past what the charger drew", intended, over)
+	}
+	if g.settle.d.UnintendedWh > 1 {
+		t.Errorf("below the guarantee: %.2f Wh attributed, all of it was within the guarantee (%v)", g.settle.d.UnintendedWh, g.settle.unint)
+	}
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C2, JRN-UNATTENDED-DAY-001.C2: boundary, the
+// charger draws exactly its guarantee (the least the load can be given): the
+// whole import is intended and none is attributed.
+func TestLostLinkWhereTheChargerDrawsExactlyTheGuaranteeIsAllIntended(t *testing.T) {
+	p := sharedLostLinkDay(t)
+	g := p.lostGapOfIntended(t, "gapG")
+	rate := p.checkLostGapUnderGuarantee(t, "equal", g)
+	if math.Abs(rate-lostGGuaranteeW) > 1 {
+		t.Fatalf("the charger drew %.1f W, not exactly its %.0f W guarantee", rate, lostGGuaranteeW)
+	}
+	want := guaranteeWh2(lostGGuaranteeW, g.lastObs, g.settle.to)
+	if got := g.settle.d.IntendedWh; math.Abs(got-want) > 1.5 {
+		t.Errorf("equal to the guarantee: %.2f Wh intended, the guarantee over the gap is %.2f Wh", got, want)
+	}
+	if g.settle.d.UnintendedWh > 1 {
+		t.Errorf("equal to the guarantee: %.2f Wh attributed, want none (%v)", g.settle.d.UnintendedWh, g.settle.unint)
+	}
+}
+
+// guaranteeWh2 is a guarantee of w watts over the time from a to b, in watt-hours.
+func guaranteeWh2(w float64, a, b time.Time) float64 { return w * b.Sub(a).Hours() }
