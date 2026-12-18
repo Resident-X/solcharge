@@ -45,7 +45,7 @@ func (p *Publisher) requestEntities(l loop.LoadView, slug, node string, dev map[
 		return b
 	}
 	// A control whose request is in force stays announced until the request
-	// ends, so it can be cancelled from it (SOL-HA-POLICY-ENTRY.C9).
+	// ends, so it can be cancelled from it (JRN-OVERRIDE-001.C5).
 	of.Stop, of.ForcedRun = of.Stop || l.StopHeld, of.ForcedRun || l.ForcedHeld
 	if of.Stop {
 		announce = append(announce, p.config("switch", node, keyStop, onOff(base(keyStop, "Stop"))))

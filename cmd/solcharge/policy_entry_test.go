@@ -280,7 +280,8 @@ func (w *policyWalk) untilTopic(topic string, ok func(string) bool) string {
 	return got
 }
 
-// SOL-HA-POLICY-ENTRY.C2, .C4, .C5 through REQ-BATTERY-DRAW-001.C5's checker, OBL-SAFETY-001.C14:
+// JRN-SET-POLICY-001.C2, REQ-BATTERY-DRAW-001.C5, REQ-HA-REQUEST-ANSWER-001.C2, OBL-SAFETY-001.C14,
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS:
 // a change is checked by the installation configuration's checker and a
 // refused one names every problem, changes nothing and consumes its id; the
 // policy in force is published whole, in the shape the command takes, and
@@ -448,7 +449,7 @@ func TestPolicyPeakImportCapIsHonouredFromTheNextDecision(t *testing.T) {
 // alertKinds are the kinds of the site's active alerts as the view shows them.
 func (w *policyWalk) alerts() string { return w.view.get("solcharge/site/alerts/attributes") }
 
-// SOL-HA-POLICY-ENTRY.C3: an accepted policy survives a restart and replaces
+// DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET, DEC-STATE-IN-ONE-ATOMIC-FILE: an accepted policy survives a restart and replaces
 // the file's starting policy, and is the one published back; a state file with
 // no kept policy starts from the file; a kept policy that no longer fits is not
 // used and is reported as a site alert that the next accepted change clears,
@@ -600,7 +601,7 @@ func (w *policyWalk) press(load, key, payload string) answerSeen {
 	return answerSeen{}
 }
 
-// SOL-HA-POLICY-ENTRY.C7, .C9, JRN-OVERRIDE-001.C5: a policy change that stops
+// JRN-OVERRIDE-001.C5, DEC-HA-CARD-AND-ANSWERED-COMMANDS: a policy change that stops
 // allowing forced runs is accepted and changes nothing for the run in force,
 // which keeps its commands, stays within the hard limits and can still be
 // cancelled from its plain control; the plain controls announce only what the
@@ -735,7 +736,7 @@ func (w *policyWalk) toMinute(atLeast time.Duration) time.Time {
 	return r.vclk.Now()
 }
 
-// SOL-HA-POLICY-ENTRY.C8, REQ-WINDOW-ENERGY-001.C1: a policy change keeps the
+// REQ-WINDOW-ENERGY-001.C1, REQ-WINDOW-ENERGY-001.C2: a policy change keeps the
 // window progress of every demand still listed under the same name, and a
 // demand renamed or removed starts afresh. Positive: the heater's demand part-way
 // through its window keeps its delivered energy across a change of the charger's
@@ -810,7 +811,7 @@ func TestAPolicyChangeKeepsTheWindowProgressOfADemandKeptByName(t *testing.T) {
 	}
 }
 
-// SOL-HA-POLICY-ENTRY.C10: an accepted change to anything else the policy holds
+// JRN-SET-POLICY-001.C1: an accepted change to anything else the policy holds
 // governs the commands from the next decision. Positive: a raised target is
 // delivered toward on the next decision. Near-miss: a change to the charger's
 // allowance leaves the heater's commands unchanged. Boundary: a window changed

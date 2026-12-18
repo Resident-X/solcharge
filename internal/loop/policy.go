@@ -22,7 +22,7 @@ const PolicySection = "standing-policy"
 // is listed again. A one-off request already in force is the request book's and
 // is left as it is. The policy is handed to the state file's writer as doc,
 // off the decision path, and the alert for a kept policy that did not fit is
-// cleared (SOL-HA-POLICY-ENTRY.C3).
+// cleared (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
 func (l *Loop) SetPolicy(p config.Policy, doc json.RawMessage) {
 	l.mu.Lock()
 	for _, n := range l.o.Loads.Names() {
@@ -68,7 +68,7 @@ func (l *Loop) setStanding(name string, es []demand.Entry) {
 // KeptPolicyUnusable reports, as a site alert in plain words, that the policy
 // the state file kept does not fit the installation configuration, so the
 // system started from the configuration's section; the next accepted policy
-// change clears it (SOL-HA-POLICY-ENTRY.C3).
+// change clears it (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
 func (l *Loop) KeptPolicyUnusable(words string) {
 	l.alerts.raise(l.o.Clock.Now(), "", AlertKeptPolicy, words)
 }

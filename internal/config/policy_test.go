@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -55,7 +56,7 @@ func TestPolicyDocumentChecksAndRoundTrips(t *testing.T) {
 	}
 }
 
-// SOL-HA-POLICY-ENTRY.C2's checks, REQ-BATTERY-DRAW-001.C5: every problem is
+// JRN-SET-POLICY-001.C2, REQ-BATTERY-DRAW-001.C5: every problem is
 // named, in the document's own terms.
 func TestPolicyDocumentRefusalsNameEveryProblem(t *testing.T) {
 	in := batteryInstallation(t)
@@ -128,7 +129,7 @@ func TestPolicyDocumentBatterySettingIsRequiredWhereGridDrawIsEntitled(t *testin
 	}
 }
 
-// SOL-HA-POLICY-ENTRY.C6: the peak-import cap is a key of the standing policy
+// JRN-SET-POLICY-001.C4: the peak-import cap is a key of the standing policy
 // like any other: zero or more, and unset constrains nothing.
 func TestPolicyDocumentPeakImportCap(t *testing.T) {
 	in := accepted(t, validFile)
@@ -145,5 +146,50 @@ func TestPolicyDocumentPeakImportCap(t *testing.T) {
 	file := accepted(t, validFile+"standing_policy:\n  peak_import_cap_w: 4500\n")
 	if file.Policy().PeakImportCapW != 4500 {
 		t.Errorf("the file's cap is %v", file.Policy().PeakImportCapW)
+	}
+}
+
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS: the MQTT contract states the policy's topics and each
+// refusal reason the checker gives, in the words it gives them, so a
+// home-automation user needs no reference to the source tree.
+func TestMQTTContractStatesThePolicyTopicsAndEveryRefusalReason(t *testing.T) {
+	b, err := os.ReadFile("../../docs/MQTT.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(b)
+	for _, want := range []string{"<base>/site/policy/command", "<base>/site/policy`", "<base>/site/policy/source", "<prefix>/sensor/<node>/policy/config",
+		"kept-policy", "`peak_import_cap_w`", "`{\"policy\": {...}}`"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("docs/MQTT.md does not state %q", want)
+		}
+	}
+	in := batteryInstallation(t)
+	d := `{"name":"keep","load":"car","days":["mon"],"from":"00:00","until":"00:00"`
+	for _, bad := range []string{
+		`{"demands":[` + d + `}],"priority":[{"group":[{"load":"car","demand":"keep","weight":0},{"battery":{}}]}]}`,
+		`{"demands":[` + d + `}],"priority":[{"load":"car","demand":"keep"},{"load":"car","demand":"keep"}]}`,
+		`{"demands":[` + d + `}],"priority":[]}`,
+		`{"demands":[` + d + `}],"priority":[{"group":[{"load":"car","demand":"keep"}]}]}`,
+		`{"demands":[` + d + `}],"priority":[{"load":"car","demand":"keep","weight":2}]}`,
+		`{"demands":[` + strings.Replace(d, `"car"`, `"kettle"`, 1) + `}],"priority":[]}`,
+		`{"demands":[` + d + `,"minimum_power_w":99999,"from_battery":true}],"priority":[{"load":"car","demand":"keep"}]}`,
+		`{"demands":[` + d + `,"minimum_power_w":1500}],"priority":[{"load":"car","demand":"keep"}]}`,
+		`{"peak_import_cap_w":-1}`,
+	} {
+		_, probs := in.CheckPolicy([]byte(bad))
+		if len(probs) == 0 {
+			t.Errorf("%s was accepted", bad)
+		}
+		for _, p := range probs {
+			// The words after the item's place, up to the first quoted name or number.
+			_, msg, _ := strings.Cut(p, ": ")
+			msg = strings.ReplaceAll(msg, "car", "<load>")
+			stem := strings.FieldsFunc(msg, func(r rune) bool { return r == '"' || r >= '0' && r <= '9' })[0]
+			stem = strings.TrimSpace(stem)
+			if len(stem) > 14 && !strings.Contains(doc, stem[:14]) {
+				t.Errorf("docs/MQTT.md does not state the reason %q (as %q)", p, stem)
+			}
+		}
 	}
 }

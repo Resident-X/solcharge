@@ -78,7 +78,7 @@ func (r *policyRig) sendPolicy(payload string) {
 
 func (r *policyRig) appliedN() int { r.mu.Lock(); defer r.mu.Unlock(); return len(r.applied) }
 
-// SOL-HA-POLICY-ENTRY.C5, REQ-HA-REQUEST-ANSWER-001.C3: a policy change is
+// REQ-HA-REQUEST-ANSWER-001.C3: a policy change is
 // answered within the answer time of reaching the program, whatever holds the
 // worker up. Positive: handled at once. Boundary: handled exactly at the answer
 // time is acted on and answered. Near-miss: a nanosecond later it is not acted
@@ -118,7 +118,7 @@ func TestAPolicyChangeIsAnsweredWithinTheAnswerTime(t *testing.T) {
 	}
 }
 
-// SOL-HA-POLICY-ENTRY.C5, OBL-SAFETY-001.C14: a change retained before the
+// OBL-SAFETY-001.C14: a change retained before the
 // program started, a redelivered copy, an id already accepted (by a request as
 // by a change: they share one id memory), and a payload that cannot be read or
 // carries no id are not acted on and are not answered; a change published after
@@ -168,7 +168,7 @@ func TestAPolicyChangeRetainedRedeliveredOrMalformedIsNeverActedOn(t *testing.T)
 	}
 }
 
-// SOL-HA-POLICY-ENTRY.C5: a policy change and a request arriving together are
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS: a policy change and a request arriving together are
 // judged one at a time in the order they were accepted, each against one whole
 // policy, and answered in that order: a request in front of a change is judged by
 // the old policy, one behind it by the new.
@@ -199,7 +199,7 @@ func TestAPolicyChangeAndRequestsAreJudgedInOrder(t *testing.T) {
 	}
 }
 
-// SOL-HA-POLICY-ENTRY.C9: the plain controls are listened on whatever the policy
+// JRN-OVERRIDE-001.C5: the plain controls are listened on whatever the policy
 // in force allows, announced only where it allows them, and a press of one that
 // is not announced is ignored unless its request is in force, when it is taken
 // so the request can be cancelled.

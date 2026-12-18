@@ -940,7 +940,7 @@ func requestIntake(inst *config.Installation, clk clock.Clock, lp ha.RequestLoop
 // policyHost is where the owner's change of the standing policy is put in
 // force: the one book the site link reads, the simulated site where the run
 // has one, the control loop, which keeps it in the state file
-// (SOL-HA-POLICY-ENTRY.C1, .C3, .C6).
+// (JRN-SET-POLICY-001.C1, JRN-SET-POLICY-001.C4, DEC-STATE-IN-ONE-ATOMIC-FILE).
 type policyHost struct {
 	inst   *config.Installation
 	book   *config.PolicyBook
@@ -970,7 +970,7 @@ func (h *policyHost) apply(p config.Policy, doc json.RawMessage) {
 // accepted change, read from the state file, when it fits the installation
 // configuration, else the configuration's own section. A kept policy that does
 // not fit is not used, and the reason is given for the site alert
-// (SOL-HA-POLICY-ENTRY.C3).
+// (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
 func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, source, unfit string) {
 	p, source = inst.Policy(), ha.SourceFile
 	f, err := state.Read(inst.StateDir())

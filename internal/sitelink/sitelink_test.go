@@ -686,7 +686,7 @@ func TestBatteryReadAsConfigured(t *testing.T) {
 	}
 }
 
-// JRN-SET-POLICY-001.C4, SOL-HA-POLICY-ENTRY.C6: the site link reads the
+// JRN-SET-POLICY-001.C4: the site link reads the
 // peak-import cap and the battery's entry from the standing policy in force, so
 // the file's values hold at the start and a change made at run time governs from
 // the next read; a policy that sets none leaves none.
