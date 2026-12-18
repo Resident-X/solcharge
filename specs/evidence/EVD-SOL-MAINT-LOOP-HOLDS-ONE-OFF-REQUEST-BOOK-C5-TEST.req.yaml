@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK-C5-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:50:31.137151Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/request_scenarios_test.go::TestAForcedRunDrawsItsPowerWhateverTheSurplusWithinTheLoadsHardLimit,TestAForcedRunIsHeldAtTheSitesHardLimit,TestCancellingAForcedRunReturnsTheLoadToItsDemandsAtOnce,TestAForcedRunEndsWhenTheLoadBecomesUnavailable
+    - internal/loop/request_book_test.go::TestForcedRunForADurationDrivesTheLoadAndReturnsToDemandsAtItsEnd,TestForcedRunForAnAmountOfEnergyEndsWhenThatEnergyIsDelivered
+  artifact_version: bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4
+attested_by: crun-114e961feb70fe29
+links:
+  - target: SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK.C5
+    type: satisfies
