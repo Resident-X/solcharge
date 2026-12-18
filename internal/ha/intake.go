@@ -347,7 +347,10 @@ func (i *Intake) Offers(load string) Offers {
 	if !ok {
 		return Offers{}
 	}
-	return Offers{Stop: l.Policy.StopsAllowed(), ForcedRun: l.Policy.ForcedRunsAllowed(), Target: true}
+	// A forced run is offered only where one can be: the policy allows them
+	// and the most it allows is at least the lowest power the load runs at
+	// (SOL-HA-POLICY-ENTRY.C9).
+	return Offers{Stop: l.Policy.StopsAllowed(), ForcedRun: l.Policy.ForcedRunsAllowed() && l.MostForcedW() >= l.FloorW, Target: true}
 }
 
 // MaxTarget is the most a session target may be, in kWh.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 
 	"github.com/Resident-X/solcharge/internal/broker/brokertest"
+	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/state"
 )
 
 // latest is the newest payload on each topic of some filters, as a reader of
@@ -113,7 +116,7 @@ func newPolicyWalk(t *testing.T, file string) *policyWalk {
 	if err := os.WriteFile(r.path, []byte(text+file), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w := &policyWalk{t: t, r: r, answers: collectAnswers(t, r.b), view: watchTopics(t, r.b, "solcharge/site/policy", "solcharge/site/policy/source", "solcharge/load/+/+", "homeassistant/+/+/+/config")}
+	w := &policyWalk{t: t, r: r, answers: collectAnswers(t, r.b), view: watchTopics(t, r.b, "solcharge/site/policy", "solcharge/site/policy/source", "solcharge/site/alerts/attributes", "solcharge/load/+/+", "homeassistant/+/+/+/config")}
 	r.solar = func(time.Time) float64 { return 0 }
 	if code, out := r.commission(); code != exitOK {
 		t.Fatalf("the commissioning check did not pass: exit %d\n%s", code, out)
@@ -372,6 +375,186 @@ func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
 		}
 		if doc := w.view.get("solcharge/site/policy"); !strings.Contains(doc, `"priority":[{"demand":"hot","load":"heater"}`) {
 			fail("an ignored command changed the policy: %s", doc)
+		}
+	})
+	for _, f := range failures {
+		t.Error(f)
+	}
+}
+
+// forcedRun asks the charger for a forced run at watts for an hour.
+func (w *policyWalk) forcedRun(id string, watts float64) answerSeen {
+	w.t.Helper()
+	_, was := w.answers.to(id)
+	w.r.b.Publish(w.t, "solcharge/load/charger/command", []byte(fmt.Sprintf(`{"id":%q,"command":"forced_run","power_w":%v,"minutes":60}`, id, watts)), false)
+	return w.wait(id, was)
+}
+
+// JRN-SET-POLICY-001.C4, REQ-CAP-REDUCTION-001.C1: a peak-import cap the owner
+// sets by command is checked like every other key and honoured from the next
+// decision: the site link that measures import and the core hold the site's
+// import under it by reducing the controlled loads. Positive: a forced run
+// whose import passes the cap is reduced, by at least the excess. Near-miss:
+// the same day with no cap is not reduced. Boundary: import exactly at the cap
+// is not reduced; one watt over is.
+func TestPolicyPeakImportCapIsHonouredFromTheNextDecision(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
+	w := newPolicyWalk(t, filePolicy)
+	var failures []string
+	fail := func(f string, a ...any) { failures = append(failures, fmt.Sprintf(f, a...)) }
+	w.run(func() {
+		w.r.pubOn = true
+		w.solarOf(0)
+		// A forced run of 1495 W (6.5 A) on a site with the house's 400 W
+		// imports 1895 W.
+		if a := w.forcedRun("run-1", 1495); !a.Accepted {
+			fail("the forced run was answered %+v", a)
+		}
+		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 1495, 10) {
+			fail("no cap: the charger draws %.0f W, want the forced run's 1495 W", c)
+		}
+		const importW = 1495 + relHouseW
+		if a := w.change(policyJSON(chargerFirst, fmt.Sprintf(`"peak_import_cap_w":%d,`, importW))); !a.Accepted {
+			fail("a cap at the import was answered %+v", a)
+		}
+		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 1495, 10) {
+			fail("a cap exactly at the import reduced the charger to %.0f W", c)
+		}
+		if a := w.change(policyJSON(chargerFirst, fmt.Sprintf(`"peak_import_cap_w":%d,`, importW-1))); !a.Accepted {
+			fail("a cap one watt under the import was answered %+v", a)
+		}
+		if c, _ := w.drawsAfter(3 * time.Minute); c >= 1495-10 || c < 1380-10 {
+			fail("a cap one watt under the import left the charger at %.0f W, want it reduced to its floor (1380 W)", c)
+		}
+		// Unset again: nothing constrains the run, and it is raised back.
+		if a := w.change(policyJSON(chargerFirst, "")); !a.Accepted {
+			fail("a policy with no cap was answered %+v", a)
+		}
+		if a := w.forcedRun("run-2", 1495); !a.Accepted {
+			fail("the forced run was answered %+v", a)
+		}
+		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 1495, 10) {
+			fail("an unset cap left the charger at %.0f W, want 1495 W", c)
+		}
+	})
+	for _, f := range failures {
+		t.Error(f)
+	}
+}
+
+// alertKinds are the kinds of the site's active alerts as the view shows them.
+func (w *policyWalk) alerts() string { return w.view.get("solcharge/site/alerts/attributes") }
+
+// SOL-HA-POLICY-ENTRY.C3: an accepted policy survives a restart and replaces
+// the file's starting policy, and is the one published back; a state file with
+// no kept policy starts from the file; a kept policy that no longer fits is not
+// used and is reported as a site alert that the next accepted change clears,
+// and none is raised for one that fits; a policy that cannot be written is
+// still applied, and the failure is the state-file alert.
+func TestAcceptedPolicySurvivesARestart(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
+	w := newPolicyWalk(t, filePolicy)
+	r := w.r
+	var failures []string
+	fail := func(f string, a ...any) { failures = append(failures, fmt.Sprintf(f, a...)) }
+	heaterWins := func(what string) {
+		w.idle()
+		w.solarOf(3500)
+		if c, h := w.drawsAfter(4 * time.Minute); h < 1900 || c > 100 {
+			fail("%s: the charger draws %.0f W and the heater %.0f W, want the heater served first", what, c, h)
+		}
+	}
+	// A state file with no kept policy starts from the file: the charger first.
+	w.run(func() {
+		r.pubOn = true
+		w.solarOf(3500)
+		if c, h := w.drawsAfter(4 * time.Minute); c < 2500 || h > 100 {
+			fail("no kept policy: the charger draws %.0f W and the heater %.0f W, want the file's order", c, h)
+		}
+		if a := w.change(policyJSON(heaterFirst, "")); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		r.advance(10 * time.Second)
+	})
+	r.vclk.Advance(time.Second)
+	// After the restart the owner's policy is in force, not the file's section.
+	w.run(func() {
+		r.pubOn = true
+		doc := w.untilTopic("solcharge/site/policy", func(s string) bool { return s != "" })
+		if !strings.Contains(doc, `"priority":[{"demand":"hot","load":"heater"},{"demand":"charge","load":"charger"}]`) {
+			fail("after a restart the policy published is not the owner's: %s", doc)
+		}
+		if src := w.untilTopic("solcharge/site/policy/source", func(s string) bool { return s != "" }); src != "the owner's last accepted change" {
+			fail("after a restart the source is %q", src)
+		}
+		heaterWins("after a restart")
+		if strings.Contains(w.alerts(), "kept-policy") {
+			fail("an alert was raised for a kept policy that fits: %s", w.alerts())
+		}
+	})
+	// A kept policy that no longer fits (a load the file does not have) is
+	// not used, and the alert names why.
+	f, err := state.Read(r.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err = f.With(loop.PolicySection, json.RawMessage(`{"demands":[{"name":"gone","load":"kettle",`+allDays+`}],"priority":[{"load":"kettle","demand":"gone"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Write(r.dir, f); err != nil {
+		t.Fatal(err)
+	}
+	r.vclk.Advance(time.Second)
+	w.run(func() {
+		r.pubOn = true
+		doc := w.untilTopic("solcharge/site/policy", func(s string) bool { return s != "" })
+		if !strings.Contains(doc, `"priority":[{"demand":"charge","load":"charger"},{"demand":"hot","load":"heater"}]`) {
+			fail("a kept policy that does not fit was used: %s", doc)
+		}
+		if src := w.view.get("solcharge/site/policy/source"); src != "the installation configuration" {
+			fail("the source with an unfit kept policy is %q", src)
+		}
+		got := w.untilTopic("solcharge/site/alerts/attributes", func(s string) bool { return strings.Contains(s, "kept-policy") })
+		if !strings.Contains(got, "kettle") {
+			fail("the alert does not name why: %s", got)
+		}
+		if a := w.change(policyJSON(heaterFirst, "")); !a.Accepted {
+			fail("the change was answered %+v", a)
+		}
+		w.untilTopic("solcharge/site/alerts/attributes", func(s string) bool { return !strings.Contains(s, "kept-policy") })
+		r.advance(10 * time.Second)
+	})
+	// A policy that cannot be written is still applied; the failure is the
+	// state-file alert, and the policy is not in force after a restart.
+	wasWrite := stateWrite
+	t.Cleanup(func() { stateWrite = wasWrite })
+	stateWrite = func(string, state.File) error { return errors.New("the disk is full") }
+	r.vclk.Advance(time.Second)
+	w.run(func() {
+		r.pubOn = true
+		if a := w.change(policyJSON(chargerFirst, "")); !a.Accepted {
+			fail("a change that cannot be written was answered %+v", a)
+		}
+		w.solarOf(3500)
+		w.idle()
+		w.solarOf(3500)
+		if c, h := w.drawsAfter(4 * time.Minute); c < 2500 || h > 100 {
+			fail("a policy that cannot be written was not applied: the charger draws %.0f W and the heater %.0f W", c, h)
+		}
+		w.untilTopic("solcharge/site/alerts/attributes", func(s string) bool { return strings.Contains(s, "state-file") })
+	})
+	stateWrite = wasWrite
+	r.vclk.Advance(time.Second)
+	w.run(func() {
+		r.pubOn = true
+		doc := w.untilTopic("solcharge/site/policy", func(s string) bool { return s != "" })
+		if !strings.Contains(doc, `"priority":[{"demand":"hot","load":"heater"},{"demand":"charge","load":"charger"}]`) {
+			fail("a policy that could not be written was in force after a restart: %s", doc)
 		}
 	})
 	for _, f := range failures {
