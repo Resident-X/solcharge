@@ -20,8 +20,10 @@
 // whole module, failing on every finding the exceptions list does not name, on
 // a stale or exceeded exception, on an exception the main branch's list
 // lacks or records lower, on a configuration looser than main's, on a nolint
-// directive or generated-code header, and on a second module), a static linux/amd64 build with cgo disabled, and
-// the whole fast suite (go test -short ./...) through the toolchain's test
+// directive or generated-code header, and on a second module), a static linux/amd64 build with cgo disabled, a pass that
+// builds every package's test binary without running any (go test -exec true,
+// so a hung build of the test binaries is stopped at the check limit and named),
+// and the whole fast suite (go test -short ./...) through the toolchain's test
 // cache, which re-runs only the tests whose code, imports, or files,
 // directory listings and environment variables read have changed, and reuses
 // every other result. The round passes or fails on results alone: a failing
@@ -33,11 +35,12 @@
 // names each fast test over the per-test target as a candidate to mark slow.
 // A test still running at the hard time limit (-test-timeout) is stopped and
 // fails the round, named as a failure; so is every other command the round
-// starts (vet, the linter and its fetch of the main branch's ref, the build)
+// starts (vet, the linter and its fetch of the main branch's ref, the build,
+// the test binaries' build pass)
 // at its own hard time limit (-check-timeout), stopped with every process it
 // started.
 //
-// full runs the same compile checks and static-analysis gate, and every test, slow ones included, with
+// full runs the same compile checks (the test binaries' build pass included) and static-analysis gate, and every test, slow ones included, with
 // the cache's results never reused (-count=1), so anything the cache would
 // hide is caught there.
 //
@@ -319,8 +322,23 @@ func compileChecks(w io.Writer, b limited) []string {
 	if b.ctx.Err() != nil {
 		return failed
 	}
-	return append(failed, step(w, b, []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64"}, "go", compileBuildArgs...)...)
+	failed = append(failed, step(w, b, []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64"}, "go", compileBuildArgs...)...)
+	if b.ctx.Err() != nil {
+		return failed
+	}
+	return append(failed, step(w, b, nil, "go", testBuildArgs...)...)
 }
+
+// testBuildArgs is the compile pass of the test binaries: go test builds and
+// links every package's test binary and hands each to a no-op program, so no
+// test starts and the pass's own time is the build phase the test run's -timeout
+// does not count. Its result is cached under its own key, so the real run is
+// not served from it and the test cache is not spoiled, and it runs no git
+// command, so .git's time holds (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY,
+// PER-MAINTAINER-001.C5). The no-op is found on the path: true is on both
+// linux and macOS, though not at the same absolute path. go test -c is not
+// used, as it refuses several packages that share a test binary name.
+var testBuildArgs = []string{"test", "-exec", "true", "./..."}
 
 // compileBuildArgs is the compile check's build. It leaves version stamping
 // off: stamping runs git status, which rewrites git's index and moves .git's
