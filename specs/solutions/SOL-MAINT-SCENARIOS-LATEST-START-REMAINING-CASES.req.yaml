@@ -3,8 +3,8 @@ type: deliverable
 category: solution
 title: The slow-pace urgency and the remaining draw-limit cases of the latest start are proven by scenarios
 status: active
-version: 1
-text: |
+version: 3
+text: |-
   Restores two requirement criteria (REQ-LATEST-START-001.C2 and .C3) whose re-judge after the whole-loop deadline scenarios found a clause still unproven through the loop. The slow-pace case drove urgency only through the energy-based latest start after the run ended, never the pace-based latest start while the slow load was still running, and the draw-limit case covered only the site hard limit, the import cap and the minimum off time. The work is further whole-loop scenarios in virtual time on the requirement-scenario harness and the one simulated site.
 
   Scope boundary: scenario tests and the harness's own test support only; no new product behaviour. If a scenario shows the shipped behaviour differs from the criterion, that defect is fixed in the same change.
@@ -12,7 +12,8 @@ text: |
   Settled before building:
   - Locus: the latest-start scenario file and its helpers in the requirement-scenario harness package; no new seam.
   - A slower-than-predicted load is shown with the simulated load's yield setting, never by capping the draw; urgency is observed while the slow load is still drawing, with surplus continuing past the pace-based latest start.
-  - A load's own hard limit, a protection that delays a start other than the minimum off time, and an import cap equal to the predicted rate (which must leave the latest start where it was) are each reached through inputs the shipped program receives; a case whose input it cannot receive yet is named and waits on the work that adds it, never a test that sets it past that point.
+  - A load's own hard limit (a new setup field on the harness, mapped to the load's configured hard limit) and an import cap equal to the predicted rate (which must leave the latest start where it was) are reached through inputs the shipped program receives. The minimum off time is the only start-delaying protection the program can declare and is already proven; a limit on starts is not a declarable protection yet, so its case waits on the work that adds it and is not tested here.
+  - The pace is known only after the load has run the configured minimum run; the slow-pace boundary is the decision at which the pace is first known, not a moving edge.
   - Each clause has a positive, a near-miss and a boundary case judged as the program counts the interval; scenarios fit the fast-suite budget; trace comments cite requirement criteria only.
 rationale: |-
   The whole-loop deadline scenarios attested seven of nine criteria; the refute pass found two clauses of the latest start still without a whole-loop case. Remediation of work that shipped short belongs in the maintenance lane.
@@ -31,3 +32,7 @@ links:
     type: targets
   - target: REQ-LATEST-START-001.C3
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 898bdf82e1dbd71b415c0b0892c09ba81fd82bf75ada01b2e88adda42c29bf6f
+  gating_profile: ""

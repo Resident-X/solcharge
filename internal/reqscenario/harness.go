@@ -32,7 +32,7 @@
 //	Rig.LoseLink(bool)       the link to the load goes away, so its last report ages
 //	Rig.RenewLink()          the link is established again with no loss of reports, the fail-safe confirmed for the link before; Rig.ArmFailSafe() confirms it for this one
 //	Rig.RestoreLoadMeter()   the load's meter reads again after SilenceLoadMeter
-//	Setup.SiteHardLimitA     the site's hard limit in amps
+//	Setup.SiteHardLimitA     the site's hard limit in amps; Setup.LoadHardLimitA the load's own
 //	Setup.SecondLoad         a second continuous load on the same site, beside a continuous or an on/off first; Rig.Second() its handle (SilenceMeter, Cap, Ignore, Delivered, Changes, LevelW, DrawW, Reason, Params)
 //	Rig.Cap/Refuse/StopByItself/Ignore/SilenceLoadMeter  how the closed-loop load misbehaves
 //	Rig.Restart()            the system restarts; its state is lost or persisted as Setup declares
@@ -119,6 +119,9 @@ type Setup struct {
 	// SiteHardLimitA, where set, is the site's hard limit in amps, in place
 	// of the template's.
 	SiteHardLimitA string
+	// LoadHardLimitA, where set, is the load's own hard limit in amps, in
+	// place of the template's.
+	LoadHardLimitA string
 	// Alternative makes the load's device type declare an alternative means
 	// of reducing its draw, which draws Load.AlternativeW once engaged;
 	// Sessionless that it declares no sessions. Either is a synthetic device
