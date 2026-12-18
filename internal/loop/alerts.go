@@ -198,6 +198,9 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 		}
 		l.alerts.settle(now, p.name, judged, holds)
 	}
+	// The site's alert is judged from the first load's inputs, which carry the
+	// site's measurements; with no loads there is nothing to decide, so none is
+	// judged (the site's measurements matter only to what is offered to loads).
 	holds := map[AlertKind]string{}
 	if !ps[0].cfg.Site.Fresh(ps[0].in.Site, now) {
 		holds[AlertStaleSite] = "the site's measurements are stale: no surplus is offered, so no load is started or raised until they are fresh"

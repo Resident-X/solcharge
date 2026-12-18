@@ -197,6 +197,12 @@ func TuningKeys() []string {
 	return keys
 }
 
+// PublishInterval is how often the home-automation view is published again with
+// no decision to observe, the slowest route to it for a condition that arises
+// with none (a stall): never longer than the configured alert time
+// (REQ-HA-ALERTS-001.C1).
+func (t Tuning) PublishInterval() time.Duration { return min(t.DecisionBound, t.AlertTime) }
+
 // DefaultTuning is every tuning value at its built-in default.
 func DefaultTuning() Tuning {
 	var t Tuning

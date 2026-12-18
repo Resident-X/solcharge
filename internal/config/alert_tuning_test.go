@@ -33,3 +33,21 @@ func TestAlertTimeAndHistoryLengthAreConfigured(t *testing.T) {
 		t.Errorf("a configured length reads %d", got)
 	}
 }
+
+// REQ-HA-ALERTS-001.C1: the publisher's own tick, the slowest route to the view,
+// is never over the configured alert time and is the decision bound when that is
+// shorter; at the boundary (alert time equal to the bound) it is that value.
+func TestThePublishIntervalNeverExceedsTheAlertTime(t *testing.T) {
+	for _, c := range []struct{ bound, alert, want time.Duration }{
+		{5 * time.Second, 30 * time.Second, 5 * time.Second},
+		{5 * time.Second, 6 * time.Second, 5 * time.Second},
+		{5 * time.Second, 5 * time.Second, 5 * time.Second},
+		{10 * time.Second, 4 * time.Second, 4 * time.Second},
+	} {
+		tu := DefaultTuning()
+		tu.DecisionBound, tu.AlertTime = c.bound, c.alert
+		if got := tu.PublishInterval(); got != c.want || got > tu.AlertTime {
+			t.Errorf("bound %v, alert %v: interval %v, want %v", c.bound, c.alert, got, c.want)
+		}
+	}
+}

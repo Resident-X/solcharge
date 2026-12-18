@@ -375,7 +375,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	passes := keptPasses(path, inst, stderr)
 	st := inst.Site()
-	pub := ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+	pub := ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr})
 	publisherMade(pub)
 	record, stopRecording := startRecording(inst, clk, false, stderr)
@@ -857,7 +857,7 @@ func newSimSite(inst *config.Installation, clk clock.Clock) (*simsite.Site, *sit
 // devices' controls.
 func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, fl *fleet, keep func()) *ha.Publisher {
 	st, sim := inst.Site(), inst.Simulation()
-	return ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+	return ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
 		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: append(simControls(fl, keep), satisfiedControls(fl, keep)...)})
 }

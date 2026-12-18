@@ -1154,7 +1154,7 @@ func newView(inst *config.Installation, clk *simsite.Virtual, l Link, delay time
 	v := &view{link: l, recording: k, clk: clk, delay: delay, gate: make(chan struct{})}
 	if l != LinkNone {
 		st := inst.Site()
-		v.pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().DecisionBound,
+		v.pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 			Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: io.Discard})
 		v.pub.Attach(v)
 	}

@@ -120,11 +120,14 @@ type rig struct {
 	net  *brokertest.Proxy // the link's network path, which a test can cut
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { return newRigEvery(t, interval) }
+
+// newRigEvery is newRig with the publisher's own tick at every.
+func newRigEvery(t *testing.T, every time.Duration) *rig {
 	t.Helper()
 	b := brokertest.Start(t)
 	r := &rig{b: b, clk: simsite.NewVirtual(t0), w: watch(t, b), net: brokertest.NewProxy(t, b)}
-	r.pub = ha.New(ha.Options{Clock: r.clk, Names: names, Interval: interval, Wait: 2 * time.Second,
+	r.pub = ha.New(ha.Options{Clock: r.clk, Names: names, Interval: every, Wait: 2 * time.Second,
 		Solar: site.Bounds{MaxAge: 50 * time.Second, Min: 0, Max: 20000}, HasSolar: true})
 	l, err := broker.Connect(broker.Options{URL: r.net.URL, ClientID: clientID, Topics: r.pub.Topics(), Retry: 20 * time.Millisecond,
 		Will: r.pub.Will(), OnConnect: r.pub.Connected}, r.pub.Receive)

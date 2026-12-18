@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/loop"
 )
 
@@ -121,5 +122,28 @@ func TestAnAlertIsPresentedAtTheNextPublisherTick(t *testing.T) {
 		t.Fatalf("the alert is shown as %q a millisecond before the tick, want it not yet", got)
 	}
 	r.clk.Advance(time.Millisecond)
+	r.w.expect(t, "solcharge/site/alerts", "1")
+}
+
+// REQ-HA-ALERTS-001.C1, DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION: a site
+// alert that arises with no decision (a stall) reaches the view within the
+// configured alert time, judged at a non-default value of it (6 s, over the
+// default 5 s decision bound) with the publisher run at the interval the
+// configuration gives it: nothing before the condition, shown by the alert time.
+func TestASiteAlertReachesTheViewWithinTheConfiguredAlertTime(t *testing.T) {
+	tu := config.DefaultTuning()
+	tu.AlertTime = 6 * time.Second
+	if got := tu.PublishInterval(); got > tu.AlertTime {
+		t.Fatalf("the publisher interval %v is over the alert time %v", got, tu.AlertTime)
+	}
+	r := newRigEvery(t, tu.PublishInterval())
+	var site atomic.Pointer[loop.Alerts]
+	site.Store(&loop.Alerts{})
+	r.pub.ReadAlerts(func() loop.Alerts { return *site.Load() })
+	r.observe(-3000, 4500)
+	r.w.expect(t, "solcharge/site/alerts", "0")
+	site.Store(&loop.Alerts{Site: []loop.Alert{{Kind: loop.AlertStall, Words: "deciding has stalled", Raised: r.clk.Now()}}})
+	r.clk.Advance(tu.AlertTime - time.Nanosecond)
+	r.clk.Advance(time.Nanosecond)
 	r.w.expect(t, "solcharge/site/alerts", "1")
 }

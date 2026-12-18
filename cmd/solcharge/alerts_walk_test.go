@@ -4,12 +4,19 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/device"
 )
+
+// walkAlertTime is the walk's configured alert time: not the default, and one
+// second over the decision bound.
+const walkAlertTime = 6 * time.Second
 
 // REQ-HA-ALERTS-001.C1, .C2, .C3: the whole program on a simulated device over a
 // test broker: a load whose device reports a value that cannot be interpreted is
-// shown as an alert on its own device within the configured alert time (30 s by
-// default, counted in virtual time), keeps showing it while the cause holds,
+// shown as an alert on its own device within the configured alert time (run here at a
+// non-default 6 s and judged at that value, in virtual time), keeps showing it while the cause holds,
 // leaves the active list when the cause ends, and is then readable in the site's
 // alert history with both times.
 func TestWalkAnAlertIsRaisedClearedAndKeptInTheHistory(t *testing.T) {
@@ -23,14 +30,20 @@ func TestWalkAnAlertIsRaisedClearedAndKeptInTheHistory(t *testing.T) {
 		dev.Report()
 		w.a.Quiesce()
 		raised := w.vclk.Now()
-		shown := false
-		for step := time.Duration(0); step <= 30*time.Second && !shown; step += time.Second {
-			w.advance(time.Second)
-			w.waitFor("the broker round trip", func() bool { return true })
-			shown = count(alerts) == "1"
+		inst, err := config.ReadFileEnv(w.path, device.Compiled(), getenv)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !shown {
-			t.Fatalf("no alert on the load's device within 30s of %s", raised)
+		alertTime := inst.Tuning().AlertTime
+		if alertTime != walkAlertTime {
+			t.Fatalf("the run's alert time is %v, want %v", alertTime, walkAlertTime)
+		}
+		// The load route is bounded by the decision, taken within a second here:
+		// the alert is shown at the configured alert time at the latest.
+		w.advance(alertTime)
+		w.waitFor("the alert on the load's device by the configured alert time", func() bool { return count(alerts) == "1" })
+		if t.Failed() {
+			t.Fatalf("no alert on the load's device within %v of %s", alertTime, raised)
 		}
 		var a alertsPayload
 		if err := json.Unmarshal([]byte(w.get(alerts+"/attributes")), &a); err != nil || len(a.Alerts) != 1 || a.Alerts[0]["kind"] != "unreadable" || a.Alerts[0]["words"] == "" {
@@ -41,7 +54,7 @@ func TestWalkAnAlertIsRaisedClearedAndKeptInTheHistory(t *testing.T) {
 		dev.Garble("energy", false)
 		dev.Report()
 		w.a.Quiesce()
-		w.advance(30 * time.Second)
+		w.advance(walkAlertTime)
 		w.waitFor("the alert cleared", func() bool { return count(alerts) == "0" })
 		w.waitFor("the alert in the history", func() bool { return count(history) == "1" })
 		var h alertsPayload
@@ -52,7 +65,7 @@ func TestWalkAnAlertIsRaisedClearedAndKeptInTheHistory(t *testing.T) {
 		if e["load"] != "device" || e["kind"] != "unreadable" || e["raised"] == "" || e["cleared"] == "" || e["cleared"] <= e["raised"] {
 			t.Errorf("the history entry is %+v, want the load's alert with both times", e)
 		}
-	})
+	}, "  alert_time: "+walkAlertTime.String()+"\n")
 }
 
 type alertsPayload struct {

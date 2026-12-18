@@ -600,3 +600,61 @@ func TestStaleSiteAlertAtTheFreshnessBound(t *testing.T) {
 		t.Fatalf("a grid reading exactly 50 s old gives site alerts %+v, want the stale-site alert", as)
 	}
 }
+
+// REQ-HA-ALERTS-001.C2: a load a commissioning check holds is not judged, so it
+// keeps the alerts it has while claimed, and once released is judged afresh from
+// its report: a fault that ended meanwhile clears then, into the history.
+func TestAClaimedLoadKeepsItsAlertsAndIsJudgedAgainWhenReleased(t *testing.T) {
+	r, v := alertRig(t, 5, load.Passes{"car": true}, nil)
+	r.start()
+	r.car.Set(faulted(true))
+	r.tick(5 * time.Second)
+	if got := kinds(carAlerts(t, v)); !slices.Equal(got, []loop.AlertKind{loop.AlertFault}) {
+		t.Fatalf("the alerts are %v, want the fault", got)
+	}
+	release, err := r.loads.Commissioning.Claim("car")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.car.Set(faulted(false)) // the cause ends while the check holds the load
+	r.tick(10 * time.Second)
+	if got := kinds(carAlerts(t, v)); !slices.Equal(got, []loop.AlertKind{loop.AlertFault}) {
+		t.Fatalf("a claimed load has alerts %v, want its fault kept", got)
+	}
+	if h := r.loop.Alerts().History; len(h) != 0 {
+		t.Fatalf("the history holds %+v: an alert cleared while the load was claimed", h)
+	}
+	release()
+	r.tick(10 * time.Second)
+	if got := carAlerts(t, v); len(got) != 0 {
+		t.Fatalf("a released load whose fault ended has alerts %+v", got)
+	}
+	if h := r.loop.Alerts().History; len(h) != 1 || h[0].Kind != loop.AlertFault {
+		t.Fatalf("the history holds %+v, want the fault", h)
+	}
+}
+
+// REQ-HA-ALERTS-001.C2: a load that recovers from being lost is judged again
+// from its fresh report: a cause that ended during the loss clears then, and one
+// that persists stays one alert.
+func TestALostThenRecoveredLoadIsJudgedFromItsFreshReport(t *testing.T) {
+	r, v := alertRig(t, 5, load.Passes{"car": true}, nil)
+	r.start()
+	r.car.Set(faulted(true))
+	r.tick(5 * time.Second)
+	r.car.Silence()
+	r.tick(2 * time.Minute)
+	if l, _ := v.car(v.last().At); !l.Lost || !slices.Equal(kinds(l.Alerts), []loop.AlertKind{loop.AlertFault}) {
+		t.Fatalf("lost: alerts %+v (lost %v), want the fault kept", l.Alerts, l.Lost)
+	}
+	r.car.Set(faulted(false))
+	r.car.Resume() // the load speaks again, the fault gone
+	r.tick(10 * time.Second)
+	l, _ := v.car(v.last().At)
+	if l.Lost || len(l.Alerts) != 0 {
+		t.Fatalf("recovered: alerts %+v (lost %v), want none", l.Alerts, l.Lost)
+	}
+	if h := r.loop.Alerts().History; len(h) != 1 || h[0].Kind != loop.AlertFault {
+		t.Fatalf("the history holds %+v, want the fault", h)
+	}
+}
