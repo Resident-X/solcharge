@@ -174,6 +174,10 @@ type Setup struct {
 	// load, and StandingDemands its standing demands (PowerW the minimum
 	// power; the demand may carry a TargetKWh), rendered through the installation's real parse.
 	ScheduledRuns, StandingDemands []Window
+	// RunsFirst ranks the load's scheduled forced runs ahead of its standing
+	// demands in the standing policy's priority order, so a run governs the
+	// load beside a live demand; the default lists demands first.
+	RunsFirst bool
 	// SecondOnOff makes the second load (Setup.SecondLoad needed) an on/off load
 	// of the synthetic discrete device type beside a continuous first, and
 	// SecondOnDrawW is the installation's own statement of its on draw in

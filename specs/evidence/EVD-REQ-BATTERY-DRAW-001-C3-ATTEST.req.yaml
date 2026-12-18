@@ -1,0 +1,20 @@
+id: EVD-REQ-BATTERY-DRAW-001-C3-ATTEST
+type: evidence
+title: Attestation of REQ-BATTERY-DRAW-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T13:00:05Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-DRAW-001.C3","synthesised_at":"2026-12-18T13:00:05.534699Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-BATTERY","kind":"solution","state":"satisfied","status":"active","artifact_version":"07a4fe2d16d19ae40be0bbfb53dabd27001c15fa"},{"input_id":"SOL-MAINT-SCENARIOS-BATTERY-FORCED-AND-URGENT-THRESHOLD","kind":"solution","state":"satisfied","status":"active","artifact_version":"2351f6e048aad2883c9a968c5dbd319ed263e8a4"},{"input_id":"SOL-MAINT-SCENARIOS-BATTERY-ONE-OFF-FORCED-RUN","kind":"solution","state":"satisfied","status":"active","artifact_version":"34c061d364e2a6987801439ba404aeb9b94db2d9"},{"input_id":"SOL-MULTI-LOAD-BATTERY-RANK","kind":"solution","state":"satisfied","status":"active","artifact_version":"94dfec74ef070e559dc6d097861495fae223d6e8"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Blind refute pass found every C3 clause proven through the scenario harness (scheduled run alone and beside a kept-off demand, one-off request, urgent demand), each with positive, near-miss and discharge-threshold boundary cases (internal/reqscenario/req_battery_draw_test.go).
+links:
+  - target: REQ-BATTERY-DRAW-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

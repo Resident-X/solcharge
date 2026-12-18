@@ -647,6 +647,9 @@ func standingPolicy(t *testing.T, s Setup) string {
 	if s.BatteryShareWeight > 0 {
 		return out + "  priority:\n" + batteryBesideFirstDemand(t, s, demands) + runs
 	}
+	if s.RunsFirst {
+		return out + "  priority:\n" + battery + runs + demands
+	}
 	return out + "  priority:\n" + battery + demands + runs
 }
 
