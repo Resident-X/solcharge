@@ -27,24 +27,23 @@ const reportListLimit = 500
 
 type reportIssue struct {
 	Number int `json:"number"`
-	Author struct {
-		Login string `json:"login"`
-	} `json:"author"`
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
 	Comments []struct {
-		Author struct {
-			Login string `json:"login"`
-		} `json:"author"`
-		Body string `json:"body"`
+		AuthorAssociation string `json:"authorAssociation"`
+		Body              string `json:"body"`
 	} `json:"comments"`
 }
 
+// maintainerAssociations are the comment author associations that speak for the
+// project; any other or missing association never provides the closing comment.
+var maintainerAssociations = []string{"OWNER", "MEMBER", "COLLABORATOR"}
+
 // JudgeClosedReports judges the closed issues as gh lists them (JSON with number,
-// author, labels and comments). Only an issue carrying a kind label is a report. A report
+// labels and comments with their author association). Only an issue carrying a kind label is a report. A report
 // fails with no outcome label or more than one, with no non-empty closing comment
-// (the last one not written by the reporter), and, for an outcome that says what the report became, when that
+// (the last one written by an owner, member or collaborator), and, for an outcome that says what the report became, when that
 // comment names no node. The first line is match, differs or unknown; then one line
 // per failing report (REQ-USER-REPORT-001.C2).
 func JudgeClosedReports(listing string) []string {
@@ -69,7 +68,7 @@ func JudgeClosedReports(listing string) []string {
 		}
 		closing := ""
 		for i := len(is.Comments) - 1; i >= 0; i-- {
-			if is.Comments[i].Author.Login != is.Author.Login {
+			if slices.Contains(maintainerAssociations, is.Comments[i].AuthorAssociation) {
 				closing = strings.TrimSpace(is.Comments[i].Body)
 				break
 			}
@@ -99,7 +98,7 @@ func JudgeClosedReports(listing string) []string {
 // CheckReports reads the repository's closed issues through gh and judges them.
 func CheckReports(gh Gh, repo string) []string {
 	out, err := gh("issue", "list", "--repo", repo, "--state", "closed", "--limit", fmt.Sprint(reportListLimit),
-		"--json", "number,author,labels,comments")
+		"--json", "number,labels,comments")
 	if err != nil {
 		return []string{"unknown", "the closed issues could not be read: " + firstLine(err.Error())}
 	}

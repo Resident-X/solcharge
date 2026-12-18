@@ -10,21 +10,25 @@ import (
 	"testing"
 )
 
-// closedReport is an issue opened by "reporter" with the comments as written by
-// "maintainer"; a comment starting "reporter:" is the reporter's own.
+// closedReport is an issue with comments written by the project's owner; a comment
+// starting "reporter:" is an outside reporter's (association NONE), "self:" the
+// owner's own, "fresh:" one with no association given, "odd:" an unknown one.
 func closedReport(n int, labels []string, comments ...string) string {
 	var ls, cs []string
 	for _, l := range labels {
 		ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
 	}
 	for _, c := range comments {
-		who := "maintainer"
-		if rest, ok := strings.CutPrefix(c, "reporter:"); ok {
-			who, c = "reporter", rest
+		assoc := "OWNER"
+		for prefix, a := range map[string]string{"reporter:": "NONE", "contrib:": "CONTRIBUTOR", "first:": "FIRST_TIME_CONTRIBUTOR", "member:": "MEMBER", "collab:": "COLLABORATOR", "missing:": "", "odd:": "SOMETHING_NEW"} {
+			if rest, ok := strings.CutPrefix(c, prefix); ok {
+				assoc, c = a, rest
+				break
+			}
 		}
-		cs = append(cs, fmt.Sprintf(`{"author":{"login":%q},"body":%q}`, who, c))
+		cs = append(cs, fmt.Sprintf(`{"authorAssociation":%q,"body":%q}`, assoc, c))
 	}
-	return fmt.Sprintf(`{"number":%d,"author":{"login":"reporter"},"labels":[%s],"comments":[%s]}`, n, strings.Join(ls, ","), strings.Join(cs, ","))
+	return fmt.Sprintf(`{"number":%d,"labels":[%s],"comments":[%s]}`, n, strings.Join(ls, ","), strings.Join(cs, ","))
 }
 
 func judge(issues ...string) []string {
@@ -55,6 +59,13 @@ func TestClosedReportJudgement(t *testing.T) {
 		{"closing comment is the last maintainer one", closedReport(1, []string{"request", "accepted"}, "SOL-X-1", "Thanks, closing."), "names no requirement or work"},
 		{"a reporter's trailing thanks leaves the maintainer's reason", closedReport(1, []string{"request", "accepted"}, "Taken up as SOL-X-1.", "reporter:Thanks!"), ""},
 		{"only the reporter's own comment is no closing comment", closedReport(1, []string{"problem", "declined"}, "reporter:I will drop it."), "no closing comment"},
+		{"an owner closing their own report passes", closedReport(1, []string{"request", "accepted"}, "Taken up as SOL-X-1."), ""},
+		{"a member's reason counts", closedReport(1, []string{"request", "accepted"}, "member:Taken up as SOL-X-1."), ""},
+		{"a collaborator's reason counts", closedReport(1, []string{"request", "accepted"}, "collab:Taken up as SOL-X-1."), ""},
+		{"a contributor's comment is no closing comment", closedReport(1, []string{"problem", "declined"}, "contrib:Reason."), "no closing comment"},
+		{"a first-time contributor's comment is no closing comment", closedReport(1, []string{"problem", "declined"}, "first:Reason."), "no closing comment"},
+		{"a missing association fails closed", closedReport(1, []string{"problem", "declined"}, "missing:Reason."), "no closing comment"},
+		{"an unknown association fails closed", closedReport(1, []string{"problem", "declined"}, "odd:Reason."), "no closing comment"},
 		{"a reporter's id is no closing reason", closedReport(1, []string{"request", "accepted"}, "reporter:see SOL-X-1"), "no closing comment"},
 		{"SOL-X-Y is a node", closedReport(1, []string{"request", "accepted"}, "Becomes SOL-X-Y."), ""},
 		{"UTF-8 is not a node", closedReport(1, []string{"request", "accepted"}, "It reads UTF-8."), "names no requirement or work"},
