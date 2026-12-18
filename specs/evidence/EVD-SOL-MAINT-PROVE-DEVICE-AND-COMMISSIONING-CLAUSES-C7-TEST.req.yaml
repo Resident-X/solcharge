@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES-C7-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES.C7
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T03:42:04.274129Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/commission_heldback_walk_test.go::TestWalkHeldBackRangeIsMeasuredWhenControlReachesIt,TestWalkHeldBackRangeMisbehaviourWithdrawsThePass
+  artifact_version: 51eecc099ec45c32e6b239f67061e86b4aa3403d
+attested_by: crun-78f32497ab4132b5
+links:
+  - target: SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES.C7
+    type: satisfies
