@@ -1,0 +1,25 @@
+id: SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED
+type: deliverable
+category: solution
+title: The export margin on a battery member, a guaranteed draw and the newest measurement is proven by scenarios
+status: active
+version: 1
+text: |-
+  Proves, from the outside, the margin clause of REQ-RAISE-BOUND-001.C1 on the paths the scenarios of the margin fix leave to unit tests: a battery member in the allocation, a load with a guaranteed draw, and the newest of two measurements. Found by the attestation refute pass of the export-margin fix, which left the criterion's re-attestation unrecorded for these cases (it stays satisfied on its earlier attestation).
+
+  Placement: extend the requirement-scenario harness files for the raise bound and the battery; no new seam. Thresholds are read from the harness's parameters. If proving a case shows the shipped program leaves less than the margin, that defect is fixed here.
+rationale: |-
+  Remediation of work that shipped short: the refute pass for REQ-RAISE-BOUND-001.C1 found these three cases proven only by allocator unit tests, which DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY does not accept for attestation.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-RAISE-BOUND-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN
+    type: depends-on
