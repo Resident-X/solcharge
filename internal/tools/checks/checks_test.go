@@ -422,41 +422,198 @@ func dailyRefusal(r limitRow, taskfile, workflow []byte) string {
 	return belowJob(limit, job.Minutes)
 }
 
+// taskGraph is what the Taskfile's tasks start: the tasks each one calls
+// (through deps or cmds), whether it runs the checks tool's round or full
+// itself, and whether it calls a task by a name that cannot be resolved.
+type taskGraph struct {
+	calls      map[string][]string
+	direct     map[string]bool
+	unresolved map[string]string
+}
+
+// guarded reports whether name is one of the two tasks allowed to start the
+// round or the full run; their one command is already pinned by taskLimit.
+func guarded(name string) bool {
+	for _, r := range limitRows {
+		if r.task == name {
+			return true
+		}
+	}
+	return false
+}
+
+// reaches reports whether running task name can start the round or the full
+// run: it is a guarded task, runs the tool itself, or calls (transitively) a
+// task that does.
+func (g taskGraph) reaches(name string, visiting map[string]bool) bool {
+	if guarded(name) || g.direct[name] {
+		return true
+	}
+	if visiting[name] {
+		return false
+	}
+	visiting[name] = true
+	for _, c := range g.calls[name] {
+		if g.reaches(c, visiting) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	// taskCall matches `task [flags] <name>` in a command line.
+	taskCall = regexp.MustCompile(`(?:^|[\s;&|(])task((?:\s+-{1,2}[\w-]+)*)\s+([^\s;&|)]+)`)
+	// toolPath and toolArg together match the checks tool started with its round
+	// or full subcommand in any spelling (run, or built and then run, even in
+	// another step): the text names the tool and some command is given round or
+	// full as an argument. Other subcommands (pin-times, lint-pin, daily) do not
+	// match.
+	toolPath = regexp.MustCompile(`internal/tools/checks`)
+	toolArg  = regexp.MustCompile(`(?:^|[\s;&|(])[^\s;&|()\\]+(?:\s|\\\n)+(?:round|full)(?:\s|$)`)
+	// localScript matches a step that runs a script file this guard does not
+	// read.
+	localScript = regexp.MustCompile(`(?:^|[\s;&|(])(?:\./[^\s;&|]*\.(?:sh|bash|py|js|rb|pl|ps1)\b|(?:(?:ba|z)?sh(?:\s+-[a-zA-Z-]+)*\s+[^\s"'$-][^\s;&|]*|source\s+\S+))`)
+)
+
+// scanCommands reads the task calls of command text: the named tasks, whether
+// the checks tool's round or full is started, and why a call cannot be
+// resolved ("" when every one can).
+func scanCommands(text string) (tasks []string, direct bool, unresolved string) {
+	for _, m := range taskCall.FindAllStringSubmatch(text, -1) {
+		name := strings.Trim(m[2], `"'`)
+		if strings.ContainsAny(name[:min(len(name), 1)], "$`{") || strings.Contains(name, "{{") {
+			unresolved = "task " + strconv.Quote(name) + " is a variable or expression"
+			continue
+		}
+		tasks = append(tasks, name)
+	}
+	return tasks, toolPath.MatchString(text) && toolArg.MatchString(text), unresolved
+}
+
+// readTaskGraph reads the tasks and their calls from the Taskfile. The calls
+// of the guarded tasks are not read: their one command is pinned elsewhere.
+func readTaskGraph(taskfile []byte) (taskGraph, error) {
+	var tf struct {
+		Tasks map[string]struct {
+			Deps []any `yaml:"deps"`
+			Cmds []any `yaml:"cmds"`
+		} `yaml:"tasks"`
+	}
+	g := taskGraph{calls: map[string][]string{}, direct: map[string]bool{}, unresolved: map[string]string{}}
+	if err := yaml.Unmarshal(taskfile, &tf); err != nil {
+		return g, errors.New("Taskfile: " + err.Error())
+	}
+	for name, t := range tf.Tasks {
+		if guarded(name) {
+			continue
+		}
+		var visit func(e any, isDep bool)
+		visit = func(e any, isDep bool) {
+			switch v := e.(type) {
+			case string:
+				if isDep {
+					v = "task " + v
+				}
+				tasks, direct, why := scanCommands(v)
+				g.calls[name] = append(g.calls[name], tasks...)
+				g.direct[name] = g.direct[name] || direct
+				if why != "" {
+					g.unresolved[name] = why
+				}
+			case map[string]any:
+				for _, k := range []string{"task", "cmd", "defer"} {
+					if s, ok := v[k].(string); ok {
+						if k == "task" {
+							s = "task " + s
+						}
+						visit(s, false)
+					} else if k == "defer" && v[k] != nil {
+						visit(v[k], false)
+					}
+				}
+			}
+		}
+		for _, d := range t.Deps {
+			visit(d, true)
+		}
+		for _, c := range t.Cmds {
+			visit(c, false)
+		}
+	}
+	return g, nil
+}
+
 // workflowJob is the part of a workflow job the discovery reads.
 type workflowJob struct {
 	Uses    string         `yaml:"uses"`
 	With    map[string]any `yaml:"with"`
 	Timeout any            `yaml:"timeout-minutes"`
 	Steps   []struct {
-		Run string `yaml:"run"`
+		Uses string `yaml:"uses"`
+		Run  string `yaml:"run"`
 	} `yaml:"steps"`
 }
 
-// runsTask matches a step that runs the check round or the full run by name,
-// or the task a reusable workflow's input names.
-var runsTask = regexp.MustCompile(`\btask\s+(check:(?:round|full)\b|\$\{\{\s*inputs\.([\w-]+)\s*\}\})`)
-
-// runsChecksDirectly matches a step that starts the checks tool's round or full
-// subcommand itself, in any spelling of the path and across line
-// continuations, and not through the guarded task: the only allowed way to
-// either is `task check:round` or `task check:full`. Other subcommands
-// (pin-times, lint-pin, daily) do not match.
-var runsChecksDirectly = regexp.MustCompile(`internal/tools/checks(?:[^\n\\]|\\\n)*?[\s"'](?:round|full)\b`)
-
-// checkJob is one workflow job that runs the round or the full run, with the
-// minutes of its job limit, or why that cannot be judged.
+// checkJob is one workflow job that reaches the round or the full run, or
+// cannot be judged: the guarded tasks it names, the minutes of its job limit,
+// and why it is refused outright ("" when it can be compared).
 type checkJob struct {
-	where, task string
-	minutes     int
-	why         string
+	where   string
+	ran     []string
+	reaches bool
+	minutes int
+	why     string
 }
 
-// discoverCheckJobs scans every workflow in dir for the jobs that run
-// `task check:round` or `task check:full`, directly or through a reusable
-// workflow of the same directory, and reads each job's limit. A job whose task
-// or limit cannot be read as a plain value is returned with why set, never
-// skipped.
-func discoverCheckJobs(dir string) ([]checkJob, error) {
+var inputRef = regexp.MustCompile(`\$\{\{\s*inputs\.([\w-]+)\s*\}\}`)
+
+// judgeJob judges one job as a whole: its steps' commands are scanned together,
+// so a build step and a run step are one scan. A job is returned when it
+// reaches the round or the full run, or has a step this guard cannot resolve;
+// otherwise it is out of scope. A reaching job's limit must be a plain
+// integer; the comparison with the hard time limit is the caller's.
+func judgeJob(g taskGraph, where string, j workflowJob, timeout any, substitute func(string) string) (checkJob, bool) {
+	cj := checkJob{where: where}
+	var runs []string
+	for _, st := range j.Steps {
+		if strings.HasPrefix(st.Uses, "./") {
+			cj.why = "a step uses the local action " + strconv.Quote(st.Uses) + ", which this guard does not read"
+		}
+		runs = append(runs, substitute(st.Run))
+	}
+	text := strings.Join(runs, "\n")
+	tasks, direct, why := scanCommands(text)
+	if why != "" {
+		cj.why = why
+	}
+	if localScript.MatchString(text) {
+		cj.why = "a step runs a local script this guard does not read"
+	}
+	for _, t := range tasks {
+		if g.reaches(t, map[string]bool{}) {
+			cj.reaches = true
+			if guarded(t) {
+				cj.ran = append(cj.ran, t)
+			}
+		}
+	}
+	if direct {
+		cj.reaches = true
+		cj.why = "a step runs the checks tool's round or full outside the guarded tasks, with a limit this guard cannot compare; the only allowed path is task check:round or task check:full"
+	}
+	if cj.why == "" && cj.reaches {
+		cj.minutes, cj.why = plainMinutes(substitute(fmt.Sprint(timeout)))
+	}
+	return cj, cj.reaches || cj.why != ""
+}
+
+// discoverCheckJobs judges every job of every workflow in dir against the
+// Taskfile's task graph. A workflow another calls with `uses: ./.github/...` is
+// judged through each of its callers, with the caller's inputs substituted in;
+// a caller whose workflow cannot be read is returned with why set. A job it
+// cannot resolve is returned with why set, never skipped.
+func discoverCheckJobs(g taskGraph, dir string) ([]checkJob, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.y*ml"))
 	if err != nil {
 		return nil, err
@@ -475,65 +632,49 @@ func discoverCheckJobs(dir string) ([]checkJob, error) {
 		}
 		workflows[filepath.Base(f)] = w.Jobs
 	}
-	// A reusable workflow's job that runs the task an input names, and the
-	// input.
-	type callee struct{ input, timeout string }
-	reusable := map[string]callee{}
-	var jobs []checkJob
-	for _, file := range slices.Sorted(maps.Keys(workflows)) {
-		for _, name := range slices.Sorted(maps.Keys(workflows[file])) {
-			j := workflows[file][name]
-			for _, st := range j.Steps {
-				if runsChecksDirectly.MatchString(st.Run) {
-					jobs = append(jobs, checkJob{where: file + " " + name, why: "a step runs the checks tool's round or full directly, with a limit this guard cannot compare; the only allowed path is task check:round or task check:full"})
-					continue
-				}
-				m := runsTask.FindStringSubmatch(st.Run)
-				if m == nil {
-					continue
-				}
-				if m[2] != "" {
-					reusable[file] = callee{input: m[2], timeout: fmt.Sprint(j.Timeout)}
-					continue
-				}
-				cj := checkJob{where: file + " " + name, task: m[1]}
-				cj.minutes, cj.why = plainMinutes(j.Timeout)
-				jobs = append(jobs, cj)
+	const local = "./.github/workflows/"
+	callee := map[string]bool{}
+	for _, jobs := range workflows {
+		for _, j := range jobs {
+			if j.Uses != "" {
+				callee[strings.TrimPrefix(j.Uses, local)] = true
 			}
 		}
 	}
+	var out []checkJob
 	for _, file := range slices.Sorted(maps.Keys(workflows)) {
 		for _, name := range slices.Sorted(maps.Keys(workflows[file])) {
 			j := workflows[file][name]
-			c, ok := reusable[strings.TrimPrefix(j.Uses, "./.github/workflows/")]
-			if !ok {
-				continue
+			where := file + " " + name
+			switch {
+			case j.Uses == "":
+				if callee[file] {
+					continue // judged through its callers
+				}
+				if cj, ok := judgeJob(g, where, j, j.Timeout, func(s string) string { return s }); ok {
+					out = append(out, cj)
+				}
+			case !strings.HasPrefix(j.Uses, local) || workflows[strings.TrimPrefix(j.Uses, local)] == nil:
+				out = append(out, checkJob{where: where, why: "its reusable workflow " + strconv.Quote(j.Uses) + " is not one of this directory"})
+			default:
+				with := func(s string) string {
+					return inputRef.ReplaceAllStringFunc(s, func(m string) string {
+						if v, ok := j.With[inputRef.FindStringSubmatch(m)[1]]; ok && v != nil {
+							return fmt.Sprint(v)
+						}
+						return m
+					})
+				}
+				for _, cn := range slices.Sorted(maps.Keys(workflows[strings.TrimPrefix(j.Uses, local)])) {
+					cj, ok := judgeJob(g, where, workflows[strings.TrimPrefix(j.Uses, local)][cn], workflows[strings.TrimPrefix(j.Uses, local)][cn].Timeout, with)
+					if ok {
+						out = append(out, cj)
+					}
+				}
 			}
-			cj := checkJob{where: file + " " + name}
-			task, _ := j.With[c.input].(string)
-			if task == "" {
-				cj.why = "it omits the input " + strconv.Quote(c.input) + " that names the task its workflow runs"
-				jobs = append(jobs, cj)
-				continue
-			}
-			if strings.Contains(task, "${{") {
-				cj.why = "its task " + strconv.Quote(task) + " is an expression"
-				jobs = append(jobs, cj)
-				continue
-			}
-			if task != "check:round" && task != "check:full" {
-				continue // another task, with its own limits
-			}
-			cj.task = task
-			if m := regexp.MustCompile(`^\$\{\{\s*inputs\.([\w-]+)\s*\}\}$`).FindStringSubmatch(c.timeout); m != nil {
-				cj.minutes, cj.why = plainMinutes(j.With[m[1]])
-			} else {
-				cj.minutes, cj.why = plainMinutes(c.timeout)
-			}
-			jobs = append(jobs, cj)
 		}
 	}
-	return jobs, nil
+	return out, nil
 }
 
 // plainMinutes reads a job limit that is a plain positive integer.
@@ -552,15 +693,36 @@ func plainMinutes(v any) (int, string) {
 }
 
 // checkTimeoutRefusals holds the non-test commands' hard time limit strictly
-// below the job limit of every workflow job found in dir that runs the round
-// or the full run; a job it cannot judge is a refusal, and finding no such job
-// at all is one too.
+// below the job limit of every workflow job found in dir that can reach the
+// round or the full run through the Taskfile; the only tasks that may start
+// them are the guarded two, so any other task that reaches them is refused,
+// and so is a job or task it cannot resolve. Finding no job that runs a
+// guarded task is one too.
 func checkTimeoutRefusals(taskfile []byte, dir string) []string {
-	jobs, err := discoverCheckJobs(dir)
+	g, err := readTaskGraph(taskfile)
 	if err != nil {
 		return []string{err.Error()}
 	}
 	var refusals []string
+	for _, name := range slices.Sorted(maps.Keys(maps.Collect(func(yield func(string, bool) bool) {
+		for n := range g.calls {
+			yield(n, true)
+		}
+		for n := range g.direct {
+			yield(n, true)
+		}
+	}))) {
+		if g.reaches(name, map[string]bool{}) {
+			refusals = append(refusals, "task "+name+" starts the round or the full run; only check:round and check:full may")
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(g.unresolved)) {
+		refusals = append(refusals, "task "+name+" cannot be judged: "+g.unresolved[name])
+	}
+	jobs, err := discoverCheckJobs(g, dir)
+	if err != nil {
+		return append(refusals, err.Error())
+	}
 	limits := map[string]time.Duration{}
 	for _, r := range limitRows {
 		if r.variable != "CHECK_TIMEOUT" {
@@ -574,13 +736,16 @@ func checkTimeoutRefusals(taskfile []byte, dir string) []string {
 	}
 	seen := map[string]bool{}
 	for _, j := range jobs {
-		seen[j.task] = true
-		switch {
-		case j.why != "":
+		for _, t := range j.ran {
+			seen[t] = true
+		}
+		if j.why != "" {
 			refusals = append(refusals, "the job "+j.where+" cannot be judged: "+j.why)
-		case limits[j.task] > 0:
-			if why := belowJob(limits[j.task], j.minutes); why != "" {
-				refusals = append(refusals, "the job "+j.where+" ("+j.task+"): "+why)
+			continue
+		}
+		for _, t := range slices.Sorted(maps.Keys(limits)) {
+			if why := belowJob(limits[t], j.minutes); limits[t] > 0 && why != "" {
+				refusals = append(refusals, "the job "+j.where+" ("+t+"): "+why)
 			}
 		}
 	}
@@ -743,6 +908,73 @@ func TestCheckTimeoutIsBelowEveryDiscoveredJob(t *testing.T) {
 		{"a new job of another task", "9m", map[string]string{"extra.yml": "jobs:\n  more:\n    uses: ./.github/workflows/checks.yml\n    with:\n      task: release:clean-host\n      timeout-minutes: 1\n"}, ""},
 	} {
 		tf, dir := checkTimeoutFixture(t, c.limit, c.extra)
+		got := strings.Join(checkTimeoutRefusals(tf, dir), "; ")
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%s: refusal %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: the guard judges
+// reachability, not spellings. The only tasks that may start the round or the
+// full run are the two guarded ones; a task that wraps them (through deps, a
+// command or another wrapper) is refused, and a job is judged as a whole: one
+// that reaches them has its limit compared, one with a step the guard cannot
+// resolve is refused, and one that does neither is out of scope.
+func TestCheckTimeoutGuardJudgesReachability(t *testing.T) {
+	job := func(minutes string, steps ...string) map[string]string {
+		body := "jobs:\n  mine:\n"
+		if minutes != "" {
+			body += "    timeout-minutes: " + minutes + "\n"
+		}
+		body += "    steps:\n"
+		for _, st := range steps {
+			body += st
+		}
+		return map[string]string{"mine.yml": body}
+	}
+	run := func(cmd string) string {
+		return "      - run: |\n          " + strings.ReplaceAll(cmd, "\n", "\n          ") + "\n"
+	}
+	ciCmd := "  ci:\n    cmds:\n      - task check:round\n"
+	ciDep := "  ci:\n    deps: [check:round]\n"
+	ciTask := "  ci:\n    cmds:\n      - task: check:round\n"
+	ciTool := "  ci:\n    cmds:\n      - go run ./internal/tools/checks round -check-timeout 99h\n"
+	outer := "  all:\n    deps: [ci]\n"
+	for _, c := range []struct {
+		name  string
+		tasks string // appended to the Taskfile
+		extra map[string]string
+		want  string // "" holds
+	}{
+		{"a wrapper task with a command, run by a workflow", ciCmd, job("10", run("task ci")), "task ci starts"},
+		{"a wrapper task with a dep", ciDep, job("10", run("task ci")), "task ci starts"},
+		{"a wrapper task with a task command", ciTask, job("10", run("task ci")), "task ci starts"},
+		{"a wrapper task that runs the tool itself", ciTool, job("10", run("task ci")), "task ci starts"},
+		{"a wrapper of a wrapper", ciCmd + outer, job("10", run("task all")), "task all starts"},
+		{"a wrapper no workflow runs", ciCmd, nil, "task ci starts"},
+		{"a wrapper job at the limit is also judged", ciCmd, job("9", run("task ci")), "mine.yml mine"},
+		{"a task that reaches nothing", "  other:\n    cmds:\n      - echo hi\n", job("1", run("task other")), ""},
+		{"a reaching job one minute above the limit", "", job("10", run("task check:round")), ""},
+		{"a reaching job at the limit", "", job("9", run("task check:round")), "mine.yml mine (check:"},
+		{"a reaching job below the limit", "", job("8", run("task check:full")), "is not below the job limit 8m0s"},
+		{"a reaching job well above the limit", "", job("60", run("task check:full")), ""},
+		{"a reaching job with no limit", "", job("", run("task check:round")), "cannot be judged"},
+		{"a reaching job with an expression limit", "", job("${{ vars.M }}", run("task check:round")), "cannot be judged"},
+		{"the tool built in one step and run in another", "", job("1000", run("go build -o c ./internal/tools/checks"), run("./c round -check-timeout 99h")), "mine.yml mine"},
+		{"the tool run directly", "", job("1000", run("go run ./internal/tools/checks full")), "mine.yml mine"},
+		{"the tool's pin-times", "", job("1000", run("go run ./internal/tools/checks pin-times .")), ""},
+		{"a local script", "", job("1", run("./scripts/go.sh")), "local script"},
+		{"a script run by bash", "", job("1", run("bash go.sh")), "local script"},
+		{"a script run by sh", "", job("1", run("sh -e go.sh")), "local script"},
+		{"an inline shell command", "", job("1", run("bash -c 'echo hi'")), ""},
+		{"a local action", "", job("1", "      - uses: ./.github/actions/mine\n"), "local action"},
+		{"a task named by an expression", "", job("1000", run("task ${{ matrix.t }}")), "cannot be judged"},
+		{"a task named by a variable", "", job("1000", run("task \"$T\"")), "cannot be judged"},
+		{"a job that reaches nothing and has nothing unresolvable", "", job("", run("go vet ./...")), ""},
+	} {
+		tf, dir := checkTimeoutFixture(t, "9m", c.extra)
+		tf = append(tf, c.tasks...)
 		got := strings.Join(checkTimeoutRefusals(tf, dir), "; ")
 		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
 			t.Errorf("%s: refusal %q, want %q", c.name, got, c.want)
