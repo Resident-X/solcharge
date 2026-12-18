@@ -34,6 +34,9 @@ and change it through the engine (`/staircase-author`), never by hand-editing `.
   from by accident. The graph is not always right: a finding may contradict a decision and invalidate it. Then say
   so, with the node, and amend or supersede it deliberately. If the graph does not hold the answer, that gap is a
   finding: settle it and record it as a node, so the next session finds it there.
+- Homework for questions starts with the user. When you have a question, look in the graph for the journeys, personas,
+  related requirements, and parent and linked nodes, and what their intent was. Think about what a user actually needs
+  from the software, how they would need and expect it to work, and how it can be useful and obvious for them.
 - GitHub reports are triaged with `/repo-report-triage`: judged for value and altitude, authored into graph nodes only
   when accepted, then closed with an outcome label and a pointer to the node.
 
