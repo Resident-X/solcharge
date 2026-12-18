@@ -108,7 +108,13 @@ func TestPredictionIsCautiousUntilTheConfiguredRuns(t *testing.T) {
 			for i := 1; i < n; i++ {
 				l.fullRun()
 			}
-			p := l.run(l.p.DeadlineMinRun + c.last)
+			var p rs.Progress
+			for i := 0; i < n; i++ { // several short runs, more than the configured number
+				p = l.run(l.p.DeadlineMinRun + c.last)
+				if c.counted {
+					break
+				}
+			}
 			rate := l.p.CautiousRateW
 			if c.counted {
 				rate = learnW
@@ -153,6 +159,7 @@ func TestPredictionConvergesWithinTheConfiguredTolerance(t *testing.T) {
 		{"near-miss: a little beyond the tolerance from the default", rate * (1 + tol) * 1.05, false},
 		{"boundary: exactly the tolerance from the default", rate * (1 + tol), true},
 		{"boundary: a little inside the tolerance", rate * (1 + tol) * 0.95, true},
+		{"boundary: just outside the tolerance", rate * (1 + tol*1.01), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l := newLearnRig(t, c.trueW/learnW, false)

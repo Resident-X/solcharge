@@ -113,8 +113,8 @@ func TestEveryEndedDeadlineOccurrenceLeavesAMetOrMissedRecord(t *testing.T) {
 		r.Plug(false)
 		r.Run(r.Params().SessionAbsence + 2*every)
 		got := r.Outcomes()
-		if len(got) != 1 || got[0].Met || !got[0].ReachedAt.IsZero() || !got[0].Deadline.Equal(by) || got[0].ShortfallWh < 100000-drawn-1e-6 || got[0].ShortfallWh > 100000 {
-			t.Fatalf("outcomes %+v after the session ended, want one missed, never reached, short by what was not delivered (drawn %v Wh)", got, drawn)
+		if len(got) != 1 || got[0].Met || !got[0].ReachedAt.IsZero() || !got[0].Deadline.Equal(by) || got[0].ShortfallWh < 100000-drawn-stepWh-1e-6 || got[0].ShortfallWh > 100000-drawn+stepWh+1e-6 {
+			t.Fatalf("outcomes %+v after the session ended, want one missed, never reached, short by what was not delivered (drawn %v Wh, within a step's %v Wh)", got, drawn, stepWh)
 		}
 	})
 	t.Run("boundary: a one-off request withdrawn with its session still open leaves a record", func(t *testing.T) {
@@ -129,13 +129,15 @@ func TestEveryEndedDeadlineOccurrenceLeavesAMetOrMissedRecord(t *testing.T) {
 		if got := r.Outcomes(); len(got) != 0 {
 			t.Fatalf("while the request stands: outcomes %+v, want none", got)
 		}
+		drawn := r.RegisterWh()
 		if err := r.WithdrawTarget(); err != nil {
 			t.Fatal(err)
 		}
 		r.Run(2 * every)
 		got := r.Outcomes()
-		if len(got) != 1 || got[0].Met || !got[0].Deadline.Equal(by) || r.Accounts().Open == nil {
-			t.Fatalf("outcomes %+v after the withdrawal, want one missed record with the session still open", got)
+		if len(got) != 1 || got[0].Met || !got[0].Deadline.Equal(by) || r.Accounts().Open == nil ||
+			got[0].ShortfallWh < 100000-drawn-stepWh-1e-6 || got[0].ShortfallWh > 100000-drawn+stepWh+1e-6 {
+			t.Fatalf("outcomes %+v after the withdrawal, want one missed record with the session still open, short by what was not delivered (drawn %v Wh, within a step's %v Wh)", got, drawn, stepWh)
 		}
 	})
 }
