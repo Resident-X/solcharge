@@ -210,7 +210,7 @@ type Loop struct {
 	learners map[string]*deadline.Learner
 	books    map[string]*deadline.Book
 	// deadlined is the loads whose learned rate and deadline occurrences are
-	// kept in the state file: those with a standing deadline demand and those
+	// kept in the state file: those with a standing target demand and those
 	// a one-off deadline has been asked of. Every load is planned toward a
 	// one-off deadline, but a load with none keeps nothing for it.
 	deadlined map[string]bool
@@ -255,7 +255,11 @@ func New(o Options) *Loop {
 		// Every load is planned toward a deadline, since a one-off deadline can
 		// be asked of any load (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
 		l.learners[n], l.books[n] = &deadline.Learner{}, &deadline.Book{}
-		l.deadlined[n] = slices.ContainsFunc(l.standing[n], func(e demand.Entry) bool { return e.HasDeadline })
+		// A target with no deadline is predicted by the same learned rate, so a
+		// load with any target demand keeps its rate (REQ-HA-LOAD-PROGRESS-001.C2).
+		l.deadlined[n] = slices.ContainsFunc(l.standing[n], func(e demand.Entry) bool {
+			return e.HasDeadline || (e.Kind == demand.KindDemand && e.TargetWh > 0)
+		})
 	}
 	if o.StateDir != "" {
 		l.restoreWindows()

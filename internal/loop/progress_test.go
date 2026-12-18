@@ -418,3 +418,47 @@ func TestViewTodaysEnergyRestartsAtLocalMidnight(t *testing.T) {
 	stop()
 	r.loop.Stop()
 }
+
+// REQ-HA-LOAD-PROGRESS-001.C1, .C2: a deadline demand that has reached its
+// target is no longer the demand in force, so the view shows none, no import
+// needed and nothing overdue (the standing demand's reached target ends it);
+// a watt-hour short at the same instant it is still the demand served, with its
+// deadline, delivery and expectation; and at the deadline step a met demand is
+// still not overdue.
+func TestViewShowsATargetReachedAsMetAndOneWattHourShortAsStillServed(t *testing.T) {
+	deadlineAt := t0.Add(7 * time.Hour)
+	for _, c := range []struct {
+		name string
+		wh   float64
+		met  bool
+	}{
+		{"reached", 8000, true},
+		{"a watt-hour short", 7999, false},
+	} {
+		r, v := progressRig(t, t0, t.TempDir(), evening)
+		r.loop.Start()
+		stop := r.meter(time.Second)
+		registerAt(r, 0)
+		r.clock.Advance(time.Hour)
+		registerAt(r, c.wh)
+		r.clock.Advance(time.Minute)
+		at := t0.Add(time.Hour + time.Minute)
+		g := progressAt(t, v, at)
+		switch {
+		case c.met:
+			if g.Demand != "" || g.ImportNeeded || g.Overdue {
+				t.Errorf("%s: progress %+v, want no demand in force, no import and not overdue", c.name, g)
+			}
+			r.clock.Advance(deadlineAt.Sub(at))
+			if g := progressAt(t, v, deadlineAt); g.Overdue || g.ImportNeeded {
+				t.Errorf("%s: at the deadline step progress %+v, want not overdue", c.name, g)
+			}
+		default:
+			if g.Demand == "" || g.DeliveredWh != c.wh || !g.Deadline.Equal(deadlineAt) || g.Overdue || !g.ImportNeeded {
+				t.Errorf("%s: progress %+v, want the demand served with its deadline %s, delivered %v and import needed (the latest start has passed)", c.name, g, deadlineAt, c.wh)
+			}
+		}
+		stop()
+		r.loop.Stop()
+	}
+}
