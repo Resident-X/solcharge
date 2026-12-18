@@ -1,0 +1,12 @@
+id: SOL-HA-POLICY-ENTRY.C9
+type: criterion
+title: The plain controls announce only what the policy in force allows
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The plain controls announce only what the policy in force allows: after a change that stops allowing forced runs or stops for a load, those controls are withdrawn, and a control returns when a later change allows it again. A control whose request is in force stays announced until that request ends, and a new start from it is refused with the reason. Proven through the whole program over a test broker: positive (a change that disallows forced runs withdraws the control for a load with nothing in force), near-miss (the same change leaves a control for a load with a run in force announced, and a start from it is refused), boundary (a change that raises the forced-run limit to exactly the control's power announces it). Out of scope: the controls' wording and layout.
+links:
+  - target: SOL-HA-POLICY-ENTRY
+    type: criterion-of
