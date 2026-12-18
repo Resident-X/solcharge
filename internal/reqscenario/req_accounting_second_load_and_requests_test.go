@@ -7,7 +7,7 @@ import (
 	rs "github.com/Resident-X/solcharge/internal/reqscenario"
 )
 
-// acctTwoLoads is two loads on a site limit clear of acctInterval.
+// acctTwoLoads is two loads on a site limit clear of both.
 var acctTwoLoads = rs.Setup{SecondLoad: true, SiteHardLimitA: "60"}
 
 // acctSettled is how long the loads are left to take their first command and for
@@ -105,7 +105,7 @@ func TestTwoLoadsAttributedImportMatchesTheSiteMetersImport(t *testing.T) {
 	}
 }
 
-// acctHeldBack is two loads, acctInterval held back from starting on export of surplusW,
+// acctHeldBack is two loads, both held back from starting on export of surplusW,
 // the first and the second each with all their room below their maximum, with
 // the setup's demands deciding which is ranked first.
 func acctHeldBack(t *testing.T, s rs.Setup, surplusW float64) (*rs.Rig, []acctInterval) {
@@ -115,7 +115,7 @@ func acctHeldBack(t *testing.T, s rs.Setup, surplusW float64) (*rs.Rig, []acctIn
 	r.Run(acctSettled)
 	ivs := acctSteps(r, 6)
 	if r.LevelW() != 0 || r.Second().LevelW() != 0 {
-		t.Fatalf("the loads are commanded at %v W and %v W: the scenario's premise is that acctInterval are held back", r.LevelW(), r.Second().LevelW())
+		t.Fatalf("the loads are commanded at %v W and %v W: the scenario's premise is that both are held back", r.LevelW(), r.Second().LevelW())
 	}
 	return r, ivs
 }
@@ -150,6 +150,8 @@ func TestMissedSurplusFillsTheHigherRankedLoadsRoomFirst(t *testing.T) {
 				{"boundary: export equal to the higher-ranked load's room", room, room, 0},
 				{"boundary: a watt over the higher-ranked load's room", room + 1, room, 1},
 				{"boundary: export equal to the summed room", 2 * room, room, room},
+				{"near-miss: a watt under the summed room", 2*room - 1, room, room - 1},
+				{"boundary: a watt over the summed room", 2*room + 1, room, room},
 			} {
 				t.Run(c.name, func(t *testing.T) {
 					s := order.setup
@@ -204,14 +206,24 @@ func TestAnIneligibleSecondLoadAddsNoRoom(t *testing.T) {
 	t.Run("boundary: the second's room counts from the end of the time its window is shut", func(t *testing.T) {
 		r := rs.New(t, setup(window("12:03", "13:00")))
 		r.SetSurplus(surplus)
-		r.Run(3*time.Minute - 2*every)
-		before := r.Second().Account().TotalMissedWh
-		if before != 0 {
-			t.Fatalf("the second's window is shut and %v Wh was missed by it", before)
+		opens := 3 * time.Minute
+		since := func() time.Duration { return r.Accounts().At.Sub(r.Epoch()) }
+		counted := 0
+		for since() < opens+4*every {
+			before := r.Second().Account().TotalMissedWh
+			r.Run(every)
+			got := r.Second().Account().TotalMissedWh - before
+			end := since()
+			switch {
+			case end <= opens && got != 0:
+				t.Errorf("interval ending %v, before the window opens: %v Wh missed by the second, want none", end, got)
+			case end > opens+every && got <= 0:
+				t.Errorf("interval ending %v, after the window opened: %v Wh missed by the second, want some", end, got)
+			}
+			counted++
 		}
-		r.Run(4*every + time.Minute)
-		if got := r.Second().Account().TotalMissedWh; got <= 0 {
-			t.Errorf("%v Wh missed by the second after its window opened, want some", got)
+		if counted == 0 {
+			t.Fatal("no interval was judged")
 		}
 	})
 }
@@ -233,13 +245,7 @@ func acctAskStop(t *testing.T, r *rs.Rig) {
 // room, so the second's room is filled and the first's is not.
 func TestALoadAskedToStopCountsNoMissedSurplus(t *testing.T) {
 	const surplus = 6000.0
-	missed := func(r *rs.Rig, n int) (first, second float64) {
-		for _, iv := range acctSteps(r, n) {
-			first += iv.missedWh[0]
-			second += iv.missedWh[1]
-		}
-		return first, second
-	}
+	room := rs.New(t, acctTwoLoads).Params().MaxW
 	t.Run("positive: nothing is missed while the request holds", func(t *testing.T) {
 		r := rs.New(t, acctTwoLoads)
 		r.SetSurplus(surplus)
@@ -248,12 +254,15 @@ func TestALoadAskedToStopCountsNoMissedSurplus(t *testing.T) {
 		if r.LevelW() != 0 {
 			t.Fatalf("the load is commanded at %v W while asked to stop", r.LevelW())
 		}
-		first, second := missed(r, 12)
-		if first != 0 {
-			t.Errorf("%v Wh of surplus missed by a load asked to stop", first)
-		}
-		if second <= 0 {
-			t.Errorf("%v Wh missed by the second: want its room counted while the first adds none", second)
+		taken := 0.0 // what the second drew at the end of the interval before
+		for _, iv := range acctSteps(r, 12) {
+			if iv.missedWh[0] != 0 {
+				t.Errorf("interval ending %v: %v Wh of surplus missed by a load asked to stop", iv.at, iv.missedWh[0])
+			}
+			if want := max(0, min(surplus, room)-taken) * iv.hours; !near(iv.missedWh[1], want, 1e-6) {
+				t.Errorf("interval ending %v: %v Wh missed by the second, want %v Wh: its room not yet taken, counted while the first adds none", iv.at, iv.missedWh[1], want)
+			}
+			taken = iv.drawW[1]
 		}
 	})
 	t.Run("near-miss: the same load not asked counts", func(t *testing.T) {
@@ -376,5 +385,26 @@ func TestImportOfAOneOffForcedRunIsIntendedAndAttributed(t *testing.T) {
 				t.Fatal("no interval was judged")
 			}
 		})
+	}
+}
+
+// JRN-OVERRIDE-001.C3: a one-off request set for the load through the harness
+// overrides one of another kind entered through the loop's request path: a
+// forced run asked for is stopped by a stop request set over it.
+func TestAStopRequestOverridesALoopEnteredForcedRun(t *testing.T) {
+	r := rs.New(t, rs.Setup{})
+	r.SetSurplus(0)
+	r.Run(every)
+	if err := r.AskForced(runW, 20*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	r.Run(acctSettled)
+	if r.DrawW() != runW {
+		t.Fatalf("the load draws %v W, premise: the forced run's %v W", r.DrawW(), runW)
+	}
+	r.RequestStop()
+	r.Run(acctSettled)
+	if got := r.LevelW(); got != 0 {
+		t.Errorf("the load is commanded %v W with a stop request set over the forced run, want it off", got)
 	}
 }
