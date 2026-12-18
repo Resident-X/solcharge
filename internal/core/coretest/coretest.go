@@ -104,6 +104,7 @@ type Loop struct {
 	GridOff     bool          // the grid meter is silent
 	GridEvery   time.Duration // the grid meter reports every this; 0: every tick
 	MeterOff    bool          // the load's meter is silent
+	FailSafeOff bool          // the load's device fail-safe is not confirmed armed
 	Silent      bool          // the load itself has stopped reporting: its last report is not renewed
 	MeterEvery  time.Duration // the load's meter reports every this; 0: every tick
 	MeterOffset time.Duration // with meterEvery, its readings come this long after each multiple
@@ -204,7 +205,7 @@ func (l *Loop) Tick() core.Decision {
 	if !l.Silent {
 		l.In.LastReport = l.Now
 	}
-	l.In.FailSafeConfirmed = true
+	l.In.FailSafeConfirmed = !l.FailSafeOff
 	prev := l.St.Command
 	l.D, l.St = l.C.Decide(l.Cfg, l.In, l.St, l.Now)
 	if l.D.Command != prev {

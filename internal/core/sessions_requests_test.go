@@ -77,7 +77,7 @@ func (p *plan) tick() core.Decision {
 	in.Request = core.Request{}
 	switch v.Command {
 	case request.Stop:
-		in.Request = core.Request{Kind: core.RequestStop, Ends: v.Ends}
+		in.Request = core.Request{Kind: core.RequestStop, Ends: v.Ends, EndsAt: v.EndsAt}
 	case request.Forced:
 		in.Request = core.Request{Kind: core.RequestForced, W: v.W, Ends: v.Ends}
 	}

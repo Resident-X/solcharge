@@ -4,11 +4,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -519,5 +521,101 @@ func TestAStopOnALoadWithoutSessionsSaysUntilWithdrawnThroughTheLoop(t *testing.
 	}
 	if r, ok := d.heaterObs.by[wd]; !ok || stopNamedAt(r) {
 		t.Errorf("at the withdrawal the reason is %q (decided %v), want the stop not named", r, ok)
+	}
+}
+
+// heaterStopRun runs the heater (an on/off load with no sessions) under a
+// declared minimum on time of ten minutes, with a stop made at t0+stopAfter
+// that states the end given (zero: none), and returns the reason it shows at
+// each decision.
+func heaterStopRun(t *testing.T, stopAfter time.Duration, until time.Time) map[time.Time]string {
+	t.Helper()
+	d := newDuoWith(t, t0, daytime("water", "heater")+daytime("sun", "car"), heaterFirst, protect.Declared{MinOn: 10 * time.Minute}, t.TempDir(),
+		func(hd *device.Declaration) { hd.AlwaysAvailable = true })
+	d.site.SetHouse(simsite.Constant(300))
+	d.site.SetSolar(simsite.Constant(5000))
+	d.loop.Start()
+	t.Cleanup(d.loop.Stop)
+	stop := d.site.Meter(5*time.Second, func(site.Reading) {
+		if d.clock.Now().Equal(t0.Add(stopAfter)) {
+			if err := d.loop.Request("heater", request.Request{Kind: request.Stop, Until: until}); err != nil {
+				t.Errorf("the stop was refused: %v", err)
+			}
+		}
+		d.loop.Measured()
+	})
+	d.clock.Advance(40 * time.Minute)
+	stop()
+	d.heaterObs.mu.Lock()
+	defer d.heaterObs.mu.Unlock()
+	out := map[time.Time]string{}
+	for at, r := range d.heaterObs.by {
+		out[at] = r
+	}
+	return out
+}
+
+// pendingAt is whether the reason says a stop is waiting on a protection.
+func pendingAt(r string) bool { return strings.Contains(r, "The stop asked for takes effect") }
+
+// REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN:
+// through the loop and its published view, a stop made under a load's minimum
+// on time shows the protection's words with the stop pending at every decision
+// of the hold, and is named stopped from the first decision at or after the
+// protection ends. A stop that states an end at or before the protection's end
+// never takes effect, so it shows the protection's words alone; one ending a
+// decision after it is pending, then named. The pending reason fits the
+// published state or is cut at a word.
+func TestAStopUnderAMinimumOnTimeIsPendingThenNamedThroughThePublishedView(t *testing.T) {
+	holdEnd := t0.Add(12*time.Minute + 5*time.Second)
+	stopAt := t0.Add(8 * time.Minute)
+	got := heaterStopRun(t, 8*time.Minute, time.Time{})
+	pending := 0
+	for at, r := range got {
+		switch {
+		case at.Before(stopAt):
+		case at.Before(holdEnd):
+			if !pendingAt(r) || !strings.Contains(r, "minimum on time") || stopNamedAt(r) {
+				t.Errorf("at %s in the hold the reason is %q, want the protection's words with the stop pending", at.Sub(t0), r)
+			}
+			pending++
+			if cut := ha.StateWords(r); utf8.RuneCountInString(cut) > ha.MaxStateChars ||
+				(cut != r && (!strings.HasSuffix(cut, "…") || strings.HasSuffix(strings.TrimSuffix(cut, "…"), " "))) {
+				t.Errorf("the published state %q is not a clean cut of %q", cut, r)
+			}
+		case at.Before(holdEnd.Add(time.Minute)):
+			if !stopNamedAt(r) || pendingAt(r) {
+				t.Errorf("at %s after the hold the reason is %q, want the stop named", at.Sub(t0), r)
+			}
+		}
+	}
+	if pending == 0 {
+		t.Fatal("no decision showed the stop pending")
+	}
+	if r := got[holdEnd]; !stopNamedAt(r) {
+		t.Errorf("at the protection's end the reason is %q, want the stop named", r)
+	}
+	if r := got[holdEnd.Add(-decisionEvery)]; !pendingAt(r) {
+		t.Errorf("at the decision before the protection's end the reason is %q, want pending", r)
+	}
+
+	// Near-misses: an end before the protection's, and exactly at it.
+	for name, until := range map[string]time.Time{"before": holdEnd.Add(-time.Minute), "at": holdEnd} {
+		for at, r := range heaterStopRun(t, 8*time.Minute, until) {
+			if pendingAt(r) {
+				t.Errorf("a stop ending %s the protection's end shows %q at %s, want the protection's words alone", name, r, at.Sub(t0))
+			}
+			if at.After(stopAt) && at.Before(until) && !strings.Contains(r, "minimum on time") {
+				t.Errorf("a stop ending %s the protection's end shows %q at %s, want the protection's words", name, r, at.Sub(t0))
+			}
+		}
+	}
+	// Boundary: an end a decision after the protection's is pending, then named.
+	b := heaterStopRun(t, 8*time.Minute, holdEnd.Add(5*time.Second))
+	if r := b[holdEnd.Add(-decisionEvery)]; !pendingAt(r) {
+		t.Errorf("a stop ending a decision after the protection shows %q at the decision before its end, want pending", r)
+	}
+	if r := b[holdEnd]; !stopNamedAt(r) || !strings.Contains(r, "10:12:10") {
+		t.Errorf("a stop ending a decision after the protection shows %q at its end, want it named with its end", r)
 	}
 }

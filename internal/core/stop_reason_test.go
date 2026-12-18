@@ -8,9 +8,12 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/allocate"
+	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/onoff"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/request"
+	"github.com/Resident-X/solcharge/internal/ha"
 )
 
 const stopNamed = "Stopped at the household's request"
@@ -302,5 +305,212 @@ func TestPendingStopWordingAppliesOnlyToAStopAProtectionDelays(t *testing.T) {
 	d := q.tick()
 	if d.Command.W() != 0 || !strings.HasPrefix(d.Reason, stopNamed) || strings.Contains(d.Reason, "takes effect") {
 		t.Errorf("no protection: command %+v reason %q, want 0 W stop named at once", d.Command, d.Reason)
+	}
+}
+
+// holdCfg is the base load under a declared minimum on time of five minutes.
+func holdCfg() core.Config {
+	cfg := coretest.Cfg
+	cfg.Load.Protections = protect.Declared{MinOn: 5 * time.Minute}
+	return cfg
+}
+
+// onOffHoldCfg is an on/off load under the same protection.
+func onOffHoldCfg() core.Config {
+	cfg := holdCfg()
+	cfg.Kind = core.KindOnOff
+	cfg.Load.OnW, cfg.Load.FloorW = 3000, 3000
+	cfg.OnOff = onoff.Config{Site: cfg.Site, OnW: 3000, DeclaredW: 3000, StartTime: 2 * time.Minute,
+		ExportMarginW: cfg.Control.ExportMarginW, ToleranceW: cfg.Control.ToleranceW, ResponseTime: cfg.Control.ResponseTime,
+		LearnRuns: 3, LearnTolerance: 0.1, FloorHoldImportWh: 20, FloorHoldTime: 10 * time.Minute}
+	cfg.Control = continuous.Config{}
+	return cfg
+}
+
+// leadOf is how long a load of the kind runs before a stop is made: an on/off
+// load first waits out its start time.
+func leadOf(cfg core.Config) time.Duration {
+	if cfg.Kind == core.KindOnOff {
+		return 3 * time.Minute
+	}
+	return 2 * time.Minute
+}
+
+// holdEndOf is when the protection ends for a load that has run for two
+// minutes and is then stopped with no end, read from a probe run.
+func holdEndOf(t *testing.T, cfg core.Config) time.Time {
+	t.Helper()
+	p := newPlan(t, cfg, 4500)
+	p.run(leadOf(cfg))
+	p.set(request.Request{Kind: request.Stop})
+	for range 80 {
+		if d := p.tick(); d.Binding == core.BindingProtection {
+			return d.Hold.Ends
+		}
+	}
+	t.Fatal("the protection never held the load")
+	return time.Time{}
+}
+
+// pendingRun is every decision's reason from a stop made two minutes into a
+// run, with the end given (zero: none), through to the first at or after the
+// protection's end.
+func pendingRun(t *testing.T, cfg core.Config, until time.Time) (reasons []string, last core.Decision) {
+	t.Helper()
+	p := newPlan(t, cfg, 4500)
+	p.run(leadOf(cfg))
+	p.set(request.Request{Kind: request.Stop, Until: until})
+	for range 80 {
+		d := p.tick()
+		reasons = append(reasons, d.Reason)
+		last = d
+		if d.Binding != core.BindingProtection {
+			return reasons, d
+		}
+	}
+	t.Fatal("the protection never ended")
+	return nil, last
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN: a
+// delayed stop is shown pending only when it would still be in force when the
+// protection ends. Positive: no stated end. Boundary: an end one decision
+// after the protection ends. Near-misses: an end before it, and an end exactly
+// at it (the stop lapses at its end instant), show the protection's words
+// alone at every decision of the hold. Both kinds of load.
+func TestADelayedStopIsPendingOnlyWhileItWillStillBeInForce(t *testing.T) {
+	for name, cfg := range map[string]core.Config{"continuous": holdCfg(), "on/off": onOffHoldCfg()} {
+		end := holdEndOf(t, cfg)
+		for _, c := range []struct {
+			what    string
+			until   time.Time
+			pending bool
+		}{
+			{"no end", time.Time{}, true},
+			{"an end one decision after the hold", end.Add(5 * time.Second), true},
+			{"an end a minute after the hold", end.Add(time.Minute), true},
+			{"an end exactly at the hold's end", end, false},
+			{"an end one decision before the hold's end", end.Add(-5 * time.Second), false},
+			{"an end well before the hold's end", end.Add(-2 * time.Minute), false},
+		} {
+			rs, _ := pendingRun(t, cfg, c.until)
+			held := 0
+			for i, r := range rs[:len(rs)-1] {
+				held++
+				if got := strings.Contains(r, "takes effect"); got != c.pending {
+					t.Errorf("%s, %s: decision %d reason %q, pending %v want %v", name, c.what, i, r, got, c.pending)
+				}
+				if !strings.Contains(r, "minimum on time") || strings.Contains(r, stopNamed) {
+					t.Errorf("%s, %s: reason %q lacks the protection's words or names the stop as stopped", name, c.what, r)
+				}
+			}
+			if held == 0 {
+				t.Errorf("%s, %s: the protection never held", name, c.what)
+			}
+		}
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5: a stop that lapses during the hold gives the
+// protection's own reason at the decision it lapses, and the stop withdrawn
+// during the hold does the same at the decision it is withdrawn; before either
+// the stop is pending.
+func TestADelayedStopRevertsToTheProtectionAtItsWithdrawalOrLapse(t *testing.T) {
+	cfg := holdCfg()
+	end := holdEndOf(t, cfg)
+	// Withdrawn during the hold.
+	p := newPlan(t, cfg, 3000)
+	p.run(2 * time.Minute)
+	p.set(request.Request{Kind: request.Stop})
+	wd := p.next().Add(50 * time.Second)
+	for i := range 20 {
+		if i == 10 {
+			p.book = p.book.Withdraw(request.Stop)
+		}
+		d := p.tick()
+		if before := p.l.Now.Before(wd); before && (d.Hold == nil || !strings.Contains(d.Reason, "minimum on time")) {
+			t.Fatalf("%s: reason %q, want the protection to hold until the withdrawal", p.l.Now, d.Reason)
+		}
+		if pending := strings.Contains(d.Reason, "takes effect"); pending != p.l.Now.Before(wd) {
+			t.Errorf("%s: reason %q, pending %v, want pending only before the withdrawal at %s", p.l.Now, d.Reason, pending, wd)
+		}
+	}
+	// Lapsing during the hold, at its stated end.
+	lapse := end.Add(-time.Minute)
+	q := newPlan(t, cfg, 3000)
+	q.run(2 * time.Minute)
+	q.set(request.Request{Kind: request.Stop, Until: lapse})
+	for q.next().Before(end) {
+		d := q.tick()
+		if strings.Contains(d.Reason, "takes effect") {
+			t.Errorf("%s: a stop lapsing at %s shows %q pending", q.l.Now, lapse, d.Reason)
+		}
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5: a delayed stop on a load that is lost or
+// reports a fault shows the lost or fault reason with no stop words, and
+// without the stop the same state shows the same reason.
+func TestADelayedStopOnALostOrFaultedLoadShowsNoStopWords(t *testing.T) {
+	for name, set := range map[string]func(*plan){
+		"lost":    func(p *plan) { p.l.Silent = true },
+		"faulted": func(p *plan) { p.l.In.Fault = true },
+	} {
+		p := newPlan(t, holdCfg(), 3000)
+		p.run(2 * time.Minute)
+		p.set(request.Request{Kind: request.Stop})
+		set(p)
+		seen := false
+		for range 30 {
+			d := p.tick()
+			if !d.Conditions.Lost && !d.Conditions.Fault {
+				continue
+			}
+			seen = true
+			if strings.Contains(d.Reason, "stop asked for") || strings.Contains(d.Reason, stopNamed) {
+				t.Errorf("%s: %s: reason %q carries stop words", name, p.l.Now, d.Reason)
+			}
+		}
+		if !seen {
+			t.Errorf("%s: no decision had the load lost or faulted", name)
+		}
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5: the pending sentence on a long protection
+// reason, cut to the published length, ends on a word boundary with an
+// ellipsis and does not panic (the cut is the published view's).
+func TestAPendingStopReasonSurvivesTheLengthCut(t *testing.T) {
+	rs, _ := pendingRun(t, holdCfg(), time.Time{})
+	long := strings.Repeat("The load is held for a reason that goes on and on. ", 6) + rs[0]
+	got := ha.StateWords(long)
+	if len(got) > 255 || !strings.HasSuffix(got, "…") || strings.HasSuffix(strings.TrimSuffix(got, "…"), " ") {
+		t.Errorf("cut reason %q (%d bytes)", got, len(got))
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5: a stop on a load that is not following its
+// command, and on one whose fail-safe is unconfirmed, is named as the stop:
+// the command is 0 W, so the stop is what holds the load off.
+func TestAStopOnANotRespondingOrUnconfirmedLoadIsNamed(t *testing.T) {
+	for name, set := range map[string]func(*plan){
+		"not responding": func(p *plan) { p.l.IgnoreW = 3000 },
+		"unconfirmed":    func(p *plan) { p.l.FailSafeOff = true },
+	} {
+		p := newPlan(t, coretest.Cfg, 3000)
+		p.run(3 * time.Minute)
+		p.set(request.Request{Kind: request.Stop})
+		set(p)
+		var d core.Decision
+		for range 300 {
+			d = p.tick()
+		}
+		if d.Command.Keep() || d.Command.W() != 0 || d.Binding != core.BindingRequest ||
+			d.Reason != stopNamed+" until its session ends or it is withdrawn." {
+			t.Errorf("%s: command %+v binding %s reason %q, want 0 W bound by the request with the stop named", name, d.Command, d.Binding, d.Reason)
+		}
+		if unconfirmed := d.Conditions.FailSafeUnconfirmed; unconfirmed != (name == "unconfirmed") {
+			t.Errorf("%s: fail-safe unconfirmed is %v", name, unconfirmed)
+		}
 	}
 }

@@ -300,6 +300,9 @@ type View struct {
 	Command Kind
 	W       float64
 	Ends    string
+	// EndsAt is the stated end of the command in force; zero where it states
+	// none.
+	EndsAt time.Time
 	// Target is the one-off target in force, and TargetEnds what ends it.
 	Target     Target
 	TargetEnds string
@@ -345,7 +348,7 @@ func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View
 		ends := endsWords(r, s, now)
 		switch r.Kind {
 		case Stop, Forced:
-			v.Command, v.W, v.Ends = r.Kind, r.W, ends
+			v.Command, v.W, v.Ends, v.EndsAt = r.Kind, r.W, ends, r.Until
 		case Goal:
 			if wh, text, err := targetOf(r, c); err == nil {
 				v.Target, v.TargetEnds = Target{Wh: wh, Text: text, By: r.By, Since: r.SetAt, BaseWh: r.BaseWh}, ends
