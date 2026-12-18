@@ -34,6 +34,7 @@ type requestProgram struct {
 	mu     sync.Mutex
 	last   map[string]string
 	answer map[string]string
+	count  map[string]int // how many answers each id has had
 	n      int
 }
 
@@ -47,11 +48,24 @@ func (l lateRequests) CheckRequest(n string, q request.Request) error {
 }
 func (l lateRequests) Request(n string, q request.Request) error { return (*l.r).loop.Request(n, q) }
 func (l lateRequests) Withdraw(n string, k request.Kind) error   { return (*l.r).loop.Withdraw(n, k) }
+func (l lateRequests) PreviewRequest(n string, q request.Request) (loop.RequestPreview, error) {
+	return (*l.r).loop.PreviewRequest(n, q)
+}
+func (l lateRequests) PreviewWithdraw(n string, k request.Kind) (loop.RequestPreview, error) {
+	return (*l.r).loop.PreviewWithdraw(n, k)
+}
 
 func startRequestProgram(t *testing.T, start time.Time, policy string) *requestProgram {
 	t.Helper()
+	return startProgram(t, start, policy, false)
+}
+
+// startProgram is the program of [startRequestProgram], with the owner's
+// policy entry and the policy's presentation too where owner is set.
+func startProgram(t *testing.T, start time.Time, policy string, owner bool) *requestProgram {
+	t.Helper()
 	b := brokertest.Start(t)
-	p := &requestProgram{t: t, last: map[string]string{}, answer: map[string]string{}}
+	p := &requestProgram{t: t, last: map[string]string{}, answer: map[string]string{}, count: map[string]int{}}
 	p.w = mqtt.NewClient(mqtt.NewClientOptions().AddBroker(b.URL).SetClientID("watcher").SetCleanSession(true))
 	if tok := p.w.Connect(); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatal("the watcher cannot connect")
@@ -67,6 +81,7 @@ func startRequestProgram(t *testing.T, start time.Time, policy string) *requestP
 			}
 			if json.Unmarshal(m.Payload(), &a) == nil {
 				p.answer[a.ID] = string(m.Payload())
+				p.count[a.ID]++
 			}
 		}
 		p.mu.Unlock()
@@ -74,6 +89,9 @@ func startRequestProgram(t *testing.T, start time.Time, policy string) *requestP
 		t.Fatal("the watcher cannot subscribe")
 	}
 	text := windowText(policy)
+	if strings.Contains(policy, "  priority:") {
+		text = fixture + "standing_policy:\n" + policy // the policy lists its own order
+	}
 	inst, rep := config.Parse([]byte(text), device.Compiled())
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())
@@ -86,10 +104,20 @@ func startRequestProgram(t *testing.T, start time.Time, policy string) *requestP
 			floor, ceiling := inst.PowerLimits(i)
 			ls = append(ls, ha.RequestLoad{Name: ld.Name, FloorW: floor, CeilingW: ceiling, Policy: inst.Policy().OneOffOf(ld.Name)})
 		}
-		intake = ha.NewIntake(ha.RequestOptions{Clock: o.Clock, Base: "solcharge", Loop: lateRequests{&rg}, Loads: ls,
-			MaxTargetKWh: inst.Policy().MaxTargetKWh, AnswerTime: inst.Tuning().AnswerTime})
-		p.pub = ha.New(ha.Options{Clock: o.Clock, Names: config.HomeAutomation{BaseTopic: "solcharge", DiscoveryPrefix: "homeassistant", NodeID: "solcharge"},
-			Interval: bound, Wait: time.Second, Requests: intake})
+		ro := ha.RequestOptions{Clock: o.Clock, Base: "solcharge", Loop: lateRequests{&rg}, Loads: ls,
+			MaxTargetKWh: inst.Policy().MaxTargetKWh, AnswerTime: inst.Tuning().AnswerTime}
+		if owner {
+			ro.Policy = &ha.PolicyOptions{Start: inst.Policy(), Source: ha.SourceFile, Check: inst.CheckPolicy,
+				Apply:   func(q config.Policy, doc json.RawMessage) { rg.loop.SetPolicy(q, doc) },
+				Preview: func(q config.Policy) []loop.TodayDemand { return rg.loop.PreviewPolicy(q) }}
+		}
+		intake = ha.NewIntake(ro)
+		ho := ha.Options{Clock: o.Clock, Names: config.HomeAutomation{BaseTopic: "solcharge", DiscoveryPrefix: "homeassistant", NodeID: "solcharge"},
+			Interval: bound, Wait: time.Second, Requests: intake}
+		if owner {
+			ho.Policy = intake
+		}
+		p.pub = ha.New(ho)
 		o.Observe = func(ob loop.Observation) { p.pub.Observe(ob); p.views.set(ob) }
 	})
 	rg = p.r

@@ -1,0 +1,194 @@
+package ha_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/loop"
+)
+
+type previewReply struct {
+	ID       string          `json:"id"`
+	Accepted bool            `json:"accepted"`
+	Preview  bool            `json:"preview"`
+	Words    string          `json:"words"`
+	Reasons  []string        `json:"reasons"`
+	Expected json.RawMessage `json:"expected"`
+}
+
+// answersTo are all the answers published to the id so far, in order.
+func (p *pubs) answersTo(t *testing.T, id string) []previewReply {
+	t.Helper()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []previewReply
+	for _, m := range p.log {
+		var a previewReply
+		if m.topic == "solcharge/answer" && json.Unmarshal([]byte(m.payload), &a) == nil && a.ID == id {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (r *policyRig) waitAnswers(t *testing.T, id string, n int) []previewReply {
+	t.Helper()
+	eventually(t, fmt.Sprintf("%d answers to %s", n, id), func() bool { return len(r.conn.answersTo(t, id)) >= n })
+	return r.conn.answersTo(t, id)
+}
+
+// OBL-USABILITY-001.C3, DEC-HA-CARD-AND-ANSWERED-COMMANDS: a preview never
+// reaches what records, remembers or applies. Hostile caller: previews of every
+// kind of command and of a policy, the same id sent again and again and from
+// several senders at once, and the id then used for real, leave the loop with
+// no request, no withdrawal and no policy applied, the plain controls with no
+// remembered target and no latest answer, and every id still free: the real
+// command under it is accepted exactly once.
+func TestAPreviewNeverRecordsRemembersOrAppliesWhateverIsSentAndHowOften(t *testing.T) {
+	r := newPolicyRig(t)
+	cmds := []string{
+		`"command":"target","kwh":3,"by":"2026-06-01T18:00:00+01:00","preview":true`,
+		`"command":"target","kwh":3,"preview":true`,
+		`"command":"forced_run","power_w":2000,"minutes":30,"preview":true`,
+		`"command":"stop","preview":true`,
+		`"command":"withdraw","request":"target","preview":true`,
+	}
+	var wg sync.WaitGroup
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for k := 0; k < 5; k++ {
+				for n, c := range cmds {
+					r.send("heater", fmt.Sprintf(`{"id":"pv-%d",%s}`, n, c))
+				}
+				r.sendPolicy(`{"id":"pv-policy","policy":{},"preview":true}`)
+			}
+		}()
+	}
+	wg.Wait()
+	for n := range cmds {
+		r.waitAnswers(t, fmt.Sprintf("pv-%d", n), 1)
+	}
+	r.waitAnswers(t, "pv-policy", 1)
+	// Whatever has been answered by now, every answer is a preview.
+	for _, a := range func() (all []previewReply) {
+		for n := range cmds {
+			all = append(all, r.conn.answersTo(t, fmt.Sprintf("pv-%d", n))...)
+		}
+		return append(all, r.conn.answersTo(t, "pv-policy")...)
+	}() {
+		if !a.Accepted || !a.Preview || a.Words == "" || len(a.Expected) == 0 {
+			t.Errorf("a preview was answered %+v, want an accepted preview with a sentence and the expected detail", a)
+		}
+	}
+	r.in.Close()
+	r.loop.mu.Lock()
+	reqs, withdrew, calls := len(r.loop.books["heater"].Requests()), r.loop.withdrew, r.loop.calls
+	r.loop.mu.Unlock()
+	if reqs != 0 || withdrew != 0 || calls != 0 || r.appliedN() != 0 {
+		t.Errorf("previews left %d requests, %d withdrawals, %d request calls and %d policies applied", reqs, withdrew, calls, r.appliedN())
+	}
+	if st := r.in.State("heater"); st.HaveAnswer || st.HaveTarget || st.HaveMinutes || st.Answer != "" {
+		t.Errorf("previews left the plain controls' state as %+v", st)
+	}
+}
+
+// OBL-USABILITY-001.C3: a preview records no id, so the same command under the
+// same id then sent for real is accepted, once; and a preview is not the load's
+// latest answer, a real refusal is.
+func TestAPreviewRecordsNoIdAndIsNotTheLoadsLatestAnswer(t *testing.T) {
+	r := newIntakeRig(t)
+	r.send("heater", `{"id":"x","command":"stop","preview":true}`)
+	eventually(t, "an answer", func() bool { return len(r.conn.answersTo(t, "x")) == 1 })
+	r.send("heater", `{"id":"x","command":"stop","preview":true}`) // answered again: its id was not recorded
+	eventually(t, "two answers", func() bool { return len(r.conn.answersTo(t, "x")) == 2 })
+	if st := r.in.State("heater"); st.HaveAnswer {
+		t.Errorf("a preview is the load's latest answer: %+v", st)
+	}
+	r.send("heater", `{"id":"x","command":"stop"}`)
+	eventually(t, "three answers", func() bool { return len(r.conn.answersTo(t, "x")) == 3 })
+	if a := r.conn.answersTo(t, "x")[2]; !a.Accepted || a.Preview || len(a.Expected) != 0 {
+		t.Errorf("the real command under the previewed id was answered %+v", a)
+	}
+	if st := r.in.State("heater"); !st.HaveAnswer || !strings.HasPrefix(st.AnswerFull, "Accepted") {
+		t.Errorf("the real command is not the latest answer: %+v", st)
+	}
+	r.send("heater", `{"id":"x","command":"stop","preview":true}`) // the id is accepted now: ignored
+	r.send("heater", `{"id":"y","command":"stop"}`)
+	r.conn.answerTo(t, "y")
+	if n := len(r.conn.answersTo(t, "x")); n != 3 {
+		t.Errorf("%d answers to x, want the three", n)
+	}
+	if got := r.loop.held("heater"); len(got) != 1 {
+		t.Errorf("%d requests held, want the one real stop", len(got))
+	}
+	// "preview": false is no preview, and a real refusal is the latest answer.
+	r.send("car", `{"id":"z","command":"stop","preview":false}`)
+	if a := r.conn.answerTo(t, "z"); a.Accepted {
+		t.Errorf("a stop the policy forbids was accepted: %+v", a)
+	}
+	if st := r.in.State("car"); !st.HaveAnswer || !strings.HasPrefix(st.AnswerFull, "Refused") {
+		t.Errorf("the real refusal is not the latest answer: %+v", st)
+	}
+}
+
+// OBL-USABILITY-001.C3: the sentence and the expected detail say what each
+// kind of outcome gives, and a refused preview is a real refusal.
+func TestAPreviewSaysEachOutcomeInAPlainSentence(t *testing.T) {
+	zone := time.FixedZone("local", 3600)
+	at := func(h, m int) time.Time { return time.Date(2026, 6, 1, h, m, 0, 0, zone) }
+	now := at(11, 0)
+	const missed = "keeps drawing, from the grid if needed, until its target is reached or its window or session ends"
+	for _, c := range []struct {
+		name   string
+		cmd    string
+		canned loop.RequestPreview
+		want   []string
+	}{
+		{"reached", `"command":"target","kwh":3`, loop.RequestPreview{Now: now, TargetWh: 3000, Reached: true},
+			[]string{"The target of 3 kWh is already reached."}},
+		{"nothing can be delivered", `"command":"target","kwh":3`, loop.RequestPreview{Now: now, TargetWh: 3000, CannotDeliver: true},
+			[]string{"not expected to be reached: the load can deliver nothing"}},
+		{"no deadline", `"command":"target","kwh":3`, loop.RequestPreview{Now: now, TargetWh: 3000, Expected: at(13, 0)},
+			[]string{"Expected to reach 3 kWh by 13:00."}},
+		{"met, grid later", `"command":"target","kwh":8,"by":"2099-06-01T07:00:00+01:00"`, loop.RequestPreview{Now: now, TargetWh: 8000, Deadline: at(18, 0), Expected: at(16, 0), Met: true, GridFrom: at(12, 30)},
+			[]string{"Expected to reach 8 kWh by 18:00; no grid needed now, and from 12:30 if still short;", missed}},
+		{"expected to miss, grid now", `"command":"target","kwh":8,"by":"2099-06-01T07:00:00+01:00"`, loop.RequestPreview{Now: now, TargetWh: 8000, Deadline: at(12, 0), Expected: at(16, 0), NeedsGrid: true},
+			[]string{"Expected to miss its deadline of 12:00: the target of 8 kWh is expected at 16:00; needs grid import now;", missed}},
+		{"energy-bound forced run", `"command":"forced_run","power_w":2000,"energy_kwh":2`, loop.RequestPreview{Now: now, PowerW: 2000, EnergyWh: 2000},
+			[]string{"The load runs at 2000 W until 2 kWh have been delivered."}},
+		{"timed forced run", `"command":"forced_run","power_w":2000,"minutes":90`, loop.RequestPreview{Now: now, PowerW: 2000, Until: at(12, 30)},
+			[]string{"The load runs at 2000 W until 12:30."}},
+		{"no change", `"command":"stop"`, loop.RequestPreview{Now: now, NoChange: true},
+			[]string{"This would change nothing: the same stop is already in force."}},
+	} {
+		r := newIntakeRig(t)
+		r.loop.canned = c.canned
+		a := r.ask(t, "heater", c.cmd+`,"preview":true`)
+		got := r.conn.answersTo(t, fmt.Sprint("c", r.asked))
+		if len(got) != 1 || !got[0].Accepted || !got[0].Preview {
+			t.Errorf("%s: answered %+v (%+v)", c.name, got, a)
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(got[0].Words, w) {
+				t.Errorf("%s: sentence %q lacks %q", c.name, got[0].Words, w)
+			}
+		}
+	}
+	// A refused preview is a real refusal.
+	r := newIntakeRig(t)
+	a := r.ask(t, "car", `"command":"stop","preview":true`)
+	b := r.ask(t, "car", `"command":"stop"`)
+	if a.Accepted || joined(a.Reasons) != joined(b.Reasons) {
+		t.Errorf("a refused preview answered %+v, the real refusal %+v", a, b)
+	}
+	if r.loop.previews != 0 {
+		t.Errorf("a refused change was previewed")
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/ha"
+	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
@@ -24,6 +25,8 @@ type policyRig struct {
 	mu      sync.Mutex
 	applied []config.Policy
 	held    map[string]bool
+	// previewed counts the policy previews asked of the control loop.
+	previewed int
 }
 
 func (r *policyRig) Held(name string, k request.Kind) bool {
@@ -66,6 +69,12 @@ func newPolicyRig(t *testing.T) *policyRig {
 				r.mu.Lock()
 				r.applied = append(r.applied, p)
 				r.mu.Unlock()
+			},
+			Preview: func(config.Policy) []loop.TodayDemand {
+				r.mu.Lock()
+				r.previewed++
+				r.mu.Unlock()
+				return nil
 			}}})
 	r.in.Attach(r.conn)
 	t.Cleanup(r.in.Close)
