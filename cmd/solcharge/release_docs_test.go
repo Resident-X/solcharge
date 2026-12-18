@@ -140,9 +140,28 @@ func TestSetupDocumentationNamesOnlyRealCommandsAndSettings(t *testing.T) {
 // socket in the state directory the file names, on this host only; nothing else starts an outbound connection or request, so there is
 // no feature that sends site data off site.
 func TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName(t *testing.T) {
-	dial := regexp.MustCompile(`net\.Dial|net\.Dialer|DialContext|DialTimeout|http\.Get|http\.Post|http\.Head|http\.NewRequest|http\.Client|http\.DefaultClient|websocket\.Dial|mqtt\.NewClient|net\.LookupHost|smtp\.|rpc\.Dial|tls\.Dial`)
 	allowed := map[string]bool{"internal/broker/broker.go": true, "internal/simcp/simcp.go": true, "internal/ctlchan/ctlchan.go": true}
-	found := map[string]bool{}
+	found := dialingFiles(t)
+	for rel, what := range found {
+		if !allowed[rel] {
+			t.Errorf("%s starts an outbound connection: %s", rel, what)
+		}
+	}
+	for f := range allowed {
+		if _, ok := found[f]; !ok {
+			t.Errorf("%s no longer dials: update the guard", f)
+		}
+	}
+}
+
+// dialingFiles walks the artefact's non-test source and returns each file that
+// starts an outbound connection or request, with the first match. The walk is
+// the one the dial guard and the off-site import rule share, so a newly
+// permitted dial is judged off-site with no second list to keep.
+func dialingFiles(t *testing.T) map[string]string {
+	t.Helper()
+	dial := regexp.MustCompile(`net\.Dial|net\.Dialer|DialContext|DialTimeout|http\.Get|http\.Post|http\.Head|http\.NewRequest|http\.Client|http\.DefaultClient|websocket\.Dial|mqtt\.NewClient|net\.LookupHost|smtp\.|rpc\.Dial|tls\.Dial`)
+	found := map[string]string{}
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -159,21 +178,14 @@ func TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName(t *testing.T) 
 			return err
 		}
 		if dial.Match(b) {
-			found[rel] = true
-			if !allowed[rel] {
-				t.Errorf("%s starts an outbound connection: %s", rel, dial.FindString(string(b)))
-			}
+			found[filepath.ToSlash(rel)] = dial.FindString(string(b))
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for f := range allowed {
-		if !found[f] {
-			t.Errorf("%s no longer dials: update the guard", f)
-		}
-	}
+	return found
 }
 
 // OBL-LOCAL-CORE-001.C2: the open sockets of the simulation mode's process are
