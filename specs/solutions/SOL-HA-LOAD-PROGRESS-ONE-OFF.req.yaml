@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: A load serving a one-off request shows it as its demand with its target, deadline, progress and expectation
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Once one-off requests reach the running program, each load's device shows a one-off request as the demand it serves, with the same target, deadline, progress, expected completion, grid-import and overdue entities a standing demand has, so the household member learns whether a target will be met before relying on it.
+
+  Settled for the build: the view and the published entities already exist (a one-off shows the demand it replaces, or its own demand when none is active, with the source "one-off request"), so this leaf proves them from the home-automation side and closes one rule gap. Proof: a fast program-level test in the loop package that wires the request intake to the real loop and publisher on the existing broker rig, sends a target command with a deadline for a load with an open session, and reads the entities. Positive: source, expected completion and grid-import flag for a one-off with a deadline. Near-miss: after the request is withdrawn or replaced by a newer target, the source no longer reads one-off. Boundary: the entities change at the decision the request triggers, with no clock advance after the answer, and did not show it before. Rule gap: a one-off target without a deadline keeps the load's learned rate across a restart, as a standing target without a deadline does (loop.go where a request marks the load as deadlined, and the restore of saved requests). No new seam, no change to the contract's entities.
 links:
   - target: SOL-HA-REQUEST-ENTRY
     type: depends-on
