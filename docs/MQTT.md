@@ -179,7 +179,7 @@ Every command carries `id` (any text of the sender's own, unique to the command)
 | `stop` | none | hold the load at zero |
 | `withdraw` | `request`: `target`, `forced_run` or `stop` | end that request; withdrawing one that is not held is accepted and changes nothing |
 
-The answer is JSON: `id` (the command's), `load`, `command` (what it asked, in words), `accepted` (`true` or `false`) and, when it is refused, `reasons`, a list of every problem found, never only the first. It is published within `tuning.answer_time` of the command reaching the system (5 seconds unless set), however slow the broker is. A command that cannot be handled in that time is not acted on and is answered asking to send it again.
+The answer is JSON: `id` (the command's), `load`, `command` (what it asked, in words), `accepted` (`true` or `false`) and, when it is refused, `reasons`, a list of every problem found, never only the first. It is published within `tuning.answer_time` of the command reaching the system (5 seconds unless set), however slow the broker is. A command that cannot be handled in that time is not acted on and is answered asking to send it again with a new id: the same id is not answered twice, so a resend under it is ignored.
 
 The reasons a command is refused, each in the words it is answered in:
 
@@ -200,7 +200,8 @@ The reasons a command is refused, each in the words it is answered in:
 | `there is no load called "<name>"` | a command on the topic of a load the system does not know |
 | `"<field>" must be a number` (or `text`), `"<field>" is not a field of a <command> command`, `"command" is missing`, `"<name>" is not a command`, `"request" must say what to withdraw ...` | a field value that is not valid |
 | `the id "<id>" is reserved for the plain controls' answers ...` | a command whose `id` starts with `press-` |
-| `too many requests arrived at once, so this one was not handled and nothing was changed; send it again` | requests arrived faster than they can be handled |
+| `too many requests arrived at once, so this one was not handled and nothing was changed; send it again with a new id` | requests arrived faster than they can be handled |
+| `the request could not be handled within <answer time> of arriving, so nothing was changed; send it again with a new id` | the request waited longer than `tuning.answer_time` before it could be handled |
 
 A command is ignored, with no answer, no change and no command to any load, when it was retained on the broker before the system started, when the broker redelivers it, when its `id` was already answered since the system started, when its payload cannot be read as JSON, or when it carries no `id`. A command published after the system started is acted on. A command whose `id` starts with `press-` is readable but takes an id reserved for the answers to the plain controls, so it is refused with an answer saying so (carrying its `load` and `command`), and nothing changes.
 

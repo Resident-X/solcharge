@@ -413,9 +413,9 @@ func (i *Intake) handle(r received) {
 	}
 	switch {
 	case r.overflow:
-		a.Reasons = []string{"too many requests arrived at once, so this one was not handled and nothing was changed; send it again"}
+		a.Reasons = []string{"too many requests arrived at once, so this one was not handled and nothing was changed; send it again with a new id"}
 	case i.o.Clock.Now().Sub(r.at) > i.o.AnswerTime:
-		a.Reasons = []string{fmt.Sprintf("the request could not be handled within %s of arriving, so nothing was changed; send it again", i.o.AnswerTime)}
+		a.Reasons = []string{fmt.Sprintf("the request could not be handled within %s of arriving, so nothing was changed; send it again with a new id", i.o.AnswerTime)}
 	case !known:
 		a.Reasons = []string{fmt.Sprintf("there is no load called %q; use a load's name as the home-automation system shows it", r.slug)}
 	case r.reserved:
@@ -476,6 +476,7 @@ func wordsOf(a answer) string {
 // spec is a request as it was asked, from a command or a plain control.
 type spec struct {
 	cmd, what, by                                              string
+	hasBy                                                      bool
 	kwh, levelPct, startPct, capKWh, power, minutes, energyKWh *float64
 	// probs are the fields that could not be read, each in words.
 	probs []string
@@ -541,7 +542,7 @@ func readSpec(f map[string]json.RawMessage) spec {
 		sp.what, _ = text("request")
 	case "target":
 		sp.kwh, sp.levelPct, sp.startPct, sp.capKWh = num("kwh"), num("level_percent"), num("start_percent"), num("capacity_kwh")
-		sp.by, _ = text("by")
+		sp.by, sp.hasBy = text("by")
 	case "forced_run":
 		sp.power, sp.minutes, sp.energyKWh = num("power_w"), num("minutes"), num("energy_kwh")
 	}
@@ -723,7 +724,7 @@ func (i *Intake) targetProblems(sp spec, req *request.Request) (out []string) {
 	if sp.levelPct == nil && (sp.startPct != nil || sp.capKWh != nil) {
 		out = append(out, `"start_percent" and "capacity_kwh" are for a level target`)
 	}
-	if sp.by != "" {
+	if sp.hasBy {
 		t, err := time.Parse(time.RFC3339, sp.by)
 		if err != nil {
 			out = append(out, fmt.Sprintf(`"by" %q is not a time written like 2026-01-02T15:04:05+10:00`, sp.by))

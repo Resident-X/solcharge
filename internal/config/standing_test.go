@@ -233,3 +233,24 @@ func TestOneOffBoundsReadFalseAndRefuseDuplicateAndUnknownLoads(t *testing.T) {
 	refused(t, file("    - load: car\n    - load: car\n"), [2]string{"standing_policy.one_off_requests[1].load", "listed more than once"})
 	refused(t, file("    - load: boiler\n"), [2]string{"standing_policy.one_off_requests[0].load", `"boiler" is not a load`})
 }
+
+// REQ-HA-REQUEST-ANSWER-001.C1, REQ-CONFIG-REFUSED-001.C4: a one-off bound on a
+// forced run's power must be above zero: zero, a negative and a value that is
+// not a number are refused naming the key; a value just above zero and a
+// whole value are accepted as written.
+func TestOneOffForcedRunMaxMustBeAboveZero(t *testing.T) {
+	file := func(w string) string {
+		return validFile + "standing_policy:\n  one_off_requests:\n    - load: car\n      forced_run_max_w: " + w + "\n"
+	}
+	for _, c := range []struct {
+		w    string
+		want float64
+	}{{"0.5", 0.5}, {"3000", 3000}} {
+		if got := accepted(t, file(c.w)).Policy().OneOffOf("car").MaxForcedRunW; got != c.want {
+			t.Errorf("forced_run_max_w %s read as %v", c.w, got)
+		}
+	}
+	for _, bad := range []string{"0", "-1", "-0.5", "fast", `"3000"`} {
+		refused(t, file(bad), [2]string{"standing_policy.one_off_requests[0].forced_run_max_w", ""})
+	}
+}
