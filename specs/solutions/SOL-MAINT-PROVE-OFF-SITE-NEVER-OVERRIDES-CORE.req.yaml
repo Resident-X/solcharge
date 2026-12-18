@@ -34,3 +34,7 @@ links:
     type: depends-on
   - target: SOL-HA-POLICY-ENTRY
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 reviewer
+  fingerprint: 7ce7c147c5400dec084de5e1dcd668a65474a2076b61271babdf13c0d66cd425
+  gating_profile: ""
