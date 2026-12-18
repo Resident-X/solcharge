@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -224,7 +224,9 @@ func TestStateLeavesReachedAtTheFirstDecisionOfEachExit(t *testing.T) {
 		t.Fatalf("over its target the load is %q, want reached", got)
 	}
 	// Forced run accepted: running at that very decision.
-	r.loop.Request("car", core.Request{Kind: core.RequestForced, W: 3000})
+	if err := r.loop.Request("car", request.Request{Kind: request.Forced, W: 3000, For: 2 * time.Hour}); err != nil {
+		t.Fatalf("forced run refused: %v", err)
+	}
 	if got := lastState(obs); got != "running" {
 		t.Errorf("at the decision accepting a forced run the load is %q, want running", got)
 	}
@@ -232,16 +234,16 @@ func TestStateLeavesReachedAtTheFirstDecisionOfEachExit(t *testing.T) {
 	if got := lastState(obs); got != "running" {
 		t.Errorf("during the forced run the load is %q, want running", got)
 	}
-	r.loop.Request("car", core.Request{})
+	r.loop.Withdraw("car", request.Forced)
 	if got := lastState(obs); got != "reached" {
 		t.Errorf("at the decision withdrawing the forced run the load is %q, want reached", got)
 	}
 	// A stop request on a reached load: off.
-	r.loop.Request("car", core.Request{Kind: core.RequestStop})
+	r.loop.Request("car", request.Request{Kind: request.Stop})
 	if got := lastState(obs); got != "off" {
 		t.Errorf("at the decision accepting a stop the load is %q, want off", got)
 	}
-	r.loop.Request("car", core.Request{})
+	r.loop.Withdraw("car", request.Stop)
 	r.clock.Advance(15 * time.Second)
 	if got := lastState(obs); got != "reached" {
 		t.Fatalf("with the requests withdrawn the load is %q, want reached", got)
@@ -290,7 +292,9 @@ func TestForcedRunFlooredAtZeroByAStaleReadingIsHeld(t *testing.T) {
 	r.clock.Advance(15 * time.Second)
 	stop() // the readings stop: the next ones are stale
 	r.clock.Advance(10 * time.Minute)
-	r.loop.Request("car", core.Request{Kind: core.RequestForced, W: 3000})
+	if err := r.loop.Request("car", request.Request{Kind: request.Forced, W: 3000, For: 2 * time.Hour}); err != nil {
+		t.Fatalf("forced run refused: %v", err)
+	}
 	v, _ := (&pair{obs: obs}).viewAt(obs[len(obs)-1], "car")
 	if v.State != "held" {
 		t.Errorf("a forced run on stale readings is %q (%q), want held", v.State, v.Reason)
