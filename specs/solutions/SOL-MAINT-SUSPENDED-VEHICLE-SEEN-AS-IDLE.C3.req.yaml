@@ -1,0 +1,12 @@
+id: SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE.C3
+type: criterion
+title: A satisfied vehicle keeps a minimum offer and its spare passes to the next load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A satisfied vehicle keeps a minimum offer, never raised, and the spare it is not taking passes to the next load in order. Proven through the decision boundary in virtual time with two loads, the vehicle ranked above the other: the other load receives the spare while the vehicle is satisfied (positive); the vehicle's offer is held at its minimum and never above it (near-miss); at the decision the vehicle stops being satisfied it is offered spare again in its own order (boundary). Out of scope: a load whose offer cannot be held at a minimum, and showing the load as idle.
+links:
+  - target: SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE
+    type: criterion-of

@@ -1,0 +1,30 @@
+id: DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN
+type: decision
+category: tactical
+title: A load that stops taking power by itself keeps a minimum offer and passes its spare to the next load
+status: active
+version: 1
+decided_by: david
+text: |
+  A load that stops taking the power it is offered by itself keeps a minimum offer, never raised, so it can pick up again without action, and the spare it is not taking passes to the next load in order. The offer to such a load is held at its minimum, not withdrawn and not raised, for as long as it is not taking power. Where a load's offer cannot be held at a minimum (an on/off load), it is handled as before.
+rationale: |
+  ## Context
+  A plugged-in vehicle can stop taking power by itself, for instance paused by its own schedule until the early hours. Until now a load reported as satisfied took no spare grant, which on a site with a second load leaves the offer to the paused vehicle falling toward nothing (contradicting power staying on offer so it can resume) and, if it were kept at its full offer instead, wastes the spare solar for hours.
+
+  ## Trade-offs
+  Owner decision, 2026-12-18, posed as a concrete case: a car paused by its own schedule on a sunny afternoon with the hot water ranked below it. Chosen: the hot water gets the spare, and the car keeps a minimum offer so it can pick up by itself. Cost accepted: if the car wakes early it can draw its minimum from the grid for one decision before the system reacts. Rejected: the car keeps its full offer, which is what the code did, because the hot water gets nothing and the solar is wasted for hours.
+
+  ## Reversibility
+  Changes only how a satisfied load is offered power.
+
+  ## Consequences
+  The decision core's allocation, not the charger driver, stops giving a satisfied load spare while holding its minimum.
+options_considered:
+  - option: Keep a minimum offer for the load and pass the spare down
+    reason_rejected: ""
+  - option: Keep the load's full offer
+    reason_rejected: the next load gets nothing and the solar is wasted for hours while the first is paused
+chosen: Keep a minimum offer for the load and pass the spare down
+links:
+  - target: REQ-SELF-STOPPED-LOAD-001.C1
+    type: addresses

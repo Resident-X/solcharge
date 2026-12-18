@@ -2,11 +2,11 @@ id: SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE.C1
 type: criterion
 title: A vehicle suspended at about zero draw for the response time is treated as satisfied, not as not responding
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A vehicle the charger reports suspended whose draw stays below the configured idle threshold for the configured response time while power is on offer is reported to the decision core as satisfied: it is not commanded again to resume, is not flagged as not responding, and is not faulted. Power stays on offer throughout. Proven through the decision boundary, in virtual time, by the readings and requests that go in and the commands and conditions that come out. Positive: suspended at zero draw for the response time is reported satisfied. Near-miss: a vehicle drawing slightly above the threshold stays running and is not reported satisfied; suspended for less than the response time is not yet reported satisfied. Boundary: the report turns to satisfied at exactly the response time. Out of scope: showing the load as idle, which waits on the home-automation state entity.
+  A vehicle the charger reports suspended whose fresh draw is at or below the configured tolerance, with power on offer, is reported to the decision core as satisfied: it is not commanded again to resume, is not flagged as not responding, and is not faulted. Proven through the decision boundary, in virtual time, by the readings and requests that go in and the commands and conditions that come out. Positive: a suspended vehicle at zero draw well after a command is reported satisfied and is not commanded to resume. Near-miss: a vehicle drawing just above the tolerance stays running and is not reported satisfied; a stale draw or status, or a vehicle that is unplugged, is not reported satisfied. Boundary: within the response time of a command the load is neither left nor resumed, at exactly the response time it is not yet judged to have left, and at the first reading after it the report turns to satisfied; a draw exactly at the tolerance counts as not drawing and a draw one step above it as drawing. Out of scope: showing the load as idle, which waits on the home-automation state entity.
 links:
   - target: SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE
     type: criterion-of
