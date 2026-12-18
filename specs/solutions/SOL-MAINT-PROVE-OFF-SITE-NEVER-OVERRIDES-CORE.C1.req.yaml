@@ -2,11 +2,11 @@ id: SOL-MAINT-PROVE-OFF-SITE-NEVER-OVERRIDES-CORE.C1
 type: criterion
 title: A gate fails on an off-site feature that blocks or overrides the core
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The gates fail on the violation and pass otherwise. Positive: an off-site package that imports the decision core, the control loop or the command path fails the import rule, and an I/O or real-clock read added to the core or loop fails the purity gates. Near-miss: an off-site package that imports only the entry for standing policy and one-off requests passes. Boundary: a package on the list of permitted outbound dials counts as off-site, so the import rule applies to it. A run of the program whose off-site feature fails continues control on the configured policy with only the feature's additions gone. Excluded: any gate that judges what an off-site feature sends rather than what it imports or reads, and the policy and request entry itself, which the home-automation task builds.
+  The gates fail on the violation and pass otherwise. Positive: an off-site package that can import the decision core, the control loop or the command path, directly or through any chain of imports that does not pass through the entry for standing policy and one-off requests, fails the import rule, and an I/O or real-clock read added to the core or loop fails the purity gates. Near-miss: an off-site package that imports only the entry for standing policy and one-off requests passes. Boundary: a package on the list of permitted outbound dials counts as off-site, so the import rule applies to it. Excluded: any gate that judges what an off-site feature sends rather than what it imports or reads, a run of the program in which an off-site feature fails (no such feature exists yet, so the first one's own solution carries it), and the policy and request entry itself, which the home-automation task builds.
 links:
   - target: SOL-MAINT-PROVE-OFF-SITE-NEVER-OVERRIDES-CORE
     type: criterion-of
