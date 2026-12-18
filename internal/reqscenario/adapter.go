@@ -1530,6 +1530,13 @@ func (r *Rig) RequestTarget(wh float64, by time.Time) error {
 	return r.lp.Request(carName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
 }
 
+// RequestTarget is a one-off request for the second load to reach wh watt-hours
+// by the given time (none when zero), made through the loop's request path as
+// [Rig.RequestTarget] is for the first load. It lasts for the load's session.
+func (l *Load) RequestTarget(wh float64, by time.Time) error {
+	return l.r.lp.Request(secondName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
+}
+
 // WithdrawTarget withdraws the one-off target request through the loop's request
 // path, leaving the load's session as it is.
 func (r *Rig) WithdrawTarget() error { return r.lp.Withdraw(carName, request.Goal) }

@@ -776,7 +776,10 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
 			MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
 			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev, now), StartNeedW: p.cfg.StartNeedW(p.in, p.prev, now)}
-		if o.Entry == "" {
+		// A load with no demand listed in the priority order, and one whose only
+		// demand is a one-off target of its own, sit below every listed demand
+		// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION, DEC-PRIORITY-ATTACHES-TO-DEMANDS).
+		if o.Entry == "" || o.Entry == demand.OwnEntry {
 			ld.Rank, ld.Group, ld.Weight = l.unlisted(i, bat.Rank), "", 0
 		}
 		if fresh {
