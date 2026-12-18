@@ -269,8 +269,17 @@ func TestALoadAskedToStopCountsNoMissedSurplus(t *testing.T) {
 		r := rs.New(t, acctTwoLoads)
 		r.SetSurplus(surplus)
 		r.Run(acctSettled)
-		if first := missedGrowth(r, 12*every); first <= 0 {
-			t.Errorf("%v Wh of surplus missed, want some", first)
+		// The load is not drawing for the first eight intervals (it starts after
+		// the settling the rig allows a new session), so each misses its whole
+		// room; once it draws, nothing is missed.
+		for i, iv := range acctSteps(r, 12) {
+			want := 0.0
+			if i < 8 {
+				want = room * iv.hours
+			}
+			if !near(iv.missedWh[0], want, 1e-6) {
+				t.Errorf("interval ending %v: %v Wh missed by the first load not asked to stop, want %v Wh", iv.at, iv.missedWh[0], want)
+			}
 		}
 	})
 	t.Run("boundary: counts again once the request is withdrawn", func(t *testing.T) {
@@ -278,16 +287,27 @@ func TestALoadAskedToStopCountsNoMissedSurplus(t *testing.T) {
 		r.SetSurplus(surplus)
 		acctAskStop(t, r)
 		r.Run(acctSettled)
-		if first := missedGrowth(r, 6*every); first != 0 {
-			t.Fatalf("%v Wh missed while asked to stop", first)
+		for i := range 6 {
+			if got := missedGrowth(r, every); got != 0 {
+				t.Fatalf("interval %d while asked to stop: %v Wh missed, want exactly 0", i+1, got)
+			}
 		}
 		if err := r.WithdrawStop(); err != nil {
 			t.Fatal(err)
 		}
-		// Surplus has held throughout, so the load starts at once and its room
-		// is counted until it has taken it.
-		if first := missedGrowth(r, 2*every); first <= 0 {
-			t.Errorf("%v Wh missed after the request was withdrawn, want some", first)
+		// Surplus has held throughout, so the load is wanted at once. The first
+		// interval after the withdrawal counts its whole room for the part after
+		// the withdrawal took effect (three quarters of the meter interval); the
+		// load is then commanded its room and the next interval counts none.
+		full := room * every.Hours()
+		if got := missedGrowth(r, every); !near(got, 0.75*full, 1e-6) {
+			t.Errorf("first interval after the withdrawal: %v Wh missed, want %v Wh", got, 0.75*full)
+		}
+		if r.LevelW() != room {
+			t.Fatalf("the load is commanded at %v W, premise: its whole room %v W", r.LevelW(), room)
+		}
+		if got := missedGrowth(r, every); got != 0 {
+			t.Errorf("%v Wh missed once the load has taken its room, want exactly 0", got)
 		}
 	})
 }
@@ -388,9 +408,10 @@ func TestImportOfAOneOffForcedRunIsIntendedAndAttributed(t *testing.T) {
 	}
 }
 
-// JRN-OVERRIDE-001.C3: a one-off request set for the load through the harness
-// overrides one of another kind entered through the loop's request path: a
-// forced run asked for is stopped by a stop request set over it.
+// Harness support, no criterion cited: a one-off request set for the load
+// through the harness takes precedence over one of another kind entered through
+// the loop's request path, so a forced run asked for is stopped by a stop
+// request set over it.
 func TestAStopRequestOverridesALoopEnteredForcedRun(t *testing.T) {
 	r := rs.New(t, rs.Setup{})
 	r.SetSurplus(0)
