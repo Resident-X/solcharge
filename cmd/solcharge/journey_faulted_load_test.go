@@ -1,10 +1,15 @@
 package main
 
 import (
+	"encoding/json"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/device"
 )
 
 var payloadNum = regexp.MustCompile(`-?[0-9]+(\.[0-9]+)?`)
@@ -32,6 +37,42 @@ func (w *unreachableWalk) commandsAfter(name string, n int) []string {
 	return w.fleet.Device(name).Commands()[n:]
 }
 
+const (
+	faultAlerts      = "solcharge/load/device/alerts"
+	otherLoadAlerts  = "solcharge/load/onoff-device/alerts"
+	walkFaultedAvail = walkOther
+)
+
+// alertKinds is the count and the kinds of the alerts a load's alerts entity shows.
+func (w *unreachableWalk) alertKinds(topic string) (count string, kinds []string) {
+	count = w.get(topic)
+	var a alertsPayload
+	if err := json.Unmarshal([]byte(w.get(topic+"/attributes")), &a); err == nil {
+		for _, e := range a.Alerts {
+			kinds = append(kinds, e["kind"])
+		}
+	}
+	return count, kinds
+}
+
+func hasKind(kinds []string, k string) bool {
+	for _, x := range kinds {
+		if x == k {
+			return true
+		}
+	}
+	return false
+}
+
+// alertTime is the walk's configured alert time.
+func (w *unreachableWalk) alertTime() time.Duration {
+	inst, err := config.ReadFileEnv(w.path, device.Compiled(), getenv)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return inst.Tuning().AlertTime
+}
+
 // JRN-CONFIGURE-SITE-001.C3, OBL-SAFETY-001.C13 (positive and boundary): the whole
 // program with two loads: when the continuous load reports a fault while its link
 // stays up it receives no command other than off while faulted and is left
@@ -39,6 +80,11 @@ func (w *unreachableWalk) commandsAfter(name string, n int) []string {
 // that needs a change. Boundary: it is stopped at the decision after the fault is
 // reported and not the one before, and once the fault clears it restarts at no
 // more than its floor, with the other load's control the same on both sides.
+// JRN-CONFIGURE-SITE-001.C3, REQ-HA-ALERTS-001.C1, .C2, REQ-HA-UNAVAILABLE-001.C2:
+// the fault is reported as an alert on that load's own device from the decision
+// that takes the report, within the configured alert time and not before it, the
+// load is not shown unavailable, the other load shows no alert, and the alert is
+// gone once the fault clears.
 func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.T) {
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		faulty, other := w.fleet.Device("device"), w.fleet.Device("onoff-device")
@@ -47,6 +93,11 @@ func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.
 			t.Fatalf("the continuous load draws %.0f W before the fault, want 3000 W", got)
 		}
 		otherBefore := other.DrawW(w.vclk.Now())
+		w.waitFor("no alert on either load before the fault", func() bool {
+			c1, _ := w.alertKinds(faultAlerts)
+			c2, _ := w.alertKinds(otherLoadAlerts)
+			return c1 == "0" && c2 == "0"
+		})
 		// the step before the report: the faulted-to-be load is still commanded to run
 		before := len(faulty.Commands())
 		w.advance(5 * time.Second)
@@ -74,11 +125,33 @@ func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.
 				t.Errorf("the faulted load was given %q, want off", p)
 			}
 		}
+		w.advance(w.alertTime())
+		w.waitFor("the fault alert on the faulted load's device within the alert time", func() bool {
+			_, kinds := w.alertKinds(faultAlerts)
+			return hasKind(kinds, "fault")
+		})
+		var fa alertsPayload
+		_ = json.Unmarshal([]byte(w.get(faultAlerts+"/attributes")), &fa)
+		for _, e := range fa.Alerts {
+			if e["kind"] == "fault" && (!strings.Contains(e["words"], "device") || e["since"] == "") {
+				t.Errorf("the fault alert is %+v, want words naming the load and a since time", e)
+			}
+		}
 		w.advance(2 * time.Minute)
 		for _, p := range w.commandsAfter("device", atFault) {
 			if payloadW(t, p) != 0 {
 				t.Errorf("the faulted load was given %q while faulted, want only off", p)
 			}
+		}
+		if _, kinds := w.alertKinds(faultAlerts); !hasKind(kinds, "fault") {
+			t.Errorf("the fault alert did not hold while the fault did: %v", kinds)
+		}
+		if c, kinds := w.alertKinds(otherLoadAlerts); c != "0" || len(kinds) != 0 {
+			t.Errorf("the other load shows alerts %q %v while only the first is faulted", c, kinds)
+		}
+		w.get(walkFaultedAvail)
+		if av := w.avail[walkFaultedAvail]; len(av) == 0 || av[len(av)-1] != "online" || hasKind(av, "offline") {
+			t.Errorf("the faulted load's availability was %v, want online throughout", av)
 		}
 		if got := faulty.DrawW(w.vclk.Now()); got != 0 {
 			t.Errorf("the faulted load draws %.0f W", got)
@@ -146,6 +219,11 @@ func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.
 		if restart > faultFloorW {
 			t.Errorf("the load restarted at %.0f W after its fault, want no more than its floor %d W", restart, faultFloorW)
 		}
+		w.advance(w.alertTime())
+		w.waitFor("the fault alert gone once the fault cleared", func() bool {
+			_, kinds := w.alertKinds(faultAlerts)
+			return !hasKind(kinds, "fault")
+		})
 	})
 }
 
@@ -162,6 +240,9 @@ func TestWalkAClearFaultReadingStopsNothing(t *testing.T) {
 		n, m := len(faulty.Commands()), len(other.Commands())
 		otherDraw := other.DrawW(w.vclk.Now())
 		w.advance(5 * time.Minute)
+		if c, kinds := w.alertKinds(faultAlerts); hasKind(kinds, "fault") || c != "0" {
+			t.Errorf("a clear fault reading raised alerts %q %v", c, kinds)
+		}
 		if len(faulty.Commands()) <= n || len(other.Commands()) <= m {
 			t.Errorf("a clear fault reading left a load uncommanded")
 		}
