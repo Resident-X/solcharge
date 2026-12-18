@@ -49,6 +49,8 @@
 //	Setup.Zone/Start         the site's time zone and the virtual time the rig begins at
 //	Setup.ScheduledRuns/StandingDemands  the standing policy's wall-clock windows for the load
 //	Setup.SecondDemands/SecondFirst      the second load's standing demands and whether they rank ahead of the first's
+//	Setup.SecondScheduledRuns            the second load's scheduled forced runs
+//	Setup.Share                          the two loads' first demands in one share group, with optional weights; Load.Account() the second load's accounts
 //	Setup.Storage            instant, blocked, slow or failing state storage; Rig.StorageWrites() the writes begun, Rig.ReleaseStorage() lets a blocked one finish
 //	Setup.Link               the home-automation view over a healthy, blocked, slow or failing link; Rig.LinkPublishes() the publishes tried
 //	Setup.Recording          the site recorder over a healthy, unwritable, blocked or failing location; Rig.RecordingWrites() the writes begun, Rig.RecordingDropped() the lines dropped
@@ -150,6 +152,13 @@ type Setup struct {
 	// load's demands first.
 	SecondDemands []Window
 	SecondFirst   bool
+	// SecondScheduledRuns are the standing policy's scheduled forced runs for
+	// the second load (Setup.SecondLoad needed), listed as the first's are.
+	SecondScheduledRuns []Window
+	// Share, where set, puts the first demand of each load (Setup.StandingDemands
+	// and Setup.SecondDemands) in one share group, so the two hold one rank;
+	// each member carries its weight, zero for none.
+	Share *Share
 	// Storage is how the system's state storage behaves: instant (the zero
 	// value), blocked, slow (each write takes StorageDelay of virtual time)
 	// or failing. A blocked or slow write is released at the rig's cleanup,
@@ -169,6 +178,9 @@ type Setup struct {
 	// handed every decision beside the view, as the program hands it.
 	Recording Recording
 }
+
+// Share is the weights of the two loads' demands in one share group.
+type Share struct{ FirstWeight, SecondWeight float64 }
 
 // Energy is energy in watt-hours in the three classes load-caused import is
 // reported in.

@@ -402,8 +402,8 @@ func installationText(t *testing.T, s Setup) string {
 		text = mustReplace(text, anchor, anchor+block)
 	}
 	if s.SecondLoad {
-		if s.Alternative || s.Sessionless || len(s.ScheduledRuns) > 0 {
-			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off); either may carry standing demands, but not scheduled forced runs")
+		if s.Alternative || s.Sessionless {
+			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off) and declares no alternative reduction or sessionless type")
 		}
 		text += secondLoad
 	}
@@ -502,11 +502,14 @@ func setValue(t testing.TB, text, key, v string) string {
 // standingPolicy renders the setup's scheduled forced runs and standing
 // demands as the installation's standing policy section, for the one load.
 func standingPolicy(t *testing.T, s Setup) string {
-	if len(s.ScheduledRuns) == 0 && len(s.StandingDemands) == 0 && len(s.SecondDemands) == 0 {
+	if len(s.ScheduledRuns) == 0 && len(s.StandingDemands) == 0 && len(s.SecondDemands) == 0 && len(s.SecondScheduledRuns) == 0 {
 		return ""
 	}
-	if len(s.SecondDemands) > 0 && !s.SecondLoad {
-		t.Fatal("Setup.SecondDemands needs Setup.SecondLoad")
+	if (len(s.SecondDemands) > 0 || len(s.SecondScheduledRuns) > 0 || s.Share != nil) && !s.SecondLoad {
+		t.Fatal("Setup.SecondDemands, SecondScheduledRuns and Share need Setup.SecondLoad")
+	}
+	if s.Share != nil && (len(s.StandingDemands) == 0 || len(s.SecondDemands) == 0) {
+		t.Fatal("Setup.Share groups the first demand of each load: both loads need a standing demand")
 	}
 	entry := func(loadName, kind string, i int, w Window, powerKey string) string {
 		for _, v := range append([]string{w.From, w.Until, w.Deadline}, w.Days...) {
@@ -528,11 +531,15 @@ func standingPolicy(t *testing.T, s Setup) string {
 		return text
 	}
 	out, runs, demands, secondDemands := "standing_policy:\n", "", "", ""
-	if len(s.ScheduledRuns) > 0 {
+	if len(s.ScheduledRuns) > 0 || len(s.SecondScheduledRuns) > 0 {
 		out += "  forced_runs:\n"
 		for i, w := range s.ScheduledRuns {
 			out += entry("car", "run", i, w, "power_w")
 			runs += "    - {load: car, demand: run" + strconv.Itoa(i) + "}\n"
+		}
+		for i, w := range s.SecondScheduledRuns {
+			out += entry(secondName, "second-run", i, w, "power_w")
+			runs += "    - {load: " + secondName + ", demand: second-run" + strconv.Itoa(i) + "}\n"
 		}
 	}
 	if len(s.StandingDemands) > 0 || len(s.SecondDemands) > 0 {
@@ -550,6 +557,22 @@ func standingPolicy(t *testing.T, s Setup) string {
 		demands = secondDemands + demands
 	} else {
 		demands += secondDemands
+	}
+	if s.Share != nil {
+		// One rank: the first demand of each load in one share group, each
+		// with its weight where given; the other demands keep their places.
+		member := func(loadName, demand string, weight float64) string {
+			m := "{load: " + loadName + ", demand: " + demand
+			if weight > 0 {
+				m += ", weight: " + strconv.FormatFloat(weight, 'f', -1, 64)
+			}
+			return m + "}"
+		}
+		first := "    - {load: car, demand: demand0}\n"
+		second := "    - {load: " + secondName + ", demand: second-demand0}\n"
+		group := "    - group:\n        - " + member("car", "demand0", s.Share.FirstWeight) + "\n        - " +
+			member(secondName, "second-demand0", s.Share.SecondWeight) + "\n"
+		demands = strings.Replace(strings.Replace(demands, first, group, 1), second, "", 1)
 	}
 	// The site-wide priority lists each forced run and demand once, demands
 	// before runs: the order a demand and a run at one rank always had.
@@ -857,6 +880,12 @@ func (r *Rig) Accounts() Accounts {
 		a.Ended = append(a.Ended, session(s))
 	}
 	return a
+}
+
+// Account is the second load's energy, cost and losses as of the latest
+// decision, as [Rig.Accounts] gives the first load's.
+func (l *Load) Account() Account {
+	return account(l.r.lp.Ledger().Loads[secondName])
 }
 
 // Snapshots is the accounts after each step Run took, in order.
