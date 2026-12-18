@@ -134,8 +134,10 @@ adds the other ways it can finish sooner: `… until 17:30 on 3 Jan, or sooner i
 its session ends or it is withdrawn.` on a load with sessions, and `… or sooner
 if it is withdrawn.` on a load without. The reason changes at the decision the
 stop lapses or is withdrawn. A stop that a device's minimum on time defers is
-not yet holding the load off, so the reason is that protection's until the
-decision the load stops.
+not yet holding the load off, so the reason keeps that protection's words and
+adds when the stop takes effect: `… The stop asked for takes effect when the
+protection ends, at 14:05:00 UTC on 3 Jan.` The stop is named from the first
+decision at or after that time.
 
 ### What a load serves and has done
 

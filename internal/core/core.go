@@ -814,12 +814,18 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 			d.Reason += " " + in.Request.Ends
 		}
 		d.Reason += "."
+	} else if in.Request.Kind == RequestStop && !d.Conditions.Lost && !d.Conditions.Fault &&
+		d.Hold != nil && d.Command.W() > 0 {
+		// A stop a device protection delays, the load still running: the
+		// protection's own words, and when the stop takes effect
+		// (REQ-HA-LOAD-PROGRESS-001.C5).
+		d.Reason += pendingStopWords(*d.Hold, now)
 	} else if d.Binding == BindingRequest && in.Request.Ends != "" {
 		d.Reason += " It holds " + in.Request.Ends + "."
 	}
 	// The allocator's waiting reasons name what holds the load back
 	// (REQ-GUARANTEED-DRAW-FIRST-001.C3).
-	if !stopNamed && in.Alloc.Set && in.Alloc.Why != "" && allocBinding(d.Binding, in.Alloc.Wait) {
+	if in.Alloc.Set && in.Alloc.Why != "" && allocBinding(d.Binding, in.Alloc.Wait) {
 		d.Reason = in.Alloc.Why + "."
 	}
 	return d, t.next

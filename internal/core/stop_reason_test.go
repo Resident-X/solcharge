@@ -229,9 +229,10 @@ func TestAStopIsNamedOverAnAllocatorWaitAndTheImportCap(t *testing.T) {
 }
 
 // REQ-HA-LOAD-PROGRESS-001.C5: a stop that a device's minimum on time defers
-// leaves the load running, so it is not held off and the stop is not named: the
-// protection's own reason is shown until the protection ends, and the stop is
-// named from the first decision after it, the one that stops the load.
+// leaves the load running, so it is not named as stopped: the protection's own
+// reason is kept and says the stop asked for takes effect when the protection
+// ends, with that time; the stop is named from the first decision at or after
+// the protection ends, and the one just before still says pending.
 func TestAStopDeferredByMinimumOnTimeIsNamedWhenTheLoadIsStopped(t *testing.T) {
 	cfg := coretest.Cfg
 	cfg.Load.Protections = protect.Declared{MinOn: 5 * time.Minute}
@@ -239,15 +240,19 @@ func TestAStopDeferredByMinimumOnTimeIsNamedWhenTheLoadIsStopped(t *testing.T) {
 	p.run(2 * time.Minute)
 	p.set(request.Request{Kind: request.Stop})
 	var heldTo time.Time
+	pending := 0
 	for range 80 {
 		d := p.tick()
 		if d.Binding == core.BindingProtection {
 			heldTo = d.Hold.Ends
+			pending++
+			end := heldTo.In(p.l.Now.Location()).Format("15:04:05 MST on 2 Jan")
 			if d.Command.W() == 0 || strings.Contains(d.Reason, stopNamed) {
 				t.Fatalf("%s: deferred stop gives command %+v reason %q", p.l.Now.Sub(coretest.T0), d.Command, d.Reason)
 			}
-			if !strings.Contains(d.Reason, "minimum on time") {
-				t.Errorf("%s: deferred stop's reason %q does not name the protection", p.l.Now.Sub(coretest.T0), d.Reason)
+			if !strings.Contains(d.Reason, "minimum on time") ||
+				!strings.HasSuffix(d.Reason, "The stop asked for takes effect when the protection ends, at "+end+".") {
+				t.Errorf("%s: deferred stop's reason %q does not keep the protection's words and name the stop's end %s", p.l.Now.Sub(coretest.T0), d.Reason, end)
 			}
 			continue
 		}
@@ -257,10 +262,45 @@ func TestAStopDeferredByMinimumOnTimeIsNamedWhenTheLoadIsStopped(t *testing.T) {
 		if p.l.Now.Before(heldTo) || p.l.Now.Sub(heldTo) > 5*time.Second {
 			t.Errorf("the load is stopped at %v, want the first decision at or after the hold ends %v", p.l.Now, heldTo)
 		}
-		if d.Command.W() != 0 || !strings.HasPrefix(d.Reason, stopNamed) {
-			t.Errorf("after the hold: command %+v reason %q, want 0 W with the stop named", d.Command, d.Reason)
+		if d.Command.W() != 0 || !strings.HasPrefix(d.Reason, stopNamed) || strings.Contains(d.Reason, "takes effect") {
+			t.Errorf("after the hold: command %+v reason %q, want 0 W with the stop named, not pending", d.Command, d.Reason)
+		}
+		if pending == 0 {
+			t.Error("no decision showed the stop as pending")
 		}
 		return
 	}
 	t.Fatal("the stop never took effect")
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C5, near-miss: a protection hold with no stop
+// request keeps the protection's reason unchanged, and a stop on a load with no
+// protection stops at once with no pending wording.
+func TestPendingStopWordingAppliesOnlyToAStopAProtectionDelays(t *testing.T) {
+	cfg := coretest.Cfg
+	cfg.Load.Protections = protect.Declared{MinOn: 30 * time.Minute}
+	p := newPlan(t, cfg, 3000)
+	p.run(2 * time.Minute)
+	p.l.SurplusW = 0 // surplus ends: the controller wants to stop, no request
+	held := false
+	for range 80 {
+		d := p.tick()
+		if d.Binding == core.BindingProtection {
+			held = true
+			if strings.Contains(d.Reason, "takes effect") || strings.Contains(d.Reason, "stop asked for") {
+				t.Fatalf("no stop request, reason %q says a stop is pending", d.Reason)
+			}
+		}
+	}
+	if !held {
+		t.Fatal("the protection never held the load")
+	}
+
+	q := newPlan(t, coretest.Cfg, 3000)
+	q.run(2 * time.Minute)
+	q.set(request.Request{Kind: request.Stop})
+	d := q.tick()
+	if d.Command.W() != 0 || !strings.HasPrefix(d.Reason, stopNamed) || strings.Contains(d.Reason, "takes effect") {
+		t.Errorf("no protection: command %+v reason %q, want 0 W stop named at once", d.Command, d.Reason)
+	}
 }
