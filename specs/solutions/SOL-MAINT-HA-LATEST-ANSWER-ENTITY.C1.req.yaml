@@ -1,0 +1,13 @@
+id: SOL-MAINT-HA-LATEST-ANSWER-ENTITY.C1
+type: criterion
+title: Each answer, preview included, is announced on the site device with its whole content
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each answer to a one-off request or a standing-policy change, accepted, refused or preview, is announced on the site device's "Latest answer" entity with its id, command, acceptance, every reason, and for a preview its words and expected effect. Proven by running the program against a broker and a discovery reader: one command of each kind gives one event carrying the same content as the answer topic, a refusal names every reason, and a preview is marked as a preview and not as committed. Near miss: a command that is ignored (retained, redelivered, unreadable or without an id) produces no event, as it produces no answer.
+   Out of scope: the card that reads the entity and any change to the answer's content or the commands.
+links:
+  - target: SOL-MAINT-HA-LATEST-ANSWER-ENTITY
+    type: criterion-of

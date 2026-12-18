@@ -1,0 +1,13 @@
+id: SOL-MAINT-HA-LATEST-ANSWER-ENTITY.C3
+type: criterion
+title: The entity is as timely as the answer and never delays it
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The event is published within the configured answer time of the command reaching the program, and a slow broker never delays the answer topic. Proven in virtual time against a broker that stalls: the answer and the event are due at the same time, and the answer topic is unaffected by the entity.
+   Out of scope: the content of the answers and the card that reads the entity.
+links:
+  - target: SOL-MAINT-HA-LATEST-ANSWER-ENTITY
+    type: criterion-of

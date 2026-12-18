@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: The released no-build card lays out the site and every load and puts each role's common actions close at hand
 status: active
-version: 1
+version: 2
 text: |
-  The shipped home-automation view: one dependency-free card with no build step (DEC-HA-CARD-AND-ANSWERED-COMMANDS), released with the artefact. It reads only what the system announces by discovery and acts only by publishing the system's commands. It lays out the site (measurements, surplus, alerts and their history, the standing policy and today's plan) and each load (state, reason, demand, progress, expected completion, energy and sessions), and puts each role's common actions close to where that role looks: on a load, a session target with deadline, a forced run, a stop and withdrawing a request; on the site, the policy editor with its ordered list, share groups and weights. Every action shows its preview before it is confirmed and then its answer. The release gains the card and its installation steps beside the setup documentation.
+  The shipped home-automation view: one dependency-free card with no build step (DEC-HA-CARD-AND-ANSWERED-COMMANDS), released with the artefact. It reads only what the system announces by discovery, each command's answer and preview from the site's latest-answer entity, and acts only by publishing the system's commands. It lays out the site (measurements, surplus, alerts and their history, the standing policy and today's plan) and each load (state, reason, demand, progress, expected completion, energy and sessions), and puts each role's common actions close to where that role looks: on a load, a session target with deadline, a forced run, a stop and withdrawing a request; on the site, the policy editor with its ordered list, share groups and weights. Every action shows its preview before it is confirmed (a command sent with preview true) and then its answer. The release gains the card and its installation steps beside the setup documentation.
+
+  Settled placement: the card is configured with the base topic and node id, defaulting as the system's own home-automation settings do, and the setup documentation says they must match; a load's slug is its device identifier without the node prefix, never its device name. The release contract document's opening sentence that the view is read-only is corrected to say it also takes commands. One name for one thing is held by a tracked list of each term's one name and the alternate names it must not take, checked across the card, the contract and setup documents, the discovery names and the refusal reasons. The layout is designed and judged on screenshots (light and dark, phone and desktop widths): obvious, uncluttered, few clear controls and little text.
 
   Scope boundary: the card, its packaging in the release and its documentation. It adds no entity, command or answer of its own: anything it needs that the contract lacks is a defect in the slice that owns that part of the contract.
 links:
@@ -40,4 +42,6 @@ links:
   - target: SOL-HA-POLICY-ENTRY
     type: depends-on
   - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
+    type: depends-on
+  - target: SOL-MAINT-HA-LATEST-ANSWER-ENTITY
     type: depends-on

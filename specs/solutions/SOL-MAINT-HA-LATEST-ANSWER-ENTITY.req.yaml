@@ -1,0 +1,27 @@
+id: SOL-MAINT-HA-LATEST-ANSWER-ENTITY
+type: deliverable
+category: solution
+title: Every answer to a command, a preview's included, is readable as a site entity by anyone who can read the home-automation system's entities
+status: active
+version: 1
+text: |
+  Every answer to a command is also announced as a discovered entity, so anyone who can read the home-automation system's entities sees each answer, a preview's included. The site device carries one event entity, "Latest answer", that fires once for each answer to a one-off request or a standing-policy change, unretained, with the answer's id, load (absent for a policy change), command in words, accepted, preview (only on a preview), every reason, words and expected as attributes. It carries what the answer topic carries, at the same moment and within the same answer time. The answer topic stays as it is for automations. The contract document describes the entity beside the answer topic and says a preview is read there, never from a load's latest request answer.
+
+  Why: a preview is not a load's latest answer, and the answer topic is not an entity; a card in the home-automation system reads a raw topic only for administrators, so a household member would never see what a request is expected to do before committing it.
+
+  Scope boundary: the entity, its announcement and its documentation. The card that reads it, the answer content and the commands are unchanged.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C3
+    type: targets
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
+    type: depends-on
