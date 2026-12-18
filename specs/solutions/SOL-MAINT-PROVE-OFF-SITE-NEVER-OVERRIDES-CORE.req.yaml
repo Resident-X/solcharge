@@ -3,16 +3,15 @@ type: deliverable
 category: solution
 title: An off-site feature that blocks or overrides the core fails a gate
 status: active
-version: 1
+version: 2
 text: |
   Restores 1 requirement-chain criterion whose attestation was withdrawn because its proof was not at the outside of the behaviour it states. As a standing obligation it is attested on mechanical gates that fail on the violation, each a structural check, because a gate that judged what an off-site feature means to do could not be mechanical:
-  - Never waits: the existing gates that refuse any I/O or real-clock read in the decision core and the control loop, extended so they name this obligation.
-  - Never overrides: an import rule over the module that fails when any off-site package (one that dials off the host, or any later off-site feature) imports the decision core, the control loop or the command path, so an off-site feature reaches the core only through the bounded entry for standing policy and one-off requests.
-  - Failure removes only what it adds: a run of the program in which the off-site feature fails shows control continuing on the configured policy, with only what the feature added gone.
+  - Never waits: the existing gates that refuse any I/O or real-clock read in the decision core and the control loop, extended so they name this obligation, with violation cases for the control loop's gate as the decision core's gate already has.
+  - Never overrides: an import rule over the module that fails when any off-site package (one that dials off the host, found by the same walk that gates the permitted dials, so a newly permitted dial is covered with no second list) can reach the decision core, the control loop or the command path by any chain of imports other than through the bounded entry for standing policy and one-off requests. The bounded entry is the home-automation package (internal/ha). The command path is named by exact packages: internal/load (the gate), internal/binding, internal/device, internal/ocpp and internal/profiledev; the decision core is internal/core and its subpackages and the control loop is internal/loop. The loop's gate also refuses an import of an I/O package (os, net). Cases: a package that reaches the core only through the bounded entry passes (near miss); a direct import, and an import through an intermediate package, each fail (positive); a package that dials only a permitted peer is still judged off-site (boundary).
 
-  It waits on the home-automation task, because that is where the entry for standing policy and one-off requests first exists; before it, the import rule has no permitted entry to name and the failure run has no feature to fail. No new behaviour: a gate or run that exposes a defect in delivered behaviour is fixed in the same change.
+  Failure removes only what it adds is not proven here. The shipped program has no off-site feature to fail: the home-automation integration is core, and failing the broker would also cut the site's meter readings, so a failure run today would prove nothing. A request or policy change an off-site feature made and the program accepted is the household's own standing state and stays in force, with its own bounds and end. The first off-site feature's own solution carries the failure run; until then the obligation's third clause is left unattested and named.
 
-  Scope boundary: the gates and the failure run only.
+  Scope boundary: the gates only.
 rationale: |
   ## Why
   The 2026-12-15 re-judge withdrew this attestation: the named gate fails only on an unlisted outbound dial, not on an off-site feature that blocks or overrides the core. Split on 2026-12-15 from the whole-program and persistence proof work, whose other proofs can be built now, because the override and failure clauses need the policy and request entry the home-automation task builds.
@@ -35,3 +34,7 @@ links:
     type: depends-on
   - target: SOL-HA-POLICY-ENTRY
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 reviewer
+  fingerprint: 7ce7c147c5400dec084de5e1dcd668a65474a2076b61271babdf13c0d66cd425
+  gating_profile: ""

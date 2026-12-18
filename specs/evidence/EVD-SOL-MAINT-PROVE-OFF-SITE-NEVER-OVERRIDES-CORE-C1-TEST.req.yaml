@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-PROVE-OFF-SITE-NEVER-OVERRIDES-CORE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROVE-OFF-SITE-NEVER-OVERRIDES-CORE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T13:56:29.781346Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/offsite_import_test.go::TestOffSiteImportRuleCatchesViolations,TestOffSitePackagesReachTheCoreOnlyThroughTheBoundedEntry
+    - internal/loop/purity_test.go::TestLoopGateCatchesViolations
+    - internal/core/purity_test.go::TestPurityCheckCatchesViolations
+  artifact_version: 84d75fc6cb96f91df4abb5a18732f519200f3198
+attested_by: crun-7937b0515183d70f
+links:
+  - target: SOL-MAINT-PROVE-OFF-SITE-NEVER-OVERRIDES-CORE.C1
+    type: satisfies

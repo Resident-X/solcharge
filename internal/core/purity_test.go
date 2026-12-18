@@ -103,7 +103,7 @@ func purityViolations(fset *token.FileSet, pkg string, f *ast.File) []string {
 	return out
 }
 
-// DEC-LAYERED-PURE-DECISION-CORE: no core package uses a clock, file, network or
+// DEC-LAYERED-PURE-DECISION-CORE, OBL-LOCAL-CORE-001.C3: no core package uses a clock, file, network or
 // process facility or reads the wall clock, and no layer imports one above it.
 // PER-MAINTAINER-001.C2: this is the gate that fails if the decision core reads
 // the clock or does I/O, so every control behaviour is a deterministic test.
