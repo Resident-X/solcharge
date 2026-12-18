@@ -179,7 +179,7 @@ Every command carries `id` (any text of the sender's own, unique to the command)
 | `stop` | none | hold the load at zero |
 | `withdraw` | `request`: `target`, `forced_run` or `stop` | end that request; withdrawing one that is not held is accepted and changes nothing |
 
-The answer is JSON: `id` (the command's), `load`, `command` (what it asked, in words), `accepted` (`true` or `false`) and, when it is refused, `reasons`, a list of every problem found, never only the first. It is published within `tuning.answer_time` of the command reaching the system (5 seconds unless set), however slow the broker is. A command that cannot be handled in that time is not acted on and is answered asking to send it again. A refused command's `id` may be used again: a resend under it, once the problem is corrected, is judged afresh. An accepted command's `id` is acted on once: a resend under it is ignored.
+The answer is JSON: `id` (the command's), `load`, `command` (what it asked, in words), `accepted` (`true` or `false`) and, when it is refused, `reasons`, a list of every problem found, never only the first. It is published within `tuning.answer_time` of the command reaching the system (5 seconds unless set), however slow the broker is. A command that has waited that long before the system could start judging it is not acted on and is answered asking to send it again; one already being judged when the time runs out is acted on and answered as soon as it is decided. A refused command's `id` may be used again: a resend under it, once the problem is corrected, is judged afresh. An accepted command's `id` is acted on once: a resend under it is ignored.
 
 The reasons a command is refused, each in the words it is answered in:
 
