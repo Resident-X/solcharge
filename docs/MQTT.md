@@ -201,7 +201,7 @@ The reasons a command is refused, each in the words it is answered in:
 | `"<field>" must be a number` (or `text`), `"<field>" is not a field of a <command> command`, `"command" is missing`, `"<name>" is not a command`, `"request" must say what to withdraw ...` | a field value that is not valid |
 | `too many requests arrived at once, so this one was not handled and nothing was changed; send it again` | requests arrived faster than they can be handled |
 
-A command is ignored, with no answer, no change and no command to any load, when it was retained on the broker before the system started, when the broker redelivers it, when its `id` was already answered since the system started, when its payload cannot be read as JSON, or when it carries no `id`. A command published after the system started is acted on.
+A command is ignored, with no answer, no change and no command to any load, when it was retained on the broker before the system started, when the broker redelivers it, when its `id` was already answered since the system started, when its payload cannot be read as JSON, or when it carries no `id` or an `id` that starts with `press-` (those answer the plain controls). A command published after the system started is acted on.
 
 The standing policy sets, per load, what may be asked, in `standing_policy.one_off_requests`: `forced_runs_allowed`, `forced_run_max_w` and `stops_allowed`. A setting left out constrains nothing, and the installation configuration's hard limits always bind.
 

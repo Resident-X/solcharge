@@ -38,6 +38,10 @@ type RequestLoad struct {
 	Policy   config.OneOffLimits
 }
 
+// plainIDPrefix starts the id each press of a plain control is answered under.
+// A command whose id starts with it is ignored, like one with no id.
+const plainIDPrefix = "press-"
+
 // MostForcedW is the greatest power a forced run of the load may draw: the
 // standing policy's, and never more than the hard limit, which is also what
 // an unset one is (OBL-SAFETY-001.C3).
@@ -268,7 +272,7 @@ func (i *Intake) State(load string) PanelState {
 
 // Receive takes a message from the broker's intake. A retained or redelivered
 // one, one whose payload cannot be read or carries no id, and one whose id was
-// already answered in this run is ignored: no answer, no change
+// already answered in this run, or that starts with "press-", is ignored: no answer, no change
 // (OBL-SAFETY-001.C14). Anything else is queued for the worker, or, when the
 // queue is full, refused with an answer asking the sender to resend. It only
 // hands off and returns.
@@ -290,6 +294,11 @@ func (i *Intake) Receive(m broker.Message) {
 		if json.Unmarshal(fields["id"], &id) != nil || strings.TrimSpace(id) == "" {
 			return
 		}
+		if strings.HasPrefix(id, plainIDPrefix) {
+			// Those ids answer the plain controls' presses; a command may
+			// not take one, so no two answers share an id.
+			return
+		}
 		r.id, r.fields = id, fields
 	} else {
 		payload := strings.TrimSpace(string(m.Payload))
@@ -305,7 +314,7 @@ func (i *Intake) Receive(m broker.Message) {
 	}
 	if r.plain != nil {
 		i.plain++
-		r.id = "press-" + strconv.Itoa(i.plain)
+		r.id = plainIDPrefix + strconv.Itoa(i.plain)
 	} else {
 		if i.seen[r.id] {
 			i.mu.Unlock()
