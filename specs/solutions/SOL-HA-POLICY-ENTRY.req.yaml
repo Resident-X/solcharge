@@ -53,3 +53,7 @@ links:
     type: targets
   - target: JRN-OVERRIDE-001.C4
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 5d6ea65629326a2b811038b65b3b737791f0f2a3d3c6daa09f19d4c92402920d
+  gating_profile: ""
