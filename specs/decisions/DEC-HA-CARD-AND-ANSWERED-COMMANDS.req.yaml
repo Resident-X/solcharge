@@ -4,12 +4,12 @@ title: People act through a no-build card and plain controls, by commands that a
 status: active
 version: 1
 decided_by: david
-text: |
+text: |-
   People act on the system from the home-automation system in two ways, over the same message broker the view is published on.
 
   The shipped view is one dependency-free card with no build step, released with the artefact. It reads only what the system announces by discovery (entity states and their attributes) and acts only by publishing the system's commands through the home-automation system's own publish action. It lays out the site and each load, the standing-policy editor (the ordered list, share groups and weights, demands and their schedules) and each role's common actions. The most common household actions (stop, a forced run, a session target) are also plain discovered controls on each load's device, so they work without the card.
 
-  Every action is one command: a JSON payload on a command topic of the site (standing policy) or of one load (one-off request), carrying an id the sender chooses. The system acts only on a command published while it runs: a retained, redelivered or malformed one is ignored. Each command is answered on one answer topic with its id, acceptance or refusal, and every reason in plain words. A refused command changes nothing: nothing is clamped, trimmed or partly applied.
+  Every action is one command: a JSON payload on a command topic of the site (standing policy) or of one load (one-off request), carrying an id the sender chooses. The system acts only on a command published while it runs: a retained, redelivered or malformed one is ignored. Each command is answered on one answer topic with its id, acceptance or refusal, and every reason in plain words. A refused command changes nothing: nothing is clamped, trimmed or partly applied. A command's id is remembered only once the command is accepted, so that one command is never acted on twice; a refusal consumes nothing, and the sender may resend it under the same id once the problem its answer names is corrected.
 
   A standing-policy change replaces the whole policy as one document, checked by the same checker as the installation configuration's standing-policy section, so a policy that the file would refuse is refused over the broker too. An accepted policy is kept in the state file and used in place of the file's section from then on, and is published back whole so it can be read in one place.
 
