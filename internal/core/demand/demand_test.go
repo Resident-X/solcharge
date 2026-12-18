@@ -589,3 +589,104 @@ func TestAllowancesDoNotAddAndTheNextDemandTakesOverAtItsRank(t *testing.T) {
 		t.Errorf("at the target: %+v, want the next demand at its own rank, share group and 2500 W allowance", got)
 	}
 }
+
+// REQ-HA-LOAD-PROGRESS-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION: the
+// entry the decision serves is always one of the demands the view and the
+// deadline model are made from, with the same figures, whatever mix of standing
+// demands and forced runs is active, met or not, and whatever the one-off
+// target's state.
+func TestTheDecisionServesExactlyADemandTheViewCarries(t *testing.T) {
+	win := sched("11:00", "14:00", time.Monday)
+	now := at(2026, 12, 7, 12, 0, 0)
+	start := at(2026, 12, 7, 11, 0, 0)
+	dem := demand.Entry{Name: "d", Kind: demand.KindDemand, Rank: 2, Schedule: win, TargetWh: 4000,
+		HasDeadline: true, Deadline: calendar.Clock{Hour: 13}}
+	forced := demand.Entry{Name: "f", Kind: demand.KindRun, Rank: 1, Schedule: win, PowerW: 3000, Bound: demand.BoundEnergy, EnergyWh: 2000}
+	state := []struct {
+		name    string
+		entries []demand.Entry
+		wh      map[string]float64
+	}{
+		{"active demand", []demand.Entry{dem}, map[string]float64{"d": 1000}},
+		{"met demand", []demand.Entry{dem}, map[string]float64{"d": 4000}},
+		{"active forced run", []demand.Entry{forced}, map[string]float64{"f": 500}},
+		{"met forced run", []demand.Entry{forced}, map[string]float64{"f": 2000}},
+		{"met forced run and active demand", []demand.Entry{forced, dem}, map[string]float64{"f": 2000, "d": 1000}},
+		{"none", nil, nil},
+	}
+	ovs := []struct {
+		name string
+		ov   demand.Override
+	}{
+		{"unset", demand.Override{}},
+		{"set", demand.Override{TargetWh: 5000, DeliveredWh: 1000, Since: start, Text: "a one-off target", Ends: "until the session ends"}},
+		{"reached", demand.Override{TargetWh: 5000, DeliveredWh: 5000, Since: start, Text: "a one-off target", Ends: "until the session ends"}},
+	}
+	for _, s := range state {
+		for _, o := range ovs {
+			occ := map[string]demand.Occurrence{}
+			for k, wh := range s.wh {
+				occ[k] = demand.Occurrence{Start: start, EnergyWh: wh}
+			}
+			got := demand.ResolveWithPlans(sydney, s.entries, occ, now, o.ov, nil)
+			if got.Entry == "" {
+				continue
+			}
+			found := false
+			for _, sv := range demand.ServedDemands(sydney, s.entries, occ, now, o.ov) {
+				if sv.Key != got.Entry {
+					continue
+				}
+				found = true
+				var e demand.Entry
+				for _, x := range s.entries {
+					if x.Name == got.Entry {
+						e = x
+					}
+				}
+				wantT, wantD := e.TargetWh, occ[e.Name].EnergyWh
+				if got.Entry == demand.OwnEntry || (o.ov.TargetWh > 0 && e.Kind == demand.KindDemand) {
+					wantT, wantD = o.ov.TargetWh, o.ov.DeliveredWh
+				}
+				if sv.Kind != got.Kind || sv.TargetWh != wantT || sv.DeliveredWh != wantD {
+					t.Errorf("%s / override %s: decision serves %q, view carries %+v, want target %v delivered %v", s.name, o.name, got.Entry, sv, wantT, wantD)
+				}
+			}
+			if !found {
+				t.Errorf("%s / override %s: decision serves %q, which the view does not carry", s.name, o.name, got.Entry)
+			}
+		}
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION: a
+// forced run active and already met does not stop a one-off target being a
+// demand of its own; an unmet one does not either, and a reached one is off.
+func TestAMetForcedRunLeavesAOneOffTargetServedOnItsOwn(t *testing.T) {
+	win := sched("11:00", "14:00", time.Monday)
+	now := at(2026, 12, 7, 12, 0, 0)
+	start := at(2026, 12, 7, 11, 0, 0)
+	forced := demand.Entry{Name: "f", Kind: demand.KindRun, Rank: 1, Schedule: win, PowerW: 3000, Bound: demand.BoundEnergy, EnergyWh: 2000}
+	for _, c := range []struct {
+		name         string
+		fwh, deliver float64
+		serves       string
+	}{
+		{"forced run met", 2000, 1000, demand.OwnEntry},
+		{"forced run not met", 1999, 1000, "f"},
+		{"one-off reached", 2000, 5000, ""},
+	} {
+		occ := map[string]demand.Occurrence{"f": {Start: start, EnergyWh: c.fwh}}
+		ov := demand.Override{TargetWh: 5000, DeliveredWh: c.deliver, Since: start, Text: "a one-off target", Ends: "until the session ends"}
+		if got := demand.ResolveWithPlans(sydney, []demand.Entry{forced}, occ, now, ov, nil).Entry; got != c.serves {
+			t.Errorf("%s: decision serves %q, want %q", c.name, got, c.serves)
+		}
+		own := false
+		for _, s := range demand.ServedDemands(sydney, []demand.Entry{forced}, occ, now, ov) {
+			own = own || s.Key == demand.OwnEntry
+		}
+		if !own {
+			t.Errorf("%s: the one-off target is not among the served demands", c.name)
+		}
+	}
+}

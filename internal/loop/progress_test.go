@@ -530,3 +530,59 @@ func TestViewShowsAOneOffTargetServedAsADemandOfItsOwn(t *testing.T) {
 	stop()
 	r.loop.Stop()
 }
+
+// meterBoundRun is a scheduled forced run bounded by the energy it delivers.
+const meterBoundRun = `  forced_runs:
+    - name: free power
+      load: car
+      days: [mon]
+      from: "11:30"
+      until: "12:30"
+      power_w: 3000
+      bound: energy
+      energy_kwh: 1
+`
+
+// bigMeterBoundRun is the same run with an energy bound the test never reaches.
+var bigMeterBoundRun = strings.Replace(meterBoundRun, "energy_kwh: 1", "energy_kwh: 100", 1)
+
+// REQ-HA-LOAD-PROGRESS-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION: a
+// scheduled forced run that is active but already met does not hide a one-off
+// target: the load serves it as a demand of its own and the view says so.
+// Near miss: a forced run not yet met governs, and the view shows no one-off
+// demand beside it. Boundary: at exactly the one-off target nothing is shown.
+func TestViewShowsAOneOffTargetBesideAMetForcedRun(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		policy       string
+		runWh, ownWh float64
+		demand       string
+		oneOff       bool
+	}{
+		{"forced run met", meterBoundRun, 1500, 1000, demand.OwnEntry, true},
+		{"forced run not met", bigMeterBoundRun, 500, 1000, "", false},
+		{"one-off at its target", meterBoundRun, 1500, 3000, "", false},
+	} {
+		r, v := progressRig(t, t0, t.TempDir(), c.policy)
+		r.loop.Start()
+		stop := r.meter(time.Second)
+		registerAt(r, 0)
+		r.clock.Advance(40 * time.Minute) // inside the run's window
+		registerAt(r, 0)
+		r.clock.Advance(10 * time.Second)
+		registerAt(r, c.runWh)
+		r.clock.Advance(10 * time.Second)
+		oneOffWh(t, r, 3000, time.Time{})
+		registerAt(r, c.runWh+c.ownWh)
+		r.clock.Advance(10 * time.Second)
+		g := v.last().Loads[0].Progress
+		if c.oneOff && (g.Demand != c.demand || g.Source != loop.SourceOneOff || !g.HasTarget || g.TargetWh != 3000) {
+			t.Errorf("%s: progress %+v, want the one-off 3 kWh served as a demand of its own", c.name, g)
+		}
+		if !c.oneOff && g.Source == loop.SourceOneOff && g.Demand != "" {
+			t.Errorf("%s: progress %+v, want no one-off demand shown", c.name, g)
+		}
+		stop()
+		r.loop.Stop()
+	}
+}

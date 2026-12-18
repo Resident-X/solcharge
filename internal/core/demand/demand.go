@@ -469,6 +469,48 @@ type Served struct {
 	OneOff bool
 }
 
+// live is a standing entry whose window holds now, with the judgement of what
+// it is served against: the occurrence its energy counts from, whether a
+// one-off target replaces its target (over), and whether it is done.
+type live struct {
+	e          Entry
+	start, end time.Time
+	o          Occurrence
+	over, done bool
+}
+
+// liveEntries is the one place that judges which standing entries are live and
+// what each is served against. replaced is whether a one-off target replaces
+// an active standing demand; a forced run active, met or not, never replaces
+// one. [ResolveWithPlans] and [ServedDemands] both read it, so the decision,
+// the view and the deadline model cannot name different demands
+// (REQ-HA-LOAD-PROGRESS-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
+func liveEntries(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override, less func(a, b Entry) bool) (lives []live, replaced bool) {
+	ranked := slices.Clone(entries)
+	sort.SliceStable(ranked, func(i, j int) bool { return less(ranked[i], ranked[j]) })
+	for _, e := range ranked {
+		start, end, ok := e.Schedule.Active(loc, now)
+		if !ok {
+			continue
+		}
+		o := occ[e.Name]
+		if !o.Start.Equal(start) {
+			o = Occurrence{Start: start}
+		}
+		l := live{e: e, start: start, end: end, o: o, over: ov.set() && e.Kind == KindDemand}
+		if l.over {
+			replaced = true
+			l.done = ov.reached()
+		} else {
+			l.done = met(e, o)
+		}
+		lives = append(lives, l)
+	}
+	return lives, replaced
+}
+
+func byRank(a, b Entry) bool { return a.Rank < b.Rank }
+
 // ServedDemands are the demands live at now, ranked, with a one-off target
 // replacing the target, the delivered energy and, for the highest-priority
 // demand, the deadline of each active standing demand; with no standing demand
@@ -476,26 +518,16 @@ type Served struct {
 // (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
 func ServedDemands(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override) []Served {
 	var out []Served
-	ranked := slices.Clone(entries)
-	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].Rank < ranked[j].Rank })
+	lives, replaced := liveEntries(loc, entries, occ, now, ov, byRank)
 	top := true // the highest-priority active demand is the first of them
-	covered := false
-	for _, e := range ranked {
-		start, _, ok := e.Schedule.Active(loc, now)
-		if !ok {
-			continue
-		}
-		covered = true
-		o := occ[e.Name]
-		if !o.Start.Equal(start) {
-			o = Occurrence{Start: start}
-		}
+	for _, l := range lives {
+		e := l.e
 		var by time.Time
 		if e.HasDeadline {
-			by = e.deadlineAt(loc, start)
+			by = e.deadlineAt(loc, l.start)
 		}
-		s := Served{Key: e.Name, Kind: e.Kind, Start: start, TargetWh: e.TargetWh, DeliveredWh: o.EnergyWh}
-		if e.Kind == KindDemand && ov.set() {
+		s := Served{Key: e.Name, Kind: e.Kind, Start: l.start, TargetWh: e.TargetWh, DeliveredWh: l.o.EnergyWh}
+		if l.over {
 			s.TargetWh, s.DeliveredWh, s.OneOff = ov.TargetWh, ov.DeliveredWh, true
 			if top && !ov.By.IsZero() {
 				by = ov.By
@@ -507,7 +539,7 @@ func ServedDemands(loc *time.Location, entries []Entry, occ map[string]Occurrenc
 		}
 		out = append(out, s)
 	}
-	if ov.set() && !covered {
+	if ov.set() && !replaced {
 		out = append(out, Served{Key: OwnEntry, Kind: KindDemand, Start: ov.Since, By: ov.By,
 			TargetWh: ov.TargetWh, DeliveredWh: ov.DeliveredWh, OneOff: true})
 	}
@@ -541,32 +573,16 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 	if !out.Governed {
 		return out
 	}
-	replaced := false
-	ranked := slices.Clone(entries)
-	sort.SliceStable(ranked, func(i, j int) bool {
-		if ui, uj := plans[ranked[i].Name].Urgent, plans[ranked[j].Name].Urgent; ui != uj {
+	lives, replaced := liveEntries(loc, entries, occ, now, ov, func(a, b Entry) bool {
+		if ui, uj := plans[a.Name].Urgent, plans[b.Name].Urgent; ui != uj {
 			return ui
 		}
-		return ranked[i].Rank < ranked[j].Rank
+		return a.Rank < b.Rank
 	})
-	covered := false
-	for _, e := range ranked {
-		start, end, ok := e.Schedule.Active(loc, now)
-		if !ok {
-			continue
-		}
-		covered = true
-		o := occ[e.Name]
-		if !o.Start.Equal(start) {
-			o = Occurrence{Start: start}
-		}
-		over := ov.set() && e.Kind == KindDemand
-		if over {
-			replaced = true
-			if ov.reached() {
-				continue
-			}
-		} else if met(e, o) {
+	covered := len(lives) > 0
+	for _, l := range lives {
+		e, o, end, over := l.e, l.o, l.end, l.over
+		if l.done {
 			continue
 		}
 		out.Entry, out.Kind, out.EndsAt = e.Name, e.Kind, end
