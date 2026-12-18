@@ -45,3 +45,7 @@ links:
     type: targets
   - target: REQ-TIME-TO-TARGET-001.C3
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 741bae27581ff017c9b0219418f36f5ff56b193b28b4755ac7a65cb01cc25d24
+  gating_profile: ""
