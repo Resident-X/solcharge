@@ -1,0 +1,30 @@
+id: EVD-REQ-RAISE-BOUND-001.C1-ATTEST-4
+type: evidence
+title: Attestation of REQ-RAISE-BOUND-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T13:06:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RAISE-BOUND-001.C1","synthesised_at":"2026-12-18T13:06:42.996934Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN","kind":"solution","state":"satisfied","status":"active","artifact_version":"e0d4111ae777d58d6cc585716414984b2268934a"},{"input_id":"SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED","kind":"solution","state":"satisfied","status":"active","artifact_version":"290a8ef020ccd51d24ec6544825f220d9e165416"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-RAISE-BOUND-001.C1.
+
+  Final-state intent: no raise takes a load above the level the newest site measurement supports with the configured export margin, for every configuration, not only a single load.
+
+  Composition: SOL-CORE-RAISE-AND-START, SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN, SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED, SOL-REQSCEN-HARNESS-SURPLUS-START, TSK-CORE-PARITY and TSK-REQUIREMENT-SCENARIOS, with active passing evidence on disk, including EVD-SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED-C1-TEST.
+
+  Intent fit: through the requirement-scenario harness in virtual time (surplus, state of charge and battery yield in; commanded level out), the single-load cases (positive, near-miss, boundary, a wider margin) and the multi-load cases each hold the bound at every meter interval, not only at the settled level: a load started beside a higher-ranked load, loads of one rank sharing the surplus with the margin counted once, a load below a battery, a load beside a battery member, a load beside a guaranteed draw, and the newest of two readings with the surplus held high for 1 to 45 readings before one lower reading. Each threshold case has a step under, a watt under, the edge and a step over. An independent refute pass (two rounds) found one gap, that the multi-load cases judged only the settled level, which was fixed and re-judged with no gap remaining. Boundary mutations of the allocator margin fail the matching scenarios.
+
+  Acknowledged scope boundary: the clamp to the newest reading cannot be told apart from the sustained-surplus check by any input, since the latter demands the margin plus the hysteresis on the same readings; the observable clause is proven. The battery's own threshold is REQ-BATTERY-PRIORITY-001's. On/off loads have no raise.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-RAISE-BOUND-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

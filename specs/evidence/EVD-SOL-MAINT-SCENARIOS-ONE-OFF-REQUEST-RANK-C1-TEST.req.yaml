@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-ONE-OFF-REQUEST-RANK-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-ONE-OFF-REQUEST-RANK.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T12:50:28.489941Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_one_off_rank_test.go::TestAOneOffTargetOnTheSecondLoadIsServedBelowTheFirstsStandingDemand,TestTheSecondLoadDrawsNothingBeforeItsOneOffRequestIsInForce,TestTheSecondLoadStartsAtTheDecisionItsOneOffRequestComesIntoForce,TestAOneOffTargetOnTheFirstLoadReplacesItsTargetAndKeepsItsRank,TestAOneOffTargetTakesNothingWhenTheFirstLeavesLessThanTheSecondsFloor
+  artifact_version: 304207644197e1d2e916229f7c43aa9784d342a0
+attested_by: crun-616d2efbdfc8d874
+links:
+  - target: SOL-MAINT-SCENARIOS-ONE-OFF-REQUEST-RANK.C1
+    type: satisfies
