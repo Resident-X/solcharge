@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T13:26:52.889429Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_accounting_second_load_and_requests_test.go::TestTwoLoadsAttributedImportMatchesTheSiteMetersImport,TestMissedSurplusFillsTheHigherRankedLoadsRoomFirst,TestAnIneligibleSecondLoadAddsNoRoom,TestALoadAskedToStopCountsNoMissedSurplus,TestALoadAskedToStopThatKeepsDrawingLowersTheOthersOffer
+  artifact_version: de1e58c2e17c01d180bebc35715934b104dc5d91
+attested_by: crun-fe0bd3ae8ceef1be
+links:
+  - target: SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY.C1
+    type: satisfies
