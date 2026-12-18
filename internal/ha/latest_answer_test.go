@@ -2,15 +2,20 @@ package ha_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/broker"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/ha"
+	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
 const latestTopic = "solcharge/site/latest_answer"
@@ -302,5 +307,145 @@ func TestDocumentationNamesTheLatestAnswerEntityAndEveryKeyItCarries(t *testing.
 	// are in the union already via k2.
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("the document names %v, the payload carries %v", got, want)
+	}
+}
+
+// OBL-USABILITY-001.C3, DEC-HA-CARD-AND-ANSWERED-COMMANDS: the entity is
+// re-announced when everything is published again, and withdrawn (its retained
+// announcement cleared) when the site stops taking commands.
+func TestTheLatestAnswerEntityIsReannouncedAndWithdrawnWithTheSiteDevice(t *testing.T) {
+	r := newRequestRig(t)
+	r.observe(up("car"), up("heater"))
+	const cfg = "homeassistant/event/solcharge/latest_answer/config"
+	eventually(t, "the entity is announced", func() bool { return r.w.get(cfg) != "" })
+	first := r.w.get(cfg)
+	n := r.w.count(cfg)
+	r.pub.Connected() // a full publish: the broker connection was made again
+	eventually(t, "the entity is announced again", func() bool { return r.w.count(cfg) > n })
+	if got := r.w.get(cfg); got != first {
+		t.Errorf("re-announced as %s, was %s", got, first)
+	}
+	n = r.w.count(cfg)
+	r.pub.DropPanels()
+	eventually(t, "the entity is withdrawn", func() bool { return r.w.count(cfg) > n })
+	eventually(t, "the retained announcement is empty", func() bool { return r.w.get(cfg) == "" })
+}
+
+// failEvents is a broker that refuses (or, in virtual time, stalls and then
+// refuses) the publish on the latest-answer topic only.
+type failEvents struct {
+	*pubs
+	stall time.Duration
+}
+
+func (f *failEvents) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
+	err := f.pubs.Publish(topic, payload, retain, wait)
+	if topic == latestTopic {
+		f.clk.Advance(min(f.stall, wait))
+		return errors.New("the broker did not take it")
+	}
+	return err
+}
+
+type lockedBuf struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuf) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
+// delayLoop takes d of virtual time to judge the first request it is given: the
+// request is that old when its answer is published.
+type delayLoop struct {
+	*bookLoop
+	d    time.Duration
+	once sync.Once
+}
+
+func (l *delayLoop) CheckRequest(n string, r request.Request) error {
+	l.once.Do(func() { l.clk.Advance(l.d) })
+	return l.bookLoop.CheckRequest(n, r)
+}
+
+// newLoggedRig is the intake rig with a log and a count of the times the
+// view was told to change, and a loop that takes delay to judge a request.
+func newLoggedRig(t *testing.T, delay time.Duration) (*intakeRig, *lockedBuf, *atomic.Int32) {
+	t.Helper()
+	clk := simsite.NewVirtual(t0)
+	log, changed := &lockedBuf{}, &atomic.Int32{}
+	bl := newBookLoop(clk, "car", "heater")
+	r := &intakeRig{clk: clk, loop: bl, conn: &pubs{clk: clk}}
+	r.in = ha.NewIntake(ha.RequestOptions{Clock: clk, Base: "solcharge", Loop: &delayLoop{bookLoop: bl, d: delay}, AnswerTime: answerTime,
+		MaxTargetKWh: 80, Log: log, Changed: func() { changed.Add(1) },
+		Loads: []ha.RequestLoad{{Name: "heater", FloorW: 2000, CeilingW: 2000}, {Name: "car", FloorW: 1400, CeilingW: 7000}}})
+	t.Cleanup(r.in.Close)
+	return r, log, changed
+}
+
+// OBL-USABILITY-001.C3, REQ-HA-REQUEST-ANSWER-001.C3: an event publish that
+// fails, or stalls its whole bound and then fails, is logged once and changes
+// nothing: the answer is published with the whole answer time, and the view is
+// told to change.
+func TestAFailedOrStalledEventPublishIsLoggedOnceAndChangesNothing(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		stall time.Duration
+	}{{"fails at once", 0}, {"stalls its whole bound", answerTime}} {
+		t.Run(c.name, func(t *testing.T) {
+			r, log, changed := newLoggedRig(t, 0)
+			r.in.Attach(&failEvents{pubs: r.conn, stall: c.stall})
+			r.send("heater", `{"id":"f1","command":"stop"}`)
+			r.conn.eventFor(t, "f1")
+			eventually(t, "the view told to change", func() bool { return changed.Load() == 1 })
+			if n := strings.Count(log.String(), "\n"); n != 1 || !strings.Contains(log.String(), "latest answer for request f1") {
+				t.Errorf("log has %d lines, want the one: %q", n, log.String())
+			}
+			ans := r.conn.answerPayloads()
+			if len(ans) != 1 || ans[0].wait != answerTime || !asMap(t, ans[0].payload)["accepted"].(bool) {
+				t.Errorf("the answer was changed by the failed event: %+v", ans)
+			}
+			if got := r.loop.held("heater"); len(got) != 1 {
+				t.Errorf("the request was not kept: %v", got)
+			}
+		})
+	}
+}
+
+// REQ-HA-REQUEST-ANSWER-001.C3: the event's bound is measured from when the
+// request reached the program, not from when it was answered. A request judged
+// 3 ms after it arrived gives the answer and the event what is left, 3 ms less;
+// one judged at exactly the answer time is still answered, with the floor.
+func TestTheEventsBoundIsMeasuredFromWhenTheRequestArrived(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		delay time.Duration
+		want  time.Duration
+		ok    bool
+	}{
+		{"3 ms old", 3 * time.Millisecond, answerTime - 3*time.Millisecond, true},
+		{"boundary: exactly the answer time old", answerTime, time.Millisecond, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, _, _ := newLoggedRig(t, c.delay)
+			r.in.Attach(r.conn)
+			r.send("heater", `{"id":"d1","command":"stop"}`)
+			ev, _ := r.conn.eventFor(t, "d1")
+			ans, evs := r.conn.answerPayloads(), r.conn.events()
+			if len(ans) != 1 || len(evs) != 1 {
+				t.Fatalf("%d answers, %d events", len(ans), len(evs))
+			}
+			if ans[0].wait != c.want || evs[0].wait != c.want {
+				t.Errorf("answer given %v and event %v, want both %v", ans[0].wait, evs[0].wait, c.want)
+			}
+			if ev["accepted"] != c.ok {
+				t.Errorf("accepted = %v, want %v", ev["accepted"], c.ok)
+			}
+		})
 	}
 }

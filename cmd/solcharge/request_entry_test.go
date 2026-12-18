@@ -83,6 +83,11 @@ func (l *answerLog) event(id string) (answerSeen, int) {
 	return out, n
 }
 
+func answersEventAccepted(l *answerLog, id string) bool {
+	ev, _ := l.event(id)
+	return ev.Type == "accepted"
+}
+
 func (l *answerLog) count() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -252,8 +257,54 @@ func TestOneOffRequestsReachTheRunningProgramAndAreAnswered(t *testing.T) {
 			fail("%d events for %d answers: an ignored command fired one", answers.eventCount(), before)
 		}
 		// An unknown load is answered, naming it.
-		if u := ask("kettle", `"command":"stop"`); u.Accepted || !strings.Contains(strings.Join(u.Reasons, "|"), `"kettle"`) {
-			fail("a command to an unknown load was answered %+v", u)
+		unknown := ask("kettle", `"command":"stop"`)
+		if unknown.Accepted || !strings.Contains(strings.Join(unknown.Reasons, "|"), `"kettle"`) {
+			fail("a command to an unknown load was answered %+v", unknown)
+		}
+		// OBL-USABILITY-001.C3, DEC-HA-CARD-AND-ANSWERED-COMMANDS: one command of
+		// each other kind, a preview, a policy change, a press of a plain control
+		// and a request for an unknown load, gives one event of the matching type.
+		pre := ask("device", `"command":"forced_run","power_w":2000,"minutes":30,"preview":true`)
+		pol := func() answerSeen {
+			id := "pol-1"
+			v.publish(t, "solcharge/site/policy/command", `{"id":"`+id+`","policy":{"unknown_member":1}}`)
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+				if ans, n := answers.to(id); n > 0 {
+					return ans
+				}
+			}
+			fail("no answer to the policy change")
+			return answerSeen{}
+		}()
+		time.Sleep(200 * time.Millisecond)
+		for _, c := range []struct {
+			what, id, want string
+		}{
+			{"a preview", pre.ID, "preview"}, {"a policy change", pol.ID, "refused"}, {"an unknown load", unknown.ID, "refused"},
+		} {
+			if ev, n := answers.event(c.id); n != 1 || ev.Type != c.want {
+				fail("%s gave %d events, the last of type %q, want one of %q", c.what, n, ev.Type, c.want)
+			}
+		}
+		if !pre.Preview {
+			fail("a preview was answered %+v", pre)
+		}
+		if pol.Accepted {
+			fail("a policy change with an unknown member was accepted: %+v", pol)
+		}
+		presses := 0
+		answers.mu.Lock()
+		for _, e := range answers.events {
+			if strings.HasPrefix(e.ID, "press-") {
+				presses++
+				if e.Type != "accepted" && e.Type != "refused" {
+					fail("the plain control's event %q has type %q", e.ID, e.Type)
+				}
+			}
+		}
+		answers.mu.Unlock()
+		if presses != 1 {
+			fail("%d events for the one press of a plain control, want 1", presses)
 		}
 		// Undo from the plain control: the forced run's switch off withdraws it
 		// and the load goes back to the spare solar.
