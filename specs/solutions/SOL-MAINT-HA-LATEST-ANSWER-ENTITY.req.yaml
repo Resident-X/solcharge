@@ -27,3 +27,7 @@ links:
     type: justified-by
   - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 5da8090786b327eba414d64ad9b8d800682d24601b3ff1e959cae3ddeac0c57b
+  gating_profile: ""
