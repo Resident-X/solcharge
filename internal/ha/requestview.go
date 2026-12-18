@@ -96,3 +96,19 @@ func (p *Publisher) sitePolicy(site1 string, dev map[string]any, status map[stri
 	state = append(state, msg{p.siteTopic("policy"), doc}, msg{p.siteTopic("policy/source"), source})
 	return announce, state
 }
+
+// siteLatestAnswer announces the site device's "Latest answer" event entity,
+// which fires once for each answer, a preview's included. It is announced with
+// the rest of the site device whenever the program takes commands, and carries
+// no state of its own: the intake publishes each event unretained at the
+// answer's moment (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
+func (p *Publisher) siteLatestAnswer(site1 string, dev map[string]any, status map[string]string) []msg {
+	if p.o.Requests == nil && p.o.Policy == nil {
+		return nil
+	}
+	return []msg{p.config("event", site1, "latest_answer", map[string]any{
+		"name": "Latest answer", "unique_id": site1 + "_latest_answer", "state_topic": LatestAnswerTopic(p.o.Names.BaseTopic),
+		"event_types":  []string{EventAccepted, EventRefused, EventPreview},
+		"availability": []map[string]string{status}, "payload_available": Online, "payload_not_available": Offline, "device": dev,
+	})}
+}

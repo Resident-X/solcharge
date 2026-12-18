@@ -710,18 +710,63 @@ func (i *Intake) publish(a answer, name string, known bool, at time.Time) {
 	conn := i.conn
 	i.mu.Unlock()
 	if conn != nil {
-		wait := i.o.AnswerTime - i.o.Clock.Now().Sub(at)
-		if wait < time.Millisecond {
-			wait = time.Millisecond
-		}
-		if err := conn.Publish(i.AnswerTopic(), b, false, wait); err != nil && i.o.Log != nil {
+		if err := conn.Publish(i.AnswerTopic(), b, false, i.answerWait(at)); err != nil && i.o.Log != nil {
 			_, _ = fmt.Fprintf(i.o.Log, "cannot publish the answer to request %s: %v\n", a.ID, err)
+		}
+		// The same answer, with its event type, on the site device's "Latest
+		// answer" entity: published after the answer and given only what is
+		// left of the answer time, so the entity is due when the answer is and
+		// never holds the answer back (OBL-USABILITY-001.C3,
+		// REQ-HA-REQUEST-ANSWER-001.C3, DEC-HA-CARD-AND-ANSWERED-COMMANDS).
+		e, _ := json.Marshal(answerEvent{answer: a, EventType: eventType(a)}) // cannot fail
+		if err := conn.Publish(LatestAnswerTopic(i.o.Base), e, false, i.answerWait(at)); err != nil && i.o.Log != nil {
+			_, _ = fmt.Fprintf(i.o.Log, "cannot publish the latest answer for request %s: %v\n", a.ID, err)
 		}
 	}
 	if i.o.Changed != nil {
 		i.o.Changed()
 	}
 }
+
+// answerWait is what is left of the answer time since the request arrived at
+// at, never less than a millisecond.
+func (i *Intake) answerWait(at time.Time) time.Duration {
+	wait := i.o.AnswerTime - i.o.Clock.Now().Sub(at)
+	if wait < time.Millisecond {
+		wait = time.Millisecond
+	}
+	return wait
+}
+
+// The event types of the site's "Latest answer" entity.
+const (
+	EventAccepted = "accepted"
+	EventRefused  = "refused"
+	EventPreview  = "preview"
+)
+
+// answerEvent is an answer as the "Latest answer" entity carries it: every
+// key of the answer, and its event type.
+type answerEvent struct {
+	answer
+	EventType string `json:"event_type"`
+}
+
+// eventType says what kind of answer this is: a preview that was not refused
+// is a preview, never "accepted", so it cannot be read as committed.
+func eventType(a answer) string {
+	switch {
+	case a.Preview:
+		return EventPreview
+	case a.Accepted:
+		return EventAccepted
+	}
+	return EventRefused
+}
+
+// LatestAnswerTopic is the topic the site's "Latest answer" entity reads: one
+// builder for the intake that publishes it and the view that announces it.
+func LatestAnswerTopic(base string) string { return base + "/site/latest_answer" }
 
 func wordsOf(a answer) string {
 	what := a.Command

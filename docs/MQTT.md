@@ -188,6 +188,7 @@ A household member asks one load for something once, from the home-automation sy
 | --- | --- | --- |
 | a command to one load | `<base>/load/<load>/command` | JSON, below. Not retained. |
 | the answer to every command | `<base>/answer` | JSON, below. Not retained. |
+| the answer to every command, as an entity | `<base>/site/latest_answer` | JSON: the answer plus `event_type`, below. Not retained. |
 
 Every command carries `id` (any text of the sender's own, unique to the command) and `command`, and then the fields of its kind. A field a command does not take is refused.
 
@@ -258,6 +259,10 @@ A preview that is not refused is answered with `accepted: true`, `preview: true`
 
 Times are the site's local clock in `words`, and RFC 3339 in `expected`, with the day added when it is not today. A preview records nothing: its `id` is not remembered (the same `id` may be previewed again, and then sent for real, and the real command is acted on), it sets no remembered target or minutes, it applies no request or policy, it is not the load's latest answer (`request_answer`), and it never feeds the load's learned rate. The plain controls commit when pressed and have no preview.
 
+### The "Latest answer" entity
+
+Every answer, a preview's included, is also announced on one event entity of the site device, "Latest answer" (discovery `<prefix>/event/<node>/latest_answer/config`), which fires once for each answer; it is where a card or an automation that can only read entities reads it. It reads `<base>/site/latest_answer`, not retained, so a restart of the home-automation system replays nothing. The payload is the answer's JSON, the same content as on `<base>/answer` (`id`, `load`, `command`, `accepted`, `reasons`, `preview`, `words`, `expected`), plus `event_type`: `accepted`, `refused`, or `preview` for a preview that is not refused (so a preview is never read as committed; a refused preview is `refused`). It is published straight after the answer and within the same `tuning.answer_time` of the command reaching the system, and a slow broker never holds the answer back. A command that is ignored (retained, redelivered, unreadable or without an `id`) has no answer and fires no event. The entity is announced, re-announced and withdrawn with the site device's other entities, whenever the system takes commands. A preview is read here and never on a load's `request_answer` sensor ("Latest request answer", committed answers of that load only).
+
 ## The standing policy: change it, and read what is in force
 
 The site owner changes the whole standing policy while the system runs, from the home-automation system, and reads back the policy in force. A change is one message carrying the whole policy; it replaces the policy in force, and nothing is applied in part.
@@ -266,6 +271,7 @@ The site owner changes the whole standing policy while the system runs, from the
 | --- | --- | --- |
 | a change of the standing policy | `<base>/site/policy/command` | JSON, below. Not retained. |
 | the answer to every change | `<base>/answer` | JSON, as for a one-off request, with no `load` and `command` `policy change`. Not retained. |
+| the answer to every change, as an entity | `<base>/site/latest_answer` | as for a one-off request. Not retained. |
 | the policy in force | `<base>/site/policy` | JSON `{"policy": {...}}`, retained: the same document a change carries, so it can be edited and sent back with an `id`. |
 | where the policy in force came from | `<base>/site/policy/source` | `the installation configuration` or `the owner's last accepted change`, retained. It is the state of the `policy` entity (Standing policy, on the site device, discovery `<prefix>/sensor/<node>/policy/config`), whose attributes are the document. |
 
@@ -374,6 +380,7 @@ Each entity is announced, retained, as JSON on
 <prefix>/number/<node>_<load>/<entity>/config       a load's forced-run minutes and session target controls
 <prefix>/sensor/<node>_<load>/request_answer/config a load's latest request answer
 <prefix>/sensor/<node>/policy/config                the standing policy in force
+<prefix>/event/<node>/latest_answer/config          the latest answer, a preview's included
 <prefix>/sensor/<node>/run_mode/config              a simulated run's mode
 <prefix>/switch/<node>_<load>/vehicle_connected/config   a simulated load's controls
 <prefix>/number/<node>_<load>/state_of_charge/config

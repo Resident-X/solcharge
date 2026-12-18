@@ -138,12 +138,13 @@ type pubd struct {
 	payload string
 	wait    time.Duration
 	at      time.Time
+	retain  bool
 }
 
-func (p *pubs) Publish(topic string, payload []byte, _ bool, wait time.Duration) error {
+func (p *pubs) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.log = append(p.log, pubd{topic, string(payload), wait, p.clk.Now()})
+	p.log = append(p.log, pubd{topic, string(payload), wait, p.clk.Now(), retain})
 	return nil
 }
 
@@ -190,7 +191,9 @@ func (p *pubs) answerTo(t *testing.T, id string) reply {
 	return out
 }
 
-func (p *pubs) count() int { p.mu.Lock(); defer p.mu.Unlock(); return len(p.log) }
+// count is how many answers have been published (each answer also gives one
+// event on the latest-answer topic, counted by events).
+func (p *pubs) count() int { return len(p.answerPayloads()) }
 
 type intakeRig struct {
 	clk   *simsite.Virtual
