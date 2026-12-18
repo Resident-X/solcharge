@@ -12,6 +12,14 @@ import (
 	"github.com/Resident-X/solcharge/internal/loop"
 )
 
+// seenWhole waits for a topic published in the same round as the one a test has
+// just waited for, and returns its payload; reading it unwaited races the publisher.
+func seenWhole(t *testing.T, r *rig, topic string) string {
+	t.Helper()
+	eventually(t, topic+" never published", func() bool { return r.w.get(topic) != "" })
+	return r.w.get(topic)
+}
+
 func withState(name, state, reason string) loop.LoadView {
 	l := up(name)
 	l.State, l.Reason = state, reason
@@ -26,13 +34,13 @@ func TestLoadShowsStateAndReasonAndTheyFollowTheDecision(t *testing.T) {
 	r.observe(-3000, 4500, withState("car", "held", "Surplus has not lasted long enough."))
 	r.w.expect(t, "solcharge/load/car/state", "held")
 	r.w.expect(t, "solcharge/load/car/reason", "Surplus has not lasted long enough.")
-	cfg := r.w.get("homeassistant/sensor/solcharge_car/state/config")
+	cfg := seenWhole(t, r, "homeassistant/sensor/solcharge_car/state/config")
 	for _, want := range []string{`"device_class":"enum"`, "solcharge/load/car/decision/freshness", "solcharge/load/car/availability", `"identifiers":["solcharge_car"]`} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("the state announcement lacks %s: %s", want, cfg)
 		}
 	}
-	if c := r.w.get("homeassistant/sensor/solcharge_car/reason/config"); !strings.Contains(c, "solcharge/load/car/reason/attributes") {
+	if c := seenWhole(t, r, "homeassistant/sensor/solcharge_car/reason/config"); !strings.Contains(c, "solcharge/load/car/reason/attributes") {
 		t.Errorf("the reason announcement lacks its attributes topic: %s", c)
 	}
 	r.observe(-3000, 4500, withState("car", "running", "The load is at its full draw."))
@@ -65,7 +73,7 @@ func TestLongReasonIsCutForTheStateAndWholeInTheAttribute(t *testing.T) {
 	r.observe(-3000, 4500, withState("car", "held", long))
 	r.w.expect(t, "solcharge/load/car/reason", cut)
 	var a map[string]string
-	if err := json.Unmarshal([]byte(r.w.get("solcharge/load/car/reason/attributes")), &a); err != nil || a["reason"] != long {
+	if err := json.Unmarshal([]byte(seenWhole(t, r, "solcharge/load/car/reason/attributes")), &a); err != nil || a["reason"] != long {
 		t.Errorf("the attribute does not hold the whole reason: %v %v", err, a)
 	}
 }
@@ -91,7 +99,7 @@ func TestStateAndReasonUnavailableWhenLostOrDecisionTooOld(t *testing.T) {
 	lost.Lost = true
 	r.observe(0, 0, lost)
 	r.w.expect(t, "solcharge/load/car/availability", "offline")
-	if c := r.w.get("homeassistant/sensor/solcharge_car/reason/config"); !strings.Contains(c, "solcharge/load/car/availability") {
+	if c := seenWhole(t, r, "homeassistant/sensor/solcharge_car/reason/config"); !strings.Contains(c, "solcharge/load/car/availability") {
 		t.Errorf("the reason does not list the load's availability: %s", c)
 	}
 }
@@ -116,7 +124,7 @@ func TestStateAndReasonGoUnavailableWithNoFurtherDecision(t *testing.T) {
 	r.clk.Advance(interval)
 	r.w.expect(t, fresh, "offline")
 	r.w.expect(t, siteTopic("real_grid_w")+"/freshness", "online") // inside its own 50 s bound
-	if c := r.w.get("homeassistant/sensor/solcharge_car/state/config"); !strings.Contains(c, fresh) {
+	if c := seenWhole(t, r, "homeassistant/sensor/solcharge_car/state/config"); !strings.Contains(c, fresh) {
 		t.Errorf("the state does not list the decision freshness as its availability: %s", c)
 	}
 	r.observe(0, 0, withState("car", "running", "go"))

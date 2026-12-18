@@ -63,8 +63,10 @@ func (p *Publisher) loadStateEntities(o loop.Observation, now time.Time, l loop.
 	state = append(state, msg{freshTopic, word(fresh)})
 	if fresh {
 		full, _ := json.Marshal(map[string]string{"reason": l.Reason})
-		vals = append(vals, msg{p.loadTopic(slug, "state"), l.State}, msg{p.loadTopic(slug, "reason"), StateWords(l.Reason)},
-			msg{p.loadTopic(slug, "reason/attributes"), string(full)})
+		// The attributes go first, so an entity never shows a new state or
+		// reason beside the previous decision's attributes.
+		vals = append(vals, msg{p.loadTopic(slug, "reason/attributes"), string(full)},
+			msg{p.loadTopic(slug, "state"), l.State}, msg{p.loadTopic(slug, "reason"), StateWords(l.Reason)})
 	}
 	return announce, state, vals
 }

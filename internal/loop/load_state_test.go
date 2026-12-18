@@ -296,3 +296,70 @@ func TestForcedRunFlooredAtZeroByAStaleReadingIsHeld(t *testing.T) {
 		t.Errorf("a forced run on stale readings is %q (%q), want held", v.State, v.Reason)
 	}
 }
+
+// secondWindow is a second standing demand on the car whose window opens at
+// the given local time, with a target the car's energy cannot reach.
+func secondWindow(from string) string {
+	return targeted + `    - name: evening
+      load: car
+      days: [mon]
+      from: "` + from + `"
+      until: "15:00"
+      minimum_power_w: 1500
+      target_kwh: 50
+`
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C2: a reached load leaves reached when its demand
+// changes: with a second standing demand whose window opens later, the state is
+// reached at the last decision before that window opens and running or held,
+// whatever the decision commands, from the first decision at or after it. A
+// second window not yet open leaves it reached.
+func TestStateLeavesReachedWhenASecondDemandWindowOpens(t *testing.T) {
+	open := t0.Add(90 * time.Minute) // 12:30 local (t0 is 11:00)
+	var obs []loop.Observation
+	r := newRigAt(t, t0.Add(35*time.Minute), windowText(secondWindow("12:30")), load.Passes{"car": true}, nil, func(o *loop.Options) {
+		o.Observe = func(ob loop.Observation) { obs = append(obs, ob) }
+	})
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(0))
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	defer func() { stop(); r.loop.Stop() }()
+	registerAt(r, 0)
+	r.clock.Advance(15 * time.Second)
+	registerAt(r, 1500) // the first demand's target is met
+	r.clock.Advance(15 * time.Second)
+	if got := lastState(obs); got != "reached" {
+		t.Fatalf("with the first target met and the second window not open the load is %q, want reached", got)
+	}
+	// Near-miss: just short of the opening, still reached at every decision.
+	r.clock.Advance(open.Add(-10 * time.Second).Sub(r.clock.Now()))
+	if got := lastState(obs); got != "reached" {
+		t.Errorf("just before the second window opens the load is %q, want reached", got)
+	}
+	r.clock.Advance(open.Add(10 * time.Second).Sub(r.clock.Now()))
+	var before, first string
+	var firstAt time.Time
+	for _, o := range obs {
+		v, ok := (&pair{}).viewAt(o, "car")
+		if !ok {
+			continue
+		}
+		switch {
+		case o.At.Before(open):
+			before = v.State
+			if v.State != "reached" && !o.At.Before(t0.Add(35*time.Minute+30*time.Second)) {
+				t.Errorf("%s before the second window opens the load is %q, want reached", open.Sub(o.At), v.State)
+			}
+		case firstAt.IsZero():
+			first, firstAt = v.State, o.At
+		}
+	}
+	if before != "reached" {
+		t.Errorf("at the last decision before the second window opens the load is %q, want reached", before)
+	}
+	if firstAt.IsZero() || firstAt.Sub(open) > 2*time.Second || (first != "running" && first != "held") {
+		t.Errorf("at the first decision at or after the opening (%s after it) the load is %q, want running or held", firstAt.Sub(open), first)
+	}
+}
