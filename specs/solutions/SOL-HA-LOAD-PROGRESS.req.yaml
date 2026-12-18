@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: Each load's home-automation device shows the demand it serves, where the demand comes from, its target, deadline, progress and expected completion, and when it is overdue
 status: active
-version: 1
+version: 2
 text: |
-  Every controlled load's device in the home-automation view shows the demand it is serving and its source, that demand's target, deadline and progress, when the target is expected to be reached or that it will miss its deadline and whether that needs grid import, and that the load is overdue once a deadline passes short of target. It also shows what each load did: its energy split for today and in total, its recent sessions and its deadline outcomes, read from the records the system already keeps.
+  Every controlled load's device in the home-automation view shows the demand it is serving and its source (the standing policy or a scheduled forced run), that demand's target, deadline and progress, when the target is expected to be reached or that it will miss its deadline and whether that needs grid import, and that the load is overdue once a deadline passes short of target. It also shows what each load did: its energy split for today and in total, its recent sessions and its deadline outcomes, read from the records the system already keeps, and the site's device shows the energy exported while a demand could have absorbed it. A demand that comes from a one-off request is shown by the follow-on leaf once requests reach the running program.
+
+  Placement: extend the existing view. The loop's per-load view carries the governing demand, its plan (expected time, latest start, overdue) and the load's ledger slice and recent records, filled where the loop already observes each decision from what the decision computed, so no second read path and no recomputation of the time to target in the publisher; the home-automation publisher adds the entities to each load's existing device, with the load's availability so each shows unavailable rather than its last value, and the machine contract documents them. Expected completion and the overdue judgement reuse the deadline plan and record the decisions already use, so the view, the preview and the recorded outcome agree.
 links:
   - target: TSK-HOME-AUTOMATION.C1
     type: derives-from
@@ -37,12 +39,12 @@ links:
     type: uses-term
   - target: DEF-LATEST-START
     type: uses-term
-  - target: JRN-SESSION-TARGET-001.C5
-    type: targets
   - target: JRN-UNATTENDED-DAY-001.C4
     type: targets
   - target: DEC-LOSSES-BY-BINDING-CONSTRAINT
     type: justified-by
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: targets
 design_question_answers:
   - answered_by: SOL-HA-LOAD-PROGRESS.C3
     class: new-condition

@@ -2,11 +2,11 @@ id: SOL-HA-LOAD-PROGRESS.C3
 type: criterion
 title: A load past its deadline and short of its target shows as overdue
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  For a deadline demand past its deadline and short of its target, while its window or session has not ended, the load is shown as overdue; it stops showing overdue at the decision where its target is reached or its window or session ends. Positive: a demand one decision past its deadline and short of target is overdue. Near-miss: a demand that reached its target before its deadline is never overdue. Boundary: at the deadline instant itself the load is not yet overdue; at the first decision after it, it is. Out of scope: recording the deadline's outcome, which the deadline work already does.
+text: |
+  For a deadline demand past its deadline and short of its target, while its window or session has not ended, the load is shown as overdue; it stops showing overdue at the decision where its target is reached or its window or session ends. Overdue agrees with the deadline's recorded outcome: a load is overdue exactly when that outcome is judged missed and the demand is still being served. Positive: a demand one decision past its deadline and short of target is overdue. Near-miss: a demand that reached its target before its deadline is never overdue. Boundary: at the decision exactly at the deadline, a demand with its target reached is not overdue and one short of it is; the decision before the deadline is not overdue. Out of scope: recording the deadline's outcome, which the deadline work already does.
 links:
   - target: SOL-HA-LOAD-PROGRESS
     type: criterion-of
