@@ -1,0 +1,18 @@
+id: EVD-SOL-HA-POLICY-TODAY-AND-PREVIEW-C2-TEST
+type: evidence
+title: test evidence for SOL-HA-POLICY-TODAY-AND-PREVIEW.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T14:51:29.549935Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/deadline/plan_demand_test.go::TestPlanDemandJudgesExpectedCompletionAgainstTheDeadline,TestExpectedSurplusDoesNotMoveADeadlineVerdict,TestMinimumPowerDemandIsJudgedAtItsMinimumPowerAcrossItsWindow
+    - internal/loop/today_plan_test.go::TestTodaysPlanJudgesADeadlineDemandByItsExpectedCompletion,TestTodaysPlanJudgesAMinimumPowerDemandAtItsMinimumAndLeavesTheRestUnjudged,TestTodaysPlanClassifiesAWindowByItsOwnDayAndTheInstantsItStartsAndEnds,TestTodaysPlanNeedsGridFromTheLatestStartOfAStandingDemandAndKeepsAnUrgentOne
+  artifact_version: 73bc5289f41576a3fb650b37dcf919ca785cf30d
+attested_by: crun-9b2ad2993f4c076d
+links:
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW.C2
+    type: satisfies

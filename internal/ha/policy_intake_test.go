@@ -11,6 +11,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/ha"
+	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
@@ -24,6 +25,8 @@ type policyRig struct {
 	mu      sync.Mutex
 	applied []config.Policy
 	held    map[string]bool
+	// previewed counts the policy previews asked of the control loop.
+	previewed int
 }
 
 func (r *policyRig) Held(name string, k request.Kind) bool {
@@ -40,33 +43,47 @@ type heldLoop struct {
 
 func (h heldLoop) Held(name string, k request.Kind) bool { return h.r.Held(name, k) }
 
-func newPolicyRig(t *testing.T) *policyRig {
+func newPolicyRig(t *testing.T) *policyRig { return newPolicyRigWith(t, true) }
+
+// newPolicyRigWith is the rig with or without the hook that judges a policy
+// preview.
+func newPolicyRigWith(t *testing.T, previews bool) *policyRig {
 	t.Helper()
 	clk := simsite.NewVirtual(t0)
 	r := &policyRig{intakeRig: &intakeRig{clk: clk, loop: newBookLoop(clk, "car", "heater"), conn: &pubs{clk: clk}}, held: map[string]bool{}}
+	po := &ha.PolicyOptions{Start: config.Policy{}, Source: ha.SourceFile,
+		Check: func(doc []byte) (config.Policy, []string) {
+			var d struct {
+				Allowed *bool `json:"forced_runs_allowed"`
+				Bad     bool  `json:"bad"`
+				MaxW    float64
+			}
+			if json.Unmarshal(doc, &d) != nil || d.Bad {
+				return config.Policy{}, []string{"bad: this is a problem", "worse: and another"}
+			}
+			p := config.Policy{}
+			if d.Allowed != nil {
+				p.OneOff = map[string]config.OneOffLimits{"car": {ForcedRunsSet: true, ForcedRuns: *d.Allowed}}
+			}
+			return p, nil
+		},
+		Apply: func(p config.Policy, _ json.RawMessage) {
+			r.mu.Lock()
+			r.applied = append(r.applied, p)
+			r.mu.Unlock()
+		},
+		Preview: func(config.Policy) []loop.TodayDemand {
+			r.mu.Lock()
+			r.previewed++
+			r.mu.Unlock()
+			return nil
+		}}
+	if !previews {
+		po.Preview = nil
+	}
 	r.in = ha.NewIntake(ha.RequestOptions{Clock: clk, Base: "solcharge", Loop: heldLoop{r.loop, r}, AnswerTime: answerTime, MaxTargetKWh: 80,
-		Loads: []ha.RequestLoad{{Name: "car", FloorW: 1400, CeilingW: 7000}, {Name: "heater", FloorW: 2000, CeilingW: 2000}},
-		Policy: &ha.PolicyOptions{Start: config.Policy{}, Source: ha.SourceFile,
-			Check: func(doc []byte) (config.Policy, []string) {
-				var d struct {
-					Allowed *bool `json:"forced_runs_allowed"`
-					Bad     bool  `json:"bad"`
-					MaxW    float64
-				}
-				if json.Unmarshal(doc, &d) != nil || d.Bad {
-					return config.Policy{}, []string{"bad: this is a problem", "worse: and another"}
-				}
-				p := config.Policy{}
-				if d.Allowed != nil {
-					p.OneOff = map[string]config.OneOffLimits{"car": {ForcedRunsSet: true, ForcedRuns: *d.Allowed}}
-				}
-				return p, nil
-			},
-			Apply: func(p config.Policy, _ json.RawMessage) {
-				r.mu.Lock()
-				r.applied = append(r.applied, p)
-				r.mu.Unlock()
-			}}})
+		Loads:  []ha.RequestLoad{{Name: "car", FloorW: 1400, CeilingW: 7000}, {Name: "heater", FloorW: 2000, CeilingW: 2000}},
+		Policy: po})
 	r.in.Attach(r.conn)
 	t.Cleanup(r.in.Close)
 	return r

@@ -1,0 +1,446 @@
+package loop
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/calendar"
+	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/core/request"
+)
+
+// Where a demand's occurrence of today stands.
+const (
+	TodayUpcoming = "upcoming"
+	TodayActive   = "active"
+	TodayEnded    = "ended"
+)
+
+// TodayDemand is one standing demand or scheduled forced run and what it will
+// do today, from the one planning step the decisions use
+// (JRN-SET-POLICY-001.C5, .C6). Times are in the site's zone.
+type TodayDemand struct {
+	// Load names the load, and Entry is the demand as the standing policy
+	// states it: its schedule, target, allowance, place, share group and weight.
+	Load  string
+	Entry demand.Entry
+	// Applies says the demand has an occurrence today; State is then
+	// [TodayUpcoming], [TodayActive] or [TodayEnded], and Start and End the
+	// occurrence's window.
+	Applies    bool
+	State      string
+	Start, End time.Time
+	// Deadline is the occurrence's deadline, zero for none.
+	Deadline time.Time
+	// HasVerdict says the demand is judged; Met is then whether its target is
+	// expected by its deadline, or for a minimum-power demand with no deadline
+	// by its window's end. Expected is when the target is expected to be
+	// reached, zero when it is not expected at all, and RunFrom when the
+	// demand can first run today.
+	HasVerdict bool
+	Met        bool
+	Reached    bool
+	Expected   time.Time
+	RunFrom    time.Time
+	// NeedsGrid says the demand is urgent when it can first run, so it draws
+	// from the grid then; GridFrom is its latest start, when grid draw begins
+	// if the target is still short, zero when it needs grid at once.
+	NeedsGrid bool
+	GridFrom  time.Time
+	// DependsOnSurplus says whether the demand is met depends on surplus, which
+	// is not known, so it has no verdict. AtLeast says it is a minimum-power
+	// demand with no target to judge.
+	DependsOnSurplus bool
+	AtLeast          bool
+	// HasOutcome says the occurrence ended today with a deadline judged;
+	// OutcomeMet is whether it was met, and OutcomeWords says so in plain words.
+	HasOutcome   bool
+	OutcomeMet   bool
+	OutcomeWords string
+}
+
+// todayFacts are what a look at today needs of one load, all of it read, none
+// written: a decision and a preview both build it, from the loop's own records.
+type todayFacts struct {
+	zone    *time.Location
+	now     time.Time
+	cfg     core.Config
+	in      core.Inputs
+	prev    core.State
+	learner deadline.Learner
+	book    *deadline.Book
+	occ     map[string]demand.Occurrence
+	ov      demand.Override
+	// surplusW is the expected surplus; nil, unknown, until a forecast gives it.
+	surplusW *float64
+}
+
+// todayOf is what each of the load's standing entries does today. It never
+// steps the deadline book or the learner: a demand not yet started is judged
+// by [deadline.PlanDemand], the same step the decision takes, and nothing is
+// recorded (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+func todayOf(load string, entries []demand.Entry, f todayFacts) []TodayDemand {
+	served := demand.ServedDemands(f.zone, entries, f.occ, f.now, f.ov)
+	out := make([]TodayDemand, 0, len(entries))
+	for _, e := range entries {
+		td := TodayDemand{Load: load, Entry: e}
+		s, en, ok := spanToday(f.zone, e.Schedule, f.now)
+		if !ok {
+			out = append(out, td)
+			continue
+		}
+		td.Applies, td.Start, td.End = true, s.In(f.zone), en.In(f.zone)
+		switch {
+		case !f.now.Before(en):
+			td.State = TodayEnded
+		case !f.now.Before(s):
+			td.State = TodayActive
+		default:
+			td.State = TodayUpcoming
+		}
+		if e.Kind == demand.KindDemand {
+			f.judge(&td, e, s, en, served)
+		}
+		out = append(out, td)
+	}
+	return out
+}
+
+// judge is a demand's deadline, run time and verdict today.
+func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, served []demand.Served) {
+	target, delivered, by := e.TargetWh, 0.0, time.Time{}
+	if e.HasDeadline {
+		by = e.DeadlineOn(f.zone, s)
+	}
+	if td.State == TodayActive {
+		if i := slices.IndexFunc(served, func(sv demand.Served) bool { return sv.Key == e.Name }); i >= 0 {
+			target, delivered, by = served[i].TargetWh, served[i].DeliveredWh, served[i].By
+		}
+	}
+	td.Deadline = by.In(f.zone)
+	if by.IsZero() {
+		td.Deadline = time.Time{}
+	}
+	if td.State == TodayEnded {
+		if f.book != nil {
+			for _, r := range f.book.Records {
+				if r.Name == e.Name && r.Start.Equal(s) {
+					td.HasOutcome, td.OutcomeMet, td.OutcomeWords = true, r.Met, r.Words
+				}
+			}
+		}
+		return
+	}
+	at := f.now
+	if at.Before(s) {
+		at = s
+	}
+	td.RunFrom = at.In(f.zone)
+	remaining := max(target-delivered, 0)
+	switch {
+	case target <= 0:
+		td.AtLeast = e.MinW > 0
+		td.DependsOnSurplus = e.MinW <= 0
+	case remaining <= 0:
+		td.HasVerdict, td.Met, td.Reached = true, true, true
+	case !by.IsZero():
+		facts := deadline.Facts{Now: at, AchievableW: f.cfg.AchievableW(f.in), OffLeft: f.cfg.OffLeft(f.prev, at)}
+		var prior deadline.Standing
+		if occ := f.pending(e.Name, s); occ != nil && td.State == TodayActive {
+			prior = deadline.Standing{Urgent: occ.Urgent, UrgentAt: occ.UrgentAt, LatestStart: occ.LatestStart}
+		}
+		j := deadline.PlanDemand(f.cfg.Deadline, f.learner, facts, by, remaining, prior, f.surplusW)
+		td.HasVerdict, td.Met = true, j.Met
+		td.Expected = j.Expected.In(f.zone)
+		if j.Expected.IsZero() {
+			td.Expected = time.Time{}
+		}
+		td.NeedsGrid = j.Plan.Urgent
+		if !j.Plan.Urgent {
+			td.GridFrom = j.Plan.LatestStart.In(f.zone)
+		}
+	case e.MinW > 0:
+		j := deadline.JudgeAtMinimum(f.cfg.Deadline, f.learner, at, en, remaining, e.MinW)
+		td.HasVerdict, td.Met = true, j.Met
+		if !j.Expected.IsZero() {
+			td.Expected = j.Expected.In(f.zone)
+		}
+	default:
+		td.DependsOnSurplus = true
+	}
+}
+
+// pending is the deadline occurrence the book holds for the demand in the
+// window that started at start, nil for none.
+func (f todayFacts) pending(name string, start time.Time) *deadline.Occurrence {
+	if f.book == nil {
+		return nil
+	}
+	if p := f.book.Pending[name]; p != nil && p.Start.Equal(start) {
+		return p
+	}
+	return nil
+}
+
+// spanToday is the occurrence of the window that belongs to today: one still
+// running that began the day before, today's own once it has begun, one that
+// began the day before and ended today, and today's still to begin. A span past
+// midnight belongs to the day it began (REQ-DEMAND-WINDOWS-001.C1).
+func spanToday(zone *time.Location, w calendar.Weekly, now time.Time) (start, end time.Time, ok bool) {
+	l := now.In(zone)
+	yday := l.AddDate(0, 0, -1)
+	var ys, ye, ts, te time.Time
+	yOK, tOK := slices.Contains(w.Days, yday.Weekday()), slices.Contains(w.Days, l.Weekday())
+	if yOK {
+		ys, ye = w.On(zone, yday)
+	}
+	if tOK {
+		ts, te = w.On(zone, l)
+	}
+	// Yesterday's span that has not ended yet ends today, so it is the third
+	// case below with the clock before its end.
+	switch {
+	case tOK && !now.Before(ts):
+		return ts, te, true
+	case yOK && sameDay(ye.In(zone), l):
+		return ys, ye, true
+	case tOK:
+		return ts, te, true
+	}
+	return time.Time{}, time.Time{}, false
+}
+
+func sameDay(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	return ay == by && am == bm && ad == bd
+}
+
+// todayFor is what the load's entries do today, from the loop's own records,
+// read only. The caller holds mu.
+func (l *Loop) todayFor(name string, entries []demand.Entry, ov demand.Override, snap todaySnap) []TodayDemand {
+	if len(entries) == 0 {
+		return nil
+	}
+	f := todayFacts{zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name]}
+	if lr := l.learners[name]; lr != nil {
+		f.learner = *lr
+	}
+	if tr := l.windows[name]; tr != nil {
+		f.occ = tr.Occ
+	}
+	return todayOf(name, entries, f)
+}
+
+// todaySnap is the snapshot's view of one load at a decision.
+type todaySnap struct {
+	now  time.Time
+	cfg  core.Config
+	in   core.Inputs
+	prev core.State
+}
+
+// rankedToday puts every load's demands in the one priority order, the
+// listing order kept among equals.
+func rankedToday(all []TodayDemand) []TodayDemand {
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Entry.Rank < all[j].Entry.Rank })
+	return all
+}
+
+// PreviewPolicy is what the policy would do today, were it in force now: each
+// of its demands judged by the decision's own planning step, from the records
+// the loop holds now. It changes nothing: no request, standing demand, window
+// record, deadline occurrence or learned rate (OBL-USABILITY-001.C3).
+func (l *Loop) PreviewPolicy(p config.Policy) []TodayDemand {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	snap := l.o.Loads.Snapshot()
+	now := snap.Time()
+	var all []TodayDemand
+	for _, n := range l.o.Loads.Names() {
+		cfg, in := snap.Config(n), snap.Inputs(n)
+		sess, ended := l.sessionAt(n, cfg, in, now)
+		_, v := l.reqs[n].At(now, sess, ended, cfg.Load.Conversion())
+		ov := l.overrideOf(n, v, sess, cfg)
+		all = append(all, l.todayFor(n, p.DemandsOf(n), ov, todaySnap{now: now, cfg: cfg, in: in, prev: l.states[n]})...)
+	}
+	return rankedToday(all)
+}
+
+// RequestPreview is what a request, or the withdrawal of one, would do now if
+// it were applied (OBL-USABILITY-001.C3).
+type RequestPreview struct {
+	// Now is the instant it is judged at, in the site's zone.
+	Now time.Time
+	// Kind is the request's kind, and Withdrawn is set where it is a withdrawal.
+	Kind      request.Kind
+	Withdrawn bool
+	// NoChange says applying it would change nothing.
+	NoChange bool
+	// A target's outcome: Reached says it is already reached; Expected when it
+	// is expected to be reached, zero where it is not expected at all, which is
+	// when the load can deliver nothing (CannotDeliver). Deadline is its
+	// deadline, zero for none, and Met whether it is expected by it. NeedsGrid
+	// says it needs grid import now; GridFrom is when grid draw begins if the
+	// target is still short.
+	TargetWh      float64
+	Reached       bool
+	Expected      time.Time
+	CannotDeliver bool
+	Deadline      time.Time
+	Met           bool
+	NeedsGrid     bool
+	GridFrom      time.Time
+	// A forced run's power and end: Until is its stated end, zero for none, and
+	// EnergyWh the energy it stops at where that bounds it.
+	PowerW   float64
+	Until    time.Time
+	EnergyWh float64
+	// After is what the load does once a withdrawal has taken effect.
+	After After
+}
+
+// After is what the load does after a withdrawal: the one-off requests that
+// remain and the standing policy.
+type After struct {
+	Stop, Forced, Target bool
+	ForcedW              float64
+	ForcedEnds           string
+	TargetText           string
+	// Standing is the standing demand that governs, empty for none; Governed
+	// says the load has standing demands at all.
+	Standing string
+	Governed bool
+}
+
+// PreviewRequest is what the request would do now if the load took it, and
+// the reasons it would be refused. It changes nothing: not the load's
+// requests, its records, its learned rate or its command.
+func (l *Loop) PreviewRequest(name string, r request.Request) (RequestPreview, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cand, err := l.admit(name, r)
+	if err != nil {
+		return RequestPreview{}, err
+	}
+	return l.preview(name, cand, RequestPreview{Kind: r.Kind, PowerW: r.W, EnergyWh: r.EnergyWh}), nil
+}
+
+// PreviewWithdraw is what withdrawing the request of the kind would do now.
+func (l *Loop) PreviewWithdraw(name string, kind request.Kind) (RequestPreview, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !slices.Contains(l.o.Loads.Names(), name) {
+		return RequestPreview{}, fmt.Errorf("there is no load %q to withdraw the request of", name)
+	}
+	return l.preview(name, l.reqs[name].Withdraw(kind), RequestPreview{Kind: kind, Withdrawn: true}), nil
+}
+
+// preview judges the candidate request book against the one in force at the
+// decision's instant. The caller holds mu.
+func (l *Loop) preview(name string, cand request.Book, p RequestPreview) RequestPreview {
+	snap := l.o.Loads.Snapshot()
+	cfg, in, now := snap.Config(name), snap.Inputs(name), snap.Time()
+	zone := l.o.Loads.Zone()
+	sess, ended := l.sessionAt(name, cfg, in, now)
+	_, v0 := l.reqs[name].At(now, sess, ended, cfg.Load.Conversion())
+	_, v1 := cand.At(now, sess, ended, cfg.Load.Conversion())
+	p.Now, p.NoChange = now.In(zone), sameView(v0, v1)
+	switch {
+	case p.Withdrawn:
+		ov := l.overrideOf(name, v1, sess, cfg)
+		out := demand.ResolveWith(zone, l.standing[name], l.windowOcc(name), now, ov)
+		p.After = After{Stop: v1.Command == request.Stop, Forced: v1.Command == request.Forced, ForcedW: v1.W, ForcedEnds: v1.Ends,
+			Target: v1.Target.Set(), TargetText: v1.Target.Text, Standing: out.Entry, Governed: out.Governed}
+		if out.Entry == demand.OwnEntry {
+			p.After.Standing = ""
+		}
+	case p.Kind == request.Forced:
+		if !v1.EndsAt.IsZero() {
+			p.Until = v1.EndsAt.In(zone)
+		}
+	case p.Kind == request.Goal:
+		l.previewTarget(name, &p, v1, sess, cfg, in, now)
+	}
+	return p
+}
+
+// previewTarget is a target's expectation: the demand the one-off target
+// governs, judged by the planning step the decision takes. The caller holds mu.
+func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, sess request.Session, cfg core.Config, in core.Inputs, now time.Time) {
+	zone := l.o.Loads.Zone()
+	ov := l.overrideOf(name, v, sess, cfg)
+	served := demand.ServedDemands(zone, l.standing[name], l.windowOcc(name), now, ov)
+	s, ok := oneOffServed(p, served)
+	if !ok {
+		return
+	}
+	p.TargetWh = s.TargetWh
+	remaining := max(s.TargetWh-s.DeliveredWh, 0)
+	if remaining <= 0 {
+		p.Reached = true
+		return
+	}
+	var lr deadline.Learner
+	if x := l.learners[name]; x != nil {
+		lr = *x
+	}
+	if s.By.IsZero() {
+		ttt := lr.TimeToTarget(cfg.Deadline, remaining, cfg.AchievableW(in))
+		if ttt >= deadline.Forever {
+			p.CannotDeliver = true
+			return
+		}
+		p.Expected = now.Add(ttt).In(zone)
+		return
+	}
+	f := todayFacts{book: l.books[name]}
+	var prior deadline.Standing
+	if occ := f.pending(s.Key, s.Start); occ != nil {
+		prior = deadline.Standing{Urgent: occ.Urgent, UrgentAt: occ.UrgentAt, LatestStart: occ.LatestStart}
+	}
+	facts := deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now)}
+	j := deadline.PlanDemand(cfg.Deadline, lr, facts, s.By, remaining, prior, nil)
+	p.Deadline, p.Met, p.NeedsGrid = s.By.In(zone), j.Met, j.Plan.Urgent
+	if j.Expected.IsZero() {
+		p.CannotDeliver = true
+	} else {
+		p.Expected = j.Expected.In(zone)
+	}
+	if !j.Plan.Urgent {
+		p.GridFrom = j.Plan.LatestStart.In(zone)
+	}
+}
+
+// oneOffServed is the one-off target among the served demands. Where none is
+// served, applying the request changes no target, so the preview says it would
+// change nothing and never a zero target (OBL-USABILITY-001.C3).
+func oneOffServed(p *RequestPreview, served []demand.Served) (demand.Served, bool) {
+	i := slices.IndexFunc(served, func(s demand.Served) bool { return s.OneOff })
+	if i < 0 {
+		p.NoChange = true
+		return demand.Served{}, false
+	}
+	return served[i], true
+}
+
+// windowOcc is the load's standing demands' window records, read only.
+func (l *Loop) windowOcc(name string) map[string]demand.Occurrence {
+	if tr := l.windows[name]; tr != nil {
+		return tr.Occ
+	}
+	return nil
+}
+
+// sameView is whether two views of the requests in force command the load the
+// same: the same stop or forced run to the same end, the same target by the
+// same deadline.
+func sameView(a, b request.View) bool {
+	return a.Command == b.Command && a.W == b.W && a.EndsAt.Equal(b.EndsAt) && a.Ends == b.Ends &&
+		a.Target.Wh == b.Target.Wh && a.Target.By.Equal(b.Target.By)
+}

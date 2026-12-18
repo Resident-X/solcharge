@@ -1,0 +1,20 @@
+id: EVD-SOL-HA-POLICY-TODAY-AND-PREVIEW-C3-DEMONSTRATION
+type: evidence
+title: Missed-deadline wording shown on the published view and in a preview (SOL-HA-POLICY-TODAY-AND-PREVIEW.C3)
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-18T14:55:27Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  references:
+    - internal/loop/policy_plan_program_test.go::TestThePolicyAndTodaysPlanEntityPresentsEveryDemandOnceAndFollowsAChange
+    - internal/ha/preview_intake_test.go::TestAPreviewSaysEachOutcomeInAPlainSentence
+  artifact_version: a2d251321c63621897afc6b8daea631715b13ce9
+text: |-
+  Demonstration on the published view against the loop's simulated car: the Policy and today's plan entity carries the missed-deadline sentence (keeps drawing, from the grid if needed, until its target is reached or its window or session ends) on the deadline demand only, and a previewed deadline target is answered with the same sentence. Observed by running the two cited tests, which assert exactly this, at the cited commit; both passed. The evidence is the passing of those assertions; no separate recorded run exists.
+links:
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW.C3
+    type: satisfies

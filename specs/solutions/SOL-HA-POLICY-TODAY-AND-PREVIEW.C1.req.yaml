@@ -2,11 +2,11 @@ id: SOL-HA-POLICY-TODAY-AND-PREVIEW.C1
 type: criterion
 title: The whole standing policy is presented in one place in the site's own terms
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  The site device presents every standing demand with its schedule, grid allowance and rank together, share groups and weights included, naming loads and demands as the installation configuration and the policy name them and times in the site's local time, with no internal identifier. Proven by inspecting the published presentation for a policy holding a deadline demand, a window demand, a scheduled forced run and a share group: every element appears once, and a change of policy changes the presentation at the next decision. Out of scope: editing the policy.
+text: |
+  The site device presents every standing demand in one entity, "Policy and today's plan", with its schedule, grid allowance and rank together, share groups and weights included, naming loads and demands as the installation configuration and the policy name them and times in the site's local time, with no internal identifier. The entity's state is a one-line summary of how many demands are expected to miss. A deadline demand that ended today keeps its met or missed outcome; any other demand that ended today is shown as ended. Proven by inspecting the published presentation for a policy holding a deadline demand, a window demand, a scheduled forced run and a share group: every element appears once, and a change of policy changes the presentation at the next decision. Out of scope: editing the policy, which the editable policy document keeps.
 links:
   - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
     type: criterion-of

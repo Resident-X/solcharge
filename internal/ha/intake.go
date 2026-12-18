@@ -17,6 +17,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/request"
+	"github.com/Resident-X/solcharge/internal/loop"
 )
 
 // RequestLoop is the control loop as the request intake uses it: a check that
@@ -26,6 +27,10 @@ type RequestLoop interface {
 	CheckRequest(name string, r request.Request) error
 	Request(name string, r request.Request) error
 	Withdraw(name string, kind request.Kind) error
+	// PreviewRequest and PreviewWithdraw say what the request, or its
+	// withdrawal, would do now; they change nothing (OBL-USABILITY-001.C3).
+	PreviewRequest(name string, r request.Request) (loop.RequestPreview, error)
+	PreviewWithdraw(name string, kind request.Kind) (loop.RequestPreview, error)
 }
 
 // RequestLoad is what the intake knows of one load before judging a request of
@@ -90,6 +95,9 @@ type PolicyOptions struct {
 	// and the state file. doc is the policy in the document shape it is
 	// published in.
 	Apply func(p config.Policy, doc json.RawMessage)
+	// Preview is what an accepted policy would do today were it put in force
+	// now; it changes nothing (OBL-USABILITY-001.C3).
+	Preview func(p config.Policy) []loop.TodayDemand
 }
 
 // Where the policy in force comes from, in words.
@@ -525,6 +533,12 @@ type answer struct {
 	Command  string   `json:"command,omitempty"`
 	Accepted bool     `json:"accepted"`
 	Reasons  []string `json:"reasons,omitempty"`
+	// A preview that was not refused says it was one, in a plain sentence, and
+	// what is expected in detail (OBL-USABILITY-001.C3). A refused one is
+	// answered as a real refusal is.
+	Preview  bool   `json:"preview,omitempty"`
+	Words    string `json:"words,omitempty"`
+	Expected any    `json:"expected,omitempty"`
 }
 
 // handle judges one request, applies it if it is accepted, and publishes its
@@ -533,6 +547,7 @@ type answer struct {
 // nothing, with an answer asking the sender to send it again.
 func (i *Intake) handle(r received) {
 	a := answer{ID: r.id, Load: r.slug}
+	var pv judged
 	name, known := i.slugs[r.slug]
 	if known {
 		a.Load = name
@@ -548,7 +563,9 @@ func (i *Intake) handle(r received) {
 	case r.policy && r.reserved:
 		a.Reasons = []string{fmt.Sprintf("the id %q is reserved for the plain controls' answers (ids starting %q); send the command again with another id", r.id, plainIDPrefix)}
 	case r.policy:
-		a.Reasons = i.judgePolicy(r.fields)
+		var j judged
+		j = i.judgePolicy(r.fields)
+		a.Reasons, pv = j.reasons, j
 	case !known:
 		a.Reasons = []string{fmt.Sprintf("there is no load called %q; use a load's name as the home-automation system shows it", r.slug)}
 	case r.reserved:
@@ -561,9 +578,14 @@ func (i *Intake) handle(r received) {
 		} else {
 			sp = readSpec(r.fields)
 		}
-		a.Command, a.Reasons = i.judge(name, sp)
+		var j judged
+		j = i.judge(name, sp)
+		a.Command, a.Reasons, pv = j.word, j.reasons, j
 	}
 	a.Accepted = len(a.Reasons) == 0
+	if pv.preview && a.Accepted {
+		a.Preview, a.Words, a.Expected = true, pv.words, pv.expected
+	}
 	if r.plain == nil {
 		// The one seam where ids are recorded: an accepted command's id is
 		// remembered so it is never acted on twice; a refusal consumes
@@ -571,7 +593,7 @@ func (i *Intake) handle(r received) {
 		// (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
 		i.mu.Lock()
 		delete(i.pending, r.id)
-		if a.Accepted {
+		if a.Accepted && !pv.preview {
 			i.seen[r.id] = true
 			i.seenList = append(i.seenList, r.id)
 			if len(i.seenList) > maxRemembered {
@@ -581,7 +603,11 @@ func (i *Intake) handle(r received) {
 		}
 		i.mu.Unlock()
 	}
-	i.publish(a, name, known, r.at)
+	// A refused valid preview is answered as a real refusal but not recorded as
+	// the load's latest answer, a preview changing nothing; a malformed
+	// "preview" is a real refusal and is recorded as one
+	// (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
+	i.publish(a, name, known && !pv.preview, r.at)
 }
 
 // judgePolicy judges a change of the standing policy: the whole policy in the
@@ -589,21 +615,39 @@ func (i *Intake) handle(r received) {
 // every problem, and only a policy with none is put in force, whole. A refused
 // one changes nothing, so the previous policy stays in force
 // (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
-func (i *Intake) judgePolicy(f map[string]json.RawMessage) []string {
+func (i *Intake) judgePolicy(f map[string]json.RawMessage) judged {
 	var reasons []string
 	for k := range f {
-		if k != "id" && k != "policy" {
-			reasons = append(reasons, fmt.Sprintf("%q is not a field of a policy change; it takes \"id\" and \"policy\"", k))
+		if k != "id" && k != "policy" && k != previewKey {
+			reasons = append(reasons, fmt.Sprintf("%q is not a field of a policy change; it takes \"id\", \"policy\" and, to see what it would do first, \"preview\"", k))
 		}
 	}
 	slices.Sort(reasons)
+	preview, prob := readPreview(f)
+	if prob != "" {
+		reasons = append(reasons, prob)
+	}
+	j := judged{preview: preview}
 	raw, ok := f["policy"]
 	if !ok {
-		return append(reasons, `"policy" is missing; give the whole standing policy, as it is published`)
+		j.reasons = append(reasons, `"policy" is missing; give the whole standing policy, as it is published`)
+		return j
 	}
 	p, probs := i.o.Policy.Check(raw)
 	if reasons = append(reasons, probs...); len(reasons) > 0 {
-		return reasons
+		j.reasons = reasons
+		return j
+	}
+	if preview {
+		// A preview stops here: nothing below is reached, so the policy in
+		// force, the limits, the document and the loop are as they were.
+		if i.o.Policy.Preview == nil {
+			j.reasons = []string{"a policy preview is not available here; nothing was judged or changed"}
+			return j
+		}
+		today := i.o.Policy.Preview(p)
+		j.words, j.expected = policyPreview(today, i.o.Clock.Now())
+		return j
 	}
 	doc, _ := json.Marshal(p.Document()) // maps of text and numbers: cannot fail
 	i.o.Policy.Apply(p, doc)
@@ -618,7 +662,37 @@ func (i *Intake) judgePolicy(f map[string]json.RawMessage) []string {
 	i.mu.Lock()
 	i.polDoc, i.polFrom = policyDocument(p), SourceOwner
 	i.mu.Unlock()
-	return nil
+	return j
+}
+
+// previewKey is the optional field that marks a command as a preview: checked
+// and answered as if applied, and changing nothing (OBL-USABILITY-001.C3).
+const previewKey = "preview"
+
+// judged is what judging a command gave: the command in words and the reasons
+// it was refused, and for a preview, the plain sentence and the expected detail.
+type judged struct {
+	word     string
+	reasons  []string
+	preview  bool
+	words    string
+	expected any
+}
+
+// readPreview reads a command's optional "preview": true or false, and
+// names it when it is anything else.
+func readPreview(f map[string]json.RawMessage) (bool, string) {
+	raw, ok := f[previewKey]
+	if !ok {
+		return false, ""
+	}
+	switch strings.TrimSpace(string(raw)) {
+	case "true":
+		return true, ""
+	case "false":
+		return false, ""
+	}
+	return false, `"preview" must be true or false`
 }
 
 // publish records the answer as the load's latest and publishes it, giving the
@@ -664,6 +738,7 @@ func wordsOf(a answer) string {
 type spec struct {
 	cmd, what, by                                              string
 	hasBy                                                      bool
+	preview                                                    bool
 	kwh, levelPct, startPct, capKWh, power, minutes, energyKWh *float64
 	// probs are the fields that could not be read, each in words.
 	probs []string
@@ -705,9 +780,19 @@ func readSpec(f map[string]json.RawMessage) spec {
 		}
 		return &v
 	}
+	preview, prob := readPreview(f)
+	sp.preview = preview
+	// A command refused for its name still reports a malformed preview, so the
+	// sender corrects both in one try.
+	badPreview := func() {
+		if prob != "" {
+			sp.probs = append(sp.probs, prob)
+		}
+	}
 	cmd, ok := text("command")
 	if !ok && len(f["command"]) == 0 {
 		sp.probs = append(sp.probs, `"command" is missing; it is one of target, forced_run, stop or withdraw`)
+		badPreview()
 		return sp
 	}
 	allowed, known := fieldsOf[cmd]
@@ -715,15 +800,19 @@ func readSpec(f map[string]json.RawMessage) spec {
 		if ok {
 			sp.probs = append(sp.probs, fmt.Sprintf("%q is not a command; it is one of target, forced_run, stop or withdraw", cmd))
 		}
+		badPreview()
 		return sp
 	}
 	sp.cmd = cmd
 	for k := range f {
-		if k != "id" && k != "command" && !slices.Contains(allowed, k) {
+		if k != "id" && k != "command" && k != previewKey && !slices.Contains(allowed, k) {
 			sp.probs = append(sp.probs, fmt.Sprintf("%q is not a field of a %s command", k, cmd))
 		}
 	}
 	slices.Sort(sp.probs)
+	if prob != "" {
+		sp.probs = append(sp.probs, prob)
+	}
 	switch cmd {
 	case "withdraw":
 		sp.what, _ = text("request")
@@ -783,39 +872,51 @@ var kinds = map[string]request.Kind{"stop": request.Stop, "forced_run": request.
 // request changes nothing and nothing is adjusted to fit
 // (REQ-HA-REQUEST-ANSWER-001.C1, REQ-HA-REQUEST-ANSWER-001.C2). It gives the
 // request in words and the reasons it was refused.
-func (i *Intake) judge(name string, sp spec) (string, []string) {
+func (i *Intake) judge(name string, sp spec) judged {
 	l, _ := i.load(name)
 	reasons := append([]string(nil), sp.probs...)
+	j := judged{preview: sp.preview}
+	refuse := func(word string, rs []string) judged { j.word, j.reasons = word, rs; return j }
 	if sp.cmd == "refuse" {
-		return "forced run", reasons
+		return refuse("forced run", reasons)
 	}
 	if sp.cmd == "minutes" {
 		m := *sp.minutes
 		if !(m > 0) || m > MaxForcedMinutes {
-			return "the minutes of the next forced run", append(reasons, fmt.Sprintf("the minutes %s are not above 0 and at most %d", num(m), MaxForcedMinutes))
+			return refuse("the minutes of the next forced run", append(reasons, fmt.Sprintf("the minutes %s are not above 0 and at most %d", num(m), MaxForcedMinutes)))
 		}
 		i.mu.Lock()
 		i.panel[name].Minutes, i.panel[name].HaveMinutes = m, true
 		i.mu.Unlock()
-		return fmt.Sprintf("the next forced run is for %s minutes", num(m)), nil
+		return refuse(fmt.Sprintf("the next forced run is for %s minutes", num(m)), nil)
 	}
 	word := strings.ReplaceAll(sp.cmd, "_", " ")
 	if sp.cmd == "withdraw" {
 		kind, ok := kinds[sp.what]
 		if !ok {
-			return "withdraw", append(reasons, `"request" must say what to withdraw: stop, forced_run or target`)
+			return refuse("withdraw", append(reasons, `"request" must say what to withdraw: stop, forced_run or target`))
 		}
 		if len(reasons) > 0 {
-			return "withdraw", reasons
+			return refuse("withdraw", reasons)
+		}
+		what := strings.ReplaceAll(sp.what, "_", " ")
+		if sp.preview {
+			p, err := i.o.Loop.PreviewWithdraw(name, kind)
+			if err != nil {
+				return refuse("withdraw", problems(err))
+			}
+			j.word = "withdrawal of the " + what
+			j.words, j.expected = i.expectation(p)
+			return j
 		}
 		if err := i.o.Loop.Withdraw(name, kind); err != nil {
-			return "withdraw", problems(err)
+			return refuse("withdraw", problems(err))
 		}
-		return "withdrawal of the " + strings.ReplaceAll(sp.what, "_", " "), nil
+		return refuse("withdrawal of the "+what, nil)
 	}
 	kind, ok := kinds[sp.cmd]
 	if !ok {
-		return word, reasons
+		return refuse(word, reasons)
 	}
 	req := request.Request{Kind: kind}
 	typed := len(reasons) > 0
@@ -836,17 +937,28 @@ func (i *Intake) judge(name string, sp spec) (string, []string) {
 		reasons = append(reasons, problems(i.o.Loop.CheckRequest(name, req))...)
 	}
 	if len(reasons) > 0 {
-		return word, reasons
+		return refuse(word, reasons)
+	}
+	if sp.preview {
+		// A preview stops here: it asks the loop what the request would do and
+		// reaches nothing that records, remembers or applies.
+		p, err := i.o.Loop.PreviewRequest(name, req)
+		if err != nil {
+			return refuse(word, problems(err))
+		}
+		j.word = word
+		j.words, j.expected = i.expectation(p)
+		return j
 	}
 	if err := i.o.Loop.Request(name, req); err != nil {
-		return word, problems(err)
+		return refuse(word, problems(err))
 	}
 	if kind == request.Goal && sp.kwh != nil {
 		i.mu.Lock()
 		i.panel[name].TargetKWh, i.panel[name].HaveTarget = *sp.kwh, true
 		i.mu.Unlock()
 	}
-	return word, nil
+	return refuse(word, nil)
 }
 
 func num(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
