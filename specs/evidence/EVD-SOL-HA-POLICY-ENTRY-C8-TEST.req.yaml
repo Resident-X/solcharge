@@ -1,0 +1,16 @@
+id: EVD-SOL-HA-POLICY-ENTRY-C8-TEST
+type: evidence
+title: test evidence for SOL-HA-POLICY-ENTRY.C8
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-18T13:24:44.145747Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/policy_entry_test.go::TestAPolicyChangeKeepsTheWindowProgressOfADemandKeptByName
+  artifact_version: 115acc77b61640ed25ab06a606c191bdc4344b1a
+attested_by: crun-9a0a53d36306ffad
+links:
+  - target: SOL-HA-POLICY-ENTRY.C8
+    type: satisfies
