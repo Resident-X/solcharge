@@ -3,15 +3,17 @@ type: deliverable
 category: solution
 title: Start, pass-on, one-load demands, silent site readings and link re-establishment are proven by scenarios
 status: active
-version: 1
-text: |-
+version: 3
+text: |
   Restores nine requirement-chain criteria (REQ-START-SUSTAINED-001.C1 and .C3, REQ-SURPLUS-PASSES-ON-001.C1, REQ-DEMANDS-ON-ONE-LOAD-001.C1 and .C2, REQ-NO-OVERSTATED-SURPLUS-001.C4, OBL-OBJECTIVE-001.C7, OBL-SAFETY-001.C12, REQ-LINK-ESTABLISHMENT-001.C4) whose re-judge found a clause with no near-miss or boundary, no multi-load case, or no proof at all at the outside. The work is black-box scenarios on the requirement-scenario harness: readings and requests in, commands and reasons out, in virtual time on synthetic data.
 
   Scope boundary: scenario tests and the harness's own test support only; no new product behaviour. A defect a scenario exposes in delivered behaviour is fixed in the same change.
 
   Settled before building:
-  - Locus: the existing scenario files and the loop's share-group tests, with the two-load rig for the multi-load cases and the site-silence and load-meter-silence faults the harness already has; no new seam.
-  - Test support allowed, named in the PR text: a hook that renews a load's link time without ageing its report (a re-establishment with no loss), a second load that stops by itself with a stale reading, a share-group setup in the harness, and two windows on one load with different grid allowances.
+  - Locus: the requirement-scenario package only (new scenario files or additions to the existing ones, and its harness and adapter), extending the existing scenarios for starts, raises, freshness, priority order and surplus pass-on rather than duplicating them. Loop and core tests do not attest these clauses, so no case goes there. No new seam and no new rig type: the two-load rig generalises.
+  - Test support allowed, named in the PR text: a hook that renews a load's link time while leaving its fail-safe confirmation old (a re-establishment with no loss, which the simulated load pins together today); a second load that stops by itself with a stale reading; a share-group setup in the harness (a group over the first load's demands and the second's); a second load that is an on/off load with its own on draw below the first charger's floor; the configured stale grace as a harness parameter; and an undo for a silent load meter, so a fresh reading can return. Two windows on one load with different grid allowances already exist (standing demands carry their own allowance) and need nothing added.
+  - Re-establishment (REQ-LINK-ESTABLISHMENT-001.C4): the confirmation a re-establishment must not carry over is the load's fail-safe confirmation, not a change confirmation. After a renewed link with the fail-safe still old, the floor is held as unconfirmed and no start comes until surplus has been sustained over measurements taken since the renewal; a change confirmation from before is shown not to raise as a further case.
+  - Silence (OBL-OBJECTIVE-001.C7, OBL-SAFETY-001.C12): while site readings are silent, a grid allowance or forced run keeps its allowance. While a load's own draw reading is stale the load is held at its floor, not its allowance, so the allowance is asserted under site silence only. Both kinds of silence go through the configured stale grace.
   - Thresholds (start time, margin, hysteresis, freshness bound, stale grace, link bound) are harness parameters, so each boundary follows the configured value.
   - Each clause has a positive, a near-miss and a boundary case; scenarios fit the fast-suite budget; trace comments cite requirement and obligation criteria only.
 rationale: |-
@@ -45,3 +47,7 @@ links:
     type: targets
   - target: REQ-LINK-ESTABLISHMENT-001.C4
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 9542f9bdbc4e57437f9f273a3c133807cc98f8ec2225f85cb636d91c2c58af64
+  gating_profile: ""

@@ -3,10 +3,10 @@ type: decision
 category: tactical
 title: Floor holds without entitlement end on accumulated import or a time limit, whichever comes first
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
-  When surplus no longer sustains a load's floor and its demand entitles no grid draw, the load is held while the unintended import of that spell stays below the configured amount and the spell is shorter than the configured time, then stopped once its device protections allow. It applies to both control shapes: a continuous load at its minimum and a discrete load that is on.
+  When surplus no longer sustains a load's floor and its demand entitles no grid draw, the load is held while the unintended import of that spell stays below the configured amount and the spell is shorter than the configured time, then stopped once its device protections allow. It applies to both control shapes: a continuous load at its minimum and a discrete load that is on. For a load whose surplus has been withdrawn, this import and time bound is the one OBL-SAFETY-001.C12 refers to as the point the load goes off; the configured grace of that obligation applies unchanged when site readings are stale or missing.
 rationale: |
   ## Context
   A deep dip causes import quickly and should end the hold quickly; a shallow dip should let the load keep the surplus that is still there.

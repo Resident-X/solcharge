@@ -1,0 +1,20 @@
+id: EVD-REQ-LINK-ESTABLISHMENT-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-LINK-ESTABLISHMENT-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T08:31:38Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LINK-ESTABLISHMENT-001.C4","synthesised_at":"2026-12-18T08:31:38.149771Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE","kind":"solution","state":"satisfied","status":"active","artifact_version":"f7937078e9435b9d2c02747e7667d672fa47650f"},{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven through the harness: sustained surplus from before a link renewal does not start a load, and a change or fail-safe confirmation from before a renewal does not raise a running load; the raise is pinned to the reading that counts, one reading either way fails, with no-interruption near-misses. An independent refute pass and cold review found no remaining gap.
+links:
+  - target: REQ-LINK-ESTABLISHMENT-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

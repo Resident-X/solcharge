@@ -45,3 +45,79 @@ func TestSurplusOfTheSite(t *testing.T) {
 		}
 	}
 }
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C4 (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY):
+// the surplus the loads share counts each load at its draw when the site
+// measurement was taken, the lower of its measurements either side, so a load
+// that started drawing just after the site measurement never counts, and a
+// site measurement no load's draw has been measured after waits.
+func TestPairedSurplusCountsALoadAtItsDrawWhenTheSiteWasMeasured(t *testing.T) {
+	now := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	b := Bounds{MaxAge: 30 * time.Second, Min: 0, Max: 20000}
+	cfg := Config{Grid: Bounds{MaxAge: 30 * time.Second, Min: -20000, Max: 20000}}
+	at := now.Add(-4 * time.Second)
+	grid := Reading{Value: -2000, Received: at}
+	rd := func(v float64, age time.Duration) Reading { return Reading{Value: v, Received: now.Add(-age)} }
+	for _, c := range []struct {
+		name   string
+		d      PairedDraw
+		want   float64
+		paired bool
+	}{
+		{"a load that began drawing after the site measurement counts at what it drew before", PairedDraw{Window: Window{Draw: rd(0, 6*time.Second)}, Reading: rd(2300, 2*time.Second), Bounds: b}, 2000, true},
+		{"a steady load counts at its draw", PairedDraw{Window: Window{Draw: rd(2300, 6*time.Second)}, Reading: rd(2300, 2*time.Second), Bounds: b}, 4300, true},
+		{"a load not yet measured after the site measurement waits", PairedDraw{Window: Window{Draw: rd(2300, 6*time.Second)}, Reading: rd(2300, 6*time.Second), Bounds: b}, 4300, false},
+		{"a load with no fresh measurement counts at its lowest", PairedDraw{Reading: rd(2300, time.Minute), Bounds: b}, 2000, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, paired, ok := cfg.PairedSurplus(Inputs{Grid: grid}, []PairedDraw{c.d}, now)
+			if !ok || paired != c.paired || w != c.want {
+				t.Errorf("surplus %v paired %v ok %v, want %v paired %v", w, paired, ok, c.want, c.paired)
+			}
+		})
+	}
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C4 (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY):
+// the branches of a load's draw at the site measurement, each with the case
+// one step either side. A site measurement already waiting counts at what the
+// load drew just before it until the load is measured at or after it (paired
+// at that very instant, not one before); a site measurement first seen counts
+// the load unmeasured, at its lowest, once the draw before it is a freshness
+// bound old (at exactly the bound, not one step inside).
+func TestPairedSurplusBranchesOfALoadsDrawAtTheSiteMeasurement(t *testing.T) {
+	now := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	b := Bounds{MaxAge: 30 * time.Second, Min: 0, Max: 20000}
+	cfg := Config{Grid: Bounds{MaxAge: 30 * time.Second, Min: -20000, Max: 20000}}
+	at := now.Add(-4 * time.Second)
+	grid := Reading{Value: -2000, Received: at}
+	rd := func(v float64, received time.Time) Reading { return Reading{Value: v, Received: received} }
+	waiting := func(drawn bool, lowW float64) Window {
+		return Window{Awaiting: []Awaiting{{Sample: Sample{At: at, Draw: Range{LowW: lowW}}, BeforeW: 1800, Drawn: drawn}}}
+	}
+	other := Window{Awaiting: []Awaiting{{Sample: Sample{At: at.Add(-time.Second)}, BeforeW: 1800}}}
+	for _, c := range []struct {
+		name   string
+		d      PairedDraw
+		want   float64
+		paired bool
+	}{
+		{"awaiting, its draw already settled: counted at the settled low end", PairedDraw{Window: waiting(true, 1500), Reading: rd(2300, now.Add(-time.Second)), Bounds: b}, 3500, true},
+		{"awaiting, the load's meter stale: counted at its lowest and paired", PairedDraw{Window: waiting(false, 0), Reading: rd(2300, now.Add(-30*time.Second)), Bounds: b}, 2000, true},
+		{"awaiting, the load's meter one step inside the freshness bound: still counted at what it drew before, waiting", PairedDraw{Window: waiting(false, 0), Reading: rd(2300, now.Add(-30*time.Second+time.Nanosecond)), Bounds: b}, 3800, false},
+		{"awaiting, measured exactly at the site measurement: paired at the lower of the two", PairedDraw{Window: waiting(false, 0), Reading: rd(1600, at), Bounds: b}, 3600, true},
+		{"awaiting, measured one step before the site measurement: still waiting", PairedDraw{Window: waiting(false, 0), Reading: rd(1600, at.Add(-time.Nanosecond)), Bounds: b}, 3800, false},
+		{"awaiting, measured after at a higher draw: counted at the lower, the one before", PairedDraw{Window: waiting(false, 0), Reading: rd(2900, now.Add(-time.Second)), Bounds: b}, 3800, true},
+		{"waiting for another site measurement only: this one is first seen", PairedDraw{Window: other, Reading: rd(2300, now.Add(-time.Second)), Bounds: b}, 2000 + 0, true},
+		{"first seen, the draw before it exactly a freshness bound old: unmeasured, at its lowest", PairedDraw{Window: Window{Draw: rd(2300, at.Add(-30*time.Second))}, Reading: rd(2300, now.Add(-time.Second)), Bounds: b}, 2000, true},
+		{"first seen, the draw before it one step inside the bound: counted at the lower of its measurements", PairedDraw{Window: Window{Draw: rd(2300, at.Add(-30*time.Second+time.Nanosecond))}, Reading: rd(2300, now.Add(-time.Second)), Bounds: b}, 4300, true},
+		{"first seen, no measurement of the draw yet before it: unmeasured, at its lowest", PairedDraw{Reading: rd(2300, now.Add(-time.Second)), Bounds: b}, 2000, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, paired, ok := cfg.PairedSurplus(Inputs{Grid: grid}, []PairedDraw{c.d}, now)
+			if !ok || paired != c.paired || w != c.want {
+				t.Errorf("surplus %v paired %v ok %v, want %v paired %v", w, paired, ok, c.want, c.paired)
+			}
+		})
+	}
+}
