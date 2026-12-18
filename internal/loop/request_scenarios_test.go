@@ -134,7 +134,7 @@ func TestARequestLapsesWithItsSessionAtTheConfiguredAbsence(t *testing.T) {
 		r := started(t, fixture, 0)
 		mustRequest(t, r, request.Request{Kind: request.Forced, W: 3000, For: time.Hour})
 		since := r.unplug(t)
-		r.advance(since.Add(29*time.Second).Sub(r.clock.Now()))
+		r.advance(since.Add(29 * time.Second).Sub(r.clock.Now()))
 		r.plug()
 		r.advance(time.Minute)
 		for _, d := range r.rec.decisions() {
@@ -346,23 +346,39 @@ func TestAForcedRunDrawsItsPowerWhateverTheSurplusWithinTheLoadsHardLimit(t *tes
 	})
 }
 
-// JRN-OVERRIDE-001.C1, OBL-SAFETY-001: a forced run draws within the site's
-// hard limit (16 A, 3680 W): up to it as asked, one watt over held at it.
+// JRN-OVERRIDE-001.C1, OBL-SAFETY-001.C8: a forced run draws within the site's
+// hard limit (16 A, 3680 W), which bounds the controlled loads' commanded draw
+// and not the house load: up to it as asked, one watt over held at it, whatever
+// the house draws.
 func TestAForcedRunIsHeldAtTheSitesHardLimit(t *testing.T) {
 	site16 := strings.Replace(fixture, "hard_limit_a: 40", "hard_limit_a: 16", 1)
-	for _, c := range []struct {
-		name    string
-		w, want float64
-	}{
-		{"one control step under the limit (15.5 A)", 3565, 3565},
-		{"at the limit (16 A)", 3680, 3680},
-		{"one watt over the limit", 3681, 3680},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			if got := forcedAt(t, site16, 0, c.w); got != c.want {
-				t.Errorf("a forced run of %v W on a 3680 W site is commanded %v W, want %v W", c.w, got, c.want)
-			}
-		})
+	for _, house := range []float64{0, 500, 2000} {
+		for _, c := range []struct {
+			name    string
+			w, want float64
+		}{
+			{"one control step under the limit (15.5 A)", 3565, 3565},
+			{"at the limit (16 A)", 3680, 3680},
+			{"one watt over the limit", 3681, 3680},
+		} {
+			t.Run(fmt.Sprintf("%v W of house load, %s", house, c.name), func(t *testing.T) {
+				r := bookRigOn(t, site16, t.TempDir(), 0)
+				r.site.SetHouse(simsite.Constant(house))
+				r.site.SetSolar(simsite.Constant(house))
+				r.loop.Start()
+				r.advance(3 * time.Minute)
+				mustRequest(t, r, request.Request{Kind: request.Forced, W: c.w, For: time.Hour})
+				r.advance(30 * time.Second)
+				got := r.last()
+				r.loop.Stop()
+				if got.in.Request.Kind != core.RequestForced || got.in.Request.W != c.w {
+					t.Fatalf("the forced run of %v W is not in force: %+v", c.w, got.in.Request)
+				}
+				if got.cmd.W() != c.want {
+					t.Errorf("a forced run of %v W on a 3680 W site with %v W of house load is commanded %v W, want %v W", c.w, house, got.cmd.W(), c.want)
+				}
+			})
+		}
 	}
 }
 
