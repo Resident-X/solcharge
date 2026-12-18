@@ -49,3 +49,5 @@ links:
     type: depends-on
   - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
     type: depends-on
+  - target: SOL-HA-LOAD-PROGRESS-ONE-OFF
+    type: depends-on

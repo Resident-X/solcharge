@@ -131,8 +131,8 @@ func TestADemandKeptOffTheBatteryTakesItsEntitlementOnceItStopsDischarging(t *te
 // above it (positive and boundary), while a demand kept off the battery with no
 // run is held (near-miss). A governing scheduled run carries no allowance, so
 // the battery hold cannot meet it: the exemption is structural. The one-off
-// forced request, where the exemption is a guard of its own, is proven once
-// household one-off requests reach the running program.
+// forced request, where the exemption is a guard of its own, is proven in
+// TestAOneOffForcedRunDrawsWhileTheBatteryDischarges.
 func TestAScheduledForcedRunDrawsWhileTheBatteryDischarges(t *testing.T) {
 	p := rs.New(t, rs.Setup{Battery: true}).Params()
 	for _, c := range []struct {
@@ -156,6 +156,96 @@ func TestAScheduledForcedRunDrawsWhileTheBatteryDischarges(t *testing.T) {
 			t.Errorf("a kept-off demand was commanded %v W while the battery discharged", r.LevelW())
 		}
 	})
+}
+
+// REQ-BATTERY-DRAW-001.C3: a scheduled forced run governing the load beside a
+// live demand kept off the battery draws its set power while the battery
+// discharges, well above the discharging threshold, a watt above it, at it and
+// a watt below it, where the same demand without the run is held to surplus
+// above the threshold (near-miss) and takes its entitlement at and below it. The run is ranked ahead of the demand in the
+// standing policy; a run ranked below it would stay held under
+// REQ-DEMANDS-ON-ONE-LOAD-001.
+func TestAScheduledForcedRunBesideAKeptOffDemandDrawsWhileTheBatteryDischarges(t *testing.T) {
+	p := rs.New(t, rs.Setup{Battery: true}).Params()
+	for _, c := range []struct {
+		name     string
+		batteryW float64
+		held     bool
+	}{
+		{"positive well above the threshold", p.BatteryDischargingW + 500, true},
+		{"boundary a watt above the threshold", p.BatteryDischargingW + 1, true},
+		{"boundary at the threshold", p.BatteryDischargingW, false},
+		{"near-miss a watt below the threshold", p.BatteryDischargingW - 1, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// One load cannot show a second draw on the same rig, so the demand's own
+			// boundary is read on a demand-only rig and the run's draw on a run rig.
+			near := batteryRig(t, keptOff(p), c.batteryW, 0, settleTime)
+			switch {
+			case c.held && (near.LevelW() != 0 || near.Binding() != heldForBattery):
+				t.Fatalf("near-miss: the kept-off demand alone was commanded %v W (%s) with the battery at %v W, want it held for the battery", near.LevelW(), near.Binding(), c.batteryW)
+			case !c.held && (near.LevelW() != p.FloorW || near.Binding() == heldForBattery):
+				t.Fatalf("boundary: the kept-off demand alone was commanded %v W (%s) with the battery at %v W (threshold %v W), want its entitlement %v W not held", near.LevelW(), near.Binding(), c.batteryW, p.BatteryDischargingW, p.FloorW)
+			}
+			r := rs.New(t, rs.Setup{Battery: true, RunsFirst: true, StandingDemands: []rs.Window{keptOff(p)}, ScheduledRuns: []rs.Window{forcedRunAllDay(runW)}})
+			r.SetBattery(c.batteryW)
+			r.SetSurplus(0)
+			r.Run(settleTime)
+			if r.LevelW() != runW {
+				t.Errorf("a scheduled forced run beside a kept-off demand with the battery at %v W was commanded %v W, want its set %v W", c.batteryW, r.LevelW(), float64(runW))
+			}
+		})
+	}
+}
+
+// REQ-BATTERY-DRAW-001.C3: a one-off forced request draws its set power while
+// the battery discharges, whatever the demand's battery setting: it is entered
+// through the loop's request path for a duration on a battery site with a
+// demand kept off the battery and no surplus. The load is held at zero while
+// the battery discharges (near-miss), draws the set power at the decision at
+// which the request comes into force, a watt above the discharging threshold and
+// well above it (positive and boundary), keeps drawing one control interval
+// before the request's end, where the request still sets the decision, and the
+// request no longer sets the decision at its end, after which the demand is
+// held to surplus again (boundary).
+func TestAOneOffForcedRunDrawsWhileTheBatteryDischarges(t *testing.T) {
+	p := rs.New(t, rs.Setup{Battery: true}).Params()
+	const runFor = 3 * time.Minute
+	for _, c := range []struct {
+		name     string
+		batteryW float64
+	}{
+		{"positive well above the threshold", p.BatteryDischargingW + 500},
+		{"boundary a watt above the threshold", p.BatteryDischargingW + 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := batteryRig(t, keptOff(p), c.batteryW, 0, settleTime)
+			if r.LevelW() != 0 {
+				t.Fatalf("near-miss: the demand with no request was commanded %v W while the battery discharged", r.LevelW())
+			}
+			if err := r.RequestForcedFor(runW, runFor); err != nil {
+				t.Fatalf("the one-off forced run was refused: %v", err)
+			}
+			if r.LevelW() != runW {
+				t.Errorf("at the decision the request came into force the load was commanded %v W with the battery at %v W, want its set %v W", r.LevelW(), c.batteryW, float64(runW))
+			}
+			r.Run(runFor - every)
+			if r.LevelW() != runW {
+				t.Errorf("one interval before the request's end the load was commanded %v W, want its set %v W", r.LevelW(), float64(runW))
+			}
+			if r.Binding() != "request" {
+				t.Errorf("one interval before the request's end the decision was set by %s, want request", r.Binding())
+			}
+			r.Run(every)
+			if r.Binding() == "request" || r.LevelW() >= runW {
+				t.Errorf("at the request's end the decision was set by %s at %v W, want the request over", r.Binding(), r.LevelW())
+			}
+			r.Run(settleTime)
+			if r.LevelW() != 0 || r.Binding() != heldForBattery {
+				t.Errorf("after the request ended the demand was commanded %v W (%s) while the battery discharged, want it held for the battery", r.LevelW(), r.Binding())
+			}
+		})
+	}
 }
 
 // keptOffWindowStart is when the deadline demand's window begins (a Saturday
@@ -203,21 +293,33 @@ func latestStartTick(t *testing.T) time.Duration {
 func TestAUrgentDeadlineDemandDrawsWhileTheBatteryDischarges(t *testing.T) {
 	p := rs.New(t, rs.Setup{Battery: true}).Params()
 	latest := latestStartTick(t)
-	r := rs.New(t, rs.Setup{Battery: true, Zone: "UTC", Start: keptOffWindowStart, MeterEvery: keptOffTick, StandingDemands: []rs.Window{keptOffDeadline()}})
-	r.SetSurplus(0)
-	r.SetBattery(p.BatteryDischargingW + 500)
-	r.Cap(p.FloorW + p.StepW) // draws less than its offer, so the target is not reached
-	r.Run(latest - keptOffTick)
-	if r.LevelW() != 0 {
-		t.Errorf("a kept-off deadline demand one tick before its latest start was commanded %v W while the battery discharged", r.LevelW())
-	}
-	r.Run(keptOffTick)
-	if r.LevelW() < p.FloorW {
-		t.Errorf("a kept-off deadline demand at its latest start was commanded %v W while the battery discharged, want it drawing", r.LevelW())
-	}
-	r.Run(keptOffDeadlineAt.Add(10 * time.Minute).Sub(keptOffWindowStart.Add(r.Elapsed())))
-	if r.LevelW() < p.FloorW {
-		t.Errorf("a kept-off deadline demand 10 minutes past its deadline with its target unmet was commanded %v W while the battery discharged", r.LevelW())
+	for _, c := range []struct {
+		name     string
+		batteryW float64
+	}{
+		{"positive well above the threshold", p.BatteryDischargingW + 500},
+		{"boundary a watt above the threshold", p.BatteryDischargingW + 1},
+		{"boundary at the threshold", p.BatteryDischargingW},
+		{"near-miss a watt below the threshold", p.BatteryDischargingW - 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := rs.New(t, rs.Setup{Battery: true, Zone: "UTC", Start: keptOffWindowStart, MeterEvery: keptOffTick, StandingDemands: []rs.Window{keptOffDeadline()}})
+			r.SetSurplus(0)
+			r.SetBattery(c.batteryW)
+			r.Cap(p.FloorW + p.StepW) // draws less than its offer, so the target is not reached
+			r.Run(latest - keptOffTick)
+			if r.LevelW() != 0 {
+				t.Errorf("a kept-off deadline demand one tick before its latest start was commanded %v W with the battery at %v W", r.LevelW(), c.batteryW)
+			}
+			r.Run(keptOffTick)
+			if r.LevelW() < p.FloorW {
+				t.Errorf("a kept-off deadline demand at its latest start was commanded %v W with the battery at %v W, want it drawing", r.LevelW(), c.batteryW)
+			}
+			r.Run(keptOffDeadlineAt.Add(10 * time.Minute).Sub(keptOffWindowStart.Add(r.Elapsed())))
+			if r.LevelW() < p.FloorW {
+				t.Errorf("a kept-off deadline demand 10 minutes past its deadline with its target unmet was commanded %v W with the battery at %v W", r.LevelW(), c.batteryW)
+			}
+		})
 	}
 }
 
