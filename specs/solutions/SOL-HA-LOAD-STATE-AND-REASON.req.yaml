@@ -51,7 +51,7 @@ links:
     type: justified-by
 brief_confirmation:
   confirmer: claude-sonnet-5-5 (independent brief reviewer)
-  fingerprint: aaafb3a35c206df54d09603397905a2b32f46959ae1f06541723d654a427b80a
+  fingerprint: 6ab96561c95596a6155287cc35dab75fba9071e0becb60079312287233b549ef
   gating_profile: ""
 design_question_answers:
   - answered_by: SOL-HA-LOAD-STATE-AND-REASON.C2
