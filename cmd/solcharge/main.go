@@ -625,6 +625,19 @@ var runClock = func() (clock.Clock, func(time.Duration)) {
 // covered as a real one would be (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE);
 // the passes it earns are held for this run only, so a trial never rewrites the
 // site's state file.
+// startSimMeter announces the simulation and, unless the site's readings are
+// the real site's, starts the simulated site meter; the result stops it.
+func startSimMeter(path string, sim config.Simulation, addr string, s *simsite.Site, decide func(), stderr io.Writer) func() {
+	if sim.Live {
+		say(stderr, "simulating %s: simulated devices are reached at %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)
+		return func() {}
+	}
+	say(stderr, "simulating %s: simulated devices are reached at %s; the site meter reads every %s\n", path, addr, sim.MeterInterval)
+	stopMeter := s.Meter(sim.MeterInterval, func(site.Reading) { decide() })
+	s.Measure()
+	return stopMeter
+}
+
 func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	stderr = &lockedWriter{w: stderr}
 	sim := inst.Simulation()
@@ -652,7 +665,6 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		return exitRefused
 	}
 	defer stop()
-	meterEvery := sim.MeterInterval
 	s, src := newSimSite(inst, clk)
 	loads, err := load.New(inst, clk, s, ds)
 	if err != nil {
@@ -710,14 +722,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		}
 		defer closeView()
 	}
-	if sim.Live {
-		say(stderr, "simulating %s: simulated devices are reached at %s; the site's measurements are the real site's, read live from the broker, with the simulated draw added\n", path, addr)
-	} else {
-		say(stderr, "simulating %s: simulated devices are reached at %s; the site meter reads every %s\n", path, addr, meterEvery)
-		stopMeter := s.Meter(meterEvery, func(site.Reading) { decide() })
-		defer stopMeter()
-		s.Measure()
-	}
+	defer startSimMeter(path, sim, addr, s, decide, stderr)()
 	ctx, cancel := interrupted()
 	defer cancel()
 	allPassed := commissionSimulated(ctx, path, inst, loads, sleep, sec, stderr)

@@ -378,7 +378,7 @@ func idAnswers(t *testing.T, r *intakeRig, id string) int {
 	return n
 }
 
-// OBL-SAFETY-001.C14, SOL-HA-REQUEST-ENTRY.C1, .C4: a copy of a command whose id
+// OBL-SAFETY-001.C14: a copy of a command whose id
 // is still in flight, queued behind the worker or being judged, is ignored: one
 // answer, one held request, the command acted on once. Near-miss: the same
 // command under another id is its own request.
