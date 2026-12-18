@@ -748,17 +748,62 @@ func TestAnUnjustifiedDrawFallsToItsAllowanceAndOffAfterTheStaleGrace(t *testing
 				t.Errorf("the stop decision shows %q (%q), want the stale-measurements reason", d.Binding, d.Reason)
 			}
 		})
-		t.Run(s.name+": a fresh reading one decision before the grace keeps it running", func(t *testing.T) {
-			r := staleRig(t, 0, nil)
-			p := r.Params()
-			last := s.silence(r)
-			r.Run(s.bound(p) + p.StaleGrace - tick - 2*time.Second)
-			s.restore(r)
-			r.Run(15 * time.Minute)
-			if off, ok := offAt(r, last.Sub(r.Epoch())); ok {
-				t.Errorf("stopped at %v although a fresh reading returned before the grace had passed", off)
-			}
-		})
+		// A reading that returns on a decision: the meters deliver on every
+		// decision tick here, so a reading restored one tick ahead lands on the
+		// decision chosen, the given number of ticks before the grace decision.
+		for _, c := range []struct {
+			name    string
+			ahead   int
+			stopped bool
+		}{
+			{"a fresh reading one decision before the grace keeps it running", 1, false},
+			{"a fresh reading at the grace decision", 0, false},
+			{"a fresh reading one decision after the grace comes too late", -1, true},
+		} {
+			t.Run(s.name+": "+c.name, func(t *testing.T) {
+				r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(0, 0)}, MeterEvery: tick})
+				r.SetSurplus(4000)
+				r.Run(10 * time.Minute)
+				p := r.Params()
+				last := s.silence(r)
+				stale, ok := firstStaleAfter(r, last)
+				for !ok {
+					if r.Elapsed() > last.Sub(r.Epoch())+time.Hour {
+						t.Fatalf("no decision was set by stale measurements")
+					}
+					r.Run(tick)
+					stale, ok = firstStaleAfter(r, last)
+				}
+				graceAt := stale.Sub(r.Epoch()) + p.StaleGrace
+				lands := graceAt - time.Duration(c.ahead)*tick
+				r.Run(lands - tick - r.Elapsed())
+				s.restore(r)
+				r.Run(tick)
+				if got := r.Elapsed(); got != lands {
+					t.Fatalf("the reading landed at %v, want the decision at %v", got, lands)
+				}
+				r.Run(15 * time.Minute)
+				off, was := offAt(r, last.Sub(r.Epoch()))
+				// A load meter's reading is taken in before that instant's decision, so
+				// one landing at the grace decision spares the load; a site reading
+				// is delivered after it, so the decision has already stopped the load.
+				if c.ahead == 0 && s.name == "site silent" {
+					c.stopped = true
+				}
+				if c.stopped {
+					if !was || off != graceAt {
+						t.Errorf("stopped at %v (%v), want stopped at the grace %v, before the reading came", off, was, graceAt)
+					}
+					return
+				}
+				if was {
+					t.Errorf("stopped at %v although a fresh reading landed at %v, the grace being at %v", off, lands, graceAt)
+				}
+				if d := decisionAt(r, lands+tick); d.Binding == "stale-measurements" {
+					t.Errorf("the decision after the reading landed is still set by stale measurements")
+				}
+			})
+		}
 		for _, a := range []float64{rs.New(t, rs.Setup{}).Params().FloorW, 1500} {
 			t.Run(fmt.Sprintf("%s: an allowance of %v W is never stopped", s.name, a), func(t *testing.T) {
 				r := staleRig(t, a, nil)
