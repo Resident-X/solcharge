@@ -21,3 +21,7 @@ links:
     type: justified-by
   - target: SOL-MAINT-SCENARIOS-BATTERY-ONE-OFF-FORCED-RUN
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: ef96fea195a6cc607b13331430b49e771fce5e94bb41f4a101d58e33cdb23639
+  gating_profile: ""
