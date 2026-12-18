@@ -491,3 +491,85 @@ func TestBookRoundTripsThroughJSON(t *testing.T) {
 		t.Errorf("the energy bound did not survive: %+v", v)
 	}
 }
+
+// OBL-SAFETY-001.C3, REQ-ONE-OFF-LIFETIME-001.C2: a book is read back only if
+// every request in it is one Set could hold; a refused book names every
+// problem, and a valid one decodes (control).
+func TestBookReadBackRefusesWhatNoRequestCouldBeMadeWith(t *testing.T) {
+	ses := `"Session":"2026-12-11T12:00:00Z"`
+	for _, c := range []struct {
+		name, book, want string
+	}{
+		{"forced with no end and no energy", `[{"Kind":2,"W":3000,` + ses + `}]`, "needs an end"},
+		{"negative power", `[{"Kind":2,"W":-1,"EnergyWh":5,` + ses + `}]`, "not a finite power"},
+		{"energy on a stop", `[{"Kind":1,"EnergyWh":5,` + ses + `}]`, "is for a forced run"},
+		{"energy on a goal", `[{"Kind":3,"WantWh":5,"EnergyWh":5,` + ses + `}]`, "is for a forced run"},
+		{"a duration held", `[{"Kind":2,"W":3000,"For":1000,` + ses + `}]`, "a duration is never held"},
+		{"two forced runs", `[{"Kind":2,"EnergyWh":5,` + ses + `},{"Kind":2,"EnergyWh":6,` + ses + `}]`, "conflict"},
+		{"a stop and a forced run", `[{"Kind":1,` + ses + `},{"Kind":2,"EnergyWh":6,` + ses + `}]`, "conflict"},
+		{"negative base", `[{"Kind":2,"EnergyWh":5,"BaseWh":-1,` + ses + `}]`, "not a finite total"},
+		{"unknown kind", `[{"Kind":9}]`, "is not one this load takes"},
+		{"deadline on a stop", `[{"Kind":1,"By":"2026-12-12T00:00:00Z",` + ses + `}]`, "a deadline is for a target"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var b request.Book
+			err := json.Unmarshal([]byte(c.book), &b)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("read back with %v, want a refusal naming %q", err, c.want)
+			}
+			if len(b.Requests()) != 0 {
+				t.Errorf("a refused book held %v", b.Requests())
+			}
+		})
+	}
+	both := `[{"Kind":2,"W":-1,"For":1,` + ses + `}]`
+	var b request.Book
+	err := json.Unmarshal([]byte(both), &b)
+	if err == nil || !strings.Contains(err.Error(), "needs an end") || !strings.Contains(err.Error(), "not a finite power") || !strings.Contains(err.Error(), "never held") {
+		t.Errorf("the refusal does not name every problem: %v", err)
+	}
+	var ok request.Book
+	if err := json.Unmarshal([]byte(`[{"Kind":2,"W":3000,"EnergyWh":5,"BaseWh":0,`+ses+`},{"Kind":3,"WantWh":9,`+ses+`}]`), &ok); err != nil || len(ok.Requests()) != 2 {
+		t.Errorf("a valid book (forced run beside a target) was refused: %v", err)
+	}
+}
+
+// OBL-SAFETY-001.C1, REQ-ONE-OFF-LIFETIME-001.C2: a restored book is judged at
+// the first step with its own time: an end that passed, or is exactly now,
+// lapses with its reason; a target past its deadline stays (it is overdue); a
+// forced run measured on energy whose base is above the total (the energy
+// record was lost) lapses, while one at the total (delivered nothing) stays.
+func TestRestoredBookIsJudgedAtTheFirstStep(t *testing.T) {
+	s := request.Session{Start: t0, TotalWh: 100}
+	read := func(js string) request.Book {
+		var b request.Book
+		if err := json.Unmarshal([]byte(js), &b); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	ses := `"Session":"` + t0.Format(time.RFC3339) + `"`
+	end := func(d time.Duration) string { return `"Until":"` + t0.Add(d).Format(time.RFC3339) + `"` }
+	for _, c := range []struct {
+		name, book string
+		kept       bool
+		why        string
+	}{
+		{"a stop whose end passed", `[{"Kind":1,` + end(-time.Second) + `,` + ses + `}]`, false, "its stated time passed"},
+		{"a stop ending exactly now", `[{"Kind":1,` + end(0) + `,` + ses + `}]`, false, "its stated time passed"},
+		{"a stop ending a second on", `[{"Kind":1,` + end(time.Second) + `,` + ses + `}]`, true, ""},
+		{"a goal past its deadline", `[{"Kind":3,"WantWh":500,"By":"` + t0.Add(-time.Hour).Format(time.RFC3339) + `",` + ses + `}]`, true, ""},
+		{"an energy run whose record is behind", `[{"Kind":2,"EnergyWh":50,"BaseWh":101,` + ses + `}]`, false, "its energy record is behind"},
+		{"an energy run at its base", `[{"Kind":2,"EnergyWh":50,"BaseWh":100,` + ses + `}]`, true, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			nb, v := read(c.book).At(t0, s, false, request.Conversion{})
+			if got := len(nb.Requests()) == 1; got != c.kept {
+				t.Errorf("kept %v, want %v (lapsed %v)", got, c.kept, v.Lapsed)
+			}
+			if c.why != "" && (len(v.Lapsed) != 1 || v.Lapsed[0].Why != c.why) {
+				t.Errorf("lapsed %v, want %q", v.Lapsed, c.why)
+			}
+		})
+	}
+}

@@ -216,10 +216,39 @@ func (b Book) Set(r Request, now time.Time, s Session, hasSessions bool, c Conve
 }
 
 // admit is the one validity check every request passes before it is held
-// (REQ-CHARGE-LEVEL-TARGET-001.C1): a known kind, a stated end after now, a
-// forced run's power finite and not negative and its bound an end or an amount
-// of energy, and a target that converts. It names every problem it finds.
+// (REQ-CHARGE-LEVEL-TARGET-001.C1): the structural check, and the checks that
+// need the time of the request and the conversion: a stated end and a deadline
+// after now, and a target that converts. It names every problem it finds.
 func (r Request) admit(now time.Time, c Conversion) error {
+	var problems []error
+	add := func(format string, a ...any) { problems = append(problems, fmt.Errorf(format, a...)) }
+	if err := r.wellFormed(); err != nil {
+		if r.Kind != Stop && r.Kind != Forced && r.Kind != Goal {
+			return err
+		}
+		problems = append(problems, err)
+	}
+	if !r.Until.IsZero() && !r.Until.After(now) {
+		add("the stated end is not after the time of the request")
+	}
+	if r.Kind == Goal {
+		if !r.By.IsZero() && !r.By.After(now) {
+			add("the deadline is not after the time of the request")
+		}
+		if _, _, err := targetOf(r, c); err != nil {
+			problems = append(problems, err)
+		}
+	}
+	return errors.Join(problems...)
+}
+
+// wellFormed is the structural half of the admission seam, which needs neither
+// the time nor the conversion, so a request read back from the state file
+// passes the same check as one just made (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION,
+// OBL-SAFETY-001.C3): a known kind, a forced run's power finite and not
+// negative and its bound an end or an amount of energy, an amount of energy
+// only on a forced run and a deadline only on a target. It names every problem.
+func (r Request) wellFormed() error {
 	var problems []error
 	add := func(format string, a ...any) { problems = append(problems, fmt.Errorf(format, a...)) }
 	switch r.Kind {
@@ -227,17 +256,13 @@ func (r Request) admit(now time.Time, c Conversion) error {
 	default:
 		return fmt.Errorf("the request kind %d is not one this load takes", int(r.Kind))
 	}
-	if !r.Until.IsZero() && !r.Until.After(now) {
-		add("the stated end is not after the time of the request")
-	}
 	if !r.By.IsZero() && r.Kind != Goal {
 		add("a deadline is for a target: this request is not one")
 	}
 	if r.EnergyWh != 0 && r.Kind != Forced {
 		add("an amount of energy to end on is for a forced run: this request is not one")
 	}
-	switch r.Kind {
-	case Forced:
+	if r.Kind == Forced {
 		if math.IsNaN(r.W) || math.IsInf(r.W, 0) || r.W < 0 {
 			add("the forced run's power %v W is not a finite power from 0 up", r.W)
 		}
@@ -246,13 +271,6 @@ func (r Request) admit(now time.Time, c Conversion) error {
 		}
 		if r.Until.IsZero() && !(r.EnergyWh > 0) {
 			add("a forced run needs an end: a duration, a stated end or an amount of energy")
-		}
-	case Goal:
-		if !r.By.IsZero() && !r.By.After(now) {
-			add("the deadline is not after the time of the request")
-		}
-		if _, _, err := targetOf(r, c); err != nil {
-			problems = append(problems, err)
 		}
 	}
 	return errors.Join(problems...)
@@ -312,6 +330,12 @@ func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View
 			continue
 		case !r.Until.IsZero() && !now.Before(r.Until):
 			v.Lapsed = append(v.Lapsed, Lapse{r.Kind, "its stated time passed"})
+			continue
+		case r.Kind == Forced && r.EnergyWh > 0 && r.BaseWh > s.TotalWh:
+			// A total never falls, so this is an energy record that was lost:
+			// the run cannot be measured, so it ends rather than run unbounded
+			// (OBL-SAFETY-001.C1).
+			v.Lapsed = append(v.Lapsed, Lapse{r.Kind, "its energy record is behind"})
 			continue
 		case r.Kind == Forced && r.EnergyWh > 0 && s.TotalWh-r.BaseWh >= r.EnergyWh:
 			v.Lapsed = append(v.Lapsed, Lapse{r.Kind, "its energy was delivered"})
@@ -380,11 +404,36 @@ func (b Book) Requests() []Request { return append([]Request(nil), b.reqs...) }
 // file and read back as it was.
 func (b Book) MarshalJSON() ([]byte, error) { return json.Marshal(b.reqs) }
 
-// UnmarshalJSON reads the requests a book was written with.
+// UnmarshalJSON reads the requests a book was written with, and refuses content
+// no request made through Set could hold, naming every problem: a request that
+// is not well formed, a duration still to convert, a base that is not a finite
+// total from 0 up, or two requests that conflict. It is the one way, besides
+// Set, to make a book, so none holds a request that would run unbounded
+// (OBL-SAFETY-001.C3).
 func (b *Book) UnmarshalJSON(data []byte) error {
 	var reqs []Request
 	if err := json.Unmarshal(data, &reqs); err != nil {
 		return err
+	}
+	var problems []error
+	for i, r := range reqs {
+		if err := r.wellFormed(); err != nil {
+			problems = append(problems, fmt.Errorf("request %d: %w", i+1, err))
+		}
+		if r.For != 0 {
+			problems = append(problems, fmt.Errorf("request %d: a duration is never held", i+1))
+		}
+		if math.IsNaN(r.BaseWh) || math.IsInf(r.BaseWh, 0) || r.BaseWh < 0 {
+			problems = append(problems, fmt.Errorf("request %d: the energy it was made at, %v Wh, is not a finite total from 0 up", i+1, r.BaseWh))
+		}
+		for j := 0; j < i; j++ {
+			if conflicts(reqs[j].Kind, r.Kind) {
+				problems = append(problems, fmt.Errorf("requests %d and %d conflict, and one ends the other", j+1, i+1))
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return errors.Join(problems...)
 	}
 	b.reqs = reqs
 	return nil

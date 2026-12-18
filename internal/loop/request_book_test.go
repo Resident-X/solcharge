@@ -271,6 +271,12 @@ func TestARefusedRequestChangesNothingAndNamesEveryProblem(t *testing.T) {
 		{"a forced run with no bound", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: 3000}
 		}, []string{"needs an end"}},
+		{"a negative duration", false, func(r *rig) request.Request {
+			return request.Request{Kind: request.Forced, W: 3000, For: -1}
+		}, []string{"a duration is for a forced run with no stated end, and is above zero"}},
+		{"a duration beside a stated end", false, func(r *rig) request.Request {
+			return request.Request{Kind: request.Forced, W: 3000, For: time.Minute, Until: r.clock.Now().Add(time.Hour)}
+		}, []string{"a duration is for a forced run with no stated end, and is above zero"}},
 		{"a target the load cannot take", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: 80, Goal: 20, CapacityWh: 50000}}
 		}, []string{"is not above its start"}},

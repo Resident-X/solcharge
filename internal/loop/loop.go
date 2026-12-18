@@ -10,11 +10,13 @@
 package loop
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -435,8 +437,8 @@ func (l *Loop) restoreRequests() {
 	if err != nil {
 		return
 	}
-	var saved map[string]request.Book
-	ok, err := f.Get(RequestsSection, &saved)
+	var raw map[string]json.RawMessage
+	ok, err := f.Get(RequestsSection, &raw)
 	if err != nil {
 		l.log.say("the one-off requests are lost: %v; every load goes on from its demands", err)
 		return
@@ -444,15 +446,33 @@ func (l *Loop) restoreRequests() {
 	if !ok {
 		return
 	}
+	var bad []string
+	snap := l.o.Loads.Snapshot()
 	for _, n := range l.o.Loads.Names() {
-		if b, has := saved[n]; has {
-			l.reqs[n] = b
-			for _, r := range b.Requests() {
-				if !r.By.IsZero() {
-					l.deadlined[n] = true
-				}
+		data, has := raw[n]
+		if !has {
+			continue
+		}
+		var b request.Book
+		if err := json.Unmarshal(data, &b); err != nil {
+			bad = append(bad, n)
+			continue
+		}
+		// A request of a load with sessions that names none has no session to
+		// lapse with, so it would never end.
+		if !snap.Config(n).Load.AlwaysAvailable && slices.ContainsFunc(b.Requests(), func(r request.Request) bool { return r.Session.IsZero() }) {
+			bad = append(bad, n)
+			continue
+		}
+		l.reqs[n] = b
+		for _, r := range b.Requests() {
+			if !r.By.IsZero() {
+				l.deadlined[n] = true
 			}
 		}
+	}
+	if len(bad) > 0 {
+		l.log.say("the one-off requests of %s could not be read back; each goes on from its demands", strings.Join(bad, ", "))
 	}
 }
 
