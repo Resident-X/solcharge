@@ -341,17 +341,76 @@ func (b *Book) Step(cfg Config, l Learner, f Facts, ds []Demand) map[string]Plan
 			p.Done = true
 			continue
 		}
-		ttt := l.TimeToTarget(cfg, remaining, f.AchievableW)
-		if !p.Urgent {
-			p.LatestStart = LatestStart(p.Deadline, ttt, f.OffLeft, cfg.Margin)
-			if !f.Now.Before(p.LatestStart) {
-				p.Urgent, p.UrgentAt = true, f.Now
-			}
-		}
-		plans[d.Key] = Plan{Urgent: p.Urgent, LatestStart: p.LatestStart, UrgentAt: p.UrgentAt, Deadline: p.Deadline,
-			Passed: !f.Now.Before(p.Deadline), TimeToTarget: ttt}
+		pl := PlanDemand(cfg, l, f, p.Deadline, remaining, Standing{Urgent: p.Urgent, UrgentAt: p.UrgentAt, LatestStart: p.LatestStart}, nil).Plan
+		p.Urgent, p.UrgentAt, p.LatestStart = pl.Urgent, pl.UrgentAt, pl.LatestStart
+		plans[d.Key] = pl
 	}
 	return plans
+}
+
+// Standing is what an occurrence already holds of its urgency: once urgent it
+// stays so, with the latest start it became urgent at (DEC-MISSED-DEADLINE-STAYS-URGENT).
+type Standing struct {
+	Urgent      bool
+	UrgentAt    time.Time
+	LatestStart time.Time
+}
+
+// Judged is a deadline demand's plan with the time its target is expected to
+// be reached and whether that is by its deadline.
+type Judged struct {
+	Plan Plan
+	// Expected is when the target is expected to be reached: the decision's
+	// time and the time to target on from it, zero where the load can deliver
+	// nothing.
+	Expected time.Time
+	// Met is whether the target is expected by the deadline: the expected
+	// time is not after it. It follows expected completion alone.
+	Met bool
+}
+
+// PlanDemand is the one planning step of a deadline demand: from the energy
+// still to deliver, the load's learned rate, the draw it can achieve and the
+// declared minimum off time still to pass, its time to target, its latest start
+// and whether it is urgent, which once it is it stays (REQ-LATEST-START-001,
+// DEC-MISSED-DEADLINE-STAYS-URGENT). It is pure: it reads the learner and the
+// prior standing and writes nothing, so the decision step and a look at what
+// would happen share it (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+//
+// surplusW is the expected surplus, nil where unknown, which it is today. A
+// deadline demand is judged at its achievable draw whatever the surplus, so it
+// does not yet move the verdict; the input is the seam a forecast later
+// supplies.
+func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh float64, prior Standing, surplusW *float64) Judged {
+	_ = surplusW
+	ttt := l.TimeToTarget(cfg, remainingWh, f.AchievableW)
+	st := prior
+	if !st.Urgent {
+		st.LatestStart = LatestStart(deadline, ttt, f.OffLeft, cfg.Margin)
+		if !f.Now.Before(st.LatestStart) {
+			st.Urgent, st.UrgentAt = true, f.Now
+		}
+	}
+	j := Judged{Plan: Plan{Urgent: st.Urgent, LatestStart: st.LatestStart, UrgentAt: st.UrgentAt, Deadline: deadline,
+		Passed: !f.Now.Before(deadline), TimeToTarget: ttt}}
+	if ttt < Forever {
+		j.Expected = f.Now.Add(ttt)
+		j.Met = !j.Expected.After(deadline)
+	}
+	return j
+}
+
+// JudgeAtMinimum judges a demand with a target and no deadline at the lowest
+// power it is guaranteed, across its window: the time to the target at that
+// power from now, and whether the target is expected by the window's end.
+func JudgeAtMinimum(cfg Config, l Learner, now, windowEnd time.Time, remainingWh, minW float64) Judged {
+	ttt := l.TimeToTarget(cfg, remainingWh, minW)
+	j := Judged{Plan: Plan{Deadline: windowEnd, Passed: !now.Before(windowEnd), TimeToTarget: ttt}}
+	if ttt < Forever {
+		j.Expected = now.Add(ttt)
+		j.Met = !j.Expected.After(windowEnd)
+	}
+	return j
 }
 
 func startOf(ds []Demand, key string) time.Time {

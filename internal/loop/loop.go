@@ -132,6 +132,10 @@ type Observation struct {
 	// Site is the site's energy totals as the ledger holds them: the energy
 	// exported while a demand could have absorbed it is in its losses.
 	Site core.Totals
+	// Today is every standing demand and scheduled forced run in the one
+	// priority order, with what it will do today, worked out once by the
+	// decision.
+	Today []TodayDemand
 }
 
 // LoadView is what one decision saw of one load.
@@ -233,6 +237,9 @@ type Loop struct {
 	// progress is each load's latest demand and its progress, worked out by
 	// the decision for the view.
 	progress map[string]Progress
+	// today is each load's standing demands' plan for today, worked out by the
+	// decision.
+	today map[string][]TodayDemand
 	// saved is what the state file kept of each on/off load's learned draw,
 	// read once at the start; learnedNow is what is kept now, by load.
 	saved      map[string]onoff.Saved
@@ -275,6 +282,7 @@ func New(o Options) *Loop {
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
 	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
 	l.progress = map[string]Progress{}
+	l.today = map[string][]TodayDemand{}
 	for _, n := range o.Loads.Names() {
 		es := o.Loads.StandingDemands(n)
 		if o.Policy != nil {
@@ -475,18 +483,23 @@ func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, now time
 		in.Request = core.Request{Kind: core.RequestForced, W: v.W, Ends: v.Ends}
 	}
 	in.OneOff = v.Target
-	ov := demand.Override{}
-	if v.Target.Set() {
-		// A target counts the session's energy, or for a load with no sessions
-		// the energy since it was set (DEF-SESSION).
-		delivered := max(sess.TotalWh-v.Target.BaseWh, 0)
-		if !cfg.Load.AlwaysAvailable {
-			delivered = l.ledger.Open[name].EnergyWh()
-		}
-		ov = demand.Override{TargetWh: v.Target.Wh, DeliveredWh: delivered, Text: v.Target.Text, Ends: v.TargetEnds,
-			By: v.Target.By, Since: v.Target.Since}
+	return in, l.overrideOf(name, v, sess, cfg)
+}
+
+// overrideOf is the one-off target the requests' view holds, as the standing
+// demands are resolved with it. The caller holds mu.
+func (l *Loop) overrideOf(name string, v request.View, sess request.Session, cfg core.Config) demand.Override {
+	if !v.Target.Set() {
+		return demand.Override{}
 	}
-	return in, ov
+	// A target counts the session's energy, or for a load with no sessions the
+	// energy since it was set (DEF-SESSION).
+	delivered := max(sess.TotalWh-v.Target.BaseWh, 0)
+	if !cfg.Load.AlwaysAvailable {
+		delivered = l.ledger.Open[name].EnergyWh()
+	}
+	return demand.Override{TargetWh: v.Target.Wh, DeliveredWh: delivered, Text: v.Target.Text, Ends: v.TargetEnds,
+		By: v.Target.By, Since: v.Target.Since}
 }
 
 // keepRequests hands the requests in force to the state file's writer, off the
@@ -966,6 +979,7 @@ func (l *Loop) restoreWindows() {
 func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override) core.Inputs {
 	entries := l.standing[name]
 	l.progress[name] = Progress{} // this tick's demand only, none until one is served
+	l.today[name] = nil
 	r, _ := snap.Report(name)
 	tr, zone := l.windows[name], l.o.Loads.Zone()
 	drawFresh := snap.Config(name).DrawFresh(r.Draw, now)
@@ -987,6 +1001,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, served, zone, now)
 	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, ov, plans)
 	l.progress[name] = l.progressOf(name, in.Standing, served, plans, cfg, in, zone, now)
+	l.today[name] = l.todayFor(name, entries, ov, todaySnap{now: now, cfg: cfg, in: in, prev: prev})
 	in.AllowanceW = in.Standing.AllowanceW
 	if in.Standing.Urgent {
 		// An urgent demand's guaranteed draw is the most its load can draw, so
@@ -1064,6 +1079,10 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 		o.Loads = append(o.Loads, v)
 	}
 	o.Site = l.ledger.Site.Totals
+	for _, p := range ps {
+		o.Today = append(o.Today, l.today[p.name]...)
+	}
+	o.Today = rankedToday(o.Today)
 	l.o.Observe(o)
 }
 

@@ -240,6 +240,24 @@ The commonest actions are also controls on each load's device, so they can be us
 
 A press that is not one of the payloads above is ignored.
 
+### Seeing what a command would do first: `preview`
+
+Any command to a load, and any change of the standing policy, may carry `"preview": true`. It is checked exactly as if it were applied and answered with what applying it would do now, and it changes nothing. `"preview": false` is no preview, and a `preview` that is not `true` or `false` (text, a number, `null`) is refused as malformed, on both kinds of command, with `"preview" must be true or false`.
+
+A preview that is not refused is answered with `accepted: true`, `preview: true`, `words` (one plain sentence) and `expected` (the same in detail). A refused preview is answered exactly as the real command's refusal is: `accepted: false`, every reason, no `preview`.
+
+| Command | `words`, for example | `expected` |
+| --- | --- | --- |
+| `target` with `by` | `Expected to reach 8 kWh by 07:00; no grid needed now, and from 05:10 if still short; if it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends.`; or `Expected to miss its deadline of 07:00: the target of 8 kWh is expected at 09:30; needs grid import now; ...` | `outcome` (`met` or `expected to miss`), `target_kwh`, `deadline`, `expected_at` (absent where the load can deliver nothing), `met`, `grid_needed_now`, `grid_from` (absent when grid is needed now), `if_deadline_missed` |
+| `target` with no deadline | `Expected to reach 3 kWh by 13:00.`, `The target of 3 kWh is already reached.` or `The target of 3 kWh is not expected to be reached: the load can deliver nothing.` | `outcome` (`expected`, `reached` or `not expected`), `target_kwh`, `expected_at` |
+| `forced_run` | `The load runs at 7400 W until 16:30.`, or `... until 2 kWh have been delivered.` when it is bounded by energy alone | `outcome` `runs`, `power_w`, `until`, `energy_kwh` |
+| `stop` | `The load stops now.` | `outcome` `stops now` |
+| `withdraw` | what the load does after it: the one-off requests that remain and the standing demand that governs, or that none does | `outcome` `withdrawn`, `after` |
+| any command that would change nothing | `This would change nothing: the same stop is already in force.` or `There is no stop in force to withdraw, so nothing would change.` | `outcome` `no change` |
+| a policy change | `Under this policy today: 1 of 3 expected to miss.` | `today`: the same document as the `plan` entity's attributes, under the candidate policy |
+
+Times are the site's local clock in `words`, and RFC 3339 in `expected`, with the day added when it is not today. A preview records nothing: its `id` is not remembered (the same `id` may be previewed again, and then sent for real, and the real command is acted on), it sets no remembered target or minutes, it applies no request or policy, it is not the load's latest answer (`request_answer`), and it never feeds the load's learned rate. The plain controls commit when pressed and have no preview.
+
 ## The standing policy: change it, and read what is in force
 
 The site owner changes the whole standing policy while the system runs, from the home-automation system, and reads back the policy in force. A change is one message carrying the whole policy; it replaces the policy in force, and nothing is applied in part.
@@ -269,6 +287,19 @@ The policy is checked by the very checks the installation configuration's own `s
 | `the id "<id>" is reserved for the plain controls' answers ...`, `too many requests arrived at once ...`, `the request could not be handled within <answer time> of arriving ...` | as for a one-off request |
 
 An accepted policy governs from the next decision, with no restart: the order, share groups and weights the allocator follows, the demands and scheduled forced runs of every load (a demand still listed under the same name keeps its window's progress, and one renamed or removed starts afresh), the peak-import cap and the battery's threshold. What it says of one-off requests decides only whether a new request is accepted: a request already in force runs to its end. It is kept in the state file and, after a restart, used in place of the configuration file's section. A kept policy that no longer fits the installation configuration (a load removed from it, say) is not used: the system starts from the file's section and raises the site alert `kept-policy`, naming why, until the next accepted change; no alert is raised for a kept policy that fits. A policy that cannot be written to the state file is still applied, and the failure is the state-file alert; it is then not in force after a restart.
+
+### Policy and today's plan
+
+One entity on the site device, "Policy and today's plan" (`plan`, discovery `<prefix>/sensor/<node>/plan/config`), presents every standing demand and scheduled forced run in priority order with what it does today. It is read-only: the editable policy document above is unchanged.
+
+| What | Topic | Payload |
+| --- | --- | --- |
+| the entity's state | `<base>/site/plan/summary` | one line, retained: `1 of 3 expected to miss`, `none of 2 expected to miss`, or `no demand to judge today` |
+| its attributes | `<base>/site/plan` | JSON `{"summary": "...", "demands": [...]}`, retained |
+
+Each of `demands` has `load`, `demand` (the names the installation and the policy give), `kind` (`demand` or `scheduled forced run`), `place` (its place in the one priority order), `share_group` and `weight` (in a share group), `days`, `window` (`09:00 to 20:00`), `deadline`, `target` and `grid` (what its grid allowance allows, in words), `today` (what it does today, in words) and, where it is judged, `verdict`. Times are the site's local clock, and no internal identifier is shown.
+
+A demand with a deadline is judged at the most its load can draw and is `met` when its expected completion is not after its deadline, otherwise `expected to miss`; `today` says when it is expected to run and finish, and "no grid needed now; from 11:57 if still short" or "needs grid from 11:00". A minimum-power demand with a target and no deadline is judged at its minimum power across its window; with no target it is shown with its minimum and no verdict. A surplus-only demand is shown with its window and that whether it is met depends on surplus, with no verdict; a scheduled forced run shows its start and end and no verdict. A demand whose days do not include today says `does not apply today`. A deadline demand whose window ended today keeps its `outcome` in words and its `verdict` (`met` or `missed`). Every deadline demand carries `if_deadline_missed`: if it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends. The plan follows each decision, so an accepted policy change shows at the next one. Each demand takes about 550 bytes of attributes, and Home Assistant records no more than 16 KB of an entity's attributes, so a policy of about thirty demands or more is not fully recorded there; the topic always carries all of it.
 
 A change is answered within `tuning.answer_time` of reaching the system, like a request, and shares its ignore rules and one id memory: a change retained before the system started, a redelivered one, one whose `id` was already accepted (by a request or a change), and one whose payload cannot be read or has no `id` get no answer and change nothing. Changes and requests are judged one at a time in the order they were accepted, each against one whole policy, and answered in that order.
 

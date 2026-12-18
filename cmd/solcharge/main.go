@@ -921,6 +921,12 @@ func (r *lateLoop) CheckRequest(name string, q request.Request) error {
 }
 func (r *lateLoop) Request(name string, q request.Request) error { return r.get().Request(name, q) }
 func (r *lateLoop) Withdraw(name string, k request.Kind) error   { return r.get().Withdraw(name, k) }
+func (r *lateLoop) PreviewRequest(name string, q request.Request) (loop.RequestPreview, error) {
+	return r.get().PreviewRequest(name, q)
+}
+func (r *lateLoop) PreviewWithdraw(name string, k request.Kind) (loop.RequestPreview, error) {
+	return r.get().PreviewWithdraw(name, k)
+}
 
 // Held is whether a request of the kind is in force on the load; before the
 // loop exists none is.
@@ -941,7 +947,7 @@ func requestIntake(inst *config.Installation, clk clock.Clock, lp ha.RequestLoop
 	}
 	return ha.NewIntake(ha.RequestOptions{Clock: clk, Base: inst.HomeAutomation().BaseTopic, Loop: lp, Loads: ls,
 		MaxTargetKWh: host.start.MaxTargetKWh, AnswerTime: inst.Tuning().AnswerTime, Log: stderr, Changed: changed,
-		Policy: &ha.PolicyOptions{Start: host.start, Source: host.source, Check: inst.CheckPolicy, Apply: host.apply}})
+		Policy: &ha.PolicyOptions{Start: host.start, Source: host.source, Check: inst.CheckPolicy, Apply: host.apply, Preview: host.preview}})
 }
 
 // policyHost is where the owner's change of the standing policy is put in
@@ -971,6 +977,12 @@ func (h *policyHost) apply(p config.Policy, doc json.RawMessage) {
 	h.book.Set(p)
 	h.followedBySim(p)
 	h.get().SetPolicy(p, doc)
+}
+
+// preview is what an accepted policy would do today, asked of the control loop,
+// which changes nothing (OBL-USABILITY-001.C3).
+func (h *policyHost) preview(p config.Policy) []loop.TodayDemand {
+	return h.get().PreviewPolicy(p)
 }
 
 // startPolicy is the standing policy the system starts from: the owner's last
