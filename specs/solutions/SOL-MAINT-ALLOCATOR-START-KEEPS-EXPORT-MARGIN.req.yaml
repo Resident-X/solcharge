@@ -21,3 +21,7 @@ links:
     type: justified-by
   - target: DEC-REQUIREMENT-SCENARIO-HARNESS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: f5cf4dfa30b81064661c115b77cda7c693aa750945f64eae5c1b352bcbe9067a
+  gating_profile: ""
