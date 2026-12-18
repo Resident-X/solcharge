@@ -363,13 +363,12 @@ func pendingRun(t *testing.T, cfg core.Config, until time.Time) (reasons []strin
 	for range 80 {
 		d := p.tick()
 		reasons = append(reasons, d.Reason)
-		last = d
 		if d.Binding != core.BindingProtection {
 			return reasons, d
 		}
 	}
 	t.Fatal("the protection never ended")
-	return nil, last
+	return nil, core.Decision{}
 }
 
 // REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN: a
