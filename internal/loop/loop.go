@@ -899,6 +899,7 @@ func (l *Loop) restoreWindows() {
 // holds mu.
 func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override) core.Inputs {
 	entries := l.standing[name]
+	l.progress[name] = Progress{} // this tick's demand only, none until one is served
 	if len(entries) == 0 && ov.TargetWh <= 0 {
 		return in
 	}

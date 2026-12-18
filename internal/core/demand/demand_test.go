@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/calendar"
+	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 )
 
@@ -601,6 +602,8 @@ func TestTheDecisionServesExactlyADemandTheViewCarries(t *testing.T) {
 	start := at(2026, 12, 7, 11, 0, 0)
 	dem := demand.Entry{Name: "d", Kind: demand.KindDemand, Rank: 2, Schedule: win, TargetWh: 4000,
 		HasDeadline: true, Deadline: calendar.Clock{Hour: 13}}
+	dem2 := demand.Entry{Name: "e", Kind: demand.KindDemand, Rank: 3, Schedule: win, TargetWh: 3000,
+		HasDeadline: true, Deadline: calendar.Clock{Hour: 14}}
 	forced := demand.Entry{Name: "f", Kind: demand.KindRun, Rank: 1, Schedule: win, PowerW: 3000, Bound: demand.BoundEnergy, EnergyWh: 2000}
 	state := []struct {
 		name    string
@@ -612,6 +615,8 @@ func TestTheDecisionServesExactlyADemandTheViewCarries(t *testing.T) {
 		{"active forced run", []demand.Entry{forced}, map[string]float64{"f": 500}},
 		{"met forced run", []demand.Entry{forced}, map[string]float64{"f": 2000}},
 		{"met forced run and active demand", []demand.Entry{forced, dem}, map[string]float64{"f": 2000, "d": 1000}},
+		{"two standing demands", []demand.Entry{dem, dem2}, map[string]float64{"d": 1000, "e": 500}},
+		{"two standing demands, the first met", []demand.Entry{dem, dem2}, map[string]float64{"d": 4000, "e": 500}},
 		{"none", nil, nil},
 	}
 	ovs := []struct {
@@ -628,32 +633,41 @@ func TestTheDecisionServesExactlyADemandTheViewCarries(t *testing.T) {
 			for k, wh := range s.wh {
 				occ[k] = demand.Occurrence{Start: start, EnergyWh: wh}
 			}
-			got := demand.ResolveWithPlans(sydney, s.entries, occ, now, o.ov, nil)
-			if got.Entry == "" {
-				continue
+			// With no plans, and with each entry in turn made urgent: the entry
+			// served under urgency is one the view carries as well.
+			plansets := []map[string]deadline.Plan{nil}
+			for _, e := range s.entries {
+				plansets = append(plansets, map[string]deadline.Plan{e.Name: {Urgent: true}})
 			}
-			found := false
-			for _, sv := range demand.ServedDemands(sydney, s.entries, occ, now, o.ov) {
-				if sv.Key != got.Entry {
+			plansets = append(plansets, map[string]deadline.Plan{demand.OwnEntry: {Urgent: true}})
+			for pi, plans := range plansets {
+				got := demand.ResolveWithPlans(sydney, s.entries, occ, now, o.ov, plans)
+				if got.Entry == "" {
 					continue
 				}
-				found = true
-				var e demand.Entry
-				for _, x := range s.entries {
-					if x.Name == got.Entry {
-						e = x
+				found := false
+				for _, sv := range demand.ServedDemands(sydney, s.entries, occ, now, o.ov) {
+					if sv.Key != got.Entry {
+						continue
+					}
+					found = true
+					var e demand.Entry
+					for _, x := range s.entries {
+						if x.Name == got.Entry {
+							e = x
+						}
+					}
+					wantT, wantD := e.TargetWh, occ[e.Name].EnergyWh
+					if got.Entry == demand.OwnEntry || (o.ov.TargetWh > 0 && e.Kind == demand.KindDemand) {
+						wantT, wantD = o.ov.TargetWh, o.ov.DeliveredWh
+					}
+					if sv.Kind != got.Kind || sv.TargetWh != wantT || sv.DeliveredWh != wantD {
+						t.Errorf("%s / override %s / plans %d: decision serves %q, view carries %+v, want target %v delivered %v", s.name, o.name, pi, got.Entry, sv, wantT, wantD)
 					}
 				}
-				wantT, wantD := e.TargetWh, occ[e.Name].EnergyWh
-				if got.Entry == demand.OwnEntry || (o.ov.TargetWh > 0 && e.Kind == demand.KindDemand) {
-					wantT, wantD = o.ov.TargetWh, o.ov.DeliveredWh
+				if !found {
+					t.Errorf("%s / override %s / plans %d: decision serves %q, which the view does not carry", s.name, o.name, pi, got.Entry)
 				}
-				if sv.Kind != got.Kind || sv.TargetWh != wantT || sv.DeliveredWh != wantD {
-					t.Errorf("%s / override %s: decision serves %q, view carries %+v, want target %v delivered %v", s.name, o.name, got.Entry, sv, wantT, wantD)
-				}
-			}
-			if !found {
-				t.Errorf("%s / override %s: decision serves %q, which the view does not carry", s.name, o.name, got.Entry)
 			}
 		}
 	}

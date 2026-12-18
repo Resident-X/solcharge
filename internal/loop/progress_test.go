@@ -586,3 +586,86 @@ func TestViewShowsAOneOffTargetBesideAMetForcedRun(t *testing.T) {
 		r.loop.Stop()
 	}
 }
+
+// REQ-HA-LOAD-PROGRESS-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION: a load
+// with no standing demands serves a one-off target as a demand of its own; once
+// that target is withdrawn the view shows no demand and none of its figures,
+// never the last ones.
+func TestViewShowsNothingOnceAOneOffTargetOnALoadWithNoStandingDemandsIsWithdrawn(t *testing.T) {
+	r, v := progressRig(t, t0, t.TempDir(), "")
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	registerAt(r, 0)
+	r.clock.Advance(10 * time.Second)
+	oneOffWh(t, r, 3000, t0.Add(8*time.Hour))
+	registerAt(r, 1000)
+	r.clock.Advance(10 * time.Second)
+	if g := v.last().Loads[0].Progress; g.Demand != demand.OwnEntry || !g.HasTarget || g.TargetWh != 3000 || g.Deadline.IsZero() {
+		t.Fatalf("progress %+v, want the one-off 3 kWh with its deadline served", g)
+	}
+	if err := r.loop.Withdraw("car", request.Goal); err != nil {
+		t.Fatal(err)
+	}
+	r.clock.Advance(10 * time.Second)
+	if g := v.last().Loads[0].Progress; g != (loop.Progress{}) {
+		t.Errorf("after the target was withdrawn progress %+v, want none", g)
+	}
+	stop()
+	r.loop.Stop()
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C1: the same, when the one-off target is reached
+// exactly: nothing is served or shown.
+func TestViewShowsNothingOnceAOneOffTargetOnALoadWithNoStandingDemandsIsReached(t *testing.T) {
+	r, v := progressRig(t, t0, t.TempDir(), "")
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	registerAt(r, 0)
+	r.clock.Advance(10 * time.Second)
+	oneOffWh(t, r, 3000, t0.Add(8*time.Hour))
+	registerAt(r, 2999)
+	r.clock.Advance(10 * time.Second)
+	if g := v.last().Loads[0].Progress; !g.HasTarget {
+		t.Fatalf("a Wh short progress %+v, want the target shown", g)
+	}
+	registerAt(r, 3000)
+	r.clock.Advance(10 * time.Second)
+	if g := v.last().Loads[0].Progress; g != (loop.Progress{}) {
+		t.Errorf("at the target progress %+v, want none", g)
+	}
+	stop()
+	r.loop.Stop()
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C2: at exactly the latest start grid import is
+// needed only while the target is short: reached or a Wh over, none is, and
+// nothing is served; a Wh short it is, and the expectation says it will miss.
+func TestViewImportAtTheLatestStartDependsOnTheTargetBeingShort(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		wh     float64
+		at     time.Duration // the step: the latest start, a Wh short moves it 3 s later
+		needed bool
+	}{{"exactly the target", 8000, latestStart, false}, {"a Wh over", 8001, latestStart, false}, {"a Wh short", 1, latestStart + 5*time.Second, true}} {
+		r, v := progressRig(t, t0, t.TempDir(), evening)
+		r.loop.Start()
+		stop := r.meter(time.Second)
+		registerAt(r, 0)
+		r.clock.Advance(c.at - time.Second)
+		registerAt(r, c.wh)
+		r.clock.Advance(time.Second)
+		stop()
+		g := progressAt(t, v, t0.Add(c.at))
+		if g.ImportNeeded != c.needed {
+			t.Errorf("%s: import needed is %v at the latest start, want %v (%+v)", c.name, g.ImportNeeded, c.needed, g)
+		}
+		if c.needed {
+			if g.Expectation() != loop.ExpectedMissed && g.Expectation() != loop.ExpectedByIt || g.WillMiss != (g.Expectation() == loop.ExpectedMissed) {
+				t.Errorf("%s: expectation %q and will-miss %v do not agree (%+v)", c.name, g.Expectation(), g.WillMiss, g)
+			}
+		} else if g.Demand != "" || g.HasTarget {
+			t.Errorf("%s: progress %+v, want nothing served", c.name, g)
+		}
+		r.loop.Stop()
+	}
+}
