@@ -3,11 +3,13 @@ type: deliverable
 category: solution
 title: Every answer to a command, a preview's included, is readable as a site entity by anyone who can read the home-automation system's entities
 status: active
-version: 1
+version: 2
 text: |
   Every answer to a command is also announced as a discovered entity, so anyone who can read the home-automation system's entities sees each answer, a preview's included. The site device carries one event entity, "Latest answer", that fires once for each answer to a one-off request or a standing-policy change, unretained, with the answer's id, load (absent for a policy change), command in words, accepted, preview (only on a preview), every reason, words and expected as attributes. It carries what the answer topic carries, at the same moment and within the same answer time. The answer topic stays as it is for automations. The contract document describes the entity beside the answer topic and says a preview is read there, never from a load's latest request answer.
 
   Why: a preview is not a load's latest answer, and the answer topic is not an entity; a card in the home-automation system reads a raw topic only for administrators, so a household member would never see what a request is expected to do before committing it.
+
+  Settled placement: the entity declares the event types accepted, refused and preview (a refused preview is refused, as the contract already says it is answered exactly as the real refusal is). It reads its own state topic under the site's base, a literal payload of the answer plus its event type, so a test reads exactly what the home-automation system reads; the answer topic's payload is unchanged. The one place that publishes an answer publishes the event straight after it, so plain-control presses and refusals for an unknown load are covered and an ignored command gives none. The answer is published first and the event is bounded by what is left of the answer time, never less than the existing floor, so the pair never holds the worker longer than the answer alone did; a stalled event publish is logged and changes nothing. The entity belongs to the site device's announcement set and is announced, re-announced and withdrawn by the paths that already serve it. The topic name has one builder shared by the answer publisher and the announcement.
 
   Scope boundary: the entity, its announcement and its documentation. The card that reads it, the answer content and the commands are unchanged.
 links:
