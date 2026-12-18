@@ -337,18 +337,34 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			why += ", which " + l.HeldBy
 		}
 		for j, o := range loads {
-			if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW && grants[j].Wait != WaitAwaiting {
+			if wants(o, grants[j], l) && grants[j].Wait != WaitAwaiting {
 				grants[j].Wait, grants[j].Why = WaitGiveWay, why
 			}
 		}
 	}
 }
 
-// wantedBy names the first higher-ranked load that wants more than it draws.
+// wants is whether load o, granted g, wants the surplus that l holds: a
+// higher-ranked load that wants more than it draws, or a member of l's own
+// rank (one share group) that is off and whose granted ceiling is above its command. The
+// grant of an off member is above its command only where its start is judged
+// feasible on the share rounded to its step, so nothing lowers for a start it
+// cannot make (REQ-GUARANTEED-DRAW-FIRST-001.C4, REQ-START-SUSTAINED-001.C3).
+func wants(o Load, g Grant, l Load) bool {
+	if !o.TakesSpare || !(g.CeilW > o.CmdW) {
+		return false
+	}
+	if o.Rank < l.Rank {
+		return true
+	}
+	return o.Rank == l.Rank && o.Name != l.Name && o.off()
+}
+
+// wantedBy names the first load that wants the surplus l holds (see wants).
 func wantedBy(loads []Load, order []int, grants []Grant, l Load) string {
 	for _, j := range order {
 		o := loads[j]
-		if o.Rank < l.Rank && o.TakesSpare && grants[j].CeilW > o.CmdW {
+		if wants(o, grants[j], l) {
 			return o.Name
 		}
 	}
@@ -387,7 +403,7 @@ func pendingCeilings(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 	}
 	alt := slicesCloneLoads(loads)
 	for j, o := range loads {
-		if o.Rank < below && o.TakesSpare && grants[j].CeilW > o.CmdW && !o.running() {
+		if o.Rank <= below && o.TakesSpare && grants[j].CeilW > o.CmdW && !o.running() {
 			alt[j].TakesSpare = false
 		}
 	}
@@ -505,6 +521,9 @@ func share(loads []Load, members []int, rem float64) map[int]float64 {
 			continue
 		}
 		settleShares(loads, active, s, sole, out)
+		if !sole {
+			reserveStarts(loads, active, lo, hi, rem, out)
+		}
 		return out
 	}
 	return out
@@ -597,6 +616,47 @@ func settleShares(loads []Load, active []int, s map[int]float64, sole bool, out 
 			s[i] = 0
 		}
 		out[i] = s[i]
+	}
+}
+
+// reserveStarts holds the members of a group that run to what is left of rem
+// once the start of each member that is off has its need: the floor parts
+// stacked and the margin and hysteresis once, the need startable counted. A
+// member that starts on a share smaller than that need would never pass its own
+// start test, so the running members give way to the need and not only to the
+// share (REQ-GUARANTEED-DRAW-FIRST-001.C4, REQ-START-SUSTAINED-001.C3). They
+// are lowered no further than their floors, which startable has kept covered,
+// and no more than the share took from them, so the group never takes more than
+// rem; once the member runs there is no reserve and the weights apply.
+func reserveStarts(loads []Load, active []int, lo, hi map[int]float64, rem float64, out map[int]float64) {
+	var running []int
+	stacked, tail := 0.0, 0.0
+	for _, i := range active {
+		l := loads[i]
+		switch {
+		case l.running():
+			running = append(running, i)
+		case l.GuaranteedW < l.FloorW && out[i] > 0:
+			part := math.Max(l.FloorW-l.GuaranteedW, 0)
+			stacked += part
+			if l.StartNeedW > 0 {
+				tail = math.Max(tail, math.Max(l.StartNeedW-part, 0))
+			}
+		}
+	}
+	if len(running) == 0 || stacked == 0 {
+		return
+	}
+	room := rem - stacked - tail
+	sum := 0.0
+	for _, i := range running {
+		sum += out[i]
+	}
+	if sum <= room {
+		return
+	}
+	for i, v := range fill(loads, running, lo, hi, room) {
+		out[i] = math.Min(out[i], math.Max(roundDown(v, loads[i].StepW), lo[i]))
 	}
 }
 

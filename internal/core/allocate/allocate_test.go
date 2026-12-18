@@ -772,3 +772,100 @@ func TestAGiveWayIsNotJudgedFromAMidChangePool(t *testing.T) {
 		}
 	}
 }
+
+// REQ-GUARANTEED-DRAW-FIRST-001.C4, REQ-START-SUSTAINED-001.C3: a running
+// member of a share group above its weighted share lowers toward it, after the
+// configured give-way time, for a group-mate that is off and whose start the
+// share covers; the off member names it. Near-miss: a share that rounds one
+// step short of the floor starts nothing and lowers nothing. Boundary: the
+// exact share lowers.
+func TestRunningMemberLowersForAnOffGroupMateAfterGiveWay(t *testing.T) {
+	car, van := ev("car", 1), ev("van", 1)
+	car.Weight, van.Weight = 3, 1
+	car.CmdW, car.DrawW = 7000, 7000
+	cfg := allocate.Config{GiveWay: giveWay}
+	var st allocate.State
+	step := func(at time.Time, poolW float64) allocate.Result {
+		var r allocate.Result
+		r, st = allocate.Allocate(cfg, st, at, allocate.Pool{W: poolW, OK: true}, []allocate.Load{car, van})
+		return r
+	}
+	// 8400 W: the van's quarter is 2100 W, over its floor. Until the surplus
+	// has lasted the car is not held to its share.
+	r := step(t0, 8400)
+	if r.Grants[0].CeilW < 7000 {
+		t.Errorf("the car is lowered at once to %v W", r.Grants[0].CeilW)
+	}
+	r = step(t0.Add(giveWay-time.Second), 8400)
+	if r.Grants[0].CeilW < 7000 {
+		t.Errorf("the car is lowered just under the time to %v W", r.Grants[0].CeilW)
+	}
+	r = step(t0.Add(giveWay), 8400)
+	ceil(t, r, 0, 6300)
+	ceil(t, r, 1, 2100)
+	if g := r.Grants[1]; g.Wait != allocate.WaitGiveWay || !strings.Contains(g.Why, "car") {
+		t.Errorf("the van says %v %q, want it to name the car", g.Wait, g.Why)
+	}
+	// Boundary: the van's quarter exactly its floor (1400 W of 5600 W).
+	st = allocate.State{}
+	step(t0, 5600)
+	ceil(t, step(t0.Add(giveWay), 5600), 0, 4200)
+	// Near-miss: 5599 W leaves the van 1399.75 W, rounded to 1300 W, under its
+	// floor: it does not start and the car is held at its command.
+	st = allocate.State{}
+	step(t0, 5599)
+	r = step(t0.Add(giveWay), 5599)
+	ceil(t, r, 1, 0)
+	if r.Grants[0].CeilW < 7000 {
+		t.Errorf("the car is lowered to %v W for a start that cannot be made", r.Grants[0].CeilW)
+	}
+	// Fixed point: car at its share and the van running, nothing flips.
+	car.CmdW, car.DrawW, van.CmdW, van.DrawW = 6300, 6300, 2100, 2100
+	st = allocate.State{}
+	for k := 0; k < 4; k++ {
+		r = step(t0.Add(time.Duration(k)*giveWay), 8400)
+		ceil(t, r, 0, 6300)
+		ceil(t, r, 1, 2100)
+	}
+}
+
+// REQ-GUARANTEED-DRAW-FIRST-001.C4, REQ-START-SUSTAINED-001.C3: a group-mate
+// that is off starts only on the need its own start rule asks (its floor with
+// the margin and hysteresis), so the running member is held to what leaves that
+// need, not to the van's smaller weighted share: positive above the need,
+// near-miss one watt under, boundary exactly at it.
+func TestRunningMemberLeavesAnOffGroupMatesStartNeed(t *testing.T) {
+	car, van := ev("car", 1), ev("van", 1)
+	car.Weight, van.Weight = 3, 1
+	van.StartNeedW = 1600
+	car.CmdW, car.DrawW = 4200, 4200
+	cfg := allocate.Config{GiveWay: giveWay}
+	at := func(poolW float64) allocate.Result {
+		_, st := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: poolW, OK: true}, []allocate.Load{car, van})
+		r, _ := allocate.Allocate(cfg, st, t0.Add(giveWay), allocate.Pool{W: poolW, OK: true}, []allocate.Load{car, van})
+		return r
+	}
+	r := at(5600) // the van's quarter is 1400 W, its need 1600 W: the car keeps 4000 W
+	ceil(t, r, 0, 4000)
+	ceil(t, r, 1, 1400)
+	if g := r.Grants[1]; g.Wait != allocate.WaitGiveWay || !strings.Contains(g.Why, "car") {
+		t.Errorf("the van says %v %q, want it to name the car", g.Wait, g.Why)
+	}
+	car.Weight, van.Weight = 1, 1 // equal weights, so the weights alone never hold the van off
+	car.CmdW, car.DrawW = 1700, 1700
+	r = at(3000) // boundary: the car's floor and the van's need
+	ceil(t, r, 0, 1400)
+	ceil(t, r, 1, 1500)
+	car.CmdW, car.DrawW = 4000, 4000
+	r = at(2999) // near-miss: the van cannot start, the car is not lowered for it
+	ceil(t, r, 1, 0)
+	if r.Grants[0].CeilW < 4000 {
+		t.Errorf("the car is lowered to %v W for a start that cannot be made", r.Grants[0].CeilW)
+	}
+	// Once the van runs there is no reserve: the weights apply and nothing flips.
+	car.Weight, van.Weight = 3, 1
+	car.CmdW, car.DrawW, van.CmdW, van.DrawW = 4200, 4200, 1400, 1400
+	r = at(5600)
+	ceil(t, r, 0, 4200)
+	ceil(t, r, 1, 1400)
+}
