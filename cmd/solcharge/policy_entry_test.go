@@ -107,6 +107,13 @@ type policyWalk struct {
 // loads commissioned.
 func newPolicyWalk(t *testing.T, file string) *policyWalk {
 	t.Helper()
+	return newPolicyWalkOn(t, file, "")
+}
+
+// newPolicyWalkOn is the same with lines added to the site's section of the
+// configuration, such as a battery's.
+func newPolicyWalkOn(t *testing.T, file, siteExtra string) *policyWalk {
+	t.Helper()
 	r := twoLoads(t, nil, nil)
 	b, err := os.ReadFile(r.path)
 	if err != nil {
@@ -114,6 +121,7 @@ func newPolicyWalk(t *testing.T, file string) *policyWalk {
 	}
 	// The rig's own import limit is lifted, as the unattended day lifts it.
 	text := strings.Replace(string(b), "  import_limit_w: 500\n", "  import_limit_w: 0\n", 1)
+
 	if err := os.WriteFile(r.path, []byte(text+file), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +129,21 @@ func newPolicyWalk(t *testing.T, file string) *policyWalk {
 	r.solar = func(time.Time) float64 { return 0 }
 	if code, out := r.commission(); code != exitOK {
 		t.Fatalf("the commissioning check did not pass: exit %d\n%s", code, out)
+	}
+	if siteExtra != "" {
+		// Added once the loads have passed their checks, which no site battery
+		// is part of.
+		b, err := os.ReadFile(r.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "  zone: Europe/London\n") {
+			t.Fatal("the example has no zone line to add the site's section after")
+		}
+		text := strings.Replace(string(b), "  zone: Europe/London\n", "  zone: Europe/London\n"+siteExtra, 1)
+		if err := os.WriteFile(r.path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r.step = 2 * time.Second
 	return w
@@ -872,6 +895,76 @@ func TestAnyOtherPartOfAPolicyChangeGovernsFromTheNextDecision(t *testing.T) {
 		w.r.advance(2 * time.Second)
 		if d := w.view.get("solcharge/load/heater/demand"); d != "hot" {
 			fail("a window changed to start at exactly now did not govern that decision: the demand is %q", d)
+		}
+	})
+	for _, f := range failures {
+		t.Error(f)
+	}
+}
+
+// A battery that reports charging as positive, in kW, and its state of charge as
+// a fraction, on one topic, fresh for ten minutes.
+const siteBattery = `  battery:
+    power:
+      topic: site/battery
+      field: p
+      unit: kW
+      sign: inverted
+      freshness: 10m
+      plausible: {min_w: -10000, max_w: 10000}
+    state_of_charge:
+      topic: site/battery
+      field: soc
+      unit: percent
+      scale: 100
+      freshness: 10m
+      plausible: {min_pct: 0, max_pct: 100}
+`
+
+// batteryAt has the battery report charging at kW with the state of charge soc.
+func (w *policyWalk) batteryAt(kw, soc float64) {
+	w.r.b.Publish(w.t, "site/battery", []byte(fmt.Sprintf(`{"p": %v, "soc": %v}`, kw, soc)), false)
+	w.r.settle()
+}
+
+// JRN-SET-POLICY-001.C1: a changed battery threshold governs from the next
+// decision: it changes whether the battery serves a demand. A battery charging at
+// 2 kW on a site with 2.4 kW to spare, counting that charging, listed first in the priority, keeps that
+// power while its charge is under its threshold, so the heater is not served;
+// once a change puts the threshold under the charge, the heater is.
+func TestAChangedBatteryThresholdChangesWhetherTheBatteryServesADemand(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
+	w := newPolicyWalkOn(t, filePolicy, siteBattery)
+	var failures []string
+	fail := func(f string, a ...any) { failures = append(failures, fmt.Sprintf(f, a...)) }
+	withBattery := func(threshold int) string {
+		return `{"demands":[` + demandJSON("hot", "heater", "") + `,` + demandJSON("charge", "charger", "") + `],"priority":[{"battery":{"threshold":[{"state_of_charge":` + fmt.Sprint(threshold) + `}]}},` + heaterFirst + `]}`
+	}
+	w.run(func() {
+		w.r.pubOn = true
+		w.solarOf(800) // the house takes 400 W and the battery charges at 2000 W from what the site would export: 2400 W to spare with it counted in
+		w.batteryAt(2, 0.5)
+		if a := w.change(withBattery(80)); !a.Accepted {
+			fail("a battery threshold of 80 percent was answered %+v", a)
+		}
+		for k := 0; k < 8; k++ {
+			w.batteryAt(2, 0.5)
+			w.r.advance(30 * time.Second)
+		}
+		if c, h := w.drawsAfter(time.Second); h > 100 || c > 100 {
+			fail("under its threshold the battery did not keep its charging power: the charger draws %.0f W and the heater %.0f W", c, h)
+		}
+		if a := w.change(withBattery(40)); !a.Accepted {
+			fail("a battery threshold of 40 percent was answered %+v", a)
+		}
+		for k := 0; k < 8; k++ {
+			w.batteryAt(2, 0.5)
+			w.r.advance(30 * time.Second)
+		}
+		if _, h := w.drawsAfter(time.Second); h < 1900 {
+			fail("with its charge over its threshold the battery still kept its charging power: the heater draws %.0f W", h)
 		}
 	})
 	for _, f := range failures {
