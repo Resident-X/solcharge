@@ -55,3 +55,136 @@ func TestLoadsOfOneRankShareTheSurplusLessTheExportMarginOnce(t *testing.T) {
 		})
 	}
 }
+
+// edgeCase is a surplus placed relative to the edge of a level the margin
+// supports: a step under it and a watt under it (near-misses), at it
+// (boundary) and a step over it, in units of the stepped quantity.
+type edgeCase struct {
+	name string
+	// steps of the stepped quantity and watts added to the edge
+	steps int
+	watts float64
+}
+
+var edgeCases = []edgeCase{{"a step under the edge", -1, 0}, {"a watt under the edge", 0, -1}, {"at the edge", 0, 0}, {"a step over the edge", 1, 0}}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: a load ranked below a battery
+// that is charging and below its threshold is raised to no more than the
+// surplus less the battery's charging less the export margin, counted once. It
+// settles at the highest level the surplus supports with the margin and the
+// hysteresis, which is under that bound by less than a step; at the edge of
+// the level the surplus supports (boundary), a step or a watt under it
+// (near-misses) and a step over it, the level follows the surplus.
+func TestALoadBelowABatterySettlesAtTheExportMarginOnce(t *testing.T) {
+	for _, c := range edgeCases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := rs.New(t, rs.Setup{Battery: true, BatteryThresholdPct: batteryThresholdPct, StandingDemands: []rs.Window{surplusOnly()}}).Params()
+			edgeLevel := p.FloorW + 3*p.StepW
+			remainder := edgeLevel + p.ExportMarginW + p.HysteresisW + float64(c.steps)*p.StepW + c.watts
+			r := rankedBelowBattery(t, surplusOnly(), p.BatteryThresholdPct-socStep, batteryChargeW+remainder, 15*time.Minute)
+			bound := remainder - p.ExportMarginW
+			want := math.Max(p.FloorW, p.FloorW+stepsDown(remainder-p.ExportMarginW-p.HysteresisW-p.FloorW, p.StepW))
+			if lvl := r.LevelW(); lvl != want || lvl > bound {
+				t.Errorf("with %v W left after a battery charging %v W the load is at %v W (%q), want %v W and no more than %v W", remainder, batteryChargeW, lvl, r.Reason(), want, bound)
+			}
+		})
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: a load that holds a rank beside
+// a battery below its threshold is held to its weighted share of the surplus
+// less one export margin: a weight of one against the battery's three leaves
+// it a quarter, rounded down to a step. At the edge of a level (boundary), a
+// step or a watt under it (near-misses) and a step over it the level follows;
+// the margin counted twice would put it a step lower.
+func TestALoadBesideABatterySettlesAtItsShareLessTheExportMarginOnce(t *testing.T) {
+	const batteryWeight = 3.0
+	for _, c := range edgeCases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := rs.Setup{Battery: true, BatteryThresholdPct: batteryThresholdPct, BatteryShareWeight: batteryWeight, StandingDemands: []rs.Window{surplusOnly()}}
+			r := rs.New(t, s)
+			p := r.Params()
+			edgeLevel := p.FloorW + 3*p.StepW
+			surplus := p.ExportMarginW + (1+batteryWeight)*(edgeLevel+float64(c.steps)*p.StepW) + c.watts
+			r.BatteryYields(10*batteryChargeW, 0)
+			r.SetSoC(p.BatteryThresholdPct - socStep)
+			r.SetSurplus(surplus)
+			r.Run(20 * time.Minute)
+			share := (surplus - p.ExportMarginW) / (1 + batteryWeight)
+			want := p.FloorW + stepsDown(share-p.FloorW, p.StepW)
+			if r.LevelW() != want {
+				t.Errorf("with %v W of surplus beside a battery of weight %v the load is at %v W (%q), want %v W", surplus, batteryWeight, r.LevelW(), r.Reason(), want)
+			}
+		})
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: a load's guaranteed draw is
+// claimed first and the margin bounds only what is left: a surplus-only load
+// ranked above a load with a minimum-power allowance settles at the highest level the
+// surplus less that allowance supports with the export margin and the
+// hysteresis, counted once. At the edge of a level (boundary), a step or a watt under it
+// (near-misses) and a step over it the level follows the surplus.
+func TestALoadBesideAGuaranteedDrawSettlesAtTheRemainderLessTheExportMargin(t *testing.T) {
+	for _, c := range edgeCases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			// the allowance is a whole number of steps above the floor, the level
+			// the load with it runs at, so the guaranteed draw is what it draws
+			p := rs.New(t, passOnSetup).Params()
+			guaranteed := p.FloorW + 15*p.StepW
+			s := rs.Setup{SecondLoad: true, SiteHardLimitA: "60", SecondFirst: true,
+				StandingDemands: []rs.Window{allowanceAllDay(guaranteed, 0)}, SecondDemands: []rs.Window{surplusOnly()}}
+			r := rs.New(t, s)
+			q := r.Second().Params()
+			edgeLevel := q.FloorW + 3*q.StepW
+			surplus := guaranteed + p.ExportMarginW + edgeLevel + float64(c.steps)*q.StepW + c.watts
+			r.SetSurplus(surplus)
+			r.Run(20 * time.Minute)
+			remainder := surplus - guaranteed - p.ExportMarginW
+			want := math.Max(q.FloorW, q.FloorW+stepsDown(remainder-p.HysteresisW-q.FloorW, q.StepW))
+			if r.Second().LevelW() != want || r.LevelW() < guaranteed {
+				t.Errorf("with %v W the surplus-only load is at %v W (%q) and the load with the allowance at %v W, want %v W and at least %v W", surplus, r.Second().LevelW(), r.Second().Reason(), r.LevelW(), want, guaranteed)
+			}
+		})
+	}
+}
+
+// REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3: of two readings the newest is
+// the one judged. Readings that alternate high and low every meter interval
+// raise no load past what the newest of them supports with the export margin:
+// after each reading the loads' commanded total is no more than it was or the
+// newest reading less the margin, and a load held on the lower reading settles
+// at it: at its edge (boundary), a step or a watt under it (near-misses) and a
+// step over it.
+func TestTheNewestLowerReadingIsTheOneJudgedForARaise(t *testing.T) {
+	for _, c := range edgeCases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := rs.New(t, passOnSetup)
+			p, q := r.Params(), r.Second().Params()
+			total := func() float64 { return r.LevelW() + r.Second().LevelW() }
+			edgeLevel := p.FloorW + 3*p.StepW
+			low := edgeLevel + p.ExportMarginW + float64(c.steps)*q.StepW + c.watts
+			high := low + 20*q.StepW
+			for i := 0; i < 90; i++ {
+				for _, w := range []float64{high, low} {
+					before := total()
+					r.SetSurplus(w)
+					r.Run(every)
+					if after, bound := total(), w-p.ExportMarginW; after > before && after > bound {
+						t.Fatalf("at %v the loads were raised from %v W to %v W on a newest reading of %v W, above the %v W it supports", r.Elapsed(), before, after, w, bound)
+					}
+				}
+			}
+			r.SetSurplus(low)
+			r.Run(20 * time.Minute)
+			want := math.Max(p.FloorW, p.FloorW+stepsDown(low-p.ExportMarginW-p.HysteresisW-p.FloorW, q.StepW))
+			if r.LevelW() != want || r.Second().LevelW() != 0 {
+				t.Errorf("held on a reading of %v W the loads settle at %v W and %v W (%q), want %v W and 0 W", low, r.LevelW(), r.Second().LevelW(), r.Reason(), want)
+			}
+		})
+	}
+}

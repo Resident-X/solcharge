@@ -59,6 +59,7 @@
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
 //	Setup.BatteryThresholdPct the battery's own priority entry, above the loads' demands, with a threshold at this state of charge
+//	Setup.BatteryShareWeight the battery's entry in one share group with the first load's first demand, with this weight
 //	Window.KeptOffBattery    a standing demand's battery setting: it may not draw from the battery while it discharges
 //	Rig.SetSoC(pct)          the battery's state of charge, delivered with the site meter's readings
 //	Rig.SilenceSoC(bool)     the site meter delivers the battery's state of charge no more, the rest clean
@@ -139,6 +140,11 @@ type Setup struct {
 	// charge, which a threshold is judged against. It needs Battery and the
 	// scenario's standing demands.
 	BatteryThresholdPct float64
+	// BatteryShareWeight, above zero, puts the battery's entry in one share
+	// group with the first load's first standing demand (weight 1) instead of
+	// above the demands, so the battery holds a rank beside the load with
+	// this weight. It needs BatteryThresholdPct and a standing demand.
+	BatteryShareWeight float64
 	// OnOff makes the load an on/off load: a synthetic discrete device type
 	// registered for the scenarios, declaring its on draw (2000 W) and device
 	// protections, read through the installation's real parse. The load's
