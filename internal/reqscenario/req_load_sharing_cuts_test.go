@@ -1,6 +1,7 @@
 package reqscenario_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -36,20 +37,29 @@ import (
 //   surplus-drawn below the guaranteed   P/N/B  TestACutTakesSurplusDrawnPowerBeforeGuaranteedDraw/ranked below
 //   (B: excess exactly the surplus-drawn power, one watt more)
 // C4 a surplus-only load never borrows an allowance
-//   allowance on the first, others       P/N/B  TestASurplusOnlyLoadIsNeverGivenAnotherLoadsGridAllowance
+//   allowance on the first               P/N/B  TestASurplusOnlyLoadIsNeverGivenAnotherLoadsGridAllowance/allowance on the first
+//   allowance on the second              P/N/B  TestASurplusOnlyLoadIsNeverGivenAnotherLoadsGridAllowance/allowance on the second
+//                                               (the surplus-only first, ranked ahead, is held to the surplus, not to
+//                                               the surplus less the second's draw: the first is fed first by rank)
 // C5 a protected lower-ranked load is not stopped to give way
 //   on/off lower with min_on             P/N/B  TestALowerRankedLoadHeldByAProtectionIsNotStoppedToGiveWay/held
 //   no min_on (contrast)                 P      TestALowerRankedLoadHeldByAProtectionIsNotStoppedToGiveWay/contrast
+//   (the protected load is lower-ranked by definition: one arrangement exists)
 // C6 a forced run is fed before a surplus-only demand
-//   forced first, surplus-only ranked ahead P/N/B TestAForcedRunIsFedFromSurplusBeforeASurplusOnlyDemand
+//   forced first, surplus-only second ranked ahead  P/N/B  TestAForcedRunIsFedFromSurplusBeforeASurplusOnlyDemand/forced run on the first
+//   forced second, surplus-only first ranked ahead  P/N/B  TestAForcedRunIsFedFromSurplusBeforeASurplusOnlyDemand/forced run on the second
+//   (B: exactly enough for both, one watt under; N: run inactive)
 // C7 a held demand names guaranteed draw
-//   named / not named                    P/N/B  TestADemandHeldBackForGuaranteedDrawSaysSo
+//   forced first / forced second         P/N/B  TestADemandHeldBackForGuaranteedDrawSaysSo/forced run on the first, /on the second
+//   (named: surplus serving the run, one watt short; not named: enough for both, run inactive)
 // C8 weights split spare surplus, never change guaranteed draw
-//   split 3:1, equal, at maximum, floors P/N/B  TestDemandsOfOneRankShareSpareSurplusByWeight
+//   split 3:1 and 1:3, equal, at maximum, floors  P/N/B  TestDemandsOfOneRankShareSpareSurplusByWeight/weights 3:1, /weights 1:3
 //   guaranteed on the first / second, surplus none, exactly the draw, spare
 //                                        P/N/B  TestAWeightNeverChangesAGuaranteedDraw
 // C9 uncovered guaranteed draw shared by guaranteed draw, not weight
-//   weight orders, two ranks, covered    P/B    TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight
+//   one rank, weights 1:5 and 5:1        P      TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight
+//   two ranks, larger first / smaller first  P/B  TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight/larger draw ranked first, /smaller draw ranked first
+//   (B: surplus exactly covering the first rank's draw, one watt under)
 
 // twoLoads is the setup with a second load on a site limit clear of both.
 func twoLoads(s rs.Setup) rs.Setup {
@@ -716,32 +726,64 @@ func TestACutTakesSurplusDrawnPowerBeforeGuaranteedDraw(t *testing.T) {
 // nothing until the surplus left after the first's draw covers its floor, and
 // never above what is left.
 func TestASurplusOnlyLoadIsNeverGivenAnotherLoadsGridAllowance(t *testing.T) {
-	setup := twoLoads(rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(forcedW, 0)}, SecondDemands: []rs.Window{allowanceAllDay(0, 0)}})
-	p, q := rs.New(t, setup).Params(), rs.New(t, setup).Second().Params()
-	for _, c := range []struct {
-		name    string
-		surplus float64
-	}{
-		{"positive: no surplus", 0},
-		{"near-miss: one watt under the allowance", forcedW - 1},
-		{"boundary: exactly the allowance", forcedW},
-		{"boundary: one watt over the allowance", forcedW + 1},
-		{"positive: well over the allowance", forcedW + q.FloorW},
-		{"positive: beyond the first's maximum and the second's floor", p.MaxW + q.FloorW + p.ExportMarginW + 4*q.StepW},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := rs.New(t, setup)
-			r.SetSurplus(c.surplus)
-			r.Run(15 * time.Minute)
-			l1, l2 := r.LevelW(), r.Second().LevelW()
-			if l1 < forcedW {
-				t.Errorf("the first is at %v W, want at least its allowance %v W", l1, forcedW)
+	for _, arr := range []struct {
+		name            string
+		allowanceSecond bool
+	}{{"allowance on the first", false}, {"allowance on the second", true}} {
+		t.Run(arr.name, func(t *testing.T) {
+			g, none := []rs.Window{allowanceAllDay(forcedW, 0)}, []rs.Window{allowanceAllDay(0, 0)}
+			setup := twoLoads(rs.Setup{StandingDemands: g, SecondDemands: none})
+			if arr.allowanceSecond {
+				setup = twoLoads(rs.Setup{StandingDemands: none, SecondDemands: g})
 			}
-			if left := max(0, c.surplus-l1); l2 > left {
-				t.Errorf("the second is at %v W, above the %v W of surplus left after the first's %v W", l2, left, l1)
+			pr := rs.New(t, setup)
+			p, q := pr.Params(), pr.Second().Params() // allowance load's and surplus-only load's thresholds
+			view := func(r *rs.Rig) (al, so loadView) {
+				if arr.allowanceSecond {
+					return secondView(r), firstView(r)
+				}
+				return firstView(r), secondView(r)
 			}
-			if c.surplus-l1 < q.FloorW && l2 != 0 {
-				t.Errorf("the second is at %v W on %v W left, want it off", l2, c.surplus-l1)
+			if arr.allowanceSecond {
+				p, q = q, p
+			}
+			for _, c := range []struct {
+				name    string
+				surplus float64
+			}{
+				{"positive: no surplus", 0},
+				{"near-miss: one watt under the allowance", forcedW - 1},
+				{"boundary: exactly the allowance", forcedW},
+				{"boundary: one watt over the allowance", forcedW + 1},
+				{"positive: well over the allowance", forcedW + q.FloorW},
+				{"positive: beyond the allowance load's maximum and the other's floor", p.MaxW + q.FloorW + p.ExportMarginW + 4*q.StepW},
+			} {
+				t.Run(c.name, func(t *testing.T) {
+					r := rs.New(t, setup)
+					r.SetSurplus(c.surplus)
+					r.Run(15 * time.Minute)
+					al, so := view(r)
+					la, ls := al.level(), so.level()
+					if la < forcedW {
+						t.Errorf("the allowance load is at %v W, want at least its allowance %v W", la, forcedW)
+					}
+					// The surplus-only load never draws more than the surplus
+					// (the allowance is the other load's own), and never the
+					// surplus the allowance load's draw takes.
+					if ls > c.surplus {
+						t.Errorf("the surplus-only load is at %v W, above the %v W of surplus", ls, c.surplus)
+					}
+					if !arr.allowanceSecond {
+						if left := max(0, c.surplus-la); ls > left {
+							t.Errorf("the second is at %v W, above the %v W of surplus left after the first's %v W", ls, left, la)
+						}
+						if c.surplus-la < q.FloorW && ls != 0 {
+							t.Errorf("the second is at %v W on %v W left, want it off", ls, c.surplus-la)
+						}
+					} else if c.surplus < q.FloorW && ls != 0 {
+						t.Errorf("the surplus-only first is at %v W on %v W of surplus, want it off under its floor", ls, c.surplus)
+					}
+				})
 			}
 		})
 	}
@@ -818,15 +860,47 @@ func TestALowerRankedLoadHeldByAProtectionIsNotStoppedToGiveWay(t *testing.T) {
 	})
 }
 
-// forcedFirstSetup is a forced run on the first load all day (or at another
-// hour, so inactive) beside the second load's surplus-only demand, ranked
-// ahead of the run.
-func forcedFirstSetup(active bool) rs.Setup {
+// forcedSetup is a forced run all day (or at another hour, so inactive) beside
+// the other load's surplus-only demand, ranked ahead of the run: the run on the
+// first load with the second ranked ahead of it, or the run on the second with
+// the first ahead.
+func forcedSetup(forcedSecond, active bool) rs.Setup {
 	run := forcedRunAllDay(forcedW)
 	if !active {
 		run = rs.Window{Days: allDaysList, From: "18:00", Until: "19:00", PowerW: forcedW}
 	}
+	if forcedSecond {
+		return twoLoads(rs.Setup{SecondScheduledRuns: []rs.Window{run}, StandingDemands: []rs.Window{allowanceAllDay(0, 0)}})
+	}
 	return twoLoads(rs.Setup{SecondFirst: true, ScheduledRuns: []rs.Window{run}, SecondDemands: []rs.Window{allowanceAllDay(0, 0)}})
+}
+
+// forcedArrangements are the two places the forced run can sit.
+var forcedArrangements = []struct {
+	name         string
+	forcedSecond bool
+}{{"forced run on the first", false}, {"forced run on the second", true}}
+
+// forcedAndOther is the forced run's view and the surplus-only demand's.
+func forcedAndOther(r *rs.Rig, forcedSecond bool) (forced, other loadView) {
+	if forcedSecond {
+		return secondView(r), firstView(r)
+	}
+	return firstView(r), secondView(r)
+}
+
+func otherReason(r *rs.Rig, forcedSecond bool) string {
+	if forcedSecond {
+		return r.Reason()
+	}
+	return r.Second().Reason()
+}
+
+func otherParams(r *rs.Rig, forcedSecond bool) rs.Params {
+	if forcedSecond {
+		return r.Params()
+	}
+	return r.Second().Params()
 }
 
 // REQ-GUARANTEED-DRAW-FIRST-001.C1: while a forced run draws, surplus feeds it
@@ -834,71 +908,84 @@ func forcedFirstSetup(active bool) rs.Setup {
 // import; the same surplus with the run inactive starts the surplus-only load
 // (near-miss); surplus of the forced power plus the other load's floor, its
 // export margin and hysteresis starts both, and one watt under it starts the
-// run alone (boundary).
+// run alone (boundary). Run with the forced run on either load, whatever their
+// priorities.
 func TestAForcedRunIsFedFromSurplusBeforeASurplusOnlyDemand(t *testing.T) {
-	q := rs.New(t, forcedFirstSetup(true)).Second().Params()
-	both := forcedW + q.FloorW + q.ExportMarginW + q.HysteresisW
-	t.Run("positive: surplus short of both feeds the run, with no import", func(t *testing.T) {
-		r := rs.New(t, forcedFirstSetup(true))
-		r.SetSurplus(forcedW + q.FloorW - 1)
-		r.Run(10 * time.Minute)
-		if r.LevelW() != forcedW || r.Second().LevelW() != 0 || r.Accounts().SiteImportW != 0 {
-			t.Errorf("levels %v W and %v W, import %v W; want the run at %v W, the second off and no import", r.LevelW(), r.Second().LevelW(), r.Accounts().SiteImportW, forcedW)
-		}
-	})
-	t.Run("near-miss: the same surplus with the run inactive starts the surplus-only load", func(t *testing.T) {
-		r := rs.New(t, forcedFirstSetup(false))
-		r.SetSurplus(forcedW + q.FloorW - 1)
-		r.Run(10 * time.Minute)
-		if r.LevelW() != 0 || r.Second().LevelW() < q.FloorW {
-			t.Errorf("levels %v W and %v W, want the run off and the second drawing the surplus", r.LevelW(), r.Second().LevelW())
-		}
-	})
-	t.Run("boundary: exactly enough for both starts both", func(t *testing.T) {
-		r := rs.New(t, forcedFirstSetup(true))
-		r.SetSurplus(both)
-		r.Run(10 * time.Minute)
-		if r.LevelW() != forcedW || r.Second().LevelW() < q.FloorW {
-			t.Errorf("levels %v W and %v W on %v W of surplus, want the run and the second both on", r.LevelW(), r.Second().LevelW(), both)
-		}
-	})
-	t.Run("boundary: one watt under starts the run alone", func(t *testing.T) {
-		r := rs.New(t, forcedFirstSetup(true))
-		r.SetSurplus(both - 1)
-		r.Run(10 * time.Minute)
-		if r.LevelW() != forcedW || r.Second().LevelW() != 0 {
-			t.Errorf("levels %v W and %v W on %v W of surplus, want the run alone", r.LevelW(), r.Second().LevelW(), both-1)
-		}
-	})
+	for _, arr := range forcedArrangements {
+		t.Run(arr.name, func(t *testing.T) {
+			fs := arr.forcedSecond
+			q := otherParams(rs.New(t, forcedSetup(fs, true)), fs)
+			both := forcedW + q.FloorW + q.ExportMarginW + q.HysteresisW
+			run := func(t *testing.T, active bool, surplus float64) (f, o loadView, imp float64) {
+				r := rs.New(t, forcedSetup(fs, active))
+				r.SetSurplus(surplus)
+				r.Run(10 * time.Minute)
+				f, o = forcedAndOther(r, fs)
+				return f, o, r.Accounts().SiteImportW
+			}
+			t.Run("positive: surplus short of both feeds the run, with no import", func(t *testing.T) {
+				f, o, imp := run(t, true, forcedW+q.FloorW-1)
+				if f.level() != forcedW || o.level() != 0 || imp != 0 {
+					t.Errorf("levels %v W (run) and %v W (other), import %v W; want the run at %v W, the other off and no import", f.level(), o.level(), imp, forcedW)
+				}
+			})
+			t.Run("near-miss: the same surplus with the run inactive starts the surplus-only load", func(t *testing.T) {
+				f, o, _ := run(t, false, forcedW+q.FloorW-1)
+				if f.level() != 0 || o.level() < q.FloorW {
+					t.Errorf("levels %v W (run) and %v W (other), want the run off and the other drawing the surplus", f.level(), o.level())
+				}
+			})
+			t.Run("boundary: exactly enough for both starts both", func(t *testing.T) {
+				f, o, _ := run(t, true, both)
+				if f.level() != forcedW || o.level() < q.FloorW {
+					t.Errorf("levels %v W (run) and %v W (other) on %v W of surplus, want both on", f.level(), o.level(), both)
+				}
+			})
+			t.Run("boundary: one watt under starts the run alone", func(t *testing.T) {
+				f, o, _ := run(t, true, both-1)
+				if f.level() != forcedW || o.level() != 0 {
+					t.Errorf("levels %v W (run) and %v W (other) on %v W of surplus, want the run alone", f.level(), o.level(), both-1)
+				}
+			})
+		})
+	}
 }
 
 // REQ-GUARANTEED-DRAW-FIRST-001.C3: the demand held back for a forced run's
 // guaranteed draw says so in plain words at the held level, and does not when
-// the surplus is enough or the run is inactive.
+// the surplus is enough or the run is inactive, with the forced run on either
+// load.
 func TestADemandHeldBackForGuaranteedDrawSaysSo(t *testing.T) {
-	q := rs.New(t, forcedFirstSetup(true)).Second().Params()
-	both := forcedW + q.FloorW + q.ExportMarginW + q.HysteresisW
 	const words = "guaranteed draw"
-	for _, c := range []struct {
-		name    string
-		active  bool
-		surplus float64
-		named   bool
-	}{
-		{"positive: surplus serving the run holds the demand", true, forcedW + q.FloorW - 1, true},
-		{"boundary: one watt short of both", true, both - 1, true},
-		{"near-miss: surplus enough for both", true, both, false},
-		{"near-miss: the run inactive", false, forcedW + q.FloorW - 1, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := rs.New(t, forcedFirstSetup(c.active))
-			r.SetSurplus(c.surplus)
-			r.Run(10 * time.Minute)
-			if got := strings.Contains(r.Second().Reason(), words); got != c.named {
-				t.Errorf("the second's reason is %q (level %v W), names guaranteed draw=%v, want %v", r.Second().Reason(), r.Second().LevelW(), got, c.named)
-			}
-			if c.named && r.Second().LevelW() != 0 {
-				t.Errorf("the held demand is at %v W, want its held level of off", r.Second().LevelW())
+	for _, arr := range forcedArrangements {
+		t.Run(arr.name, func(t *testing.T) {
+			fs := arr.forcedSecond
+			q := otherParams(rs.New(t, forcedSetup(fs, true)), fs)
+			both := forcedW + q.FloorW + q.ExportMarginW + q.HysteresisW
+			for _, c := range []struct {
+				name    string
+				active  bool
+				surplus float64
+				named   bool
+			}{
+				{"positive: surplus serving the run holds the demand", true, forcedW + q.FloorW - 1, true},
+				{"boundary: one watt short of both", true, both - 1, true},
+				{"near-miss: surplus enough for both", true, both, false},
+				{"near-miss: the run inactive", false, forcedW + q.FloorW - 1, false},
+			} {
+				t.Run(c.name, func(t *testing.T) {
+					r := rs.New(t, forcedSetup(fs, c.active))
+					r.SetSurplus(c.surplus)
+					r.Run(10 * time.Minute)
+					_, o := forcedAndOther(r, fs)
+					reason := otherReason(r, fs)
+					if got := strings.Contains(reason, words); got != c.named {
+						t.Errorf("the other's reason is %q (level %v W), names guaranteed draw=%v, want %v", reason, o.level(), got, c.named)
+					}
+					if c.named && o.level() != 0 {
+						t.Errorf("the held demand is at %v W, want its held level of off", o.level())
+					}
+				})
 			}
 		})
 	}
@@ -916,15 +1003,29 @@ func shareSetup(first, second float64) rs.Setup {
 // weights; a member at its maximum passes its share on; surplus exactly
 // covering both floors starts both and one watt under starts one load only.
 func TestDemandsOfOneRankShareSpareSurplusByWeight(t *testing.T) {
-	p := rs.New(t, shareSetup(3, 1)).Params()
+	for _, w := range [][2]float64{{3, 1}, {1, 3}} {
+		t.Run(fmt.Sprintf("weights %v:%v", w[0], w[1]), func(t *testing.T) {
+			sharesByWeight(t, w[0], w[1])
+		})
+	}
+}
+
+func sharesByWeight(t *testing.T, w1, w2 float64) {
+	p := rs.New(t, shareSetup(w1, w2)).Params()
+	heavy := func(r *rs.Rig) (h, l float64) { // the heavier-weighted load's level and the other's
+		if w1 >= w2 {
+			return r.LevelW(), r.Second().LevelW()
+		}
+		return r.Second().LevelW(), r.LevelW()
+	}
 	spare := func(s float64) float64 { return s - p.ExportMarginW }
 	within := func(got, want float64) bool { return got <= want && got > want-p.StepW }
 	t.Run("positive: weighted three to one", func(t *testing.T) {
-		r := rs.New(t, shareSetup(3, 1))
+		r := rs.New(t, shareSetup(w1, w2))
 		r.SetSurplus(6000)
 		r.Run(20 * time.Minute)
-		if a, b := r.LevelW(), r.Second().LevelW(); !within(a, 0.75*spare(6000)) || !within(b, 0.25*spare(6000)) {
-			t.Errorf("levels %v W and %v W, want within a step of %v W and %v W", a, b, 0.75*spare(6000), 0.25*spare(6000))
+		if a, b := heavy(r); !within(a, 0.75*spare(6000)) || !within(b, 0.25*spare(6000)) {
+			t.Errorf("heavier and lighter levels %v W and %v W, want within a step of %v W and %v W", a, b, 0.75*spare(6000), 0.25*spare(6000))
 		}
 	})
 	t.Run("positive: no weights share equally", func(t *testing.T) {
@@ -937,11 +1038,11 @@ func TestDemandsOfOneRankShareSpareSurplusByWeight(t *testing.T) {
 	})
 	t.Run("positive: a member at its maximum passes its share on", func(t *testing.T) {
 		const s = 8000
-		r := rs.New(t, shareSetup(3, 1))
+		r := rs.New(t, shareSetup(w1, w2))
 		r.SetSurplus(s)
 		r.Run(20 * time.Minute)
-		if a, b := r.LevelW(), r.Second().LevelW(); a < p.MaxW-p.StepW || a > p.MaxW || !within(b, spare(s)-p.MaxW) || b <= 0.25*spare(s) {
-			t.Errorf("levels %v W and %v W, want the first within a step of its maximum %v W and the second with the rest of the spare, beyond its own share %v W", a, b, p.MaxW, 0.25*spare(s))
+		if a, b := heavy(r); a < p.MaxW-p.StepW || a > p.MaxW || b < spare(s)-p.MaxW-p.StepW || b > spare(s)-p.MaxW+p.StepW || b <= 0.25*spare(s) {
+			t.Errorf("heavier and lighter levels %v W and %v W, want the heavier within a step of its maximum %v W and the lighter with the rest of the spare to within a step (rounding to a step may land it one step over with the lighter ranked first), beyond its own share %v W", a, b, p.MaxW, 0.25*spare(s))
 		}
 	})
 	bothFloors := 2*p.FloorW + p.ExportMarginW
@@ -953,19 +1054,19 @@ func TestDemandsOfOneRankShareSpareSurplusByWeight(t *testing.T) {
 			t.Errorf("levels %v W and %v W on %v W, want both at the floor %v W", r.LevelW(), r.Second().LevelW(), bothFloors, p.FloorW)
 		}
 	})
-	t.Run("near-miss: one watt under both floors starts one load only, weighted 3:1", func(t *testing.T) {
-		r := rs.New(t, shareSetup(3, 1))
+	t.Run("near-miss: one watt under both floors starts one load only, weighted unequally", func(t *testing.T) {
+		r := rs.New(t, shareSetup(w1, w2))
 		r.SetSurplus(bothFloors - 1)
 		r.Run(20 * time.Minute)
 		if on := b2i(r.LevelW() > 0) + b2i(r.Second().LevelW() > 0); on != 1 {
-			t.Errorf("weights 3:1, levels %v W and %v W on %v W, want exactly one load on", r.LevelW(), r.Second().LevelW(), bothFloors-1)
+			t.Errorf("weights %v:%v, levels %v W and %v W on %v W, want exactly one load on", w1, w2, r.LevelW(), r.Second().LevelW(), bothFloors-1)
 		}
 	})
 	t.Run("boundary: the weighted split sits within a step of three to one and not at one to one", func(t *testing.T) {
-		r := rs.New(t, shareSetup(3, 1))
+		r := rs.New(t, shareSetup(w1, w2))
 		r.SetSurplus(6000)
 		r.Run(20 * time.Minute)
-		if a, b := r.LevelW(), r.Second().LevelW(); a-b < spare(6000)/2-p.StepW || a-b > spare(6000)/2+p.StepW {
+		if a, b := heavy(r); a-b < spare(6000)/2-p.StepW || a-b > spare(6000)/2+p.StepW {
 			t.Errorf("levels %v W and %v W, want the first ahead of the second by about half the spare %v W, neither an equal split nor all to the first", a, b, spare(6000)/2)
 		}
 	})
@@ -1041,32 +1142,42 @@ func TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight(t *testing.T) 
 			}
 		})
 	}
-	ranked := func(surplus float64) (float64, float64) {
-		r := rs.New(t, twoLoads(rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(big, 0)}, SecondDemands: []rs.Window{allowanceAllDay(small, 0)}}))
+	// ranked runs two ranks with the first load's guaranteed draw d1 and the
+	// second's d2, so the larger can sit on the higher-ranked load or the lower.
+	ranked := func(d1, d2, surplus float64) (float64, float64) {
+		r := rs.New(t, twoLoads(rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(d1, 0)}, SecondDemands: []rs.Window{allowanceAllDay(d2, 0)}}))
 		r.SetSurplus(surplus)
 		r.Run(30 * time.Minute)
 		return intended(r)
 	}
-	t.Run("two ranks: the higher claims first, the lower's draw is its own import", func(t *testing.T) {
-		a, b := ranked(1000)
-		if a <= 0 || b <= 0 {
-			t.Fatalf("intended import %v Wh and %v Wh, want both loads importing", a, b)
-		}
-		// the second's whole draw is import; the first's is its draw less the surplus it claims.
-		if b/a < small/(big-1000)*0.9 || b/a > small/(big-1000)*1.1 {
-			t.Errorf("intended import %v Wh and %v Wh, want in proportion %v: the first's draw less the 1000 W it claims, and the second's whole draw", a, b, small/(big-1000))
-		}
-	})
-	t.Run("boundary: surplus exactly covering the first rank's draw", func(t *testing.T) {
-		a, b := ranked(big)
-		if a != 0 || b <= 0 {
-			t.Errorf("intended import %v Wh and %v Wh, want none for the covered first and the second's whole draw", a, b)
-		}
-	})
-	t.Run("boundary: one watt under leaves the first a little", func(t *testing.T) {
-		a, _ := ranked(big - 1)
-		if a <= 0 {
-			t.Errorf("intended import of the first is %v Wh with its draw one watt uncovered, want some", a)
-		}
-	})
+	for _, arr := range []struct {
+		name   string
+		d1, d2 float64
+	}{{"larger draw ranked first", big, small}, {"smaller draw ranked first", small, big}} {
+		t.Run(arr.name, func(t *testing.T) {
+			t.Run("two ranks: the higher claims first, the lower's draw is its own import", func(t *testing.T) {
+				a, b := ranked(arr.d1, arr.d2, 1000)
+				if a <= 0 || b <= 0 {
+					t.Fatalf("intended import %v Wh and %v Wh, want both loads importing", a, b)
+				}
+				// the second's whole draw is import; the first's is its draw less the surplus it claims.
+				want := arr.d2 / (arr.d1 - 1000)
+				if b/a < want*0.9 || b/a > want*1.1 {
+					t.Errorf("intended import %v Wh and %v Wh, want in proportion %v: the first's draw less the 1000 W it claims, and the second's whole draw", a, b, want)
+				}
+			})
+			t.Run("boundary: surplus exactly covering the first rank's draw", func(t *testing.T) {
+				a, b := ranked(arr.d1, arr.d2, arr.d1)
+				if a != 0 || b <= 0 {
+					t.Errorf("intended import %v Wh and %v Wh, want none for the covered first and the second's whole draw", a, b)
+				}
+			})
+			t.Run("boundary: one watt under leaves the first a little", func(t *testing.T) {
+				a, _ := ranked(arr.d1, arr.d2, arr.d1-1)
+				if a <= 0 {
+					t.Errorf("intended import of the first is %v Wh with its draw one watt uncovered, want some", a)
+				}
+			})
+		})
+	}
 }
