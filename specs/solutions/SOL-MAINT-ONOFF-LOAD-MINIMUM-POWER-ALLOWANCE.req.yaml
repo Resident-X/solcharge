@@ -3,11 +3,13 @@ type: deliverable
 category: solution
 title: A minimum-power allowance on an on/off load is accepted at its on draw
 status: active
-version: 1
+version: 2
 text: |
   Restores the standing policy's acceptance of a valid minimum-power allowance on an on/off load. Found while building the unattended two-load day: configuration validation takes a load's allowable range from its continuous maximum, which is zero for an on/off load, so every positive minimum-power allowance on such a load is refused as out of range although the policy says an allowance is per demand with no carve-out for the load's control shape.
 
-  For an on/off load the range a policy entry is checked against is its floor to its on draw, which for such a load is the on draw alone. A minimum-power allowance is therefore accepted at the on draw and refused, with the entry named, at any other value. The same range applies to a grid-first allowance and to a forced run's set power on that load. A continuous load's range is unchanged.
+  For an on/off load the range a policy entry is checked against is its floor to the most it may be commanded to, which for such a load is the on draw alone. A minimum-power allowance is therefore accepted at the on draw and refused, with the entry named, at any other value. The same range applies to a forced run's set power on that load. A continuous load's range is unchanged. The standing policy has no grid-first key, so a grid-first allowance is not reachable through configuration and is not part of this item.
+
+  Placement: the policy range's ceiling is taken from the load's commandable ceiling (the existing core seam that gives the on draw for an on/off load and the continuous maximum otherwise), at the place configuration builds a policy entry's limits (internal/config/standing.go, the limits construction). Rejected: the hard limit (would accept allowances the load can never be commanded to) and making the demand check aware of load kind (duplicates the seam).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -19,3 +21,9 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
+  - target: JRN-SET-POLICY-001.C2
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 0baddfbfa663108330492072eaa86aadee00a8267d5a9d6dc7aa9dffd44d611c
+  gating_profile: ""
