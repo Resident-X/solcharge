@@ -937,7 +937,7 @@ func TestAnyOtherPartOfAPolicyChangeGovernsFromTheNextDecision(t *testing.T) {
 			fail("the change was answered %+v", a)
 		}
 		w.r.advance(10 * time.Second)
-		if d := w.view.get("solcharge/load/heater/demand"); d == "hot" {
+		if d := w.viewOnceHolds("solcharge/load/heater/demand", func(d string) bool { return d != "hot" }); d == "hot" {
 			fail("the heater's demand is served before its window")
 		}
 		now := w.toMinute(time.Minute)
