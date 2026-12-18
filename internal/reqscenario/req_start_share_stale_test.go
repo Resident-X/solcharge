@@ -1,6 +1,7 @@
 package reqscenario_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -285,4 +286,585 @@ func TestLowerRankedOnOffLoadRunsWhenTheHigherRankedContinuousLoadsFloorExceedsT
 			}
 		})
 	}
+}
+
+// windowAt is a standing demand on every day from from to until.
+func windowAt(w float64, from, until string) rs.Window {
+	return rs.Window{Days: allDaysList, From: from, Until: until, PowerW: w}
+}
+
+// settledLevel is the level a load with the given standing demands and no
+// solar settles at.
+func settledLevel(t *testing.T, ws ...rs.Window) float64 {
+	t.Helper()
+	r := rs.New(t, rs.Setup{StandingDemands: ws})
+	r.SetSurplus(0)
+	r.Run(20 * time.Minute)
+	return r.LevelW()
+}
+
+// REQ-DEMANDS-ON-ONE-LOAD-001.C1: with several demands active and no solar the
+// load draws what the largest single allowance permits and no more, whatever
+// the order of the demands: different allowances (positive), a demand outside
+// its window leaving the remaining one's (near-miss), equal allowances not
+// adding (boundary).
+func TestSeveralDemandsOnOneLoadNeverImportMoreThanTheLargestAllowance(t *testing.T) {
+	probe := rs.New(t, rs.Setup{})
+	step := probe.Params().StepW
+	const small, large = 1500.0, 2500.0
+	onlySmall, onlyLarge := settledLevel(t, allowanceAllDay(small, 0)), settledLevel(t, allowanceAllDay(large, 0))
+	if onlySmall >= onlyLarge {
+		t.Fatalf("the allowances %v W and %v W give levels %v W and %v W, want the larger above", small, large, onlySmall, onlyLarge)
+	}
+	equal := settledLevel(t, allowanceAllDay(2000, 0))
+	for _, c := range []struct {
+		name         string
+		ws           []rs.Window
+		atLeast, max float64
+	}{
+		{"positive: both active, the larger listed second", []rs.Window{allowanceAllDay(small, 0), allowanceAllDay(large, 0)}, onlySmall, onlyLarge},
+		{"positive: both active, the larger listed first", []rs.Window{allowanceAllDay(large, 0), allowanceAllDay(small, 0)}, onlySmall, onlyLarge},
+		{"near-miss: the larger one outside its window", []rs.Window{allowanceAllDay(small, 0), windowAt(large, "20:00", "22:00")}, onlySmall, onlySmall},
+		{"boundary: equal allowances do not add", []rs.Window{allowanceAllDay(2000, 0), allowanceAllDay(2000, 0)}, equal, equal},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := settledLevel(t, c.ws...); got < c.atLeast || got > c.max {
+				t.Errorf("with the demands %v and no solar the load is at %v W, want between %v W and %v W (a step is %v W)", c.ws, got, c.atLeast, c.max, step)
+			}
+		})
+	}
+}
+
+// REQ-DEMANDS-ON-ONE-LOAD-001.C2: when the first demand reaches its target the
+// load carries on at the next unmet demand's allowance: the decision at which
+// the counted energy is still under the target holds the first demand's
+// allowance (near-miss), the first at which the program counts it reached holds
+// the next demand's (boundary), and it stays there (positive).
+func TestWhenOneDemandReachesItsTargetTheLoadCarriesOnAtTheNextDemandsAllowance(t *testing.T) {
+	const targetKWh = 0.1
+	first, next := settledLevel(t, allowanceAllDay(2500, 0)), settledLevel(t, allowanceAllDay(1500, 0))
+	r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(2500, targetKWh), allowanceAllDay(1500, 0)}, Load: rs.LoadModel{EnergyMeter: true}})
+	r.SetSurplus(0)
+	var lastWh float64
+	var lastLevel float64
+	reached := false
+	for r.Elapsed() < 30*time.Minute {
+		r.Run(2500 * time.Millisecond)
+		wh, level := countedWh(r), r.LevelW()
+		if level == 0 && wh == 0 {
+			continue // not started yet
+		}
+		if wh < targetKWh*1000 {
+			if level != first {
+				t.Fatalf("at %v, with %v Wh counted of %v Wh, the load is at %v W, want the first demand's %v W", r.Elapsed(), wh, targetKWh*1000, level, first)
+			}
+			lastWh, lastLevel = wh, level
+			continue
+		}
+		if !reached {
+			reached = true
+			if lastLevel != first || level != next {
+				t.Errorf("at the first decision counting the target reached (%v Wh, one decision before %v Wh) the load is at %v W after %v W, want the next demand's %v W after the first's %v W", wh, lastWh, level, lastLevel, next, first)
+			}
+			continue
+		}
+		if level != next {
+			t.Fatalf("at %v the load is at %v W after the target was reached, want the next demand's %v W", r.Elapsed(), level, next)
+		}
+	}
+	if !reached {
+		t.Fatalf("the target was never counted reached")
+	}
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C4: no raise rests on a surplus figure that a
+// change in a load's own draw, between its measurement and the site
+// measurement, could have overstated. A load measured slowly has its draw cut
+// partway, or taper down in steps, just after one of its readings: the site
+// measurements that follow are paired with a reading still showing the higher
+// draw, which counted as surplus would justify a raise. The load is never
+// commanded above the level it held (positive); a reading taken after the
+// change shows it, and the surplus still held steady asks for no raise either
+// way (boundary: the change at the instant of the reading); with no change the
+// raise a higher surplus supports goes ahead (near-miss).
+func TestNoRaiseRestsOnSurplusAPartialReductionOrTaperOfTheLoadsOwnDrawOverstated(t *testing.T) {
+	const w = 3000
+	slow := rs.LoadModel{MeterEvery: 2 * every, MeterOffset: every / 2}
+	afterReading := func(r *rs.Rig, after time.Duration) {
+		for r.Elapsed()%slow.MeterEvery != slow.MeterOffset {
+			r.Run(time.Second)
+		}
+		r.Run(after)
+	}
+	held := func(t *testing.T, after time.Duration, taper bool) {
+		t.Helper()
+		r := settled(t, rs.Setup{Load: slow}, w)
+		level := r.LevelW()
+		afterReading(r, after)
+		if taper {
+			for _, share := range []float64{0.9, 0.8, 0.7, 0.6} {
+				r.Cap(level * share)
+				r.Run(every)
+			}
+		} else {
+			r.Cap(level / 2)
+		}
+		for i := 0; i < 60; i++ {
+			r.Run(every)
+			if r.LevelW() > level {
+				t.Fatalf("after a %v change at %v the load is commanded %v W above the %v W it held, on a surplus of %v W that its own change overstated", map[bool]string{false: "partial reduction", true: "taper"}[taper], after, r.LevelW(), level, w)
+			}
+		}
+	}
+	for _, taper := range []bool{false, true} {
+		t.Run(map[bool]string{false: "positive: partial reduction", true: "positive: taper"}[taper], func(t *testing.T) {
+			held(t, time.Second, taper)
+			held(t, every, taper)
+		})
+		t.Run(map[bool]string{false: "boundary: partial reduction at the reading", true: "boundary: taper at the reading"}[taper], func(t *testing.T) {
+			held(t, 0, taper)
+		})
+	}
+	t.Run("near-miss: no change, the raise goes ahead", func(t *testing.T) {
+		r := settled(t, rs.Setup{Load: slow}, w)
+		level := r.LevelW()
+		r.SetSurplus(w + 2000)
+		r.Run(10 * time.Minute)
+		if r.LevelW() <= level {
+			t.Errorf("level %v W after the surplus rose by 2000 W with no change of the load's draw, want a raise above %v W", r.LevelW(), level)
+		}
+	})
+}
+
+// REQ-NO-OVERSTATED-SURPLUS-001.C4: with a second, higher-ranked load whose own
+// meter has gone silent and which then draws almost nothing (it stopped by
+// itself), the first load, which cannot start on the surplus, is not started on
+// the surplus the silent reading of the second would have overstated: the
+// reading still shows the second's draw and counting it as surplus would
+// justify a start. Near-miss: with the second's meter reading, the surplus
+// that really covers the first's start starts it.
+func TestASecondLoadsOwnStopWithAStaleReadingDoesNotStartTheFirst(t *testing.T) {
+	setup := rs.Setup{OnOff: true, SecondLoad: true, SecondFirst: true, SiteHardLimitA: "60",
+		StandingDemands: []rs.Window{allowanceAllDay(0, 0)}, SecondDemands: []rs.Window{allowanceAllDay(0, 0)}}
+	probe := rs.New(t, setup)
+	p, q := probe.Params(), probe.Second().Params()
+	short := p.FloorW + p.ExportMarginW - q.StepW // under what the first needs to start
+	t.Run("positive: the reading stale", func(t *testing.T) {
+		r := rs.New(t, setup)
+		r.SetSurplus(short)
+		r.Run(10 * time.Minute)
+		if r.Second().LevelW() < q.FloorW {
+			t.Fatalf("the second is at %v W, want it running on %v W", r.Second().LevelW(), short)
+		}
+		r.Second().SilenceMeter()
+		r.Second().Cap(1)
+		for i := 0; i < 90; i++ {
+			r.Run(every)
+			if r.LevelW() != 0 {
+				t.Fatalf("at %v the first is commanded %v W on a surplus of %v W, short of the %v W it needs: the second's stale draw was counted", r.Elapsed(), r.LevelW(), short, p.FloorW+p.ExportMarginW)
+			}
+		}
+	})
+	t.Run("near-miss: a surplus that covers the first's start does start it", func(t *testing.T) {
+		r := rs.New(t, setup)
+		enough := q.MaxW + p.FloorW + p.ExportMarginW
+		r.SetSurplus(enough)
+		r.Run(15 * time.Minute)
+		if r.LevelW() == 0 {
+			t.Errorf("the first is off on a surplus of %v W that covers its start beside the second at its maximum", enough)
+		}
+	})
+}
+
+// silenceAt silences the site meter at the instant it has just delivered and
+// returns that instant.
+func silenceAt(r *rs.Rig) time.Time {
+	r.SiteSilent(true)
+	return r.Epoch().Add(r.Elapsed())
+}
+
+// OBL-OBJECTIVE-001.C7: draw a demand's grid allowance
+// entitles a load to continues while site measurements are stale. With the
+// site silent past the freshness bound a load at its allowance stays at it,
+// never zero and never above it; draw it took beyond the allowance from
+// surplus drops to the allowance; and the drop comes at the first decision
+// that sees the last reading at the bound's age, not one decision earlier
+// (at the bound a reading is stale).
+func TestAnAllowanceLoadKeepsItsAllowanceWhileSiteReadingsAreStale(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	allowanceLevel := func(w float64) float64 { return settledLevel(t, allowanceAllDay(w, 0)) }
+	for _, c := range []struct {
+		name      string
+		allowance float64
+		surplus   float64
+		drops     bool
+	}{
+		{"positive: at its allowance", 2500, 0, false},
+		{"positive: surplus-drawn excess drops to the allowance", 1500, 4000, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			want := allowanceLevel(c.allowance)
+			r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(c.allowance, 0)}})
+			r.SetSurplus(c.surplus)
+			r.Run(10 * time.Minute)
+			before := r.LevelW()
+			if c.drops && before <= want || !c.drops && before != want {
+				t.Fatalf("before the silence the load is at %v W, want it at %v W", before, map[bool]string{true: "above its allowance " + fmt.Sprint(want), false: fmt.Sprint(want)}[c.drops])
+			}
+			last := silenceAt(r)
+			stale, ok := time.Time{}, false
+			for r.Elapsed() < 20*time.Minute {
+				r.Run(2500 * time.Millisecond)
+				if lvl := r.LevelW(); lvl == 0 || lvl > before || lvl < want {
+					t.Fatalf("at %v the load is at %v W with the site silent, want between its allowance %v W and the %v W it had", r.Elapsed(), lvl, want, before)
+				}
+			}
+			stale, ok = firstStaleAfter(r, last)
+			if !ok {
+				t.Fatalf("no decision was set by stale measurements")
+			}
+			// Boundary: the first stale decision is the one that sees the last reading at the freshness bound.
+			if got := stale.Sub(last); got != p.SiteFreshness {
+				t.Errorf("the first decision set by stale measurements is %v after the last reading, want exactly the freshness bound %v", got, p.SiteFreshness)
+			}
+			// Near-miss: the decision one tick before it is not stale and holds what the load had.
+			if got := levelAt(r, stale.Add(-2500*time.Millisecond).Sub(r.Epoch())); got != before {
+				t.Errorf("one decision before the bound the load is at %v W, want the %v W it had", got, before)
+			}
+			if got := r.LevelW(); got != want {
+				t.Errorf("long after the bound the load is at %v W, want its allowance %v W", got, want)
+			}
+		})
+	}
+}
+
+// OBL-OBJECTIVE-001.C7: a forced run keeps its draw, within the load's
+// maximum and the on/off load's minimum on time, while the site is silent past
+// the freshness bound; it is the same one decision either side of the bound.
+func TestAForcedRunKeepsItsDrawWhileSiteReadingsAreStale(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		setup  rs.Setup
+		forced float64
+	}{
+		{"continuous load", rs.Setup{}, 3000},
+		{"on/off load inside its minimum on time", rs.Setup{OnOff: true}, 2000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := rs.New(t, c.setup)
+			p := r.Params()
+			r.SetSurplus(0)
+			r.RequestForced(c.forced)
+			r.Run(10 * time.Minute)
+			want := r.LevelW()
+			if want <= 0 || want > p.MaxW {
+				t.Fatalf("the forced run is at %v W, want a level within the maximum %v W", want, p.MaxW)
+			}
+			last := silenceAt(r)
+			for r.Elapsed() < 20*time.Minute {
+				r.Run(2500 * time.Millisecond)
+				if lvl := r.LevelW(); lvl != want {
+					t.Fatalf("at %v the forced run is at %v W with the site silent, want it kept at %v W", r.Elapsed(), lvl, want)
+				}
+			}
+			stale, ok := firstStaleAfter(r, last)
+			if !ok || stale.Sub(last) != p.SiteFreshness {
+				t.Errorf("the first stale decision is at %v (%v) after the last reading, want the freshness bound %v", stale.Sub(last), ok, p.SiteFreshness)
+			}
+		})
+	}
+}
+
+// OBL-OBJECTIVE-001.C7: in a start that never saw a site reading (the system
+// restarts with the site silent), a load at its allowance is never taken off
+// and never above its allowance: it is held at its floor until its own
+// fail-safe is confirmed, between the two.
+func TestAnAllowanceLoadInAStartThatNeverSawASiteReadingIsNeitherOffNorAboveItsAllowance(t *testing.T) {
+	for _, allowance := range []float64{1500, 2500} {
+		want := settledLevel(t, allowanceAllDay(allowance, 0))
+		r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(allowance, 0)}})
+		p := r.Params()
+		r.SetSurplus(4000)
+		r.Run(10 * time.Minute)
+		r.SiteSilent(true)
+		r.Run(2 * p.SiteFreshness)
+		r.Restart()
+		for r.Elapsed() < 25*time.Minute {
+			r.Run(2500 * time.Millisecond)
+			if lvl := r.LevelW(); lvl == 0 || lvl > want {
+				t.Fatalf("allowance %v W: at %v after the restart the load is at %v W, want it neither off nor above its allowance level %v W", allowance, r.Elapsed(), lvl, want)
+			}
+		}
+	}
+}
+
+// silences is the two ways measurements go stale: the site meter sends nothing,
+// or the load's own meter does. Each returns the instant the last reading
+// arrived, and restores the meter.
+var silences = []struct {
+	name    string
+	silence func(r *rs.Rig) time.Time
+	restore func(r *rs.Rig)
+	bound   func(p rs.Params) time.Duration
+}{
+	{"site silent", silenceAt, func(r *rs.Rig) { r.SiteSilent(false) }, func(p rs.Params) time.Duration { return p.SiteFreshness }},
+	{"load meter silent", func(r *rs.Rig) time.Time {
+		at := r.Epoch().Add(r.Elapsed())
+		r.SilenceLoadMeter()
+		return at
+	}, func(r *rs.Rig) { r.RestoreLoadMeter() }, func(p rs.Params) time.Duration { return p.LoadFreshness }},
+}
+
+// staleRig is a load on a standing demand of the given allowance, run on
+// plenty of surplus until it is drawing it, with the given protections.
+func staleRig(t *testing.T, allowance float64, prot map[string]string) *rs.Rig {
+	t.Helper()
+	r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(allowance, 0)}, Protections: prot})
+	r.SetSurplus(4000)
+	r.Run(10 * time.Minute)
+	if r.LevelW() <= r.Params().FloorW {
+		t.Fatalf("the load is at %v W, want it running above its floor %v W on surplus", r.LevelW(), r.Params().FloorW)
+	}
+	return r
+}
+
+// offAt is when the load was first commanded off after from, counted from the
+// rig's epoch, and whether it was.
+func offAt(r *rs.Rig, from time.Duration) (time.Duration, bool) {
+	return firstChange(r, from, func(w float64) bool { return w == 0 })
+}
+
+// OBL-SAFETY-001.C12: when a load's draw is no longer justified, it falls to
+// what its demand's grid allowance still entitles, and if that is below its
+// floor it goes off once the configured grace has passed. With the site silent,
+// and separately the load's meter, a surplus-only demand shows the
+// stale-measurements reason, falls to its floor and is stopped exactly the
+// grace after the first stale decision (positive), still running one decision
+// before (near-miss) and not stopped when a fresh reading returns one decision
+// before the grace has passed (boundary); a demand whose allowance is at or
+// above the floor is never stopped. (An allowance below the floor is refused by
+// the configuration, so no such demand exists to stop.)
+func TestAnUnjustifiedDrawFallsToItsAllowanceAndOffAfterTheStaleGrace(t *testing.T) {
+	const tick = 2500 * time.Millisecond
+	for _, s := range silences {
+		t.Run(s.name+": a surplus-only demand is stopped exactly at the grace", func(t *testing.T) {
+			r := staleRig(t, 0, nil)
+			p := r.Params()
+			last := s.silence(r)
+			r.Run(30 * time.Minute)
+			stale, ok := firstStaleAfter(r, last)
+			if !ok || stale.Sub(last) != s.bound(p) {
+				t.Fatalf("the first decision set by stale measurements is %v after the last reading (%v), want the freshness bound %v", stale.Sub(last), ok, s.bound(p))
+			}
+			off, ok := offAt(r, last.Sub(r.Epoch()))
+			if !ok {
+				t.Fatalf("the load was never stopped")
+			}
+			if got, want := off, stale.Sub(r.Epoch())+p.StaleGrace; got != want {
+				t.Errorf("stopped at %v, want exactly the grace %v after the first stale decision, %v", got, p.StaleGrace, want)
+			}
+			if got := levelAt(r, off-tick); got != p.FloorW {
+				t.Errorf("one decision before the stop the load is at %v W, want it still running at its floor %v W", got, p.FloorW)
+			}
+			if d := decisionAt(r, off); d.Binding != "stale-measurements" || d.Reason == "" {
+				t.Errorf("the stop decision shows %q (%q), want the stale-measurements reason", d.Binding, d.Reason)
+			}
+		})
+		t.Run(s.name+": a fresh reading one decision before the grace keeps it running", func(t *testing.T) {
+			r := staleRig(t, 0, nil)
+			p := r.Params()
+			last := s.silence(r)
+			r.Run(s.bound(p) + p.StaleGrace - tick - 2*time.Second)
+			s.restore(r)
+			r.Run(15 * time.Minute)
+			if off, ok := offAt(r, last.Sub(r.Epoch())); ok {
+				t.Errorf("stopped at %v although a fresh reading returned before the grace had passed", off)
+			}
+		})
+		for _, a := range []float64{rs.New(t, rs.Setup{}).Params().FloorW, 1500} {
+			t.Run(fmt.Sprintf("%s: an allowance of %v W is never stopped", s.name, a), func(t *testing.T) {
+				r := staleRig(t, a, nil)
+				p := r.Params()
+				last := s.silence(r)
+				r.Run(30 * time.Minute)
+				if off, ok := offAt(r, last.Sub(r.Epoch())); ok {
+					t.Errorf("stopped at %v on an allowance of %v W at or above the floor %v W", off, a, p.FloorW)
+				}
+				if _, ok := firstStaleAfter(r, last); !ok {
+					t.Errorf("no decision showed the stale-measurements reason")
+				}
+			})
+		}
+	}
+}
+
+// decisionAt is the decision taken at the given time from the rig's epoch.
+func decisionAt(r *rs.Rig, at time.Duration) rs.Decided {
+	for _, d := range r.Decisions() {
+		if d.At.Sub(r.Epoch()) == at {
+			return d
+		}
+	}
+	return rs.Decided{}
+}
+
+// OBL-SAFETY-001.C12: the stop after the stale grace waits out the load's
+// minimum on time, never inside a device protection: with the site silent and
+// the grace over before the minimum on time has passed, the load is stopped
+// at the end of the minimum on time and not before (positive); one decision
+// earlier it still runs (near-miss); with no such protection it is stopped at
+// the grace (boundary, the case above).
+func TestTheStopAfterTheStaleGraceWaitsOutTheMinimumOnTime(t *testing.T) {
+	const tick = 2500 * time.Millisecond
+	r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(0, 0)}, Protections: map[string]string{"min_on": "20m"}})
+	p := r.Params()
+	if p.MinOn != 20*time.Minute {
+		t.Fatalf("minimum on time %v, want the 20m placed in the protections", p.MinOn)
+	}
+	r.SetSurplus(4000)
+	r.Run(5 * time.Minute)
+	started, ok := startedAt(r)
+	if !ok {
+		t.Fatalf("the load never started")
+	}
+	last := silenceAt(r)
+	r.Run(40 * time.Minute)
+	off, ok := offAt(r, last.Sub(r.Epoch()))
+	if !ok {
+		t.Fatalf("the load was never stopped")
+	}
+	graceEnd := last.Sub(r.Epoch()) + p.SiteFreshness + p.StaleGrace
+	if graceEnd >= started+p.MinOn {
+		t.Fatalf("the grace ends at %v, not before the minimum on time ends at %v, so the case shows nothing", graceEnd, started+p.MinOn)
+	}
+	if want := started + p.MinOn; off < want || off > want+tick {
+		t.Errorf("stopped at %v, want at the end of the minimum on time %v (the grace ended at %v)", off, want, graceEnd)
+	}
+	if got := levelAt(r, off-tick); got == 0 {
+		t.Errorf("the load was already off one decision before the minimum on time ended")
+	}
+}
+
+// REQ-LINK-ESTABLISHMENT-001.C4: sustained-surplus evidence about the load from
+// before an interruption is not used after it. With surplus sustained to short
+// of the start time, a re-establishment of the link with no loss of reports
+// starts nothing until surplus has been sustained over site measurements taken
+// since (positive), however close to the start the interruption came, down to
+// the decision before the start was due (boundary); with no interruption the
+// load starts on time (near-miss), and an interruption just after the start
+// leaves it started.
+func TestSustainedSurplusFromBeforeALinkRenewalIsNotUsedAfterIt(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	const surplus = 3000
+	start := func(renewAt time.Duration) (time.Duration, bool) {
+		r := rs.New(t, rs.Setup{})
+		r.SetSurplus(surplus)
+		if renewAt >= 0 {
+			r.Run(renewAt)
+			r.RenewLink()
+			r.ArmFailSafe()
+		}
+		r.Run(15 * time.Minute)
+		return startedAt(r)
+	}
+	base, ok := start(-1)
+	if !ok {
+		t.Fatalf("the load never started on a steady surplus of %v W", surplus)
+	}
+	for _, c := range []struct {
+		name    string
+		renewAt time.Duration
+		delayed bool
+	}{
+		{"positive: two ticks before the start was due", base - 2*every, true},
+		{"positive: one tick before the start was due", base - every, true},
+		{"boundary: the decision before the start was due", base - 2500*time.Millisecond, true},
+		{"near-miss: at the decision the start was taken", base, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, ok := start(c.renewAt)
+			if !ok {
+				t.Fatalf("the load never started")
+			}
+			if !c.delayed {
+				if got != base {
+					t.Errorf("started at %v after an interruption once the start was taken, want it on time at %v", got, base)
+				}
+				return
+			}
+			// The first site measurement after the renewal begins the evidence.
+			first := (c.renewAt/every + 1) * every
+			if got < first+p.StartTime || got > first+p.StartTime+2*every {
+				t.Errorf("renewed at %v the load started at %v, want a start time %v after the first measurement since, %v, and no later than a measurement or two after", c.renewAt, got, p.StartTime, first)
+			}
+		})
+	}
+	t.Run("near-miss: no interruption starts on time", func(t *testing.T) {
+		first := every // the first site measurement
+		if base < first+p.StartTime || base > first+p.StartTime+2*every {
+			t.Errorf("started at %v, want a start time %v after the first measurement at %v", base, p.StartTime, first)
+		}
+	})
+}
+
+// REQ-LINK-ESTABLISHMENT-001.C4, OBL-SAFETY-001.C7: a fail-safe confirmation
+// from before a re-establishment is not used to raise after it. With the link
+// established again and the fail-safe confirmed only for the link before, the
+// load is commanded to its floor and held there for as long as the confirmation
+// is awaited, however high the surplus; it is raised again only once the
+// fail-safe is confirmed for the new link (boundary: not before the decision
+// after the confirmation), and an immediate confirmation raises it at once
+// (near-miss).
+func TestAFailSafeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *testing.T) {
+	const surplus = 4000
+	settle := func() (*rs.Rig, float64) {
+		r := rs.New(t, rs.Setup{})
+		r.SetSurplus(surplus)
+		r.Run(10 * time.Minute)
+		return r, r.LevelW()
+	}
+	p := rs.New(t, rs.Setup{}).Params()
+	t.Run("positive: no new confirmation, the load stays at its floor", func(t *testing.T) {
+		r, before := settle()
+		if before <= p.FloorW {
+			t.Fatalf("the load settled at %v W, want it above its floor %v W", before, p.FloorW)
+		}
+		r.RenewLink()
+		for r.Elapsed() < 25*time.Minute {
+			r.Run(2500 * time.Millisecond)
+			if lvl := r.LevelW(); lvl > p.FloorW {
+				t.Fatalf("at %v the load is at %v W with the fail-safe unconfirmed for the new link, want it held at its floor %v W", r.Elapsed(), lvl, p.FloorW)
+			}
+		}
+		if r.Binding() != "fail-safe-unconfirmed" {
+			t.Errorf("binding %q, want fail-safe-unconfirmed", r.Binding())
+		}
+	})
+	t.Run("boundary: raised again only once the fail-safe is confirmed for the new link", func(t *testing.T) {
+		r, before := settle()
+		r.RenewLink()
+		r.Run(30 * time.Second)
+		if lvl := r.LevelW(); lvl > p.FloorW {
+			t.Fatalf("the load is at %v W before the confirmation, want its floor %v W", lvl, p.FloorW)
+		}
+		r.ArmFailSafe()
+		confirmed := r.Elapsed()
+		r.Run(10 * time.Minute)
+		at, ok := firstChange(r, confirmed, func(w float64) bool { return w > p.FloorW })
+		if !ok || r.LevelW() != before {
+			t.Errorf("after the confirmation the load is at %v W (raised: %v), want it back at the %v W it held", r.LevelW(), ok, before)
+		}
+		if ok && at < confirmed {
+			t.Errorf("raised at %v, before the confirmation at %v", at, confirmed)
+		}
+	})
+	t.Run("near-miss: an immediate confirmation raises it again", func(t *testing.T) {
+		r, before := settle()
+		r.RenewLink()
+		r.ArmFailSafe()
+		r.Run(10 * time.Minute)
+		if r.LevelW() != before {
+			t.Errorf("the load is at %v W, want the %v W it held once the new link's fail-safe was confirmed", r.LevelW(), before)
+		}
+	})
 }
