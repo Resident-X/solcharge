@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  With two loads drawing (forced runs on both, or surplus-drawn beside guaranteed), import over the configured limit for the configured time reduces the lowest-ranked first and the other after it reaches off or its floor, until import is under the limit. Near-miss: import at the limit reduces nothing. Boundary: one watt over. Out of scope: new product behaviour; the scenario, test or gate only.
+text: |
+  With two loads drawing, import over the configured import limit for the configured time reduces every controlled load, forced runs included, each down to off if needed, until import is under the limit. Two forced runs are reduced in the same decision, the lowest-ranked not first. With a surplus-drawn load beside a forced run, the surplus-drawn load is reduced first and at once, and the forced run when the configured time ends. Near-miss: import at the limit reduces nothing, and import over it for less than the configured time reduces no forced run. Boundary: one watt over, and exactly the configured time. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS
     type: criterion-of

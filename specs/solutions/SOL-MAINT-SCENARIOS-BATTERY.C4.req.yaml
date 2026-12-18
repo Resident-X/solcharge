@@ -1,12 +1,12 @@
 id: SOL-MAINT-SCENARIOS-BATTERY.C4
 type: criterion
-title: A silent battery meter does not stop a kept-off demand's grid entitlement
+title: A kept-off demand is held to surplus while the battery discharges until its silent battery meter goes stale, then gets its grid entitlement
 status: active
 version: 1
 measurement_type: binary
 verification: test
 text: |-
-  A scenario has a load running on its entitlement while the battery discharges, then silences the battery reading: one decision inside the configured freshness bound the demand is still held, at the bound it is entitled, and after it is stale it stays entitled. The bound is the harness parameter, not a literal. Out of scope: new product behaviour; the scenario, test or gate only.
+  A scenario has a demand kept off the battery held to surplus while the battery discharges, then silences the battery power reading: one decision inside the configured freshness bound the demand is still held, at the bound (age equal to it is stale) it is entitled, and after it stays entitled. The bound is the harness parameter, not a literal. Out of scope: new product behaviour; the scenario, test or gate only.
 links:
   - target: SOL-MAINT-SCENARIOS-BATTERY
     type: criterion-of

@@ -1,0 +1,20 @@
+id: EVD-REQ-ENTITLEMENT-OWN-LOAD-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-ENTITLEMENT-OWN-LOAD-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-18T07:30:29Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-ENTITLEMENT-OWN-LOAD-001.C1","synthesised_at":"2026-12-18T07:30:29.341879Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"4e7b98ecac189e757fef45202f0b76c71a71feb6"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by a blind refute pass. TestASurplusOnlyLoadIsNeverGivenAnotherLoadsGridAllowance proves a surplus-only load never receives part of another load's allowance, with the allowance on either load, at zero, one watt under, at, and above the allowance.
+links:
+  - target: REQ-ENTITLEMENT-OWN-LOAD-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
