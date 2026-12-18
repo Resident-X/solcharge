@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  A policy change that no longer allows a one-off request already in force (forced runs turned off, or the run's power above the new forced-run limit) is accepted and changes nothing for that request: it runs to its end, can still be cancelled by the household member, from its plain control too, and stays within the hard limits. A new request after the change is judged by the new bounds. Proven through the whole program: positive (a new request beyond the new limit is refused), near-miss (the run in force keeps its commands on the next decisions), boundary (a cancel from the plain control after the change ends the run; a request at exactly the new limit is accepted).Out of scope: how a request is cancelled or ended, which the request entry already proves.
+  A policy change that no longer allows a one-off request already in force (forced runs turned off, or the run's power above the new forced-run limit) is accepted and changes nothing for that request: it runs to its end, can still be cancelled by the household member from its plain control too, and stays within the hard limits. A new request after the change is judged by the new bounds. Proven through the whole program: positive (a new request beyond the new limit is refused, and a cancel from the plain control after the change ends the run), near-miss (the run in force keeps its commands on the next decisions), boundary (a request at exactly the new limit is accepted). Out of scope: how a request is cancelled or ended, which the request entry already proves.
 links:
   - target: SOL-HA-POLICY-ENTRY
     type: criterion-of
