@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: demonstration
 text: |-
-  A synthetic problem, question and request each filed through its form are triaged and closed with an outcome label, reason and, for an accepted one, the node it became, and the walk reads each back as the reporter would. Scope: the demonstration and checks only; no new behaviour.
+  A synthetic problem, question and request, filed with bodies laid out as each form renders them, are triaged and closed with an outcome label, reason and, for an accepted one, the existing open work it became, and the walk reads each back as the reporter would. The evidence states that the filing bypassed the web form. Scope: the demonstration and checks only; no new behaviour.
 links:
   - target: SOL-MAINT-PROVE-REPORTING-JOURNEY
     type: criterion-of

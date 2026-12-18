@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  Each of the three forms asks the goal, what happened, importance where it applies, area as a dropdown of the canonical options, and reproduction, treats a suggested remedy as optional and asks for no knowledge of how the system is specified, warns against site identifiers; a form missing the area fails the check. Scope: the demonstration and checks only; no new behaviour.
+  Each of the three forms asks the goal, what happened, importance and reproduction where they apply, and area as a dropdown of the canonical options; treats a suggested remedy as optional, asks for no knowledge of how the system is specified, and warns against site identifiers; a form that does not ask the area fails the check. Scope: the demonstration and checks only; no new behaviour.
 links:
   - target: SOL-MAINT-PROVE-REPORTING-JOURNEY
     type: criterion-of

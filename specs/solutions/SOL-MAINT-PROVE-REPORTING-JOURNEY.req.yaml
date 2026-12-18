@@ -3,15 +3,19 @@ type: deliverable
 category: solution
 title: An installer's report is walked from the issue form to a closed outcome with a pointer
 status: active
-version: 1
-text: |-
-  Restores three requirement-chain criteria (PER-INSTALLER-001.C4, REQ-USER-REPORT-001.C1 and .C2) whose re-judge found proof only of the judging half on made-up reports, never the closing step, and no check that the form asks for the area. The work is one end-to-end demonstration and one small check: a synthetic report filed through each issue form on the public repository, triaged with the repository's triage skill, closed with an outcome label, a reason and, for an accepted one, a pointer to what it became, then read back as the reporter would; plus a form check that each form asks for the area, and a check that a closed report lacking an outcome label or reason is flagged.
+version: 2
+text: |
+  Restores three requirement-chain criteria (PER-INSTALLER-001.C4, REQ-USER-REPORT-001.C1 and .C2) whose re-judge found proof only of the judging half on made-up reports, never the closing step, and no check that the form asks for the area. The work is one end-to-end demonstration and two small checks: a synthetic report of each kind filed on the public repository, triaged with the repository's triage skill, closed with an outcome label, a reason and, for an accepted one, a pointer to the existing open work it became, then read back as the reporter would; a form check that each form asks for the area; and a check that a closed report lacking an outcome label or reason is flagged.
 
   Scope boundary: the demonstration, the form check and the closed-report check; no change to the forms' behaviour beyond what the check finds missing. The synthetic reports name no real site, host or device and are closed as the demonstration ends.
 
   Settled before building:
   - The demonstration is a one-off, recorded as demonstration evidence; the form and closed-report checks are mechanical tests in the repository's checks.
-  - Filing and closing a report on the public repository is a visible act; the build states the report text in its PR before it files.
+  - Filing and closing a report on the public repository is a visible act; the build states the report text in its PR and gets the owner's confirmation before it files or closes anything.
+  - The web forms cannot be submitted from the command line, so the three reports are filed with bodies laid out as each form renders them, generated from the form definitions, plus the kind label; the evidence says the filing bypassed the web form, and the form half is proven by the form check.
+  - The accepted report names a genuinely open maintenance item its made-up symptom matches, so no invented work enters the graph; the request is closed declined or reframed and the question already covered, each outcome approved by the owner before it is applied.
+  - Reproduction is asked only where it applies (the problem form), as shipped; importance likewise. Area is asked on every form but stays optional, so the required-field count is unchanged: the form check extends the existing form test.
+  - The closed-report check judges only issues carrying a kind label. It fails one with no outcome label, more than one, or no closing comment, and an accepted, accepted-in-part or reframed one whose closing comment names no node. A closed `needs information` report passes. It is a pure judge over reports read through the checks tool's existing GitHub seam, proven in the fast suite on a hand-made fixture; the live read runs as a task and in its own scheduled workflow with read-only issue permission, not inside the daily run, so a labelling slip shows red without blocking a release of verified code.
 rationale: |-
   The 2026-12-15 re-judge found only the judging half walked and no closing step proven; a journey is proven by walking it (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
 links:
