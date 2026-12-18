@@ -8,7 +8,7 @@ decided_by: david
 decided_on: "2026-12-11"
 text: |
   A one-off target, with its optional deadline, replaces for the session or stated time the target of each active standing demand of that load; each demand keeps its own priority and grid allowance. A one-off deadline makes the load's highest-priority active demand a deadline demand for that session. When no standing demand of the load is active, the one-off target is served as a demand of its own at the lowest priority, by its deadline if one was given and from surplus only otherwise. Forced runs ignore targets.
-rationale: |
+rationale: |-
   ## Context
   DEC-PRIORITY-ATTACHES-TO-DEMANDS says a one-off request never reorders priorities but not which priority its target takes.
 
@@ -23,6 +23,8 @@ rationale: |
 
 
   Admission seam: the request book admits a request only through one validation that every kind passes (a known kind, a stated time after now, a convertible level, a finite non-negative power); a refused request leaves the book, and so every earlier target, stop or forced run, exactly as it was, and no later configuration change revives it. For a load that has sessions the validation also requires a session open to apply to: a request made while none is open is refused with that reason, never held and later dropped as if its session had ended.
+
+  Restored requests flow through the same seam: the book's decoder is the one place that refuses a book no admission could have produced (a forced run with no end and no energy bound, a negative or non-finite power or base, an energy bound on a kind that has none, two requests of conflicting kinds, a request on a load with sessions that names none), so no producer, whether intake or a saved state file, can build one. A load whose saved book is refused starts with no requests and is reported once; a request whose time or session passed during an outage lapses with its reason instead of being refused; a forced run whose energy record is behind its base lapses.
 options_considered:
   - option: Replace the standing targets of that load for the session, keeping priorities and allowances
     reason_rejected: ""
