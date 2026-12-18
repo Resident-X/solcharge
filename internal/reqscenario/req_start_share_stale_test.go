@@ -180,6 +180,91 @@ func TestShareGroupStartsBothOnBothFloorsWithMarginAndHysteresisAndOneOneWattSho
 	}
 }
 
+// REQ-START-SUSTAINED-001.C3, REQ-DEMANDS-ON-ONE-LOAD-001.C2: a member of a
+// share group starts alongside the one already running when the surplus covers
+// both floors with the export margin and the hysteresis, counted once. The first
+// member is started on one floor's worth; then the surplus is set one watt short
+// of both (near-miss: the second stays off and the first is not disturbed),
+// exactly both (boundary: the second starts) and a step over (positive).
+func TestShareGroupMemberStartsBesideARunningMemberOnBothFloorsWithMarginAndHysteresis(t *testing.T) {
+	probe := rs.New(t, shareSetup())
+	p := probe.Params()
+	one := p.FloorW + p.ExportMarginW + p.HysteresisW
+	both := 2*p.FloorW + p.ExportMarginW + p.HysteresisW
+	for _, c := range []struct {
+		name      string
+		surplus   float64
+		secondRun bool
+	}{
+		{"near-miss: one watt under both floors with margin and hysteresis", both - 1, false},
+		{"boundary: exactly both floors with margin and hysteresis", both, true},
+		{"positive: a step over", both + p.StepW, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := rs.New(t, shareSetup())
+			r.SetSurplus(one)
+			r.Run(20 * time.Minute)
+			if r.LevelW() < p.FloorW || r.Second().LevelW() != 0 {
+				t.Fatalf("on %v W the first is at %v W and the second at %v W, want only the first running", one, r.LevelW(), r.Second().LevelW())
+			}
+			r.SetSurplus(c.surplus)
+			r.Run(30 * time.Minute)
+			if got := r.Second().LevelW(); (got >= p.FloorW) != c.secondRun || (!c.secondRun && got != 0) {
+				t.Errorf("beside the running first, on %v W the second is at %v W (%q), want it running=%v", c.surplus, got, r.Second().Reason(), c.secondRun)
+			}
+			if r.LevelW() < p.FloorW {
+				t.Errorf("on %v W the running first fell to %v W (%q), want it kept at its floor or above", c.surplus, r.LevelW(), r.Reason())
+			}
+		})
+	}
+}
+
+// REQ-START-SUSTAINED-001.C3, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS:
+// loads holding one rank start in order, so a first member that cannot start
+// holds a cheaper second member off even when the surplus covers the second.
+// The second is an on/off load whose on draw is below the first's floor. On
+// the second's start need alone (near-miss) neither runs; on the first's need
+// (boundary) the first alone runs. (Both starting is covered by
+// TestShareGroupStartsBothOnBothFloorsWithMarginAndHysteresisAndOneOneWattShort
+// and the allocator test of the same ordering.)
+func TestShareGroupMemberThatCannotStartHoldsALaterCheaperMemberOff(t *testing.T) {
+	setup := func() rs.Setup {
+		s := shareSetup()
+		s.SecondOnOff, s.SecondOnDrawW = true, "1000"
+		return s
+	}
+	probe := rs.New(t, setup())
+	p, q := probe.Params(), probe.Second().Params()
+	margins := p.ExportMarginW + p.HysteresisW
+	firstNeed, secondNeed := p.FloorW+margins, 1000+q.ExportMarginW+q.HysteresisW
+	if secondNeed >= firstNeed {
+		t.Fatalf("the second's need %v W is not below the first's %v W: the case needs the cheaper second", secondNeed, firstNeed)
+	}
+	for _, c := range []struct {
+		name            string
+		surplus         float64
+		first, secondOn bool
+	}{
+		{"near-miss: only the cheaper second's start need", secondNeed, false, false},
+		{"near-miss: one watt under the first's start need", firstNeed - 1, false, false},
+		{"boundary: exactly the first's start need", firstNeed, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := rs.New(t, setup())
+			r.SetSurplus(c.surplus)
+			r.Run(30 * time.Minute)
+			if got := r.LevelW() >= p.FloorW; got != c.first || (!c.first && r.LevelW() != 0) {
+				t.Errorf("on %v W the first is at %v W (%q), want it running=%v", c.surplus, r.LevelW(), r.Reason(), c.first)
+			}
+			if got := r.Second().LevelW() > 0; got != c.secondOn {
+				t.Errorf("on %v W the second is at %v W (%q), want it running=%v", c.surplus, r.Second().LevelW(), r.Second().Reason(), c.secondOn)
+			}
+		})
+	}
+}
+
 // REQ-START-SUSTAINED-001.C3: with the surplus alternating, over two hours,
 // between what covers one floor but not both and what covers none, the same
 // load runs each time and the other is never started: loads holding one rank
@@ -336,45 +421,73 @@ func TestSeveralDemandsOnOneLoadNeverImportMoreThanTheLargestAllowance(t *testin
 }
 
 // REQ-DEMANDS-ON-ONE-LOAD-001.C2: when the first demand reaches its target the
-// load carries on at the next unmet demand's allowance: the decision at which
-// the counted energy is still under the target holds the first demand's
-// allowance (near-miss), the first at which the program counts it reached holds
-// the next demand's (boundary), and it stays there (positive).
+// load carries on at the next unmet demand's allowance. The load's counted
+// energy is read decision by decision; targets are set 1 Wh under, exactly at
+// and 1 Wh over a value the counted energy takes at a decision. The load holds
+// the first demand's allowance at every decision whose counted energy is under
+// the target (near-miss) and carries on at the next demand's from the first
+// decision whose counted energy is at or over it (boundary: exactly at it
+// switches, which a strict comparison would miss by a decision), and stays
+// there (positive).
 func TestWhenOneDemandReachesItsTargetTheLoadCarriesOnAtTheNextDemandsAllowance(t *testing.T) {
-	const targetKWh = 0.1
+	type step struct{ wh, level float64 }
+	trace := func(targetWh float64) []step {
+		r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(2500, targetWh/1000), allowanceAllDay(1500, 0)}, Load: rs.LoadModel{EnergyMeter: true}})
+		r.SetSurplus(0)
+		var out []step
+		for r.Elapsed() < 20*time.Minute {
+			r.Run(2500 * time.Millisecond)
+			if wh, level := countedWh(r), r.LevelW(); level != 0 || wh != 0 {
+				out = append(out, step{wh, level})
+			}
+		}
+		return out
+	}
 	first, next := settledLevel(t, allowanceAllDay(2500, 0)), settledLevel(t, allowanceAllDay(1500, 0))
-	r := rs.New(t, rs.Setup{StandingDemands: []rs.Window{allowanceAllDay(2500, targetKWh), allowanceAllDay(1500, 0)}, Load: rs.LoadModel{EnergyMeter: true}})
-	r.SetSurplus(0)
-	var lastWh float64
-	var lastLevel float64
-	reached := false
-	for r.Elapsed() < 30*time.Minute {
-		r.Run(2500 * time.Millisecond)
-		wh, level := countedWh(r), r.LevelW()
-		if level == 0 && wh == 0 {
-			continue // not started yet
-		}
-		if wh < targetKWh*1000 {
-			if level != first {
-				t.Fatalf("at %v, with %v Wh counted of %v Wh, the load is at %v W, want the first demand's %v W", r.Elapsed(), wh, targetKWh*1000, level, first)
+	probe := trace(90000) // a target never reached: the energy the load counts decision by decision
+	const at = 20
+	if len(probe) < at+3 || probe[at].wh-probe[at-1].wh < 1 || probe[at].wh-probe[at-1].wh > 100 {
+		t.Fatalf("the probe has %d decisions, %v Wh counted at %d and %v at %d: want steps of a few Wh to place targets between", len(probe), probe[at-1].wh, at-1, probe[at].wh, at)
+	}
+	for _, c := range []struct {
+		name     string
+		targetWh float64
+		switchAt int // the first decision whose counted energy is at or over the target
+	}{
+		{"boundary: exactly the energy counted at a decision", probe[at].wh, at},
+		{"near-miss: 1 Wh over the energy counted at a decision", probe[at].wh + 1, firstAtOrOver(probe[at].wh+1, func(i int) float64 { return probe[i].wh }, len(probe))},
+		{"positive: 1 Wh under the energy counted at a decision", probe[at].wh - 1, firstAtOrOver(probe[at].wh-1, func(i int) float64 { return probe[i].wh }, len(probe))},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := trace(c.targetWh)
+			if len(got) <= c.switchAt+2 {
+				t.Fatalf("only %d decisions, want past %d", len(got), c.switchAt)
 			}
-			lastWh, lastLevel = wh, level
-			continue
-		}
-		if !reached {
-			reached = true
-			if lastLevel != first || level != next {
-				t.Errorf("at the first decision counting the target reached (%v Wh, one decision before %v Wh) the load is at %v W after %v W, want the next demand's %v W after the first's %v W", wh, lastWh, level, lastLevel, next, first)
+			for i, st := range got[:c.switchAt] {
+				if st.level != first {
+					t.Errorf("decision %d: %v Wh counted, under the target %v Wh, the load is at %v W, want the first demand's %v W", i, st.wh, c.targetWh, st.level, first)
+				}
 			}
-			continue
-		}
-		if level != next {
-			t.Fatalf("at %v the load is at %v W after the target was reached, want the next demand's %v W", r.Elapsed(), level, next)
+			for i, st := range got[c.switchAt:] {
+				if st.level != next {
+					t.Errorf("decision %d: %v Wh counted, at or over the target %v Wh, the load is at %v W, want the next demand's %v W", c.switchAt+i, st.wh, c.targetWh, st.level, next)
+				}
+			}
+			if c.switchAt > 0 && got[c.switchAt-1].wh >= c.targetWh || got[c.switchAt].wh < c.targetWh {
+				t.Errorf("the switch is at a decision with %v Wh counted after %v Wh, want the first at or over the target %v Wh", got[c.switchAt].wh, got[max(c.switchAt-1, 0)].wh, c.targetWh)
+			}
+		})
+	}
+}
+
+// firstAtOrOver is the first index below n whose value is at or over target.
+func firstAtOrOver(target float64, value func(int) float64, n int) int {
+	for i := 0; i < n; i++ {
+		if value(i) >= target {
+			return i
 		}
 	}
-	if !reached {
-		t.Fatalf("the target was never counted reached")
-	}
+	return n
 }
 
 // REQ-NO-OVERSTATED-SURPLUS-001.C4: no raise rests on a surplus figure that a
@@ -787,6 +900,11 @@ func TestAnUnjustifiedDrawFallsToItsAllowanceAndOffAfterTheStaleGrace(t *testing
 				// A load meter's reading is taken in before that instant's decision, so
 				// one landing at the grace decision spares the load; a site reading
 				// is delivered after it, so the decision has already stopped the load.
+				// The two boundaries are therefore asymmetric by the rig's delivery
+				// order: the site-silent one is "a reading at the grace is too late",
+				// the load-meter-silent one "in time". The expectations are pinned as
+				// the rig delivers; neither is a statement that the criterion differs
+				// between the two sources.
 				if c.ahead == 0 && s.name == "site silent" {
 					c.stopped = true
 				}

@@ -523,6 +523,48 @@ func TestShareGroupStartsMembersOnTheirStartNeedStackedInOrder(t *testing.T) {
 	ceil(t, settled(2099, a, b, runningEv(2)), 2, 3000)
 }
 
+// REQ-START-SUSTAINED-001.C3: a load starts "alongside those already running":
+// in a group with one member running and one off, the off member starts on its
+// own start need beside the running member's floor. Near-miss: one watt short
+// of the floor and need together leaves it off and the running member alone;
+// boundary: exactly that starts it; positive: a step over starts it.
+func TestShareGroupMemberStartsBesideARunningMemberOnItsStartNeed(t *testing.T) {
+	run, off := hw("a", 1), starter(1)
+	run.CmdW, run.DrawW = 2000, 2000
+	run.Group, off.Group, run.Weight, off.Weight = "g", "g", 1, 1
+	off.Name = "b"
+	r := settled(4099, run, off) // 1 W short of the running floor plus the start need
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 0)
+	r = settled(4100, run, off) // exactly
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 2000)
+	r = settled(4200, run, off) // a step over
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 2000)
+}
+
+// REQ-START-SUSTAINED-001.C3, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS:
+// members of a group start in order, so an earlier member that cannot start
+// holds every later one off, even a later one that is cheaper and would fit.
+// Near-miss: a surplus covering only the cheaper second member starts neither;
+// boundary: exactly the first's need starts the first alone; positive: both
+// needs stacked start both.
+func TestShareGroupMemberThatCannotStartHoldsLaterCheaperMembersOff(t *testing.T) {
+	a, b := starter(1), starter(1) // floor 2000 W, need 2100 W
+	b.Name, b.FloorW, b.MaxW, b.StepW, b.StartNeedW = "b", 1000, 1000, 1000, 1100
+	a.Group, b.Group, a.Weight, b.Weight = "g", "g", 1, 1
+	r := settled(1500, a, b) // covers b's need alone, not a's: a first, so b waits
+	ceil(t, r, 0, 0)
+	ceil(t, r, 1, 0)
+	r = settled(2100, a, b) // exactly a's need: a alone
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 0)
+	r = settled(3100, a, b) // both floors with the margin once
+	ceil(t, r, 0, 2000)
+	ceil(t, r, 1, 1000)
+}
+
 // REQ-GIVE-WAY-001.C2, OBL-SAFETY-001: a load a protection holds off reserves
 // nothing, even with a give-way time of zero: the lower command is never
 // lowered for it.

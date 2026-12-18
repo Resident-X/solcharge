@@ -244,6 +244,9 @@ func TestRunningHeaterInsideMinimumOnTimeIsNotWaitedOnByAReduction(t *testing.T)
 	d.site.SetSolar(func(at time.Time) float64 {
 		switch {
 		case at.Before(t0.Add(6 * time.Minute)):
+			// 7000 W: the start need includes margin and hysteresis once the pool no
+			// longer double counts the load's own draw, so the car and the heater
+			// both start on this.
 			return 7000
 		case at.Before(t0.Add(20 * time.Minute)):
 			return 3550
