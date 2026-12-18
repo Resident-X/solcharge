@@ -1561,6 +1561,13 @@ func (r *Rig) RequestTarget(wh float64, by time.Time) error {
 	return r.lp.Request(carName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
 }
 
+// RequestTarget is a one-off request for the second load to reach wh watt-hours
+// by the given time (none when zero), made through the loop's request path as
+// [Rig.RequestTarget] is for the first load. It lasts for the load's session.
+func (l *Load) RequestTarget(wh float64, by time.Time) error {
+	return l.r.lp.Request(secondName, request.Request{Kind: request.Goal, WantWh: wh, By: by})
+}
+
 // RequestForcedFor is a one-off request to run the load at w watts whatever
 // the surplus for the duration d, made through the loop's request path, as the
 // home-automation view's request is. It is decided at once and ends d after it
