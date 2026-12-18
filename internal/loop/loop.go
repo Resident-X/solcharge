@@ -910,9 +910,10 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 	} else {
 		tr.Observe(zone, entries, now, r.Energy.Value, !r.Energy.Received.IsZero(), drawFresh && r.Draw.Value > 0, l.bound)
 	}
-	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, entries, tr, zone, now, ov)
+	served := demand.ServedDemands(zone, entries, tr.Occ, now, ov)
+	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, served, zone, now)
 	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, ov, plans)
-	l.progress[name] = l.progressOf(name, in.Standing, entries, tr, plans, cfg, in, zone, now)
+	l.progress[name] = l.progressOf(name, in.Standing, served, plans, cfg, in, zone, now)
 	in.AllowanceW = in.Standing.AllowanceW
 	if in.Standing.Urgent {
 		// An urgent demand's guaranteed draw is the most its load can draw, so
@@ -930,7 +931,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 // (REQ-LATEST-START-001, REQ-LATE-DEADLINE-001). A load with no deadline demand
 // has none. The caller holds mu.
 func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev core.State, cfg core.Config, drawFresh bool,
-	entries []demand.Entry, tr *demand.Tracker, zone *time.Location, now time.Time, ov demand.Override) map[string]deadline.Plan {
+	served []demand.Served, zone *time.Location, now time.Time) map[string]deadline.Plan {
 	book, lr := l.books[name], l.learners[name]
 	if book == nil {
 		return nil
@@ -950,7 +951,7 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	facts := deadline.Facts{Now: now, AchievableW: achievable, OffLeft: cfg.OffLeft(prev, now),
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound}
-	return book.Step(cfg.Deadline, *lr, facts, demand.Deadlines(zone, entries, tr.Occ, now, ov))
+	return book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
 }
 
 // observe hands what the decision saw to the observer, which only enqueues.

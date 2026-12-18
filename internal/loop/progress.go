@@ -13,6 +13,7 @@ import (
 const (
 	SourceStanding    = "standing policy"
 	SourceForcedRun   = "scheduled forced run"
+	SourceOneOff      = "one-off request"
 	SourceNone        = "none"
 	ExpectedByIt      = "expected by its deadline"
 	ExpectedMissed    = "will miss its deadline"
@@ -31,7 +32,7 @@ type Progress struct {
 	// Demand is the name of the demand in force, as the standing policy names
 	// it; empty when the load serves none.
 	Demand string
-	// Source is [SourceStanding] or [SourceForcedRun], empty with no demand.
+	// Source is [SourceStanding], [SourceForcedRun] or [SourceOneOff], empty with no demand.
 	Source string
 	// HasTarget says the demand has a target, TargetWh and DeliveredWh being
 	// the energy that reaches it and the energy delivered toward it in the
@@ -69,33 +70,34 @@ func (p Progress) Expectation() string {
 }
 
 // progressOf is the load's demand in force and its progress at the decision,
-// from the plans the deadline model gave. The caller holds mu.
-func (l *Loop) progressOf(name string, out demand.Outcome, entries []demand.Entry, tr *demand.Tracker,
+// from the served demands the decision and the deadline model were both made
+// from, so the target, delivered energy, deadline, expectation, import and
+// overdue all describe one demand. The caller holds mu.
+func (l *Loop) progressOf(name string, out demand.Outcome, served []demand.Served,
 	plans map[string]deadline.Plan, cfg core.Config, in core.Inputs, zone *time.Location, now time.Time) Progress {
 	var p Progress
-	i := slices.IndexFunc(entries, func(e demand.Entry) bool { return e.Name == out.Entry })
+	i := slices.IndexFunc(served, func(s demand.Served) bool { return s.Key == out.Entry })
 	if out.Entry == "" || i < 0 {
 		return p
 	}
-	e := entries[i]
-	p.Demand = e.Name
-	if e.Kind == demand.KindRun {
+	s := served[i]
+	p.Demand = s.Key
+	switch {
+	case s.Kind == demand.KindRun:
 		p.Source = SourceForcedRun
 		return p
+	case s.OneOff:
+		p.Source = SourceOneOff
+	default:
+		p.Source = SourceStanding
 	}
-	p.Source = SourceStanding
-	if e.TargetWh <= 0 {
+	if s.TargetWh <= 0 {
 		return p
 	}
-	start, _, _ := e.Schedule.Active(zone, now)
-	o := tr.Occ[e.Name]
-	if !o.Start.Equal(start) {
-		o = demand.Occurrence{}
-	}
-	p.HasTarget, p.TargetWh, p.DeliveredWh = true, e.TargetWh, o.EnergyWh
-	remaining := max(e.TargetWh-o.EnergyWh, 0)
+	p.HasTarget, p.TargetWh, p.DeliveredWh = true, s.TargetWh, s.DeliveredWh
+	remaining := max(s.TargetWh-s.DeliveredWh, 0)
 	ttt := time.Duration(0)
-	plan, planned := plans[e.Name]
+	plan, planned := plans[s.Key]
 	switch {
 	case planned:
 		ttt = plan.TimeToTarget
@@ -113,7 +115,7 @@ func (l *Loop) progressOf(name string, out demand.Outcome, entries []demand.Entr
 	p.Deadline, p.LatestStart = plan.Deadline.In(zone), plan.LatestStart.In(zone)
 	p.WillMiss = p.Expected.IsZero() || p.Expected.After(p.Deadline)
 	p.ImportNeeded = plan.Urgent
-	if occ := l.books[name].Pending[e.Name]; occ != nil {
+	if occ := l.books[name].Pending[s.Key]; occ != nil {
 		p.Overdue = occ.Judged && occ.Missed && !occ.Done
 	}
 	return p

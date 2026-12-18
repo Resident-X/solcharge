@@ -121,7 +121,7 @@ decimal; a standing demand is named as the standing policy names it.
 | Entity | Topic | Meaning |
 | --- | --- | --- |
 | `demand` (Demand) | `<base>/load/<load>/demand` | The name of the demand in force, or `none` when the load serves none. |
-| `demand_source` (Demand source) | `<base>/load/<load>/demand_source` | `standing policy` or `scheduled forced run`, or `none`. |
+| `demand_source` (Demand source) | `<base>/load/<load>/demand_source` | `standing policy`, `scheduled forced run` or `one-off request` (a one-off target replacing a standing target, or served as a demand of its own; its target and delivered energy are the request's), or `none`. |
 | `target_wh` (Target) | `<base>/load/<load>/target_wh` | The energy that reaches the demand's target. Only while the demand has a target. |
 | `delivered_wh` (Delivered toward target) | `<base>/load/<load>/delivered_wh` | The energy delivered toward the target in the demand's occurrence. |
 | `progress_pct` (Progress) | `<base>/load/<load>/progress_pct` | Delivered as a percentage of the target, at most 100. |

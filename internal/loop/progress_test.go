@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -461,4 +463,70 @@ func TestViewShowsATargetReachedAsMetAndOneWattHourShortAsStillServed(t *testing
 		stop()
 		r.loop.Stop()
 	}
+}
+
+// oneOffWh asks for a one-off target of this many watt-hours on the car.
+func oneOffWh(t *testing.T, r *rig, wh float64, by time.Time) {
+	t.Helper()
+	mustRequest(t, r, request.Request{Kind: request.Goal, WantWh: wh, By: by})
+}
+
+// tuesdayOnly is a standing demand that does not cover the Monday of the
+// rig, so a one-off target is a demand of its own.
+var tuesdayOnly = strings.Replace(evening, "days: [mon]", "days: [tue]", 1)
+
+// REQ-HA-LOAD-PROGRESS-001.C1, .C2: with a one-off target replacing the
+// standing target, the view's target, delivered energy, source and expectation
+// all describe the one-off demand the decision served; without one the standing
+// figures stand.
+func TestViewFollowsTheOneOffTargetThatReplacesTheStandingTarget(t *testing.T) {
+	r, v := progressRig(t, t0, t.TempDir(), evening)
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	registerAt(r, 0)
+	r.clock.Advance(10 * time.Second)
+	registerAt(r, 1500)
+	r.clock.Advance(10 * time.Second)
+	// Near-miss: no one-off request, the standing figures.
+	if g := v.last().Loads[0].Progress; g.Source != loop.SourceStanding || g.TargetWh != 8000 || g.DeliveredWh != 1500 {
+		t.Errorf("without a request progress %+v, want the standing 8 kWh with 1.5 kWh delivered", g)
+	}
+	oneOffWh(t, r, 12000, time.Time{})
+	registerAt(r, 9000)
+	r.clock.Advance(10 * time.Second)
+	g := v.last().Loads[0].Progress
+	if g.Source != loop.SourceOneOff || !g.HasTarget || g.TargetWh != 12000 || g.DeliveredWh < 9000 || g.DeliveredWh > g.TargetWh || g.Demand == "" || g.Overdue {
+		t.Errorf("with a one-off 12 kWh progress %+v, want that target, source %q and its own delivered energy", g, loop.SourceOneOff)
+	}
+	if g.DeliveredWh >= 8000 && g.TargetWh == 8000 {
+		t.Errorf("progress %+v mixes the standing target with the one-off delivery", g)
+	}
+	stop()
+	r.loop.Stop()
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C1: a one-off target with no standing demand
+// covering the time is the demand the load serves, not "none", and at its
+// target it is no longer served or shown.
+func TestViewShowsAOneOffTargetServedAsADemandOfItsOwn(t *testing.T) {
+	r, v := progressRig(t, t0, t.TempDir(), tuesdayOnly)
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	registerAt(r, 0)
+	r.clock.Advance(10 * time.Second)
+	oneOffWh(t, r, 3000, time.Time{})
+	registerAt(r, 1000)
+	r.clock.Advance(10 * time.Second)
+	g := v.last().Loads[0].Progress
+	if g.Demand != demand.OwnEntry || g.Source != loop.SourceOneOff || !g.HasTarget || g.TargetWh != 3000 {
+		t.Errorf("progress %+v, want the one-off 3 kWh served as a demand of its own", g)
+	}
+	// Boundary: at exactly the target it is reached, so nothing is served.
+	registerAt(r, 3000)
+	r.clock.Advance(10 * time.Second)
+	if g := v.last().Loads[0].Progress; g.Demand != "" || g.HasTarget {
+		t.Errorf("at the one-off target progress %+v, want no demand served", g)
+	}
+	stop()
+	r.loop.Stop()
 }
