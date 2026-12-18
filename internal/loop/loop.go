@@ -747,6 +747,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 			midChange = true
 		}
 		giveWay = max(giveWay, p.cfg.Control.StartTime, p.cfg.OnOff.StartTime)
+		// One margin per site (OBL-OBJECTIVE-001.C3): every load's margin is the one site tuning value, so the max is that value.
 		marginW = max(marginW, p.cfg.Control.ExportMarginW, p.cfg.OnOff.ExportMarginW)
 		o := p.in.Standing
 		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
