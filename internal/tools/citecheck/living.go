@@ -34,6 +34,7 @@ type graphNode struct {
 	id, typ, status string
 	parent          string
 	supersedes      []string
+	derivesFrom     []string
 }
 
 // graph holds every node of the requirement graph by ID.
@@ -91,6 +92,8 @@ func readNode(p string) (*graphNode, error) {
 			n.parent = target
 		case "supersedes":
 			n.supersedes = append(n.supersedes, target)
+		case "derives-from":
+			n.derivesFrom = append(n.derivesFrom, target)
 		}
 		target, kind = "", ""
 	}

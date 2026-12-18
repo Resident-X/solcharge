@@ -501,6 +501,12 @@ func (r Report) Text() string {
 	return b.String()
 }
 
+// ReferenceText is the line stating the import and export value every cost in
+// the report uses (JRN-TUNE-CONTROL-001.C2).
+func ReferenceText(c Config) string {
+	return fmt.Sprintf("reference\timport_value\t%s\texport_value\t%s\n", num(c.ImportValue), num(c.ExportValue))
+}
+
 func num(v float64) string {
 	if v == 0 {
 		v = 0 // no negative zero

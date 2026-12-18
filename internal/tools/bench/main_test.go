@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/bench"
 	"github.com/Resident-X/solcharge/internal/realdays"
+	"github.com/Resident-X/solcharge/internal/scenario"
 )
 
 const window = "-scenarios=clear-summer/2 -from=6h30m -to=11h"
@@ -53,12 +55,16 @@ func TestTuningSetsAreComparedAndEveryRowIsComplete(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if !strings.HasPrefix(lines[0], "reference\timport_value\t") {
+		t.Fatalf("reference line %q", lines[0])
+	}
+	lines = lines[1:]
 	if lines[0] != "scenario\tscore\tbaseline\tcandidate\tdifference\tverdict" {
 		t.Fatalf("header %q", lines[0])
 	}
 	seen := map[string]bool{}
 	for _, l := range lines[1:] {
-		if strings.HasPrefix(l, "recorded days\tskipped\t") {
+		if strings.HasPrefix(l, "recorded days\tskipped\t") || strings.HasPrefix(l, "reference\t") {
 			continue
 		}
 		f := strings.Split(l, "\t")
@@ -1093,5 +1099,119 @@ func TestMultiLoadVerdictIsPrintedInPlainWordsAfterTheScores(t *testing.T) {
 	}
 	if strings.Index(out, "multi-load\t") < strings.LastIndex(out, "\tnet-cost\t") {
 		t.Errorf("the verdict does not follow the score table")
+	}
+}
+
+// goldenWindow is the fixed window of the score golden and the determinism run.
+var goldenArgs = []string{"-scenarios=broken-summer/2,broken-summer/3,clear-equinox/1", "-from=10h", "-to=12h"}
+
+// goldenLines keeps the reference line and the five scores' rows, which the
+// golden holds to the three decimals the report prints.
+func goldenLines(out string) string {
+	var b strings.Builder
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Split(l, "\t")
+		if f[0] == "reference" || (len(f) > 1 && slices.Contains(bench.Names(), f[1])) {
+			b.WriteString(l + "\n")
+		}
+	}
+	return b.String()
+}
+
+func runArgs(t *testing.T, args ...string) (int, string) {
+	t.Helper()
+	t.Setenv(realdays.Env, "")
+	var o, e bytes.Buffer
+	code := run(args, &o, &e)
+	if e.Len() != 0 {
+		t.Fatalf("stderr: %s", e.String())
+	}
+	return code, o.String()
+}
+
+// JRN-TUNE-CONTROL-001.C1: two runs of the tool over a fixed window give
+// byte-equal output, and the scores equal the checked-in golden, which the fast
+// suite compares on linux/amd64 and the daily run compares on darwin/arm64
+// (DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES). Near-miss: a changed
+// seed changes the output.
+func TestBenchmarkIsReproducibleAndMatchesTheScoreGolden(t *testing.T) {
+	c1, a := runArgs(t, goldenArgs...)
+	c2, b := runArgs(t, goldenArgs...)
+	if c1 != 0 || c2 != 0 || a != b {
+		t.Fatalf("two runs differ (exit %d, %d):\n%s\n---\n%s", c1, c2, a, b)
+	}
+	want, err := os.ReadFile("testdata/golden-scores.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := goldenLines(a); got != string(want) {
+		t.Errorf("scores differ from testdata/golden-scores.tsv:\n%s\nwant:\n%s", got, want)
+	}
+	_, seeded := runArgs(t, "-scenarios=broken-summer/4,broken-summer/3,clear-equinox/1", "-from=10h", "-to=12h")
+	if goldenLines(seeded) == string(want) {
+		t.Error("a changed seed left the output unchanged")
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C2: every score is reported per scenario and in total,
+// with the import and export value the costs use, and the deadlines met total
+// beside the per-scenario counts; a non-default configuration shows its values.
+func TestReportStatesTheReferenceValuesAndTotalDeadlines(t *testing.T) {
+	_, def := runArgs(t, "-scenarios=clear-summer/2", "-from=10h", "-to=11h")
+	if !strings.HasPrefix(def, "reference\timport_value\t0.300\texport_value\t0.050\n") {
+		t.Errorf("default reference line:\n%s", def)
+	}
+	cfg := filepath.Join(t.TempDir(), "c.json")
+	if err := os.WriteFile(cfg, []byte(`{"import_value":0.42,"export_value":0.07}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, out := runArgs(t, "-scenarios=multi-deadline-just-unachievable/1,multi-deadline-just-unachievable/2,clear-summer/2", "-from=9h", "-to=15h", "-config="+cfg)
+	if !strings.HasPrefix(out, "reference\timport_value\t0.420\texport_value\t0.070\n") {
+		t.Errorf("configured reference line:\n%s", out)
+	}
+	for _, n := range []string{"unintended-import-wh", "intended-import-wh", "solar-used-wh", "missed-surplus-wh", "net-cost"} {
+		for _, id := range []string{"clear-summer/2", "total"} {
+			rowOf(t, out, id, n)
+		}
+	}
+	rowOf(t, out, "total", "deadlines-met")
+	if !strings.Contains(out, "multi-load\ttotal\tdeadlines met ") {
+		t.Errorf("no total deadlines-met line:\n%s", out)
+	}
+}
+
+// carriesFastChange is whether a set of scenario identifiers holds a broken
+// sky with cloud events, a spiking house load with house events and a cycling
+// house load with its cycle.
+func carriesFastChange(t *testing.T, set []string) bool {
+	t.Helper()
+	var cloud, spike, cycle bool
+	for _, id := range set {
+		s, err := scenario.Generate(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cloud = cloud || (s.Sky == scenario.Broken && len(s.Clouds) > 0)
+		spike = spike || (s.House == scenario.Spiking && len(s.HouseEvents) > 0)
+		cycle = cycle || (s.House == scenario.Cycling && s.CycleW > 0 && s.CycleOnS > 0 && s.CyclePeriodS > 0)
+	}
+	return cloud && spike && cycle
+}
+
+// JRN-TUNE-CONTROL-001.C5: the default set (all) resolves to classes with
+// broken sky and spiking or cycling house load, whose days carry cloud and
+// house events and the cycle. Near-miss: a steady-only set fails the check.
+func TestDefaultScenarioSetCarriesFastChangingSolarAndHouseLoad(t *testing.T) {
+	if !carriesFastChange(t, ids("all")) {
+		t.Error("the default set lacks broken-sky cloud events, spiking house events or the cycling load")
+	}
+	var steady []string
+	for _, c := range scenario.Classes() {
+		if c.House == scenario.Steady && c.Sky != scenario.Broken {
+			steady = append(steady, c.Name+"/1")
+		}
+	}
+	if len(steady) == 0 || carriesFastChange(t, steady) {
+		t.Errorf("a steady-only set passed the check: %v", steady)
 	}
 }
