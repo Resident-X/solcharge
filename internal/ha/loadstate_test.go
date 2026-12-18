@@ -97,3 +97,29 @@ func TestStateAndReasonUnavailableWhenLostOrDecisionTooOld(t *testing.T) {
 }
 
 func siteIn(g site.Reading) site.Inputs { return site.Inputs{Grid: g, PV: g} }
+
+// REQ-HA-UNAVAILABLE-001: with no decision arriving at all, the state and the
+// reason go unavailable on the publisher's own clock, by the same timer round
+// as every other entity, no later than one tick after the decision passes its
+// bound, and come back with the next fresh decision.
+func TestStateAndReasonGoUnavailableWithNoFurtherDecision(t *testing.T) {
+	r := newRig(t)
+	fresh := "solcharge/load/car/decision/freshness"
+	r.observe(0, 0, withState("car", "held", "why"))
+	r.w.expect(t, fresh, "online")
+	r.w.expect(t, "solcharge/load/car/state", "held")
+	// A tick at exactly the bound still shows the decision.
+	r.clk.Advance(interval)
+	r.w.expect(t, fresh, "online")
+	// The next tick is past it, with no Observe call: it goes unavailable, on the
+	// tick the site's own measurements are judged on.
+	r.clk.Advance(interval)
+	r.w.expect(t, fresh, "offline")
+	r.w.expect(t, siteTopic("real_grid_w")+"/freshness", "online") // inside its own 50 s bound
+	if c := r.w.get("homeassistant/sensor/solcharge_car/state/config"); !strings.Contains(c, fresh) {
+		t.Errorf("the state does not list the decision freshness as its availability: %s", c)
+	}
+	r.observe(0, 0, withState("car", "running", "go"))
+	r.w.expect(t, fresh, "online")
+	r.w.expect(t, "solcharge/load/car/state", "running")
+}

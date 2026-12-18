@@ -8,15 +8,16 @@ import (
 
 // REQ-HA-LOAD-PROGRESS-001.C3, JRN-REVIEW-ENERGY-001.C1: the whole program with two loads over a real
 // broker announces each load's state and reason entities on its device and
-// updates them: a running load shows running, an on/off load kept waiting shows held with a reason, and it
+// updates them: a running load shows running, an on/off load with no standing demand kept waiting shows off with a reason, and it
 // whose device reports itself satisfied shows idle, not faulted, from the
-// decision after it does and held again once it needs energy.
+// decision after it does and off again once it needs energy (a demand-governed
+// load at zero shows held: the loop tests).
 func TestWalkLoadStateAndReasonAreAnnouncedAndFollowTheLoad(t *testing.T) {
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		w.advance(20 * time.Minute)
 		const state, reason = "solcharge/load/onoff-device/state", "solcharge/load/onoff-device/reason"
-		w.waitFor("the on/off load, kept waiting for the higher-ranked one, shows held with a reason", func() bool {
-			return w.v.seen[state] == "held" && w.v.seen[reason] != ""
+		w.waitFor("the on/off load, kept waiting for the higher-ranked one, shows off with a reason", func() bool {
+			return w.v.seen[state] == "off" && w.v.seen[reason] != ""
 		})
 		if got := w.v.seen["solcharge/load/device/state"]; got != "running" {
 			t.Errorf("the continuous load shows %q, want running", got)
@@ -41,6 +42,6 @@ func TestWalkLoadStateAndReasonAreAnnouncedAndFollowTheLoad(t *testing.T) {
 		dev.Satisfy(false)
 		dev.Report()
 		w.advance(20 * time.Minute)
-		w.waitFor("the load in need is held again, not idle", func() bool { return w.v.seen[state] == "held" })
+		w.waitFor("the load in need is off again, not idle", func() bool { return w.v.seen[state] == "off" })
 	})
 }

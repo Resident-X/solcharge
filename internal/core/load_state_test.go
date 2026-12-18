@@ -32,6 +32,8 @@ func TestStateFollowsPrecedenceFromTypedConditions(t *testing.T) {
 		{"running at the smallest command", core.Conditions{}, 1, false, gov, core.StateRunning},
 		{"zero command under a demand is held, not idle", core.Conditions{}, 0, false, gov, core.StateHeld},
 		{"no demand covers the time is off", core.Conditions{}, 0, false, none, core.StateOff},
+		{"a load with no standing demands at zero command is off, not held", core.Conditions{}, 0, false, demand.Outcome{}, core.StateOff},
+		{"a load with no standing demands that runs is running", core.Conditions{}, 500, false, demand.Outcome{}, core.StateRunning},
 		{"unconfirmed fail-safe is not a fault", core.Conditions{FailSafeUnconfirmed: true}, 0, false, gov, core.StateHeld},
 	} {
 		if got := core.StateOf(c.cond, c.cmd, c.claimed, c.st); got != c.want {

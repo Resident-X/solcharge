@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
@@ -48,5 +50,134 @@ func TestLoadHeldForTheBatteryNamesIt(t *testing.T) {
 	}
 	if got := run("true", 600).reasonOf("car"); strings.Contains(got, "battery") {
 		t.Errorf("a demand that may draw from the battery shows %q, want no battery named", got)
+	}
+}
+
+// REQ-BATTERY-DRAW-001.C4: through one run, the battery is named from the first
+// decision after it starts discharging that holds the load back, and is no
+// longer named from the first decision after it stops; the state is held
+// throughout and the reason is the decision's own at every tick.
+func TestBatteryIsNamedFromWhenItDischargesToWhenItStops(t *testing.T) {
+	min := daytime("car min", "car") + "      minimum_power_w: 1380\n      from_battery: false\n"
+	p := newPairOn(t, batterySite+van, min, "", "    - {load: car, demand: car min}\n")
+	p.site.SetHouse(simsite.Constant(600))
+	from, to := t0.Add(10*time.Minute), t0.Add(20*time.Minute)
+	p.site.SetBattery(func(at time.Time) float64 {
+		if !at.Before(from) && at.Before(to) {
+			return 600
+		}
+		return 0
+	})
+	p.run(30 * time.Minute)
+	const lag = 15 * time.Second // the longest a reading may take to reach a decision
+	var firstHeld, lastNamed time.Time
+	var before, during, after int
+	for _, o := range p.obs {
+		v, has := p.viewAt(o, "car")
+		if !has {
+			continue
+		}
+		named := strings.Contains(v.Reason, "battery")
+		switch {
+		case o.At.Before(from):
+			before++
+			if named {
+				t.Errorf("%s: before the battery discharges the reason names it: %q", o.At.Sub(t0), v.Reason)
+			}
+		case o.At.Before(to):
+			// From the first decision at which the battery holds the load back, every
+			// decision names it and the load is held.
+			if firstHeld.IsZero() && v.State == "held" {
+				firstHeld = o.At
+			}
+			if !firstHeld.IsZero() {
+				during++
+				if !named || v.State != "held" {
+					t.Errorf("%s: while the battery holds the load back it is %q reading %q, want held naming it", o.At.Sub(t0), v.State, v.Reason)
+				}
+			}
+		case o.At.Before(to.Add(lag)):
+			// The decisions that may still see the last reading of the discharge.
+		default:
+			after++
+			if named {
+				t.Errorf("%s: after the battery stopped the reason still names it: %q", o.At.Sub(t0), v.Reason)
+			}
+		}
+		if named {
+			lastNamed = o.At
+		}
+	}
+	if before == 0 || during == 0 || after == 0 || firstHeld.IsZero() {
+		t.Fatalf("the run did not cross the transitions: before %d during %d after %d, first held %s", before, during, after, firstHeld)
+	}
+	if firstHeld.After(from.Add(time.Minute)) {
+		t.Errorf("the battery first holds the load back at %s, want within a minute of the discharge starting at %s", firstHeld.Sub(t0), from.Sub(t0))
+	}
+	if lastNamed.Before(to.Add(-lag)) || lastNamed.After(to.Add(lag)) {
+		t.Errorf("the battery is last named at %s, want within one reading of its stopping at %s", lastNamed.Sub(t0), to.Sub(t0))
+	}
+}
+
+// viewAt is the named load's view in the observation.
+func (p *pair) viewAt(o loop.Observation, n string) (loop.LoadView, bool) {
+	for _, v := range o.Loads {
+		if v.Name == n {
+			return v, true
+		}
+	}
+	return loop.LoadView{}, false
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C3: through the decisions, a load with a target is
+// running while it is just short, is shown reached from the first decision at
+// which its target is met and stays reached over it, and is shown off from the
+// decision at which the demand's window ends.
+func TestStateFollowsATargetThroughItsDecisions(t *testing.T) {
+	var obs []loop.Observation
+	r := newRigAt(t, t0.Add(35*time.Minute), windowText(targeted), load.Passes{"car": true}, nil, func(o *loop.Options) {
+		o.Observe = func(ob loop.Observation) { obs = append(obs, ob) }
+	})
+	r.site.SetHouse(simsite.Constant(500))
+	r.site.SetSolar(simsite.Constant(0))
+	r.loop.Start()
+	stop := r.meter(time.Second)
+	defer stop()
+	defer r.loop.Stop()
+	latest := func() (string, time.Time) {
+		l := obs[len(obs)-1]
+		for _, v := range l.Loads {
+			if v.Name == "car" {
+				return v.State, l.At
+			}
+		}
+		return "<none>", l.At
+	}
+	step := func(wh float64, want string) {
+		t.Helper()
+		registerAt(r, wh)
+		r.clock.Advance(15 * time.Second) // more than one decision after the reading
+		if got, _ := latest(); got != want {
+			t.Errorf("at %.1f Wh the load is %q, want %q", wh, got, want)
+		}
+	}
+	registerAt(r, 0)
+	r.clock.Advance(15 * time.Second)
+	if got, _ := latest(); got != "running" {
+		t.Fatalf("a load under its demand with no energy yet is %q, want running", got)
+	}
+	step(999.9, "running")  // just short of the 1000 Wh target
+	step(1000, "reached")   // at it
+	step(1000.1, "reached") // over it
+	step(1500, "reached")
+	// The window ends at 15:00 local, 4 h after t0: the load is off from the
+	// first decision after it, and was reached at the last before it.
+	r.clock.Advance(3*time.Hour + 25*time.Minute - 5*15*time.Second - time.Minute) // a minute before it ends
+	if got, _ := latest(); got != "reached" {
+		t.Errorf("before the window ends the load is %q, want reached", got)
+	}
+	r.clock.Advance(10 * time.Minute)
+	if got, _ := latest(); got != "off" {
+		t.Errorf("after the window ends the load is %q, want off", got)
 	}
 }
