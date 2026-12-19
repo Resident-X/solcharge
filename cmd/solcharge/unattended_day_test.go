@@ -111,12 +111,17 @@ type dayStretch struct {
 
 const dayMin = time.Minute
 
+// The stretches are timed to the give-way clock (REQ-GIVE-WAY-001.C2): "plenty"
+// is shorter than the configured time the heater, which ranks below the
+// charger, may be kept on while the charger waits, so the heater is still
+// drawing when "giveway" cuts the surplus. "covered" is as long as the rest of
+// the day needs to reach the end of the charger's allowance at its clock time.
 var dayStretches = []dayStretch{
 	{name: "quiet", d: 4 * dayMin, solar: 0, house: 400},
 	{name: "surplus", d: 2 * dayMin, solar: 4000, house: 400},
-	{name: "plenty", d: 2 * dayMin, solar: 4400, house: 400},
+	{name: "plenty", d: 30 * time.Second, solar: 4400, house: 400},
 	{name: "giveway", d: 90 * time.Second, solar: 1780, house: 400},
-	{name: "covered", d: 90 * time.Second, solar: 1780, house: 400},
+	{name: "covered", d: 3 * dayMin, solar: 1780, house: 400},
 	{name: "uncovered", d: 3 * dayMin, solar: 0, house: 400},
 	{name: "ended", d: 1 * dayMin, solar: 0, house: 400},
 	{name: "heater", d: 2 * dayMin, solar: 3000, house: 400},
@@ -137,7 +142,7 @@ func dayPolicy(d daySpec) string {
 	const all = "      days: [mon, tue, wed, thu, fri, sat, sun]\n"
 	return "standing_policy:\n  demands:\n" +
 		"    - name: keep\n      load: charger\n" + all + "      from: \"" + at(6) + "\"\n      until: \"" + at(14) + "\"\n      minimum_power_w: 1380\n" +
-		"    - name: hot\n      load: heater\n" + all + "      from: \"00:00\"\n      until: \"00:00\"\n      target_kwh: 1\n      deadline: \"" + at(33) + "\"\n" +
+		"    - name: hot\n      load: heater\n" + all + "      from: \"00:00\"\n      until: \"00:00\"\n      target_kwh: 1\n      deadline: \"" + at(35) + "\"\n" +
 		"    - name: ready\n      load: charger\n" + all + "      from: \"00:00\"\n      until: \"00:00\"\n      target_kwh: 1.2\n      deadline: \"" + at(42) + "\"\n" +
 		"  priority:\n    - {load: charger, demand: keep}\n    - {load: heater, demand: hot}\n    - {load: charger, demand: ready}\n"
 }
@@ -146,7 +151,7 @@ func dayPolicy(d daySpec) string {
 func dayDemands(d daySpec) []scn.Demand {
 	at := d.seconds
 	return []scn.Demand{
-		{Load: "heater", Name: "hot", Allowance: scn.ByDeadline, TargetWh: 1000, DeadlineS: at(33)},
+		{Load: "heater", Name: "hot", Allowance: scn.ByDeadline, TargetWh: 1000, DeadlineS: at(35)},
 		{Load: "charger", Name: "ready", Allowance: scn.ByDeadline, TargetWh: 1200, DeadlineS: at(42)},
 	}
 }
@@ -748,7 +753,8 @@ func TestUnattendedDaySurplusDrawnImportIsUnintendedAndAttributedToTheLoadDrawin
 	if c.IntendedWh > 0.5 || c.UnintendedWh > 2 {
 		t.Errorf("the charger, whose allowance surplus covers, is blamed: intended %.1f unintended %.1f", c.IntendedWh, c.UnintendedWh)
 	}
-	// near-miss: with surplus enough for both, the heater's draw is solar
+	// near-miss: a surplus peak shorter than the configured give-way time, with
+	// the charger waiting: the heater has not given way and its draw is solar
 	w = p.window("plenty")
 	if h, c := w.delta("heater"), w.delta("charger"); h.UnintendedWh+h.IntendedWh > 0.5 || c.UnintendedWh+c.IntendedWh > 0.5 || h.SolarWh < 0.9*p.drawn("heater", w) {
 		t.Errorf("with surplus for both, the heater's ledger is %+v and the charger's %+v: all solar", h, c)
