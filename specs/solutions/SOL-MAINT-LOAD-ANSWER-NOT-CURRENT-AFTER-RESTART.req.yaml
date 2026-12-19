@@ -15,3 +15,7 @@ links:
     type: justified-by
   - target: REQ-HA-REQUEST-ANSWER-001.C4
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-8ee8470e0213fd6d)
+  fingerprint: 77a6f69e926a7836af60806918f0ad96de0d2755b2a2ad077ea01271307afb59
+  gating_profile: ""
