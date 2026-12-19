@@ -2,11 +2,11 @@ id: SOL-MAINT-DOCS-AND-EXAMPLES-MATCH-DEADLINE-AND-LOADS.C1
 type: criterion
 title: The document and examples say what the program does about a deadline and about loads
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: inspection
 text: |-
-  The contract document describes a deadline demand as judged at the load's cautious rate until its runs are learned, the learned rate after, or the pace of the run in progress when that is slower, never above the most it can draw, and says why the owner's verdict can change as the load is learned or runs slowly; the example files make no claim a valid site contradicts. Verified by the release's example validation and by the document's statement matching the requirement. Out of scope: the program's judgement.
+  The contract document describes a deadline demand as judged at the load's rate (the cautious rate until its runs are learned, the learned rate after, lowered to the pace of the run in progress in either period when that is slower), never above the most it can draw; describes a minimum-power demand with a target as judged at the lower of its minimum power and that rate; and says why the owner's verdict can change as the load is learned or runs slowly. The example files make no claim a valid site contradicts. Verified by the release's example validation and by the document's statement matching the requirement. Out of scope: the program's judgement.
 links:
   - target: SOL-MAINT-DOCS-AND-EXAMPLES-MATCH-DEADLINE-AND-LOADS
     type: criterion-of
