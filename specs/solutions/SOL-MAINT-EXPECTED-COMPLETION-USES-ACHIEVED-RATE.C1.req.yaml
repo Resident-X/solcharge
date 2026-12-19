@@ -2,11 +2,11 @@ id: SOL-MAINT-EXPECTED-COMPLETION-USES-ACHIEVED-RATE.C1
 type: criterion
 title: A running load's expected completion follows its achieved rate and the start rule is unchanged
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A demand with a target whose load is drawing and has made progress shows an expected completion computed from the rate it is achieving, and one whose load is not drawing, or has made no progress, shows the learned time to target. Positive: a load running at twice its learned rate shows the earlier time. Near-miss: the same load not yet drawing shows the learned time. Boundary: a load drawing but with no progress yet shows the learned time; one decision after its first progress it shows the achieved rate's time. The latest start and the deadline judgement are unchanged. Proven through the decision boundary in virtual time and the expected completion the view publishes. Out of scope: how long progress is watched to settle a rate.
+  A demand with a target whose load is drawing and has made progress shows an expected completion computed from the rate it is achieving, and one whose load is not drawing, or has made no progress, shows the learned time to target. The words saying the target is expected by its deadline or will miss it follow the time shown. Positive: a load running at twice its learned rate shows the earlier time, and reads as expected by a deadline that falls between the two times. Near-miss: the same load not yet drawing shows the learned time and reads from it. Boundary: a load drawing but with no progress yet shows the learned time; one decision after its first progress it shows the achieved rate's time. The latest start, the grid-import-needed signal, today's plan, the preview of a request not yet running and the recorded deadline outcome are unchanged. Proven through the decision boundary in virtual time and the expected completion and words the view publishes. Out of scope: how long progress is watched to settle a rate.
 links:
   - target: SOL-MAINT-EXPECTED-COMPLETION-USES-ACHIEVED-RATE
     type: criterion-of
