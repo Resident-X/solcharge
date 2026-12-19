@@ -17,3 +17,7 @@ links:
     type: justified-by
   - target: REQ-HA-REQUEST-ANSWER-001.C3
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 executor reviewer
+  fingerprint: d6e6d97db4aaa82ef4d768966589d7873d1f91570f8d650a94b1425e599c170d
+  gating_profile: ""
