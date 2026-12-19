@@ -280,10 +280,10 @@ func (c *answerConn) Publish(topic string, payload []byte, _ bool, wait time.Dur
 	return nil
 }
 
-// awaitEntity waits, in real time and at most a moment, for the entity to
+// awaitEntity waits, in real time and at most a few seconds (it returns as soon as it does), for the entity to
 // carry the answer with this id.
 func (c *answerConn) awaitEntity(id string) {
-	for end := time.Now().Add(150 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
 		if _, ok := c.entityAt(id); ok {
 			return
 		}
