@@ -1,0 +1,12 @@
+id: SOL-MAINT-GIVE-WAY-CLOCK-SURVIVES-UNPAIRED-DECISIONS.C1
+type: criterion
+title: Surplus that lasts the configured time makes a lower-ranked load give way across unpaired decisions
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Where surplus has lasted the configured give-way time and a higher-ranked demand waits, the lower-ranked load gives way, however the site's measurements pair from one decision to the next. A decision with no paired site and load measurement neither advances nor resets the time. Near-miss: surplus that dips below the waiting demand's floor within the time still restarts it and nothing gives way. Boundary: the load gives way at exactly the configured time and not one control step before. Out of scope: the start rule, the stop request and every command.
+links:
+  - target: SOL-MAINT-GIVE-WAY-CLOCK-SURVIVES-UNPAIRED-DECISIONS
+    type: criterion-of
