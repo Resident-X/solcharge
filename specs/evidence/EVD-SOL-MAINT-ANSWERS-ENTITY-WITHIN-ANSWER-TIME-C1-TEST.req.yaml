@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T10:14:16.429632Z"
+artifact:
+  kind: external
+  reference: internal/ha/answers_test.go::TestTheLatestAnswersCarryEachAnswerWithinTheAnswerTime,TestALatestAnswersRefreshOneMillisecondLateFailsTheCheck
+  artifact_version: 5aa7ebbe5e421f89fc64bb15fba31dc225fa2d16
+attested_by: crun-241b4ef211a2223f
+links:
+  - target: SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME.C1
+    type: satisfies

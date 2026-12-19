@@ -388,6 +388,7 @@ func TestViewCarriesTheLoadsEnergySessionsAndDeadlineOutcomes(t *testing.T) {
 		l.Outcomes[0].Deadline.Location().String() != "Europe/London" || !strings.HasPrefix(l.Outcomes[0].Words, "Missed.") {
 		t.Errorf("outcomes %+v, want the one missed occurrence with its shortfall and cause in words", l.Outcomes)
 	}
+	r.loop.Stop() // the loop writes its state file until stopped, so the temp directory cannot be removed under it
 }
 
 // REQ-HA-LOAD-PROGRESS-001.C1: today's figures restart at local midnight while
