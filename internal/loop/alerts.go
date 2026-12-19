@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/load"
 )
 
@@ -175,9 +176,9 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 		for _, c := range r.Conditions {
 			switch c.Kind {
 			case load.Unreadable, load.MissingValue:
-				holds[AlertUnreadable] = fmt.Sprintf("%s cannot be read: %s; no command is sent to it until it can", p.name, c.Cause)
+				holds[AlertUnreadable] = plain.Sentences(p.name+" cannot be read", plain.Sentence(c.Cause), "No command is sent to it until it can")
 			case load.MissingCapability:
-				holds[AlertMissingCapability] = fmt.Sprintf("%s lacks a capability its device type relies on: %s; no command is sent to it until its link is established again", p.name, c.Cause)
+				holds[AlertMissingCapability] = plain.Sentences(p.name+" lacks a capability its device type relies on", plain.Sentence(c.Cause), "No command is sent to it until its link is established again")
 			case load.FailSafeUnconfirmed:
 				holds[AlertFailSafeUnconfirmed] = failSafeWords(p.name, c.Cause)
 			}
@@ -186,16 +187,16 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 			holds[AlertFailSafeUnconfirmed] = failSafeWords(p.name, "")
 		}
 		if p.d.Conditions.Fault {
-			holds[AlertFault] = p.name + " reports a fault"
+			holds[AlertFault] = plain.Stop(p.name + " reports a fault")
 		}
 		if p.d.Conditions.NotResponding {
-			holds[AlertNotResponding] = p.name + " should be drawing but is not responding to its commands"
+			holds[AlertNotResponding] = plain.Stop(p.name + " should be drawing but is not responding to its commands")
 		}
 		if l.uncomm[p.name] {
-			holds[AlertUncommissioned] = fmt.Sprintf("%s is not commissioned: it is neither started nor raised until it is; run: solcharge commission %s %s", p.name, l.o.ConfigFile, p.name)
+			holds[AlertUncommissioned] = plain.Sentences(p.name+" is not commissioned", "It is not started or raised until it is", fmt.Sprintf("Run solcharge commission %s %s to commission it", l.o.ConfigFile, p.name))
 		}
 		if pr := l.progress[p.name]; pr.WillMiss && !pr.Deadline.IsZero() {
-			holds[AlertDeadline] = fmt.Sprintf("%s will miss its deadline of %s: its target is not expected by then", p.name, pr.Deadline.Format("2006-01-02 15:04"))
+			holds[AlertDeadline] = deadlineAlert(p.name, pr.Deadline, now, l.o.Loads.Zone())
 		}
 		l.alerts.settle(now, p.name, judged, holds)
 	}
@@ -204,16 +205,24 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 	// judged (the site's measurements matter only to what is offered to loads).
 	holds := map[AlertKind]string{}
 	if !ps[0].cfg.Site.Fresh(ps[0].in.Site, now) {
-		holds[AlertStaleSite] = "the site's measurements are stale: no surplus is offered, so no load is started or raised until they are fresh"
+		holds[AlertStaleSite] = "The site's measurements are stale. No surplus is offered. No load is started or raised until they are fresh."
 	}
 	l.alerts.settle(now, "", []AlertKind{AlertStaleSite}, holds)
 }
 
+// Alert words are short sentences of one fact each, a time said as a person
+// says it, with no year or ISO date (OBL-USABILITY-001.C1).
 func failSafeWords(name, cause string) string {
-	if cause != "" {
-		cause = ": " + cause
+	return plain.Sentences(name+"'s device fail-safe is not confirmed armed", plain.Sentence(cause), "It is held at no more than its floor until it is")
+}
+
+// deadlineAlert says that a load will miss its deadline, the deadline's day
+// said as a person says it: today, tomorrow or the day and month.
+func deadlineAlert(name string, deadline, now time.Time, zone *time.Location) string {
+	if zone != nil {
+		deadline, now = deadline.In(zone), now.In(zone)
 	}
-	return name + "'s device fail-safe is not confirmed armed" + cause + "; it is held at no more than its floor until it is"
+	return plain.Stop(fmt.Sprintf("%s will miss its %s deadline %s", name, deadline.Format("15:04"), plain.Day(deadline, now)))
 }
 
 // alertsOf gives a load's active alerts to its view.

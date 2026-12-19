@@ -322,7 +322,7 @@ func TestRefusedTargetLeavesTheDemandShownAsItWas(t *testing.T) {
 		p.r.clock.Advance(since.Add(31 * time.Second).Sub(p.r.clock.Now())) // past the configured absence
 		p.settle("demand_source", "none")
 		a := p.command(fmt.Sprintf(`{"command":"target","kwh":3,"by":%q}`, t0.Add(8*time.Hour).Format(time.RFC3339)))
-		if !strings.Contains(a, `"accepted":false`) || !strings.Contains(a, "no session is open") {
+		if !strings.Contains(a, `"accepted":false`) || !strings.Contains(a, "No session is open") {
 			t.Fatalf("answer %s, want a refusal that says no session is open", a)
 		}
 		p.settle("demand_source", "none")
@@ -337,7 +337,7 @@ func TestRefusedTargetLeavesTheDemandShownAsItWas(t *testing.T) {
 		p.settle("target_wh", "3000.0")
 		past := p.r.clock.Now()
 		a := p.command(fmt.Sprintf(`{"command":"target","kwh":5,"by":%q}`, past.Format(time.RFC3339)))
-		if !strings.Contains(a, `"accepted":false`) || !strings.Contains(a, "the deadline is not after the time of the request") {
+		if !strings.Contains(a, `"accepted":false`) || !strings.Contains(a, "The deadline is not after the time of the request.") {
 			t.Fatalf("answer %s, want a refusal that says the deadline is not after the request", a)
 		}
 		p.settle("demand_source", loop.SourceOneOff)

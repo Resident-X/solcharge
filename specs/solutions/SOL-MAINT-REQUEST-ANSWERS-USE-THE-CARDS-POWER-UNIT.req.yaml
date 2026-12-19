@@ -1,0 +1,19 @@
+id: SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT
+type: deliverable
+category: solution
+title: A refusal, a preview and the plan name power in the unit the card shows
+status: active
+version: 1
+text: |
+  Restores one unit across what a person reads when they act. The card asks for a forced run's power in kW and shows power in kW from 1000 W up, but the sentences the program writes for a refusal or a preview say watts ("the forced power 9000 W is above the most allowed for car, 7400 W"), so a person is answered in a different unit from the one they typed. The fix writes the program's refusal, preview and plan sentences about a household or owner action in the same unit rule as the card: kW from 1000 W up, watts below, each number written exactly (a refusal never reads the same figure on both sides of its comparison). The command fields stay in watts. Installer-facing configuration errors stay in watts, the unit the configuration file is written in. Scope: the wording of those sentences, the contract document's examples and the tests that pin them; no change to any command, field or decision of the program.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: OBL-USABILITY-001.C2
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C1
+    type: targets

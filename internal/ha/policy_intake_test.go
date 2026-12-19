@@ -128,7 +128,7 @@ func TestAPolicyChangeIsAnsweredWithinTheAnswerTime(t *testing.T) {
 			if got := r.appliedN() == 1; got != c.accepted {
 				t.Errorf("held %v: applied %d times, want applied=%v", c.held, r.appliedN(), c.accepted)
 			}
-			if !c.accepted && !strings.Contains(joined(a.Reasons), "send it again") {
+			if !c.accepted && !strings.Contains(joined(a.Reasons), "Send it again") {
 				t.Errorf("the late change's answer is %+v, want it to ask for a resend", a)
 			}
 		})

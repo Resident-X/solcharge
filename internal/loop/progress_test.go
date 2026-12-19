@@ -385,7 +385,7 @@ func TestViewCarriesTheLoadsEnergySessionsAndDeadlineOutcomes(t *testing.T) {
 		t.Errorf("the site's totals %+v are not the load's %+v", o.Site.Total, l.Energy.Total)
 	}
 	if len(l.Outcomes) != 1 || l.Outcomes[0].Met || l.Outcomes[0].ShortfallWh <= 0 || l.Outcomes[0].CauseWords == "" ||
-		l.Outcomes[0].Deadline.Location().String() != "Europe/London" || !strings.HasPrefix(l.Outcomes[0].Words, "Missed:") {
+		l.Outcomes[0].Deadline.Location().String() != "Europe/London" || !strings.HasPrefix(l.Outcomes[0].Words, "Missed.") {
 		t.Errorf("outcomes %+v, want the one missed occurrence with its shortfall and cause in words", l.Outcomes)
 	}
 }

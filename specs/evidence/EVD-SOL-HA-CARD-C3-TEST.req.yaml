@@ -1,0 +1,16 @@
+id: EVD-SOL-HA-CARD-C3-TEST
+type: evidence
+title: test evidence for SOL-HA-CARD.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T01:28:16.907817Z"
+artifact:
+  kind: external
+  reference: internal/ha/card_test.go::TestEveryUserFacingStringUsesOneNameForEachThing
+  artifact_version: 9429dfa7efdc94b7fa7ac6041438d1a302fb227a
+attested_by: crun-6ddf74afc0fdc11f
+links:
+  - target: SOL-HA-CARD.C3
+    type: satisfies

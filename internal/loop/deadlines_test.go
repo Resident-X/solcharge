@@ -9,6 +9,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -158,7 +159,7 @@ func TestDeadlineDemandIsUrgentAtItsLatestStartAndTheGridMakesUpTheRest(t *testi
 		}
 	}
 	words := reason.get()
-	for _, w := range []string{"urgent", "18:00", "8.00 kWh", "the window ends at 20:00"} {
+	for _, w := range []string{"urgent", "18:00", "8 kWh", "the window ends at 20:00"} {
 		if !strings.Contains(words, w) {
 			t.Errorf("the decision's reason %q does not say %q", words, w)
 		}
@@ -318,7 +319,10 @@ func TestAMissedDeadlineStaysUrgentAndIsRecordedWithItsCause(t *testing.T) {
 			t.Errorf("%q holds the identifier %q", w, rec.Cause)
 		}
 	}
-	if !strings.HasPrefix(rec.Words, "Missed:") {
+	for _, f := range plain.Faults(rec.Words) {
+		t.Errorf("the record %q has %s", rec.Words, f)
+	}
+	if !strings.HasPrefix(rec.Words, "Missed.") {
 		t.Errorf("the record reads %q", rec.Words)
 	}
 
@@ -353,7 +357,10 @@ func TestATargetReachedInTimeIsRecordedAsMet(t *testing.T) {
 	if len(recs) != 1 || !recs[0].Met || recs[0].ReachedAt.Before(t0.Add(latestStart)) || recs[0].ReachedAt.After(t0.Add(latestStart+2*time.Minute)) {
 		t.Fatalf("records %+v, want one met just after the load was drawn", recs)
 	}
-	if !strings.HasPrefix(recs[0].Words, "Met:") {
+	for _, f := range plain.Faults(recs[0].Words) {
+		t.Errorf("the record %q has %s", recs[0].Words, f)
+	}
+	if !strings.HasPrefix(recs[0].Words, "Met.") {
 		t.Errorf("the record reads %q", recs[0].Words)
 	}
 }
@@ -706,7 +713,7 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 	for _, p := range probes {
 		d := fresh()
 		d.to(stopAt.Add(p).Sub(t0))
-		pr := offProbe{urgent: strings.Contains(d.heaterWhy.get(), "urgent, as waiting longer")}
+		pr := offProbe{urgent: strings.Contains(d.heaterWhy.get(), "urgent, or it would miss")}
 		d.loop.Stop() // writes the kept plan the run holds at this instant
 		if f, err := state.Read(d.dir); err == nil {
 			var books map[string]deadline.Book

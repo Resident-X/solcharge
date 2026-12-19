@@ -1,0 +1,18 @@
+id: EVD-SOL-HA-CARD-C1-DEMONSTRATION
+type: evidence
+title: Home Assistant walk of the card, C1
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-19T07:21:09Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: evidence/ha-card-walk/README.md
+  artifact_version: b7466acfd497b1cedc6e26b92f9dcfc30065addf
+text: |
+  Demonstration on a throwaway Home Assistant against a simulated two-load site (steps and images in evidence/ha-card-walk). The card showed the site and both loads' entities. With one load made unreachable and one site measurement made stale (by publishing the availability the program publishes in those cases, as the simulator has no control for either), the heater and Surplus read unavailable while Importing and the charger stayed live. With the whole program stopped, every value read unavailable and no figure was shown as current. Every action's answer was shown where it was taken and read from the answer entity. The build test of the card's topics and fields is separate evidence.
+links:
+  - target: SOL-HA-CARD.C1
+    type: satisfies

@@ -90,7 +90,7 @@ func TestLoadDeviceShowsEnergySplitSessionsAndDeadlineOutcomes(t *testing.T) {
 	v.Sessions = []core.Session{{Load: "car", Start: t0, End: t0.Add(time.Hour), Energy: core.Classes{SolarWh: 750, IntendedWh: 250}, Cost: core.Cost{IntendedImport: 0.075, Solar: 0.0375}}}
 	open := core.Session{Load: "car", Start: t0.Add(2 * time.Hour), Energy: core.Classes{SolarWh: 100}}
 	v.Open = &open
-	v.Outcomes = []deadline.Record{{Name: "by evening", Deadline: t0.Add(8 * time.Hour), Met: false, ShortfallWh: 1200, CauseWords: "the import cap", Words: "Missed: 1.2 kWh short"}}
+	v.Outcomes = []deadline.Record{{Name: "by evening", Deadline: t0.Add(8 * time.Hour), Met: false, ShortfallWh: 1200, CauseWords: "the import cap", Words: "Missed. 1.2 kWh short."}}
 	r.pub.Observe(loop.Observation{At: r.clk.Now(), Cfg: siteCfg, Loads: []loop.LoadView{withDraw(r, v)}})
 	for k, want := range map[string]string{"solar_today_wh": "600.0", "intended_import_today_wh": "300.0", "other_import_today_wh": "100.0",
 		"solar_total_wh": "6000.0", "intended_import_total_wh": "3000.0", "other_import_total_wh": "1000.0",

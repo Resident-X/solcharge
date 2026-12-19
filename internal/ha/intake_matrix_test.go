@@ -25,7 +25,7 @@ func TestARefusedRequestIsResentUnderTheSameIdAndJudgedAfresh(t *testing.T) {
 	r.clk.Advance(answerTime + time.Nanosecond)
 	close(r.loop.gate)
 	a := r.conn.answerTo(t, "second")
-	if a.Accepted || !strings.Contains(joined(a.Reasons), "send it again") || strings.Contains(joined(a.Reasons), "new id") {
+	if a.Accepted || !strings.Contains(joined(a.Reasons), "Send it again") || strings.Contains(joined(a.Reasons), "new id") {
 		t.Fatalf("the late request was answered %+v, want a refusal asking to send it again", a)
 	}
 	r.send("heater", `{"id":"second",`+body+`}`)
@@ -47,7 +47,7 @@ func TestAnOverflowedRequestResentUnderTheSameIdIsJudgedAfresh(t *testing.T) {
 	}
 	close(r.loop.gate)
 	a := r.conn.answerTo(t, "n65")
-	if a.Accepted || !strings.Contains(joined(a.Reasons), "send it again") || strings.Contains(joined(a.Reasons), "new id") {
+	if a.Accepted || !strings.Contains(joined(a.Reasons), "Send it again") || strings.Contains(joined(a.Reasons), "new id") {
 		t.Fatalf("the overflowed request was answered %+v", a)
 	}
 	r.conn.answerTo(t, "n63")
@@ -357,7 +357,7 @@ func TestTheMemoryOfAnsweredIdsHoldsTheLast4096(t *testing.T) {
 // the lowest the load runs at; the reasons tell the two apart.
 func TestAForcedPowerAtOrBelowZeroIsRefusedAsNotAboveZero(t *testing.T) {
 	r := newBoundsRig(t)
-	for _, c := range []struct{ w, reason string }{{"0", "is not above 0"}, {"-1", "is not above 0"}, {"0.1", "is below the lowest"}} {
+	for _, c := range []struct{ w, reason string }{{"0", "is not above 0 W"}, {"-1", "is not above 0 W"}, {"0.1", "lowest running power of"}} {
 		a := r.ask(t, "open", `"command":"forced_run","power_w":`+c.w+`,"minutes":5`)
 		if a.Accepted || !strings.Contains(joined(a.Reasons), c.reason) {
 			t.Errorf("power %s was answered %+v, want a refusal saying %q", c.w, a, c.reason)

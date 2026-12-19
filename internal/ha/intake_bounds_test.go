@@ -44,7 +44,7 @@ func (r *intakeRig) press(load, key, payload string) {
 func TestAForcedRunIsRefusedAndNotOfferedWhereThePolicyAllowsNone(t *testing.T) {
 	r := newBoundsRig(t)
 	a := r.ask(t, "locked", `"command":"forced_run","power_w":2000,"minutes":30`)
-	if a.Accepted || !strings.Contains(joined(a.Reasons), "forced runs are not allowed for locked") || len(r.loop.held("locked")) != 0 {
+	if a.Accepted || !strings.Contains(joined(a.Reasons), "Forced runs are not allowed for locked") || len(r.loop.held("locked")) != 0 {
 		t.Errorf("a forced run on a load that allows none was answered %+v and held %+v", a, r.loop.held("locked"))
 	}
 	if a := r.ask(t, "open", `"command":"forced_run","power_w":2000,"minutes":30`); !a.Accepted {
@@ -97,7 +97,7 @@ func TestAForcedRunNeverExceedsTheHardLimitWhateverThePolicyMaximum(t *testing.T
 			t.Errorf("%s: a forced run at the hard limit was answered %+v", c.load, a)
 		}
 		a := r.ask(t, c.load, fmt.Sprintf(`"command":"forced_run","power_w":%v,"minutes":30`, c.limit+1))
-		if a.Accepted || !strings.Contains(joined(a.Reasons), fmt.Sprintf("above the most allowed for %s, %v W", c.load, c.limit)) {
+		if a.Accepted || !strings.Contains(joined(a.Reasons), fmt.Sprintf("is above the %s's %v kW limit", c.load, c.limit/1000)) {
 			t.Errorf("%s: a forced run a watt above the hard limit was answered %+v", c.load, a)
 		}
 		if got := r.loop.held(c.load); len(got) != 1 || got[0].W != c.limit {
@@ -160,7 +160,7 @@ func TestAPlainPressIsAnsweredWithinTheAnswerTime(t *testing.T) {
 			if c.accepted != (len(held) == 1) {
 				t.Errorf("held %v: the book holds %+v", c.held, held)
 			}
-			if !c.accepted && !strings.Contains(joined(a.Reasons), "send it again") {
+			if !c.accepted && !strings.Contains(joined(a.Reasons), "Send it again") {
 				t.Errorf("the late press's answer is %+v, want it to ask for a resend", a)
 			}
 		})
@@ -221,7 +221,7 @@ func TestAnAcceptedTargetIsHeldAsAskedAndALevelOnlyFieldNeedsALevel(t *testing.T
 	}
 	for _, f := range []string{`"start_percent":20`, `"capacity_kwh":40`} {
 		a := r.ask(t, "overcap", `"command":"target","kwh":5,`+f)
-		if a.Accepted || !strings.Contains(joined(a.Reasons), `are for a level target`) || len(r.loop.held("overcap")) != 0 {
+		if a.Accepted || !strings.Contains(joined(a.Reasons), `are only for a level target`) || len(r.loop.held("overcap")) != 0 {
 			t.Errorf("%s without a level target was answered %+v, held %+v", f, a, r.loop.held("overcap"))
 		}
 	}
@@ -235,7 +235,7 @@ func TestAMalformedFieldIsAnsweredWithTheTypeAndPolicyProblemsOnly(t *testing.T)
 	r := newIntakeRig(t)
 	a := r.ask(t, "car", `"command":"forced_run","power_w":3001,"minutes":"x"`)
 	got := joined(a.Reasons)
-	if a.Accepted || !strings.Contains(got, `"minutes" must be a number`) || !strings.Contains(got, "above the most allowed") || strings.Contains(got, "needs an end") {
+	if a.Accepted || !strings.Contains(got, `"minutes" must be a number`) || !strings.Contains(got, "limit.") || strings.Contains(got, "needs an end") {
 		t.Errorf("a forced run with a malformed minutes was answered %+v", a)
 	}
 	a = r.ask(t, "heater", `"command":"forced_run","power_w":2000,"minutes":0`)

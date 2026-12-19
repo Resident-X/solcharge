@@ -3,11 +3,12 @@ type: decision
 category: tactical
 title: Who may change policy or make requests is enforced by the home-automation system's access control
 status: active
-version: 1
+version: 2
 decided_by: david
 decided_on: "2026-12-11"
-text: |
+text: |-
   Requests reach the system through the home-automation system without an identity it can trust, so the system cannot tell an owner's policy change from a household member's request. Who may do what is left to the home-automation system's own users and permissions; the system bounds every request, from anyone, by the installation configuration and, for one-off requests, by the standing policy.
+   In the shipped card this means any home-automation user may send a request, stop or preview for a load, and a standing-policy change needs a home-automation administrator.
 rationale: |
   ## Context
   The personas split owner and household member by responsibility; the system cannot see which person sent a command.

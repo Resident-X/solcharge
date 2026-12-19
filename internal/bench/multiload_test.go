@@ -524,7 +524,7 @@ func TestGeneratedDeadlineDaysMeetTheAchievableAndReportTheUnachievable(t *testi
 		}
 		un := generated(t, "multi-deadline-just-unachievable/"+seed, 9*time.Hour, 15*time.Hour)
 		d = bench.JudgeDeadlines(un)
-		if len(d) != 1 || !d[0].Due || d[0].Achievable || d[0].Met || d[0].Failed() || !strings.HasPrefix(d[0].Record.Words, "Missed:") {
+		if len(d) != 1 || !d[0].Due || d[0].Achievable || d[0].Met || d[0].Failed() || !strings.HasPrefix(d[0].Record.Words, "Missed.") {
 			t.Errorf("seed %s: the just unachievable deadline: %+v", seed, d)
 		}
 		if v := bench.JudgeMulti(un, bench.DefaultConfig()); !v.Pass() || v.DeadlinesDue != 1 || v.DeadlinesMet != 0 ||

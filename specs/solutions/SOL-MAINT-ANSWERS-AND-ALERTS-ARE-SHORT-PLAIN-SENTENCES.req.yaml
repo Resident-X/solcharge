@@ -1,0 +1,19 @@
+id: SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES
+type: deliverable
+category: solution
+title: Previews, refusals, alerts and the plan are short sentences, one fact each
+status: active
+version: 1
+text: |
+  Restores short, plain sentences to what a person reads when they act. A preview, a refusal, an alert and the plan are written as one long sentence joined with semicolons and commas, for example "Expected to miss its deadline of 07:00 on Sun 20 Dec: the target of 40 kWh is expected at 19:20 on Sun 20 Dec; needs grid import now; if it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends", and an alert reads "charger will miss its deadline of 2026-12-19 18:00: its target is not expected by then". A household member skimming a phone has to parse them. The fix rewrites those sentences so each states one fact and ends with a full stop, with no semicolons: the outcome first ("Will miss the 07:00 deadline on Sun 20 Dec."), then what the system expects ("40 kWh expected by 19:20 on Sun 20 Dec."), then what it will do ("Needs grid import now."). A rule of how a demand behaves after its deadline is left out of a preview unless it changes what the person is about to choose. Dates are written as people say them (a day and month, no year, no ISO form). A refusal names each reason as its own short sentence. Scope: the wording of the program's preview, refusal, alert and plan sentences, the contract document's examples and the tests that pin them; no change to any command, field or decision of the program.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: OBL-USABILITY-001.C6
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C1
+    type: targets

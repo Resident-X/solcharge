@@ -1,0 +1,12 @@
+id: REQ-HA-REQUEST-ANSWER-001.C4
+type: criterion
+title: Whoever sent it can read the answer
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Whoever sent a request or a policy change reads its answer in the home-automation system with the access they used to send it, without access to the underlying message broker.
+links:
+  - target: REQ-HA-REQUEST-ANSWER-001
+    type: criterion-of

@@ -1,0 +1,30 @@
+id: EVD-REQ-HA-REQUEST-ANSWER-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-HA-REQUEST-ANSWER-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-19T08:44:12Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-REQUEST-ANSWER-001.C4","synthesised_at":"2026-12-19T08:44:12.046347Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-HA-REQUEST-ANSWER-001.C4.
+
+  Final-state intent: whoever sent a request or a policy change reads its answer in the home-automation system, with the access they used to send it, without broker access.
+
+  Composition: SOL-HA-CARD with active evidence EVD-SOL-HA-CARD-C5-TEST (the answers entity: announced on the site device with each command id, newest ten kept, a refused answer replaces nothing, nothing from before a restart shown as current) and EVD-SOL-HA-CARD-C2-DEMONSTRATION.
+
+  Intent fit: in the Home Assistant walk a non-admin household member's forced run, cancel, stop and session target were each answered on the card from the answers entity, and the member's answers were listed in Latest answers; the owner's policy change and a refused policy change were answered the same way. The card sends a load command through an entity any user may use and a policy change through the administrator-only publish, so each sender reads the answer with the access they used.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-HA-REQUEST-ANSWER-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

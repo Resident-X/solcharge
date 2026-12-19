@@ -1,6 +1,6 @@
 # solcharge
 
-Solar-aware scheduler for household loads. It shares spare solar between the loads you can control (an EV charger
+Solar-aware scheduler for household loads. It shares the surplus from your solar between the loads you can control (an EV charger
 over OCPP, a heat pump hot water system, and others later) by priority, while keeping what you import from the grid
 to a minimum. It is one static program that reads your grid and solar power, decides what each load may draw, drives
 each load, and shows everything to Home Assistant over MQTT.

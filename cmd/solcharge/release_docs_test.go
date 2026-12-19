@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -66,6 +68,73 @@ func TestEveryCompiledDeviceTypeHasAnExampleInTheRelease(t *testing.T) {
 		if !strings.Contains(rel, want) {
 			t.Errorf("the release task does not do %q:\n%s", want, rel)
 		}
+	}
+}
+
+// REQ-SELF-CONTAINED-ARTEFACT-001.C2: the release carries the home-automation
+// card beside the artefact, and the release fails when the card in it is
+// missing or differs from the repository's copy: the release task copies the
+// card and, once the release is built, runs the release check on it (whose
+// behaviour internal/tools/checks tests). The setup documentation gives the card's
+// installation steps, with the card's settings and their defaults.
+func TestTheReleaseCarriesTheCardAndItsInstallationSteps(t *testing.T) {
+	if _, err := os.Stat("../../ha-card/solcharge-card.js"); err != nil {
+		t.Fatalf("the repository has no card: %v", err)
+	}
+	task, err := os.ReadFile("../../Taskfile.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tf struct {
+		Tasks map[string]struct {
+			Cmds []any `yaml:"cmds"`
+		} `yaml:"tasks"`
+	}
+	if err := yaml.Unmarshal(task, &tf); err != nil {
+		t.Fatal(err)
+	}
+	at := map[string]int{}
+	for i, c := range tf.Tasks["release"].Cmds {
+		if s, ok := c.(string); ok {
+			at[s] = i + 1
+		}
+	}
+	cp, check := at["cp ha-card/solcharge-card.js dist/release/"], at["go run ./internal/tools/checks release-card -release dist/release -card ha-card/solcharge-card.js"]
+	sums := 0
+	for s, i := range at {
+		if strings.Contains(s, "SHA256SUMS") {
+			sums = i
+		}
+	}
+	if cp == 0 || check == 0 || sums == 0 || !(cp < sums && sums < check) {
+		t.Errorf("the release task does not copy the card, build the release, then run the release check on it (at %d, %d, %d)", cp, sums, check)
+	}
+
+	b, err := os.ReadFile("../../docs/SETUP.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(b)
+	i := strings.Index(doc, "the card to Home Assistant")
+	if i < 0 {
+		t.Fatal("the setup documentation has no section on the card")
+	}
+	sec := doc[i:]
+	if j := strings.Index(sec, "\n## "); j >= 0 {
+		sec = sec[:j]
+	}
+	for _, want := range []string{"`solcharge-card.js`", "`www`", "`/local/solcharge-card.js`", "JavaScript module", "type: custom:solcharge-card",
+		"`base_topic`", "`node_id`", "`home_automation.base_topic`", "`home_automation.node_id`", "`" + config.DefaultBaseTopic + "`"} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the card's installation steps do not give %q", want)
+		}
+	}
+	card, err := os.ReadFile("../../ha-card/solcharge-card.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(card), `customElements.define("solcharge-card"`) {
+		t.Error("the card does not define the element the installation steps name")
 	}
 }
 

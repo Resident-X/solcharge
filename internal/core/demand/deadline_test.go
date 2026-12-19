@@ -143,7 +143,7 @@ func TestAnUrgentDemandGovernsAheadOfAHigherRankedOne(t *testing.T) {
 	if o.Entry != "by evening" || !o.Urgent || !o.Deadline.Equal(by) {
 		t.Fatalf("an urgent demand: %+v, want it to govern ahead of the higher rank", o)
 	}
-	for _, want := range []string{"urgent", "18:00", "4.00 kWh", "the window ends at 00:00"} {
+	for _, want := range []string{"urgent", "18:00", "4 kWh", "the window ends at 00:00"} {
 		if !strings.Contains(o.Reason, want) {
 			t.Errorf("the reason %q does not say %q", o.Reason, want)
 		}

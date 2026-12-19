@@ -16,7 +16,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/ha"
 )
 
-const stopNamed = "Stopped at the household's request"
+const stopNamed = "Stopped at the household's request."
 
 var clockTime = regexp.MustCompile(`\d\d:\d\d`)
 
@@ -31,7 +31,7 @@ func TestAStopWithAnEndIsNamedUntilThatEndExactly(t *testing.T) {
 	until := p.next().Add(time.Minute)
 	p.set(request.Request{Kind: request.Stop, Until: until})
 	d := p.tick() // the decision the stop takes effect
-	want := stopNamed + " until " + until.Format("15:04:05") + " on " + until.Format("2 Jan") + ", or sooner if its session ends or it is withdrawn."
+	want := stopNamed + " It holds until " + until.Format("15:04") + " today, or sooner if its session ends or it is withdrawn."
 	if d.Reason != want {
 		t.Fatalf("at the stop: reason %q, want %q", d.Reason, want)
 	}
@@ -52,14 +52,14 @@ func TestAFarOffStopEndNamesItsYear(t *testing.T) {
 	until := p.next().AddDate(1, 0, 0).Add(7 * time.Second)
 	p.set(request.Request{Kind: request.Stop, Until: until})
 	d := p.tick()
-	if !strings.Contains(d.Reason, until.Format("15:04:05 on 2 Jan 2006")) {
+	if !strings.Contains(d.Reason, until.Format("15:04 on Mon 2 Jan 2006")) {
 		t.Errorf("reason %q lacks the end with its year", d.Reason)
 	}
 	// An end on a whole minute carries no seconds.
 	q := newPlan(t, coretest.Cfg, 3000)
 	whole := q.next().AddDate(1, 0, 0).Truncate(time.Minute).Add(time.Minute)
 	q.set(request.Request{Kind: request.Stop, Until: whole})
-	if d := q.tick(); !strings.Contains(d.Reason, whole.Format("15:04 on 2 Jan 2006")) || strings.Contains(d.Reason, whole.Format("15:04:00")) {
+	if d := q.tick(); !strings.Contains(d.Reason, whole.Format("15:04 on Mon 2 Jan 2006")) || strings.Contains(d.Reason, whole.Format("15:04:00")) {
 		t.Errorf("reason %q, want the end without seconds", d.Reason)
 	}
 }
@@ -71,7 +71,7 @@ func TestAStopWithNoEndOnALoadWithSessionsNamesSessionAndWithdrawal(t *testing.T
 	p := newPlan(t, coretest.Cfg, 3000)
 	p.set(request.Request{Kind: request.Stop})
 	d := p.run(10 * time.Second)
-	if d.Reason != stopNamed+" until its session ends or it is withdrawn." || clockTime.MatchString(d.Reason) {
+	if d.Reason != stopNamed+" It holds until its session ends or it is withdrawn." || clockTime.MatchString(d.Reason) {
 		t.Errorf("reason %q", d.Reason)
 	}
 	p.book = p.book.Withdraw(request.Stop)
@@ -95,7 +95,7 @@ func TestAStopWithNoEndOnALoadWithoutSessionsSaysUntilWithdrawn(t *testing.T) {
 	l.SurplusW = 3000
 	l.In.Request = core.Request{Kind: core.RequestStop, Ends: v.Ends}
 	d := l.Tick()
-	if d.Reason != stopNamed+" until withdrawn." {
+	if d.Reason != stopNamed+" It holds until withdrawn." {
 		t.Errorf("reason %q, want a stop until withdrawn", d.Reason)
 	}
 	if strings.Contains(d.Reason, "session") || clockTime.MatchString(d.Reason) || strings.Contains(d.Reason, "later request") {
@@ -207,7 +207,7 @@ func TestAStopIsNamedOverAnAllocatorWaitAndTheImportCap(t *testing.T) {
 		p.set(request.Request{Kind: request.Stop})
 		for range 3 {
 			d := p.tick()
-			if want := stopNamed + " until its session ends or it is withdrawn."; d.Reason != want {
+			if want := stopNamed + " It holds until its session ends or it is withdrawn."; d.Reason != want {
 				t.Errorf("%s: reason %q, want %q", name, d.Reason, want)
 			}
 		}
@@ -254,7 +254,7 @@ func TestAStopDeferredByMinimumOnTimeIsNamedWhenTheLoadIsStopped(t *testing.T) {
 				t.Fatalf("%s: deferred stop gives command %+v reason %q", p.l.Now.Sub(coretest.T0), d.Command, d.Reason)
 			}
 			if !strings.Contains(d.Reason, "minimum on time") ||
-				!strings.HasSuffix(d.Reason, "The stop asked for takes effect when the protection ends, at "+end+".") {
+				!strings.HasSuffix(d.Reason, "The stop asked for takes effect at "+end+".") {
 				t.Errorf("%s: deferred stop's reason %q does not keep the protection's words and name the stop's end %s", p.l.Now.Sub(coretest.T0), d.Reason, end)
 			}
 			continue
@@ -505,7 +505,7 @@ func TestAStopOnANotRespondingOrUnconfirmedLoadIsNamed(t *testing.T) {
 			d = p.tick()
 		}
 		if d.Command.Keep() || d.Command.W() != 0 || d.Binding != core.BindingRequest ||
-			d.Reason != stopNamed+" until its session ends or it is withdrawn." {
+			d.Reason != stopNamed+" It holds until its session ends or it is withdrawn." {
 			t.Errorf("%s: command %+v binding %s reason %q, want 0 W bound by the request with the stop named", name, d.Command, d.Binding, d.Reason)
 		}
 		if unconfirmed := d.Conditions.FailSafeUnconfirmed; unconfirmed != (name == "unconfirmed") {

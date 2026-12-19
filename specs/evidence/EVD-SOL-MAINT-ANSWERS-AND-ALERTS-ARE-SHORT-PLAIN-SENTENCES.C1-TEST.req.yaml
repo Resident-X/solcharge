@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES.C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T05:50:39Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  references:
+    - internal/ha/sentences_test.go::TestEveryProgramSentenceIsShortAndPlain
+    - internal/ha/sentences_scan_test.go::TestNoSentenceLiteralBreaksThePlainRules
+    - internal/core/request/request_test.go::TestAStatedEndReadsWithoutSecondsAsTodayTomorrowOrADay
+  artifact_version: 79489eab3384ad67067bd06143a7fe7ab723c838
+links:
+  - target: SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES.C1
+    type: satisfies

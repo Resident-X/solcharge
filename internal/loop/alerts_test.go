@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -30,6 +31,30 @@ func alertRig(t *testing.T, keep int, passes load.Passes, tweak func(*loop.Optio
 	r.site.SetHouse(simsite.Constant(500))
 	r.site.SetSolar(simsite.Constant(4000))
 	t.Cleanup(r.loop.Stop)
+	// Every alert the test raised, as a load showed it and as the site's
+	// record and history hold it, is short sentences of one fact each
+	// (OBL-USABILITY-001.C1).
+	t.Cleanup(func() {
+		v.mu.Lock()
+		seen := map[string]bool{}
+		for _, o := range v.list {
+			for _, l := range o.Loads {
+				for _, a := range l.Alerts {
+					seen[a.Words] = true
+				}
+			}
+		}
+		v.mu.Unlock()
+		rec := r.loop.Alerts()
+		for _, a := range append(rec.Site, rec.History...) {
+			seen[a.Words] = true
+		}
+		for w := range seen {
+			for _, f := range plain.Faults(w) {
+				t.Errorf("the alert %q has %s", w, f)
+			}
+		}
+	})
 	return r, v
 }
 
@@ -81,7 +106,7 @@ func TestAFaultingLoadHasAnAlertAndAClearReadingNone(t *testing.T) {
 	at := r.clock.Now()
 	r.tick(2 * time.Second)
 	as := carAlerts(t, v)
-	if len(as) != 1 || as[0].Kind != loop.AlertFault || as[0].Load != "car" || !strings.Contains(as[0].Words, "car") {
+	if len(as) != 1 || as[0].Kind != loop.AlertFault || as[0].Load != "car" || !strings.Contains(as[0].Words, "car reports a fault.") {
 		t.Fatalf("a faulting load has alerts %+v, want one fault alert naming it", as)
 	}
 	if as[0].Raised.Before(at) || as[0].Raised.After(at.Add(time.Second)) || !as[0].Cleared.IsZero() {
@@ -171,13 +196,13 @@ func TestDriverConditionsRaiseAlertsAndNewWordsUpdateInPlace(t *testing.T) {
 			r.car.Set(func(rp *load.Report) { rp.Conditions = []load.Condition{{Kind: c.kind, Cause: "first cause"}} })
 			r.tick(5 * time.Second)
 			first := carAlerts(t, v)
-			if len(first) != 1 || first[0].Kind != c.want || !strings.Contains(first[0].Words, "first cause") {
+			if len(first) != 1 || first[0].Kind != c.want || !strings.Contains(first[0].Words, "First cause.") {
 				t.Fatalf("the alerts are %+v, want one %s alert naming its cause", first, c.want)
 			}
 			r.car.Set(func(rp *load.Report) { rp.Conditions = []load.Condition{{Kind: c.kind, Cause: "second cause"}} })
 			r.tick(5 * time.Second)
 			second := carAlerts(t, v)
-			if len(second) != 1 || !strings.Contains(second[0].Words, "second cause") || !second[0].Raised.Equal(first[0].Raised) {
+			if len(second) != 1 || !strings.Contains(second[0].Words, "Second cause.") || !second[0].Raised.Equal(first[0].Raised) {
 				t.Fatalf("after the cause changed the alerts are %+v, want the same alert with the new words", second)
 			}
 			if len(r.loop.Alerts().History) != 0 {
@@ -473,8 +498,15 @@ func TestADeadlineExpectedToBeMissedIsAnAlert(t *testing.T) {
 			if got != c.alert {
 				t.Fatalf("alerts %+v, want a deadline alert: %v", l.Alerts, c.alert)
 			}
-			if c.alert && !strings.Contains(l.Alerts[0].Words, "deadline") {
-				t.Errorf("the words do not name the deadline: %q", l.Alerts[0].Words)
+			// The deadline's day as a person says it, and no year or ISO date
+			// (OBL-USABILITY-001.C1).
+			if c.alert && l.Alerts[0].Words != "car will miss its 18:00 deadline today." {
+				t.Errorf("the words are %q, want the load, its deadline and the day", l.Alerts[0].Words)
+			}
+			for _, a := range l.Alerts {
+				for _, f := range plain.Faults(a.Words) {
+					t.Errorf("the alert %q has %s", a.Words, f)
+				}
 			}
 		})
 	}

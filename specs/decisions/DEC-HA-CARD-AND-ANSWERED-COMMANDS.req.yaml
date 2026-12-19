@@ -2,18 +2,22 @@ id: DEC-HA-CARD-AND-ANSWERED-COMMANDS
 type: decision
 title: People act through a no-build card and plain controls, by commands that are each answered and never partly applied
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |-
   People act on the system from the home-automation system in two ways, over the same message broker the view is published on.
 
   The shipped view is one dependency-free card with no build step, released with the artefact. It reads only what the system announces by discovery (entity states and their attributes) and acts only by publishing the system's commands through the home-automation system's own publish action. It lays out the site and each load, the standing-policy editor (the ordered list, share groups and weights, demands and their schedules) and each role's common actions. The most common household actions (stop, a forced run, a session target) are also plain discovered controls on each load's device, so they work without the card.
 
-  Every action is one command: a JSON payload on a command topic of the site (standing policy) or of one load (one-off request), carrying an id the sender chooses. The system acts only on a command published while it runs: a retained, redelivered or malformed one is ignored. Each command is answered on one answer topic with its id, acceptance or refusal, and every reason in plain words. A refused command changes nothing: nothing is clamped, trimmed or partly applied. A command's id is remembered only once the command is accepted, so that one command is never acted on twice; a refusal consumes nothing, and the sender may resend it under the same id once the problem its answer names is corrected.
+  Every action is one command: a JSON payload on a command topic of the site (standing policy) or of one load (one-off request), carrying an id the sender chooses. The system acts only on a command published while it runs: a retained, redelivered or malformed one is ignored. Each command is answered on one answer topic with its id, acceptance or refusal, and every reason in plain words, and the latest answers are also announced as a discovered site entity so that anyone who can use the home-automation system reads the answer to what they sent without access to the broker; the card reads answers only from that entity. A refused command changes nothing: nothing is clamped, trimmed or partly applied. A command's id is remembered only once the command is accepted, so that one command is never acted on twice; a refusal consumes nothing, and the sender may resend it under the same id once the problem its answer names is corrected.
 
   A standing-policy change replaces the whole policy as one document, checked by the same checker as the installation configuration's standing-policy section, so a policy that the file would refuse is refused over the broker too. An accepted policy is kept in the state file and used in place of the file's section from then on, and is published back whole so it can be read in one place.
 
   A command may ask for a preview instead: it is checked and answered as if it were applied, with what the system expects it to do (expected completion, whether grid import is needed, what the policy would do today), and changes nothing.
+
+  A session target set from the card names a deadline as a time of day, meaning the next time the clock shows it: the household member asks for the car or the water by a time (PER-HOUSEHOLD-001), and anything recurring is the owner's standing demand, which carries its own deadline. The command itself accepts any future deadline; a day choice for multi-day targets waits for a requirement that asks for it. The card names the owner's whole-site setting "standing policy" everywhere, the graph's own term (DEF-STANDING-POLICY), never "policy" alone.
+
+  How a command reaches the system depends on who may send it, because the home-automation system lets only an administrator use its message publish action. A one-off request, a stop or a preview for a load is written by the card into a discovered text entity the system announces on each load's command topic, which any home-automation user may use, and carries the same JSON command and id as any other; a command longer than the entity allows is refused by the card in plain words. A standing-policy change is far larger than such an entity can hold, so the card publishes it through the publish action, and only an administrator can change the standing policy; a person who is not one sees the policy and today's plan read-only, with that said in plain words, not a button that fails. This matches the personas: the owner sets the policy and the household member does not.
 rationale: |
   ## Context
   The view built so far is read-only. TSK-HOME-AUTOMATION adds the household's one-off requests, the owner's standing-policy changes, and their answers and previews. Slicing it (plan PLAN-TSK-HOME-AUTOMATION-R1) left five slices waiting on how people act from the home-automation system, which nothing in the graph settled. The predecessor shipped a vanilla-JS card, acknowledged each command in its state, and clamped out-of-range values towards the safe side.
@@ -26,6 +30,10 @@ rationale: |
 
   ## Consequences
   The card reads nothing the discovery contract does not publish, so every value it shows is also available to any automation. The configuration file's standing-policy section becomes the starting policy only (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). Authority stays with the home-automation system (DEC-REQUEST-AUTHORITY-FROM-HOME-AUTOMATION); safety never depends on who sent a command.
+
+
+  ## Amendment: who can send
+  A live walk in a home-automation instance showed the publish action refuses every non-administrator, which would have stranded the household member. Rejected: chunking the policy across text entities (breaks one document, one answer); plain controls only (no preview before commit, OBL-USABILITY-001.C3); a helper or script the owner sets up by hand (outside discovery, DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION); a custom integration (rejected above); a card subscription to the broker (also administrator-only). The cost accepted: an owner who is not a home-automation administrator cannot edit the policy from the card.
 options_considered:
   - option: A dependency-free card over the discovery entities plus plain controls for the commonest household actions; every action a non-retained command answered with its id; whole-policy replace checked by the configuration's checker; preview by the same command
     reason_rejected: ""

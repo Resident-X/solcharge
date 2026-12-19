@@ -16,6 +16,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core/calendar"
 	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 )
 
 // DefaultMaxTargetKWh is the bound on the target of a demand and the energy
@@ -608,8 +609,8 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 		}
 		out.Reason = reason(loc, e, o, end, now)
 		if over {
-			out.Reason = fmt.Sprintf("%s: %s until the window ends at %s; %s replaces its target %s",
-				e.Name, minWords(e), end.In(loc).Format("15:04"), ov.Text, ov.Ends)
+			out.Reason = plain.Sentences(fmt.Sprintf("%s: %s", e.Name, minWords(e)), "This holds until the window ends at "+end.In(loc).Format("15:04"),
+				plain.Sentence(ov.Text+" replaces its target"), "It holds "+ov.Ends)
 		}
 		if p, ok := plans[e.Name]; ok {
 			ends := fmt.Sprintf("the window ends at %s", end.In(loc).Format("15:04"))
@@ -624,12 +625,12 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 	}
 	if ov.set() && !replaced {
 		if ov.reached() {
-			out.Reason = ov.Text + " has been reached, so the load is off"
+			out.Reason = plain.Sentences(plain.Sentence(ov.Text+" has been reached"), "The load is off")
 			out.Reached = true
 			return out
 		}
 		out.Entry, out.Kind = OwnEntry, KindDemand
-		out.Reason = fmt.Sprintf("%s: surplus only, below every standing demand, %s", ov.Text, ov.Ends)
+		out.Reason = plain.Sentences(plain.Sentence(ov.Text+" draws surplus only, below every standing demand"), "It holds "+ov.Ends)
 		if p, ok := plans[OwnEntry]; ok {
 			out.Deadline, out.LatestStart, out.Urgent = p.Deadline, p.LatestStart, p.Urgent
 			out.Reason = deadlineReason(loc, OwnEntry, ov.TargetWh, p, strings.TrimPrefix(ov.Ends, "until "), out.Reason)
@@ -637,15 +638,15 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 		return out
 	}
 	if ov.set() && replaced && ov.reached() {
-		out.Reason = ov.Text + " has been reached, so the load is off"
+		out.Reason = plain.Sentences(plain.Sentence(ov.Text+" has been reached"), "The load is off")
 		out.Reached = true
 		return out
 	}
 	if covered {
 		out.Reached = true
-		out.Reason = "every standing demand in its window has reached its target or bound, so the load is off"
+		out.Reason = "Every standing demand in its window has reached its target or bound. The load is off."
 	} else {
-		out.Reason = "no standing demand covers this time, so the load is off"
+		out.Reason = "No standing demand covers this time. The load is off."
 	}
 	return out
 }
@@ -657,41 +658,42 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 // ends it does (REQ-LATE-DEADLINE-001, DEF-LATEST-START).
 func deadlineReason(loc *time.Location, name string, targetWh float64, p deadline.Plan, ends, base string) string {
 	at := func(t time.Time) string { return t.In(loc).Format("15:04 on 2 Jan") }
-	target := fmt.Sprintf("its %.2f kWh target", targetWh/1000)
+	target := "its " + plain.Energy(targetWh) + " target"
+	const draws = "The load draws as much as it may, surplus first, then the grid"
 	switch {
 	case p.Urgent && p.Passed:
-		return fmt.Sprintf("%s: its deadline of %s has passed with %s not reached, so it stays urgent: the load draws as much as it may, from surplus first and then the grid, until the target is reached or %s.",
-			name, at(p.Deadline), target, ends)
+		return plain.Sentences(fmt.Sprintf("%s: its %s deadline has passed with %s not reached", name, at(p.Deadline), target),
+			"It stays urgent", draws, "This holds until the target is reached or "+ends)
 	case p.Urgent:
-		return fmt.Sprintf("%s: urgent, as waiting longer would miss its deadline of %s: the load draws as much as it may, from surplus first and then the grid, until %s is reached or %s.",
-			name, at(p.Deadline), target, ends)
+		return plain.Sentences(fmt.Sprintf("%s: urgent, or it would miss its %s deadline", name, at(p.Deadline)),
+			draws, "This holds until "+target+" is reached or "+ends)
 	}
-	return fmt.Sprintf("%s Its deadline is %s: from surplus only until %s, then from the grid as needed.", base, at(p.Deadline), at(p.LatestStart))
+	return plain.Sentences(base, "Its deadline is "+at(p.Deadline), fmt.Sprintf("Surplus only until %s, then the grid as needed", at(p.LatestStart)))
 }
 
 func reason(loc *time.Location, e Entry, o Occurrence, end, now time.Time) string {
 	until := "the window ends at " + end.In(loc).Format("15:04")
 	switch {
 	case e.Kind == KindDemand && e.TargetWh > 0:
-		until += fmt.Sprintf(" or its %.2f kWh target is reached", e.TargetWh/1000)
+		until += " or its " + plain.Energy(e.TargetWh) + " target is reached"
 	case e.Kind == KindRun && e.Bound == BoundEnergy:
-		until += fmt.Sprintf(" or %.2f kWh has been drawn", e.EnergyWh/1000)
+		until += " or " + plain.Energy(e.EnergyWh) + " has been drawn"
 	case e.Kind == KindRun && e.Bound == BoundDuration:
 		left := max(e.Duration-o.Ran, 0).Round(time.Second)
 		until += fmt.Sprintf(" or it has run for %s more", left)
 	}
 	switch {
 	case e.Kind == KindRun:
-		return fmt.Sprintf("%s: scheduled forced run at %.0f W until %s", e.Name, e.PowerW, until)
+		return fmt.Sprintf("%s: scheduled forced run at %s. This holds until %s.", e.Name, plain.Power(e.PowerW), until)
 	case e.MinW > 0:
-		return fmt.Sprintf("%s: at least %.0f W, more from surplus, until %s", e.Name, e.MinW, until)
+		return fmt.Sprintf("%s: at least %s, more from surplus. This holds until %s.", e.Name, plain.Power(e.MinW), until)
 	}
-	return fmt.Sprintf("%s: surplus only until %s", e.Name, until)
+	return fmt.Sprintf("%s: surplus only. This holds until %s.", e.Name, until)
 }
 
 func minWords(e Entry) string {
 	if e.MinW > 0 {
-		return fmt.Sprintf("at least %.0f W, more from surplus", e.MinW)
+		return fmt.Sprintf("at least %s, more from surplus", plain.Power(e.MinW))
 	}
 	return "surplus only"
 }
