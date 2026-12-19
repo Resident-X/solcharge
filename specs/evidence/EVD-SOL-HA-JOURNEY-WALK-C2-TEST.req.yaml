@@ -1,0 +1,16 @@
+id: EVD-SOL-HA-JOURNEY-WALK-C2-TEST
+type: evidence
+title: test evidence for SOL-HA-JOURNEY-WALK.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T10:43:36.397102Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/journey_ha_walk_test.go::TestHomeAutomationJourneysAreWalkedThroughTheContract
+  artifact_version: a33a554eafbd2b92e27868c643e886509e032d0a
+attested_by: crun-173e0496f1180463
+links:
+  - target: SOL-HA-JOURNEY-WALK.C2
+    type: satisfies
