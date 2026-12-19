@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-HA-LATEST-ANSWER-ENTITY-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-HA-LATEST-ANSWER-ENTITY.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T00:00:41.097922Z"
+artifact:
+  kind: external
+  reference: internal/ha/latest_answer_test.go::TestTheSiteDeviceAnnouncesTheLatestAnswerEntity,TestDocumentationNamesTheLatestAnswerEntityAndEveryKeyItCarries,TestTheLatestAnswerEntityIsReannouncedAndWithdrawnWithTheSiteDevice
+  artifact_version: 7ef22ab32cf34ad2d66c3d6d6760ddc4574d399b
+attested_by: crun-fc7d7b5bb9c86f24
+links:
+  - target: SOL-MAINT-HA-LATEST-ANSWER-ENTITY.C2
+    type: satisfies
