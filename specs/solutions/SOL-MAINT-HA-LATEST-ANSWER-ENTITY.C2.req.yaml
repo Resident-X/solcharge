@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  The entity is announced and cleared with the site device, is not retained, and appears in the contract document beside the answer topic with its attributes. Proven by reading back the published discovery set and checking the document names every attribute the entity carries and none it does not.
+  The entity is announced, re-announced and withdrawn with the site device's other entities, is not retained, and appears in the contract document beside the answer topic with its attributes. Proven by reading back the published discovery set and checking the document names every attribute key the event payload carries (the answer's keys and its event type) and none it does not; the home-automation system's own automatic attributes are out of scope.
    Out of scope: the content of the answers and the card that reads the entity.
 links:
   - target: SOL-MAINT-HA-LATEST-ANSWER-ENTITY

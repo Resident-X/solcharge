@@ -21,8 +21,9 @@ import (
 
 // answerLog collects every answer published on the answer topic, in order.
 type answerLog struct {
-	mu   sync.Mutex
-	list []answerSeen
+	mu     sync.Mutex
+	list   []answerSeen
+	events []answerSeen
 }
 
 type answerSeen struct {
@@ -32,6 +33,7 @@ type answerSeen struct {
 	Reasons  []string `json:"reasons"`
 	Preview  bool     `json:"preview"`
 	Words    string   `json:"words"`
+	Type     string   `json:"event_type"`
 }
 
 func collectAnswers(t *testing.T, b *brokertest.Broker) *answerLog {
@@ -53,13 +55,44 @@ func collectAnswers(t *testing.T, b *brokertest.Broker) *answerLog {
 	if !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatal("the answer log cannot subscribe")
 	}
+	tok = c.Subscribe("solcharge/site/latest_answer", 1, func(_ mqtt.Client, m mqtt.Message) {
+		var a answerSeen
+		if json.Unmarshal(m.Payload(), &a) == nil {
+			l.mu.Lock()
+			l.events = append(l.events, a)
+			l.mu.Unlock()
+		}
+	})
+	if !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
+		t.Fatal("the answer log cannot subscribe to the latest answer")
+	}
 	return l
+}
+
+// event is the latest-answer event for the id and how many there are.
+func (l *answerLog) event(id string) (answerSeen, int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out answerSeen
+	n := 0
+	for _, a := range l.events {
+		if a.ID == id {
+			out, n = a, n+1
+		}
+	}
+	return out, n
 }
 
 func (l *answerLog) count() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return len(l.list)
+}
+
+func (l *answerLog) eventCount() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.events)
 }
 
 func (l *answerLog) to(id string) (answerSeen, int) {
@@ -199,9 +232,74 @@ func TestOneOffRequestsReachTheRunningProgramAndAreAnswered(t *testing.T) {
 		if answers.count() != before {
 			fail("a payload with no id or that cannot be read was answered")
 		}
+		// OBL-USABILITY-001.C3, DEC-HA-CARD-AND-ANSWERED-COMMANDS: each answer
+		// is also one event on the site's latest-answer entity, with the same
+		// content; the ignored commands gave no answer and no event.
+		time.Sleep(200 * time.Millisecond)
+		for id, want := range map[string]answerSeen{"req-1": over, "req-2": ok} {
+			ev, n := answers.event(id)
+			if n != 1 || ev.Accepted != want.Accepted || strings.Join(ev.Reasons, "|") != strings.Join(want.Reasons, "|") {
+				fail("the event for %s is %+v (%d of them), want the content of the answer %+v", id, ev, n, want)
+			}
+		}
+		if ev, _ := answers.event("req-2"); ev.Type != "accepted" {
+			fail("an accepted answer's event type is %q", ev.Type)
+		}
+		if ev, _ := answers.event("req-1"); ev.Type != "refused" {
+			fail("a refused answer's event type is %q", ev.Type)
+		}
+		if answers.eventCount() != before {
+			fail("%d events for %d answers: an ignored command fired one", answers.eventCount(), before)
+		}
 		// An unknown load is answered, naming it.
-		if u := ask("kettle", `"command":"stop"`); u.Accepted || !strings.Contains(strings.Join(u.Reasons, "|"), `"kettle"`) {
-			fail("a command to an unknown load was answered %+v", u)
+		unknown := ask("kettle", `"command":"stop"`)
+		if unknown.Accepted || !strings.Contains(strings.Join(unknown.Reasons, "|"), `"kettle"`) {
+			fail("a command to an unknown load was answered %+v", unknown)
+		}
+		// OBL-USABILITY-001.C3, DEC-HA-CARD-AND-ANSWERED-COMMANDS: one command of
+		// each other kind, a preview, a policy change, a press of a plain control
+		// and a request for an unknown load, gives one event of the matching type.
+		pre := ask("device", `"command":"forced_run","power_w":2000,"minutes":30,"preview":true`)
+		pol := func() answerSeen {
+			id := "pol-1"
+			v.publish(t, "solcharge/site/policy/command", `{"id":"`+id+`","policy":{"unknown_member":1}}`)
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+				if ans, n := answers.to(id); n > 0 {
+					return ans
+				}
+			}
+			fail("no answer to the policy change")
+			return answerSeen{}
+		}()
+		time.Sleep(200 * time.Millisecond)
+		for _, c := range []struct {
+			what, id, want string
+		}{
+			{"a preview", pre.ID, "preview"}, {"a policy change", pol.ID, "refused"}, {"an unknown load", unknown.ID, "refused"},
+		} {
+			if ev, n := answers.event(c.id); n != 1 || ev.Type != c.want {
+				fail("%s gave %d events, the last of type %q, want one of %q", c.what, n, ev.Type, c.want)
+			}
+		}
+		if !pre.Preview {
+			fail("a preview was answered %+v", pre)
+		}
+		if pol.Accepted {
+			fail("a policy change with an unknown member was accepted: %+v", pol)
+		}
+		presses := 0
+		answers.mu.Lock()
+		for _, e := range answers.events {
+			if strings.HasPrefix(e.ID, "press-") {
+				presses++
+				if e.Type != "accepted" && e.Type != "refused" {
+					fail("the plain control's event %q has type %q", e.ID, e.Type)
+				}
+			}
+		}
+		answers.mu.Unlock()
+		if presses != 1 {
+			fail("%d events for the one press of a plain control, want 1", presses)
 		}
 		// Undo from the plain control: the forced run's switch off withdraws it
 		// and the load goes back to the spare solar.

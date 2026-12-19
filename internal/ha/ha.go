@@ -633,6 +633,7 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 	announce, state = append(announce, ann...), append(state, st...)
 	ann, st = p.sitePolicy(site1, device, status)
 	announce, state = append(announce, ann...), append(state, st...)
+	announce = append(announce, p.siteLatestAnswer(site1, device, status)...)
 	ann, st = p.sitePlan(o, now, site1, device, status)
 	announce, state = append(announce, ann...), append(state, st...)
 	for i, s := range slugs(o.Loads) {

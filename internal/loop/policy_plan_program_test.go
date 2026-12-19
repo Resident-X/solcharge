@@ -191,7 +191,7 @@ func TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame(t 
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		for k, v := range p.last {
-			if strings.HasPrefix(k, "solcharge/load/") && !strings.HasSuffix(k, "/command") || strings.HasPrefix(k, "solcharge/site/") && !strings.HasSuffix(k, "/command") {
+			if strings.HasPrefix(k, "solcharge/load/") && !strings.HasSuffix(k, "/command") || strings.HasPrefix(k, "solcharge/site/") && !strings.HasSuffix(k, "/command") && !strings.HasSuffix(k, "/latest_answer") {
 				out[k] = v
 			}
 		}
