@@ -1,0 +1,12 @@
+id: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE.C3
+type: criterion
+title: The walk runs on demand and daily, never in a build
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The walk is marked slow: it is skipped in the fast suite, runs on demand for its area, and runs in full once a day against main (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY); it states, in its evidence, the release it unpacked by checksum and the commit that built it. A skipped run is reported as skipped, never as passed. Out of scope: publishing the release and the clean-host demonstration, which have their own criteria.
+links:
+  - target: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE
+    type: criterion-of

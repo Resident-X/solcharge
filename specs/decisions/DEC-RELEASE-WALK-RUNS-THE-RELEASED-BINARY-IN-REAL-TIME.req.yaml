@@ -4,8 +4,8 @@ category: tactical
 title: The release acceptance walk runs the released program in real time on configured timings, with no clock seam
 status: active
 version: 1
-text: |
-  The release acceptance walk runs the unpacked released program as its own process, in real time, on the timings an installer's configuration states (the fail-safe time, report interval, response time and meter interval), the way the clean-host demonstration already does. The released program has no clock seam, flag or test mode, and none is added for the walk. A stretch the length of a day is not walked on the released artefact: whole-day behaviour stays proven in virtual time on the in-tree rig, and the released-artefact walk shows that each journey reaches its success outcome in a short real-time run against simulated devices.
+text: |-
+  The release acceptance walk runs the unpacked released program as its own process, in real time, on the timings an installer's configuration states (the fail-safe time, report interval, response time and meter interval), the way the clean-host demonstration already does. The released program has no clock seam, flag or test mode, and none is added for the walk. A stretch the length of a day is not walked on the released artefact: whole-day behaviour stays proven in virtual time on the in-tree rig, and the released-artefact walk shows that each journey reaches its success outcome in a short real-time run against simulated devices. For the unattended-day journey the released-artefact walk shows only the short form (a surplus start, surplus moving to the next demand at its target, a deadline that cannot be met reported before it passes); its whole-day outcome and the attribution of import rest on the virtual-time proof, an explicit carve-out. The walk consumes the release the on-demand release task builds.
 rationale: |
   ## Context
   The released program is a static binary whose clock is the real clock. The in-tree walks run the program's code in-process under a virtual clock; they do not run the released archive.
@@ -27,4 +27,6 @@ links:
   - target: RM-FIRST-RELEASE.C5
     type: addresses
   - target: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
+    type: addresses
+  - target: DEC-RELEASE-ON-DEMAND-FROM-MAIN
     type: addresses
