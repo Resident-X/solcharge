@@ -41,6 +41,10 @@ const LOAD = {
   solar: "Solar today",
   intended: "Intended import today",
   other: "Other load-caused import today",
+  solarTotal: "Solar total",
+  intendedTotal: "Intended import total",
+  otherTotal: "Other load-caused import total",
+  outcome: "Latest deadline outcome",
   stop: "Stop",
   forced: "Forced run",
   command: "Request command",
@@ -263,9 +267,6 @@ class SolchargeCard extends HTMLElement {
   }
 
   _detailHtml(l, v) {
-    const today = [v(LOAD.solar), v(LOAD.intended), v(LOAD.other)];
-    const energy = today.every(has) ? today.reduce((s, e) => s + Number(e.state), 0) : null;
-    const solarShare = energy ? Math.round((100 * Number(today[0].state)) / energy) : null;
     const sessions = v(LOAD.sessions);
     const list = (has(sessions) && sessions.attributes.sessions) || [];
     const last = list[list.length - 1];
@@ -281,8 +282,10 @@ class SolchargeCard extends HTMLElement {
     return `<div class="detail">
       <div class="facts">
         ${fact("Demand", v(LOAD.demand))}
-        <div><span class="k">Used today</span><span>${energy === null ? `<span class="muted">unavailable</span>` : kwh(energy) + (solarShare !== null ? `, ${solarShare}% from solar` : "")}</span></div>
+        ${used("Used today", [v(LOAD.solar), v(LOAD.intended), v(LOAD.other)])}
+        ${used("Used in total", [v(LOAD.solarTotal), v(LOAD.intendedTotal), v(LOAD.otherTotal)])}
         ${!has(sessions) ? fact("Last session", sessions) : last ? `<div><span class="k">${last.current ? "This session" : "Last session"}</span><span>${kwh(last.energy_wh)}${last.current ? " so far" : ""}${Number.isFinite(Number(last.solar_share_pct)) ? `, ${Math.round(Number(last.solar_share_pct))}% from solar` : ""}</span></div>` : ""}
+        ${outcomeFact(v(LOAD.outcome))}
       </div>
       ${!reachable(cmd) ? `<div class="row muted">Requests ${shown(cmd)}</div>` : `<div class="acts">
         <div class="act">
@@ -691,6 +694,24 @@ function stat(label, e, fmt, main) {
 function fact(label, e, fmt = (x) => x) {
   if (e && e.state === "none") return "";
   return `<div><span class="k">${label}</span><span>${val(e, fmt)}</span></div>`;
+}
+// used is a load's energy from its solar, intended import and other import entities: the sum, with the share from
+// solar. Any one of the three unavailable or missing shows the whole as unavailable, never a partial figure.
+function used(label, split) {
+  const energy = split.every(has) ? split.reduce((s, e) => s + Number(e.state), 0) : null;
+  const solarShare = energy ? Math.round((100 * Number(split[0].state)) / energy) : null;
+  return `<div><span class="k">${label}</span><span>${energy === null ? `<span class="muted">unavailable</span>` : kwh(energy) + (solarShare !== null ? `, ${solarShare}% from solar` : "")}</span></div>`;
+}
+// outcomeFact is the load's latest deadline outcome: met, or missed with how far short it fell. A load with no
+// deadline outcome yet shows nothing; an unavailable one shows as unavailable.
+function outcomeFact(e) {
+  if (e && e.state === "none") return "";
+  if (!has(e)) return fact("Last deadline", e);
+  const list = (e.attributes && e.attributes.outcomes) || [];
+  const last = list[list.length - 1];
+  const short = last && Number.isFinite(Number(last.shortfall_wh)) ? `, ${kwh(last.shortfall_wh)} short` : "";
+  const text = e.state === "met" ? "Met" : e.state === "missed" ? "Missed" + short : e.state;
+  return `<div><span class="k">Last deadline</span><span class="${e.state === "missed" ? "bad" : ""}">${esc(text)}</span></div>`;
 }
 function when(t) {
   const d = new Date(t);

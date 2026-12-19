@@ -675,3 +675,99 @@ JSON.stringify({ none: solar(null), unavailable: solar("unavailable"), current: 
 		t.Errorf("a site with a current solar reading does not show it: %s", got.Current)
 	}
 }
+
+// JRN-REVIEW-ENERGY-001.C2, REQ-DEADLINE-OUTCOME-001.C1: run as a
+// home-automation system would run it (on macOS's osascript; skipped
+// elsewhere), a load opened on the card shows its energy in total beside
+// today's, each as the sum of its solar, intended import and other import with
+// the share from solar, and its latest deadline outcome: met, or missed with
+// how far short it fell. Near-miss: one of the three totals unavailable shows
+// the total as unavailable, never a figure from the other two, and leaves
+// today's figure standing; an unavailable outcome shows as unavailable. A load
+// with no deadline outcome yet shows none.
+func TestCardShowsEachLoadsEnergyTotalAndLatestDeadlineOutcome(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+function detail(over) {
+  const c = scene(false, "unknown", 255);
+  const h = c._hass;
+  const set = (name, state, attributes) => {
+    const id = "sensor.car_" + name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    h.entities[id] = { entity_id: id, device_id: "c", name };
+    h.states[id] = { entity_id: id, state, attributes: attributes || {} };
+  };
+  const base = {
+    "Solar today": "3000", "Intended import today": "1000", "Other load-caused import today": "0",
+    "Solar total": "40000", "Intended import total": "8000", "Other load-caused import total": "2000",
+    "Latest deadline outcome": "missed",
+  };
+  const outcomes = { outcomes: [
+    { demand: "overnight", deadline: "2026-12-18T07:00:00+10:00", met: true, shortfall_wh: 0 },
+    { demand: "overnight", deadline: "2026-12-19T07:00:00+10:00", met: false, shortfall_wh: 2400 },
+  ] };
+  for (const [n, s] of Object.entries({ ...base, ...over })) if (s !== null) set(n, s, n === "Latest deadline outcome" ? outcomes : {});
+  c.hass = h;
+  const html = c.shadowRoot.innerHTML;
+  return html.slice(html.indexOf('class="facts"'), html.indexOf('class="acts"'));
+}
+JSON.stringify({
+  missed: detail({}),
+  met: detail({ "Latest deadline outcome": "met" }),
+  none: detail({ "Latest deadline outcome": "none" }),
+  outcomeGone: detail({ "Latest deadline outcome": "unavailable" }),
+  totalGone: detail({ "Intended import total": "unavailable" }),
+  totalMissing: detail({ "Other load-caused import total": null }),
+});`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	var got struct{ Missed, Met, None, OutcomeGone, TotalGone, TotalMissing string }
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	fact := func(html, label string) (string, bool) {
+		m := regexp.MustCompile(`<span class="k">` + label + `</span><span[^>]*>(.*?)</span></div>`).FindStringSubmatch(html)
+		if m == nil {
+			return "", false
+		}
+		return m[1], true
+	}
+	const today, total = "4.0 kWh, 75% from solar", "50.0 kWh, 80% from solar"
+	for name, c := range map[string]struct {
+		html, today, total, outcome string
+	}{
+		"missed":       {got.Missed, today, total, "Missed, 2.4 kWh short"},
+		"met":          {got.Met, today, total, "Met"},
+		"none":         {got.None, today, total, ""},
+		"outcomeGone":  {got.OutcomeGone, today, total, `<span class="muted">unavailable</span>`},
+		"totalGone":    {got.TotalGone, today, `<span class="muted">unavailable</span>`, "Missed, 2.4 kWh short"},
+		"totalMissing": {got.TotalMissing, today, `<span class="muted">unavailable</span>`, "Missed, 2.4 kWh short"},
+	} {
+		if v, ok := fact(c.html, "Used today"); !ok || v != c.today {
+			t.Errorf("%s: today's energy shows %q, want %q in %s", name, v, c.today, c.html)
+		}
+		if v, ok := fact(c.html, "Used in total"); !ok || v != c.total {
+			t.Errorf("%s: the energy in total shows %q, want %q in %s", name, v, c.total, c.html)
+		}
+		v, ok := fact(c.html, "Last deadline")
+		switch {
+		case c.outcome == "" && ok:
+			t.Errorf("%s: a load with no deadline outcome yet shows one: %q", name, v)
+		case c.outcome != "" && (!ok || v != c.outcome):
+			t.Errorf("%s: the latest deadline outcome shows %q, want %q in %s", name, v, c.outcome, c.html)
+		}
+	}
+	if !strings.Contains(got.Missed, `<span class="bad">Missed`) || strings.Contains(got.Met, `class="bad"`) {
+		t.Error("a missed deadline is not marked as bad, or a met one is")
+	}
+}
