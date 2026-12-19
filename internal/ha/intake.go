@@ -966,8 +966,10 @@ func (i *Intake) judge(name string, sp spec) judged {
 	}
 	if !typed {
 		for _, pr := range problems(i.o.Loop.CheckRequest(name, req)) {
-			// A target the intake already refused for its amount reaches the
-			// request rules with none, which is not a second problem.
+			// A target with no energy has always been refused for its amount
+			// above (every branch of targetProblems gives a reason when the
+			// amount is missing, both or out of range), so the request rules'
+			// "no energy" is the same problem said twice, never a distinct one.
 			if len(reasons) > 0 && kind == request.Goal && pr == request.ErrNoEnergy.Error() {
 				continue
 			}
