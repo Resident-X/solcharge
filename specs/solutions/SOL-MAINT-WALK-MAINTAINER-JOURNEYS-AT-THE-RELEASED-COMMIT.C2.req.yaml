@@ -1,0 +1,12 @@
+id: SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT.C2
+type: criterion
+title: The evidence names the released commit as the maintainer's artefact
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  The walk's evidence states the released commit it ran at, fails when the checkout is not that commit, and states that the release archive does not hold the benchmark tool. A walk run on a later commit than the released one is not accepted as the release's evidence. Out of scope: changes to the benchmark tool itself and day-length recorded-day runs, which keep their own proofs.
+links:
+  - target: SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT
+    type: criterion-of
