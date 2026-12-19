@@ -24,6 +24,6 @@ links:
   - target: SOL-HA-JOURNEY-WALK
     type: depends-on
 brief_confirmation:
-  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-4da29407d6f84e3c)
-  fingerprint: 85574b2b58f83a098f67fee16bef20962ce64b24798e4042a67747df34ace8c1
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-5a9cc048e71892ba)
+  fingerprint: 309b1377bac8f0fb4f386042bff442acf1b7804107360d1bb1ce686feaff7239
   gating_profile: ""
