@@ -410,7 +410,7 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		}
 		// The resume is made on a fresh surplus on purpose: under the steady surplus the
 		// charger is not asked to give way while measurements pair on alternate decisions
-		// (REQ-GIVE-WAY-001.C2 holds that the surplus's lasting makes it give way). Once
+		// (REQ-GIVE-WAY-001 asks that surplus sustained for the configured time makes it give way). Once
 		// that is restored, resume under steady surplus here instead.
 		w.idle()
 		w.solarOf(4000)
