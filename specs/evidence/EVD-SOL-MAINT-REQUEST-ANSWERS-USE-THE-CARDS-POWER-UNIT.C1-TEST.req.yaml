@@ -10,7 +10,7 @@ valid_until: until-superseded
 artifact:
   kind: external
   reference: internal/ha/sentences_test.go::TestEveryProgramSentenceIsShortAndPlain
-  artifact_version: 1f1dad777584e3a792a31b2381042b71d645e645
+  artifact_version: 79489eab3384ad67067bd06143a7fe7ab723c838
 links:
   - target: SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT.C1
     type: satisfies
