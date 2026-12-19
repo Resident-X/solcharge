@@ -8,9 +8,13 @@ any code of its own: one **site device**, and one **device per controlled load**
 The layout is this project's own; nothing here depends on any other system's
 topics.
 
-The view is read-only. The system subscribes to one topic of the home-automation
-system, its birth message (see [Recovery](#recovery)), and accepts nothing else
-from it. Publishing never holds up control: if the broker is slow, blocked or
+People act on the system through its commands: a one-off request to a load and
+a change of the standing policy, each answered (see [One-off
+requests](#one-off-requests-ask-a-load-and-see-the-answer) and [The standing
+policy](#the-standing-policy-change-it-and-read-what-is-in-force)), and the plain
+controls on each load's device. Besides those command topics, the system
+subscribes only to the home-automation system's birth message (see
+[Recovery](#recovery)). Publishing never holds up control: if the broker is slow, blocked or
 failing, the system keeps deciding on time and the view catches up when the
 broker answers, showing only the newest state, never a backlog.
 
@@ -222,6 +226,17 @@ The reasons a command is refused, each in the words it is answered in:
 | `too many requests arrived at once, so this one was not handled and nothing was changed; send it again` | requests arrived faster than they can be handled |
 | `the request could not be handled within <answer time> of arriving, so nothing was changed; send it again` | the request waited longer than `tuning.answer_time` before it could be handled |
 
+### The latest answers, on the site device
+
+Every answer the answer topic carries, a refusal, a preview, a change of the standing policy and a press of a plain control included, is also shown on the site device, so anyone who can use the home-automation system reads the answer to what they sent without access to the broker. The card reads answers only from here.
+
+| What | Topic | Payload |
+| --- | --- | --- |
+| `answers` (Latest answers), discovery `<prefix>/sensor/<node>/answers/config` | `<base>/site/answers` | the newest answer's `id`, cut to at most 255 characters, or `none` while there is none, retained |
+| its attributes | `<base>/site/answers/attributes` | JSON `{"answers": [...]}`, retained: the newest 10 answers, **newest first**, each exactly as the answer topic carried it |
+
+A new answer never replaces another: it is added first and the oldest of more than 10 is dropped. The answers are not kept across a restart of the system, and the entity is published on every start, empty included, so an answer from before the restart is never shown as current. Like the plan's, its attributes can exceed the 16 KB Home Assistant records of an entity's attributes (a policy preview carries today's plan); the topic always carries all of it.
+
 A command is ignored, with no answer, no change and no command to any load, when it was retained on the broker before the system started, when the broker redelivers it, when its `id` was already accepted since the system started, when its payload cannot be read as JSON, or when it carries no `id`. A command published after the system started is acted on. A command whose `id` starts with `press-` is readable but takes an id reserved for the answers to the plain controls, so it is refused with an answer saying so (carrying its `load` and `command`), and nothing changes.
 
 The standing policy sets, per load, what may be asked, in `standing_policy.one_off_requests`: `forced_runs_allowed`, `forced_run_max_w` and `stops_allowed`. A setting left out constrains nothing, and the installation configuration's hard limits always bind.
@@ -374,6 +389,7 @@ Each entity is announced, retained, as JSON on
 <prefix>/number/<node>_<load>/<entity>/config       a load's forced-run minutes and session target controls
 <prefix>/sensor/<node>_<load>/request_answer/config a load's latest request answer
 <prefix>/sensor/<node>/policy/config                the standing policy in force
+<prefix>/sensor/<node>/answers/config               the latest answers
 <prefix>/sensor/<node>/run_mode/config              a simulated run's mode
 <prefix>/switch/<node>_<load>/vehicle_connected/config   a simulated load's controls
 <prefix>/number/<node>_<load>/state_of_charge/config

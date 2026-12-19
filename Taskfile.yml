@@ -210,7 +210,7 @@ tasks:
       - go run ./internal/tools/checks release -workflow {{.DAILY_WORKFLOW}} -step {{.STEP | default "patch"}} -notes dist/release-notes.md
 
   release:
-    desc: Build the release into dist/release — the static linux/amd64 binary, the commented example configuration of each device type, the schemas of the configuration and the profile format, the setup documentation, the state file's documentation and the licence, with a SHA-256 checksum file (DEC-SUPPORTED-PLATFORMS)
+    desc: Build the release into dist/release — the static linux/amd64 binary, the commented example configuration of each device type, the schemas of the configuration and the profile format, the setup documentation, the state file's documentation, the licence and the home-automation card, with a SHA-256 checksum file (DEC-SUPPORTED-PLATFORMS)
     cmds:
       - rm -rf dist/release
       - mkdir -p dist/release/examples
@@ -222,6 +222,9 @@ tasks:
       - cp schema/*.json dist/release/schema/
       - cp docs/SETUP.md docs/STATE.md docs/MQTT.md dist/release/
       - cp LICENSE dist/release/
+      - cp ha-card/solcharge-card.js dist/release/
+      # The release check: the card in the release is the repository's copy (REQ-SELF-CONTAINED-ARTEFACT-001.C2).
+      - cmp ha-card/solcharge-card.js dist/release/solcharge-card.js
       - cd dist/release && shasum -a 256 $(find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort) > SHA256SUMS
 
   release:clean-host:

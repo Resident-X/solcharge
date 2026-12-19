@@ -239,7 +239,7 @@ solcharge run site.yaml
 ```
 
 The control mode. It runs the control loop on the real clock over each load's driver, on the site's measurements
-as the broker delivers them, until it is stopped (SIGINT or SIGTERM). It shares the spare solar between your loads
+as the broker delivers them, until it is stopped (SIGINT or SIGTERM). It shares the surplus between your loads
 and keeps grid import to a minimum; a load is never raised on stale or missing data, so with no measurement it holds
 each load at its floor or off. If the broker cannot be reached it keeps trying and holds the loads safe until
 readings arrive.
@@ -312,6 +312,28 @@ force after a restart.
 **It says what it is.** The site device shows a **Run mode** entity (`simulated devices on scripted site
 measurements` or `simulated devices on real site measurements`), and each simulated load's device is named
 "(simulated)". The topics are in [MQTT.md](MQTT.md).
+
+## 6. Add the card to Home Assistant
+
+The release carries `solcharge-card.js`, one card that shows the site and every load and takes each action, with
+no build step and nothing else to install. Without it, every entity and the plain controls still work.
+
+1. Copy `solcharge-card.js` into the `www` folder of your Home Assistant configuration (create the folder if it is
+   missing; restart Home Assistant after creating it).
+2. In Home Assistant, open Settings, Dashboards, the three-dot menu, Resources, and add `/local/solcharge-card.js`
+   as a JavaScript module.
+3. Edit a dashboard, add a card, choose Manual, and enter:
+
+   ```yaml
+   type: custom:solcharge-card
+   ```
+
+   If your configuration sets `home_automation.base_topic` or `home_automation.node_id`, give the card the same
+   values as `base_topic` and `node_id` (both default to `solcharge`).
+
+The card sends each action through Home Assistant's own MQTT publish action, so anyone who can use the dashboard
+can act and read the answer, without access to the broker. Each action shows what it would do and asks to
+confirm before it is sent.
 
 ## What leaves the host
 

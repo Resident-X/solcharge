@@ -3,6 +3,7 @@ package ha
 import (
 	"encoding/json"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/Resident-X/solcharge/internal/loop"
 )
@@ -95,4 +96,45 @@ func (p *Publisher) sitePolicy(site1 string, dev map[string]any, status map[stri
 	}))
 	state = append(state, msg{p.siteTopic("policy"), doc}, msg{p.siteTopic("policy/source"), source})
 	return announce, state
+}
+
+// siteAnswers is the latest answers on the site device, so anyone who can use
+// the home-automation system reads the answer to what they sent without access
+// to the broker (REQ-HA-REQUEST-ANSWER-001.C4). Its state is the newest
+// answer's id, so each new answer changes it, and it is published on every
+// round, empty included, so what the broker kept from before a restart is
+// replaced and never shown as current.
+func (p *Publisher) siteAnswers(site1 string, dev map[string]any, status map[string]string) (announce, state []msg) {
+	if p.o.Requests == nil {
+		return nil, nil
+	}
+	announce = append(announce, p.config("sensor", site1, keyAnswers, map[string]any{
+		"name": "Latest answers", "unique_id": site1 + "_" + keyAnswers, "state_topic": p.siteTopic(keyAnswers),
+		"json_attributes_topic": p.siteTopic(keyAnswers + "/attributes"),
+		"availability":          []map[string]string{status}, "payload_available": Online, "payload_not_available": Offline, "device": dev,
+	}))
+	list := p.o.Requests.Answers()
+	newest := "none"
+	if len(list) > 0 {
+		var a struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(list[0], &a) // an answer the intake marshalled
+		newest = cutRunes(a.ID, 255)
+	}
+	if list == nil {
+		list = []json.RawMessage{}
+	}
+	b, _ := json.Marshal(map[string]any{"answers": list}) // answers the intake marshalled: cannot fail
+	// The list goes first, so the entity never shows a new id beside the
+	// previous list.
+	return announce, []msg{{p.siteTopic(keyAnswers + "/attributes"), string(b)}, {p.siteTopic(keyAnswers), newest}}
+}
+
+// cutRunes is s cut to at most n characters.
+func cutRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
 }

@@ -1,0 +1,594 @@
+// solcharge card: the site and every load at a glance, and each role's common actions close at hand.
+// One dependency-free module with no build step. It reads only the entities solcharge announces by
+// discovery and acts only by publishing solcharge's documented commands (docs/MQTT.md) through Home
+// Assistant's own MQTT publish action. Every action is previewed, then confirmed, and its answer is read
+// from the site's "Latest answers" entity and shown where the action was taken.
+//
+//   type: custom:solcharge-card
+//   base_topic: solcharge   # optional, as home_automation.base_topic
+//   node_id: solcharge      # optional, as home_automation.node_id
+
+// The entities the card reads, by the name solcharge announces each with (docs/MQTT.md).
+const SITE = {
+  solar: "Solar generation",
+  grid: "Grid power",
+  surplus: "Surplus",
+  alerts: "Alerts",
+  history: "Alert history",
+  policy: "Standing policy",
+  plan: "Policy and today's plan",
+  answers: "Latest answers",
+  mode: "Run mode",
+};
+const LOAD = {
+  state: "State",
+  reason: "Reason",
+  draw: "Draw",
+  demand: "Demand",
+  target: "Target",
+  progress: "Progress",
+  deadline: "Deadline",
+  expected: "Expected completion",
+  expectation: "Expectation",
+  alerts: "Alerts",
+  sessions: "Recent sessions",
+  solar: "Solar today",
+  intended: "Intended import today",
+  other: "Other load-caused import today",
+  stop: "Stop",
+  forced: "Forced run",
+};
+// The command topics, below the base topic, and the only fields a command may carry.
+const TOPICS = {
+  load: "/load/{load}/command",
+  policy: "/site/policy/command",
+};
+const FIELDS = ["id", "command", "kwh", "by", "power_w", "minutes", "request", "preview", "policy"];
+const COMMANDS = ["target", "forced_run", "stop", "withdraw"];
+
+const GONE = new Set(["unavailable", "unknown"]);
+const WAIT_MS = 15000;
+
+class SolchargeCard extends HTMLElement {
+  setConfig(config) {
+    this._cfg = { base_topic: "solcharge", node_id: "solcharge", ...(config || {}) };
+    this._open = null; // the slug of the load whose actions are open
+    this._form = {}; // what has been typed, by field
+    this._acts = {}; // the action under way, by place: {step, kind, payload, id, answer, at}
+    this._dialog = null; // the policy editor: {items, joins}
+    this._history = false;
+    this._plan = false;
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._settle();
+    // Typing is never interrupted: a redraw waits until the field loses focus.
+    const a = this.shadowRoot.activeElement;
+    if (a && (a.tagName === "INPUT" || a.tagName === "SELECT")) {
+      this._deferred = true;
+      return;
+    }
+    this._render();
+  }
+
+  getCardSize() {
+    return 4 + this._loads().length * 2;
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  // ---- finding entities ----
+
+  _devices() {
+    return Object.values((this._hass && this._hass.devices) || {});
+  }
+
+  _site() {
+    const node = this._cfg.node_id;
+    return this._devices().find((d) => (d.identifiers || []).some((i) => i[0] === "mqtt" && i[1] === node));
+  }
+
+  _loads() {
+    const site = this._site();
+    if (!site) return [];
+    const prefix = this._cfg.node_id + "_";
+    const out = [];
+    for (const d of this._devices()) {
+      if (d.via_device_id !== site.id) continue;
+      const id = (d.identifiers || []).find((i) => i[0] === "mqtt" && i[1].startsWith(prefix));
+      if (id) out.push({ dev: d, slug: id[1].slice(prefix.length), name: d.name_by_user || d.name });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // _entity is the state of the device's entity with the announced name: null when it is missing.
+  _entity(dev, name) {
+    if (!dev) return null;
+    const want = slug(name);
+    for (const e of Object.values(this._hass.entities || {})) {
+      if (e.device_id !== dev.id) continue;
+      if (e.name === name || e.entity_id.split(".")[1].endsWith("_" + want)) {
+        return this._hass.states[e.entity_id] || null;
+      }
+    }
+    return null;
+  }
+
+  // ---- acting ----
+
+  _send(place, kind, fields, preview) {
+    const topic = this._cfg.base_topic + (kind === "policy" ? TOPICS.policy : TOPICS.load.replace("{load}", place));
+    const body = { id: "card-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7), ...fields };
+    if (preview) body.preview = true;
+    for (const k of Object.keys(body)) if (!FIELDS.includes(k)) throw new Error("not a command field: " + k);
+    if (body.command && !COMMANDS.includes(body.command)) throw new Error("not a command: " + body.command);
+    this._acts[place] = { step: preview ? "preview" : "sent", kind, fields, id: body.id, at: Date.now() };
+    this._hass.callService("mqtt", "publish", { topic, payload: JSON.stringify(body) });
+    setTimeout(() => this._render(), WAIT_MS + 100);
+    this._render();
+  }
+
+  // _settle matches each action under way with its answer from the answers entity.
+  _settle() {
+    const ans = this._entity(this._site(), SITE.answers);
+    const list = (ans && !GONE.has(ans.state) && ans.attributes.answers) || [];
+    for (const a of Object.values(this._acts)) {
+      if (a.answer || a.step === "idle") continue;
+      const got = list.find((x) => x.id === a.id);
+      if (got) a.answer = got;
+    }
+  }
+
+  _confirm(place) {
+    const a = this._acts[place];
+    if (a) this._send(place, a.kind, a.fields, false);
+  }
+
+  _cancel(place) {
+    delete this._acts[place];
+    if (place === "site") this._dialog = null;
+    this._render();
+  }
+
+  // ---- drawing ----
+
+  _render() {
+    this._deferred = false;
+    if (!this._hass || !this._cfg) return;
+    const site = this._site();
+    const root = this.shadowRoot;
+    if (!site) {
+      root.innerHTML = `${STYLE}<ha-card><div class="empty">No solcharge site "${esc(this._cfg.node_id)}" found</div></ha-card>`;
+      return;
+    }
+    const loads = this._loads();
+    root.innerHTML = `${STYLE}<ha-card>
+      ${this._siteHtml(site)}
+      <div class="loads">${loads.map((l) => this._loadHtml(l)).join("") || `<div class="empty">No loads</div>`}</div>
+    </ha-card>${this._dialog ? this._dialogHtml() : ""}`;
+    this._wire(root);
+  }
+
+  _siteHtml(site) {
+    const v = (n) => this._entity(site, n);
+    const mode = v(SITE.mode);
+    const alerts = v(SITE.alerts);
+    const history = v(SITE.history);
+    const plan = v(SITE.plan);
+    const active = (alerts && !GONE.has(alerts.state) && alerts.attributes.alerts) || [];
+    const past = (history && !GONE.has(history.state) && history.attributes.alerts) || [];
+    const demands = (plan && !GONE.has(plan.state) && plan.attributes.demands) || [];
+    return `<div class="site">
+      <div class="head"><span class="title">Site</span>${mode && !GONE.has(mode.state) ? `<span class="chip sim">Simulated</span>` : ""}</div>
+      <div class="stats">
+        ${stat("Solar", v(SITE.solar), kw)}
+        ${stat("Grid", v(SITE.grid), kw)}
+        ${stat("Surplus", v(SITE.surplus), kw, true)}
+      </div>
+      ${alerts === null || GONE.has(alerts.state) ? `<div class="row muted">Alerts ${shown(alerts)}</div>` : ""}
+      ${active.map((a) => `<div class="alert">${esc(a.words)}</div>`).join("")}
+      <div class="row">
+        <button class="link" data-act="plan">Today: ${esc(plan ? (GONE.has(plan.state) ? shown(plan) : plan.state) : "plan missing")}</button>
+        <button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Edit policy</button>
+      </div>
+      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">shared${d.weight ? " ×" + d.weight : ""}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${esc(d.today || "")}</span></div>`).join("") || `<div class="muted">No demands</div>`}</div>` : ""}
+      ${this._actHtml("site", false)}
+      ${past.length ? `<button class="link small" data-act="history">${this._history ? "Hide" : "Alert history"} (${past.length})</button>` : ""}
+      ${this._history ? past.map((a) => `<div class="past"><span>${esc(a.load ? a.load + ": " : "")}${esc(a.words)}</span><span class="muted">${esc(when(a.cleared))}</span></div>`).join("") : ""}
+    </div>`;
+  }
+
+  _loadHtml(l) {
+    const v = (n) => this._entity(l.dev, n);
+    const st = v(LOAD.state);
+    const reason = v(LOAD.reason);
+    const prog = v(LOAD.progress);
+    const exp = v(LOAD.expected);
+    const alerts = v(LOAD.alerts);
+    const active = (alerts && !GONE.has(alerts.state) && alerts.attributes.alerts) || [];
+    const open = this._open === l.slug;
+    const pct = prog && !GONE.has(prog.state) ? Math.max(0, Math.min(100, Number(prog.state))) : null;
+    const state = st && !GONE.has(st.state) ? st.state : shown(st);
+    return `<div class="load ${open ? "open" : ""}">
+      <button class="lrow" data-act="toggle" data-load="${esc(l.slug)}" aria-expanded="${open}">
+        <span class="lname">${esc(l.name)}</span>
+        <span class="chip st-${slug(state)}">${esc(state)}</span>
+        <span class="draw">${val(v(LOAD.draw), kw)}</span>
+      </button>
+      <div class="reason ${reason && !GONE.has(reason.state) ? "" : "muted"}">${esc(reason && !GONE.has(reason.state) ? reason.attributes.reason || reason.state : "Reason " + shown(reason))}</div>
+      ${pct !== null ? `<div class="bar"><div style="width:${pct}%"></div></div><div class="sub">${pct.toFixed(0)}% of ${val(v(LOAD.target), kwh)}${exp && !GONE.has(exp.state) ? " · done " + esc(when(exp.state)) : ""}</div>` : ""}
+      ${active.map((a) => `<div class="alert">${esc(a.words)}</div>`).join("")}
+      ${open ? this._detailHtml(l, v) : ""}
+    </div>`;
+  }
+
+  _detailHtml(l, v) {
+    const today = [v(LOAD.solar), v(LOAD.intended), v(LOAD.other)];
+    const energy = today.every((e) => e && !GONE.has(e.state)) ? today.reduce((s, e) => s + Number(e.state), 0) : null;
+    const solarShare = energy ? Math.round((100 * Number(today[0].state)) / energy) : null;
+    const stop = v(LOAD.stop);
+    const forced = v(LOAD.forced);
+    const lim = this._oneOff(l.slug, l.name);
+    const f = (k, d = "") => esc(this._form[l.slug + "." + k] ?? d);
+    const stopHeld = stop && stop.state === "on";
+    const forcedHeld = forced && forced.state === "on";
+    const target = v(LOAD.target);
+    const targetHeld = target && !GONE.has(target.state);
+    return `<div class="detail">
+      <div class="facts">
+        ${fact("Demand", v(LOAD.demand))}
+        ${fact("Deadline", v(LOAD.deadline), when)}
+        ${fact("Expectation", v(LOAD.expectation))}
+        <div><span class="k">Today</span><span>${energy === null ? "unavailable" : kwh(energy) + (solarShare !== null ? ` · ${solarShare}% solar` : "")}</span></div>
+        ${fact("Sessions", v(LOAD.sessions))}
+      </div>
+      <div class="acts">
+        <div class="act">
+          <span class="k">Session target</span>
+          <div class="ctrls">
+            ${unitInput(l.slug + ".kwh", f("kwh"), "kWh", 'min="0.1" step="0.1" inputmode="decimal"')}
+            <input type="datetime-local" class="by" data-field="${esc(l.slug)}.by" value="${f("by")}" aria-label="by">
+            <button class="pill" data-act="target" data-load="${esc(l.slug)}">Set</button>
+            ${targetHeld ? `<button class="pill quiet" data-act="clear-target" data-load="${esc(l.slug)}">Clear</button>` : ""}
+          </div>
+        </div>
+        ${lim.forced ? `<div class="act">
+          <span class="k">Forced run</span>
+          <div class="ctrls">
+          ${forcedHeld ? `<button class="pill" data-act="end-forced" data-load="${esc(l.slug)}">Cancel forced run</button>` : `
+            ${unitInput(l.slug + ".minutes", f("minutes", "60"), "min", 'min="1" max="10080" step="1" inputmode="numeric"')}
+            ${unitInput(l.slug + ".power_w", f("power_w", lim.maxW || ""), "W", 'min="1" step="100" inputmode="numeric"')}
+            <button class="pill" data-act="forced" data-load="${esc(l.slug)}">Start</button>`}
+          </div>
+        </div>` : ""}
+        ${lim.stop ? `<div class="act">
+          <div class="ctrls">
+            <button class="pill ${stopHeld ? "" : "warn"}" data-act="${stopHeld ? "end-stop" : "stop"}" data-load="${esc(l.slug)}">${stopHeld ? "Resume" : "Stop"}</button>
+          </div>
+        </div>` : ""}
+      </div>
+      ${this._actHtml(l.slug, false)}
+    </div>`;
+  }
+
+  // _actHtml is an action's preview, confirmation and answer, shown where it was taken.
+  _actHtml(place, inDialog) {
+    const a = this._acts[place];
+    if (!a || (place === "site" && !inDialog && this._dialog)) return "";
+    const ans = this._entity(this._site(), SITE.answers);
+    if (!a.answer) {
+      if (!ans || GONE.has(ans.state)) return `<div class="answer bad">No answers: Latest answers ${shown(ans)}</div>`;
+      const late = Date.now() - a.at > WAIT_MS;
+      return `<div class="answer ${late ? "bad" : "muted"}">${late ? "No answer. Is solcharge running?" : "Waiting for the answer…"}${late ? ` <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Close</button>` : ""}</div>`;
+    }
+    const r = a.answer;
+    if (!r.accepted) {
+      return `<div class="answer bad"><b>Refused:</b><ul>${(r.reasons || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+        <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Close</button></div>`;
+    }
+    if (r.preview) {
+      return `<div class="answer"><div>${esc(r.words || "")}</div>
+        <div class="row end"><button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Cancel</button>
+        <button class="pill" data-act="confirm" data-place="${esc(place)}">Confirm</button></div></div>`;
+    }
+    return `<div class="answer good"><b>Accepted:</b> ${esc(r.command || "")}
+      <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Close</button></div>`;
+  }
+
+  // ---- the standing policy ----
+
+  _policyDoc() {
+    const p = this._entity(this._site(), SITE.policy);
+    return p && !GONE.has(p.state) && p.attributes.policy ? p.attributes.policy : null;
+  }
+
+  _oneOff(slugName, name) {
+    const doc = this._policyDoc() || {};
+    const o = (doc.one_off_requests || []).find((x) => x.load === name || slug(x.load) === slugName) || {};
+    return { stop: o.stops_allowed !== false, forced: o.forced_runs_allowed !== false, maxW: o.forced_run_max_w };
+  }
+
+  _openEditor() {
+    const doc = this._policyDoc();
+    if (!doc) return;
+    const items = [];
+    const joins = [];
+    for (const e of doc.priority || []) {
+      const members = e.group ? e.group : [e];
+      members.forEach((m, i) => {
+        items.push(JSON.parse(JSON.stringify(m)));
+        joins.push(!!e.group && i < members.length - 1);
+      });
+    }
+    this._dialog = { items, joins };
+    delete this._acts.site;
+    this._render();
+  }
+
+  _priority() {
+    const { items, joins } = this._dialog;
+    const out = [];
+    for (let i = 0; i < items.length; ) {
+      let j = i;
+      while (j < items.length - 1 && joins[j]) j++;
+      if (j === i) {
+        const m = JSON.parse(JSON.stringify(items[i]));
+        if (m.battery) delete m.battery.weight;
+        else delete m.weight;
+        out.push(m);
+      } else out.push({ group: items.slice(i, j + 1) });
+      i = j + 1;
+    }
+    return out;
+  }
+
+  _dialogHtml() {
+    const { items, joins } = this._dialog;
+    const grouped = (i) => joins[i] || (i > 0 && joins[i - 1]);
+    const label = (m) => (m.battery ? "Battery" : `${m.load} · ${m.demand}`);
+    const weight = (m) => (m.battery ? m.battery.weight : m.weight);
+    return `<div class="scrim" data-act="close-dialog"></div>
+    <div class="dialog" role="dialog" aria-label="Standing policy">
+      <div class="head"><span class="title">Priority</span><button class="icon" data-act="close-dialog" aria-label="Close">✕</button></div>
+      <div class="sub muted">Highest first</div>
+      <ol class="prio">${items
+        .map(
+          (m, i) => `<li class="${grouped(i) ? "grp" : ""} ${joins[i] ? "joined" : ""}">
+          <span class="pn">${esc(label(m))}</span>
+          ${grouped(i) ? `<label class="w">weight <input type="number" min="0.1" step="0.1" data-weight="${i}" value="${esc(weight(m) ?? 1)}"></label>` : ""}
+          <span class="ctl">
+            <button class="icon" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+            <button class="icon" data-act="down" data-i="${i}" ${i === items.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+            ${i < items.length - 1 ? `<button class="share ${joins[i] ? "on" : ""}" data-act="join" data-i="${i}" aria-pressed="${joins[i]}" title="Share group with next">Share</button>` : `<span class="share"></span>`}
+          </span>
+        </li>`,
+        )
+        .join("")}</ol>
+      ${this._actHtml("site", true)}
+      ${this._acts.site ? "" : `<div class="row end"><button class="pill quiet" data-act="close-dialog">Cancel</button><button class="pill" data-act="save">Save</button></div>`}
+    </div>`;
+  }
+
+  _move(i, d) {
+    const { items, joins } = this._dialog;
+    const j = i + d;
+    if (j < 0 || j >= items.length) return;
+    // A moved demand leaves its share group.
+    if (i > 0) joins[i - 1] = false;
+    joins[i] = false;
+    [items[i], items[j]] = [items[j], items[i]];
+    if (j > 0) joins[j - 1] = false;
+    joins[j] = false;
+  }
+
+  // ---- events ----
+
+  _wire(root) {
+    root.querySelectorAll("[data-field]").forEach((el) =>
+      el.addEventListener("input", () => (this._form[el.dataset.field] = el.value)),
+    );
+    root.querySelectorAll("[data-field],[data-weight]").forEach((el) =>
+      el.addEventListener("blur", () => this._deferred && setTimeout(() => this._render(), 0)),
+    );
+    root.querySelectorAll("[data-weight]").forEach((el) =>
+      el.addEventListener("input", () => {
+        const m = this._dialog.items[Number(el.dataset.weight)];
+        const w = Number(el.value);
+        if (m.battery) m.battery.weight = w;
+        else m.weight = w;
+      }),
+    );
+    root.querySelectorAll("[data-act]").forEach((el) => el.addEventListener("click", (ev) => this._act(el.dataset, ev)));
+  }
+
+  _act(d, ev) {
+    const load = d.load;
+    const form = (k) => this._form[load + "." + k];
+    const num = (k) => (form(k) === undefined || form(k) === "" ? undefined : Number(form(k)));
+    switch (d.act) {
+      case "toggle":
+        this._open = this._open === load ? null : load;
+        break;
+      case "plan":
+        this._plan = !this._plan;
+        break;
+      case "history":
+        this._history = !this._history;
+        break;
+      case "edit":
+        return this._openEditor();
+      case "close-dialog":
+        this._dialog = null;
+        delete this._acts.site;
+        break;
+      case "up":
+      case "down":
+        this._move(Number(d.i), d.act === "up" ? -1 : 1);
+        break;
+      case "join":
+        this._dialog.joins[Number(d.i)] = !this._dialog.joins[Number(d.i)];
+        break;
+      case "save": {
+        const doc = { ...this._policyDoc(), priority: this._priority() };
+        return this._send("site", "policy", { policy: doc }, true);
+      }
+      case "target": {
+        const f = { command: "target", kwh: num("kwh") };
+        if (form("by")) f.by = localTime(form("by"));
+        return this._send(load, "load", f, true);
+      }
+      case "clear-target":
+        return this._send(load, "load", { command: "withdraw", request: "target" }, true);
+      case "forced":
+        return this._send(load, "load", { command: "forced_run", minutes: num("minutes") ?? 60, power_w: num("power_w") ?? this._oneOff(load).maxW }, true);
+      case "end-forced":
+        return this._send(load, "load", { command: "withdraw", request: "forced_run" }, true);
+      case "stop":
+        return this._send(load, "load", { command: "stop" }, true);
+      case "end-stop":
+        return this._send(load, "load", { command: "withdraw", request: "stop" }, true);
+      case "confirm":
+        return this._confirm(d.place);
+      case "cancel":
+        return this._cancel(d.place);
+    }
+    ev.stopPropagation();
+    this._render();
+  }
+}
+
+// ---- helpers ----
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+function slug(s) {
+  return String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+}
+// shown is how a value that cannot be shown as current reads: missing or unavailable, never its last value.
+function shown(e) {
+  return e === null || e === undefined ? "missing" : "unavailable";
+}
+function kw(w) {
+  const n = Number(w);
+  return Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + " kW" : n.toFixed(0) + " W";
+}
+function kwh(wh) {
+  return (Number(wh) / 1000).toFixed(1) + " kWh";
+}
+function val(e, fmt) {
+  return e && !GONE.has(e.state) ? esc(fmt(e.state)) : `<span class="muted">${shown(e)}</span>`;
+}
+function unitInput(field, value, unit, attrs) {
+  return `<label class="in"><input type="number" ${attrs} data-field="${esc(field)}" value="${value}" aria-label="${unit}"><span>${unit}</span></label>`;
+}
+function stat(label, e, fmt, main) {
+  return `<div class="stat ${main ? "main" : ""}"><span class="k">${label}</span><span class="v">${val(e, fmt)}</span></div>`;
+}
+function fact(label, e, fmt = (x) => x) {
+  if (e && e.state === "none") return "";
+  return `<div><span class="k">${label}</span><span>${val(e, fmt)}</span></div>`;
+}
+function when(t) {
+  const d = new Date(t);
+  if (isNaN(d)) return String(t ?? "");
+  const today = new Date().toDateString() === d.toDateString();
+  return d.toLocaleString([], today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
+}
+// localTime is a datetime-local value with the browser's offset, as a command's deadline is written.
+function localTime(v) {
+  const d = new Date(v);
+  const off = -d.getTimezoneOffset();
+  const p = (n) => String(Math.floor(Math.abs(n))).padStart(2, "0");
+  return `${v.length === 16 ? v + ":00" : v}${off >= 0 ? "+" : "-"}${p(off / 60)}:${p(off % 60)}`;
+}
+
+const STYLE = `<style>
+  :host { display: block; }
+  ha-card { padding: 16px; color: var(--primary-text-color); }
+  .title { font-size: 1.1em; font-weight: 500; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .muted { color: var(--secondary-text-color); }
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .stat { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 10px; background: var(--secondary-background-color, rgba(127,127,127,.08)); min-width: 0; }
+  .stat .v { font-size: 1.25em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat.main .v { color: var(--success-color, #2e7d32); }
+  .k { color: var(--secondary-text-color); font-size: .85em; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+  .row.end { justify-content: flex-end; }
+  .alert { margin-top: 8px; padding: 6px 10px; border-left: 3px solid var(--error-color, #c62828); background: rgba(198,40,40,.08); border-radius: 4px; font-size: .9em; }
+  .past { display: flex; justify-content: space-between; gap: 8px; font-size: .85em; padding: 4px 0; border-bottom: 1px solid var(--divider-color); }
+  .plan { margin-top: 6px; }
+  .pd { display: flex; flex-direction: column; padding: 6px 0; border-bottom: 1px solid var(--divider-color); font-size: .9em; }
+  .pn { font-weight: 500; overflow-wrap: anywhere; }
+  .pt { color: var(--secondary-text-color); }
+  .pt.bad { color: var(--error-color, #c62828); }
+  .loads { margin-top: 12px; border-top: 1px solid var(--divider-color); }
+  .load { padding: 10px 0; border-bottom: 1px solid var(--divider-color); }
+  .load:last-child { border-bottom: none; }
+  .lrow { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; width: 100%; }
+  .lrow:focus-visible { outline: 2px solid var(--primary-color); border-radius: 6px; }
+  .lname { font-weight: 500; font-size: 1.05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .draw { font-variant-numeric: tabular-nums; min-width: 4.5em; text-align: right; }
+  .reason { font-size: .9em; margin-top: 2px; color: var(--secondary-text-color); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .open .reason { display: block; }
+  .chip { font-size: .75em; padding: 2px 8px; border-radius: 999px; background: var(--secondary-background-color, rgba(127,127,127,.12)); white-space: nowrap; }
+  .chip.sim { background: var(--warning-color, #f9a825); color: #000; }
+  .st-running { background: var(--success-color, #2e7d32); color: #fff; }
+  .st-held, .st-off { background: var(--secondary-background-color, rgba(127,127,127,.15)); }
+  .st-faulted, .st-not_responding { background: var(--error-color, #c62828); color: #fff; }
+  .st-reached { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .bar { height: 6px; border-radius: 3px; background: var(--divider-color); margin-top: 8px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--primary-color); }
+  .sub { font-size: .85em; color: var(--secondary-text-color); margin-top: 4px; }
+  .detail { margin-top: 10px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 12px; font-size: .9em; }
+  .facts > div { display: flex; flex-direction: column; min-width: 0; }
+  .acts { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .act { display: flex; flex-direction: column; gap: 4px; }
+  .ctrls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  input { font: inherit; color: var(--primary-text-color); background: var(--card-background-color, transparent); border: 1px solid var(--divider-color); border-radius: 8px; padding: 6px 8px; min-width: 0; color-scheme: light dark; }
+  .in { display: inline-flex; align-items: center; border: 1px solid var(--divider-color); border-radius: 8px; padding-right: 8px; background: var(--card-background-color, transparent); }
+  .in input { border: none; width: 3.4em; background: transparent; }
+  .in span { color: var(--secondary-text-color); font-size: .85em; }
+  input.by { flex: 1 1 9em; max-width: 13em; }
+  button { font: inherit; cursor: pointer; }
+  button[disabled] { opacity: .4; cursor: default; }
+  .pill { border: none; border-radius: 999px; padding: 6px 14px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .pill.quiet { background: transparent; color: var(--primary-color); border: 1px solid var(--divider-color); }
+  .pill.warn { background: var(--error-color, #c62828); }
+  .link { border: none; background: none; padding: 0; color: var(--primary-text-color); text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .link.small { font-size: .85em; color: var(--secondary-text-color); margin-top: 8px; }
+  .answer { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--secondary-background-color, rgba(127,127,127,.08)); font-size: .9em; }
+  .answer.bad { border-left: 3px solid var(--error-color, #c62828); }
+  .answer.good { border-left: 3px solid var(--success-color, #2e7d32); }
+  .answer ul { margin: 4px 0; padding-left: 18px; }
+  .answer .row { margin-top: 8px; }
+  .empty { padding: 8px 0; color: var(--secondary-text-color); }
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; }
+  .dialog { position: fixed; z-index: 11; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box;
+    background: var(--card-background-color, #fff); color: var(--primary-text-color); border-radius: 16px; padding: 16px; box-shadow: 0 8px 32px rgba(0,0,0,.35); }
+  .prio { list-style: none; margin: 8px 0; padding: 0; counter-reset: p; }
+  .prio li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--divider-color); border-radius: 8px; margin-bottom: 6px; }
+  .prio li.grp { border-color: var(--primary-color); background: rgba(127,127,127,.06); }
+  .prio li.joined { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-style: dashed; }
+  .prio li.joined + li { border-top-left-radius: 0; border-top-right-radius: 0; border-top: none; }
+  .prio .pn { flex: 1 1 8em; }
+  .prio .w { font-size: .85em; color: var(--secondary-text-color); display: flex; align-items: center; gap: 4px; }
+  .prio .w input { width: 4.5em; }
+  .ctl { display: flex; gap: 2px; margin-left: auto; }
+  .icon { width: 32px; height: 32px; border: none; border-radius: 50%; background: transparent; color: var(--primary-text-color); display: inline-flex; align-items: center; justify-content: center; }
+  .icon:hover:not([disabled]) { background: var(--secondary-background-color, rgba(127,127,127,.12)); }
+  .share { min-width: 4.2em; height: 28px; border-radius: 999px; border: 1px solid var(--divider-color); background: transparent; color: var(--primary-text-color); font-size: .85em; }
+  .share.on { color: var(--text-primary-color, #fff); background: var(--primary-color); border-color: var(--primary-color); }
+  span.share { border: none; }
+  .stat .v .muted, .draw .muted { font-size: .75em; }
+</style>`;
+
+customElements.define("solcharge-card", SolchargeCard);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: "solcharge-card", name: "solcharge", description: "The site and every load, with each action close at hand." });

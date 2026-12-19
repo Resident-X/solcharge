@@ -59,6 +59,7 @@ on:
       - docs/STATE.md
       - docs/MQTT.md
       - LICENSE
+      - ha-card/solcharge-card.js
       - release/clean-host.sh
       - Taskfile.yml
       - .github/workflows/clean-host.yml

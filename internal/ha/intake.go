@@ -128,6 +128,9 @@ type RequestPanel interface {
 	State(load string) PanelState
 	// MaxTargetKWh is the most a session target control may be set to.
 	MaxTarget() float64
+	// Answers are the latest answers, newest first, each as the answer topic
+	// carries it.
+	Answers() []json.RawMessage
 }
 
 // Plain control keys, by the leaf of the control's topic below the load's.
@@ -140,6 +143,10 @@ const (
 	commandLeaf   = "command"
 	maxQueuedReqs = 64
 	maxRemembered = 4096
+	// keyAnswers is the site entity that holds the latest answers, and
+	// maxAnswers how many it holds.
+	keyAnswers = "answers"
+	maxAnswers = 10
 )
 
 // MaxForcedMinutes is the most minutes the forced-run control takes.
@@ -173,7 +180,10 @@ type Intake struct {
 	seenList []string
 	plain    int
 	panel    map[string]*PanelState
-	closed   bool
+	// recent is the latest answers, newest first, as published; held in
+	// memory only, so none outlives a restart.
+	recent []json.RawMessage
+	closed bool
 
 	wake chan struct{}
 	stop chan struct{}
@@ -359,6 +369,14 @@ func (i *Intake) Offers(load string) Offers {
 	// and the most it allows is at least the lowest power the load runs at
 	// (DEC-HA-CARD-AND-ANSWERED-COMMANDS, JRN-OVERRIDE-001.C5).
 	return Offers{Stop: l.Policy.StopsAllowed(), ForcedRun: l.Policy.ForcedRunsAllowed() && l.MostForcedW() >= l.FloorW, Target: true}
+}
+
+// Answers are the latest answers, newest first, each as the answer topic
+// carried it.
+func (i *Intake) Answers() []json.RawMessage {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return slices.Clone(i.recent)
 }
 
 // MaxTarget is the most a session target may be, in kWh.
@@ -707,6 +725,13 @@ func (i *Intake) publish(a answer, name string, known bool, at time.Time) {
 	}
 	b, _ := json.Marshal(a) // strings, a bool and a list of strings: cannot fail
 	i.mu.Lock()
+	// Every answer, a refusal, a preview and a press's included, joins the
+	// latest answers, so whoever sent it reads it in the home-automation
+	// system (REQ-HA-REQUEST-ANSWER-001.C4).
+	i.recent = append([]json.RawMessage{b}, i.recent...)
+	if len(i.recent) > maxAnswers {
+		i.recent = i.recent[:maxAnswers]
+	}
 	conn := i.conn
 	i.mu.Unlock()
 	if conn != nil {
