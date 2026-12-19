@@ -30,6 +30,7 @@ const LOAD = {
   deadline: "Deadline",
   expected: "Expected completion",
   expectation: "Expectation",
+  overdue: "Overdue",
   alerts: "Alerts",
   sessions: "Recent sessions",
   solar: "Solar today",
@@ -182,22 +183,22 @@ class SolchargeCard extends HTMLElement {
     const past = (history && !GONE.has(history.state) && history.attributes.alerts) || [];
     const demands = (plan && !GONE.has(plan.state) && plan.attributes.demands) || [];
     return `<div class="site">
-      <div class="head"><span class="title">Site</span>${mode && !GONE.has(mode.state) ? `<span class="chip sim">Simulated</span>` : ""}</div>
+      <div class="head"><span class="title">Home</span>${mode && !GONE.has(mode.state) ? `<span class="chip sim">Simulated</span>` : ""}</div>
       <div class="stats">
         ${stat("Solar", v(SITE.solar), kw)}
-        ${stat("Grid", v(SITE.grid), kw)}
+        ${gridStat(v(SITE.grid))}
         ${stat("Surplus", v(SITE.surplus), kw, true)}
       </div>
       ${alerts === null || GONE.has(alerts.state) ? `<div class="row muted">Alerts ${shown(alerts)}</div>` : ""}
       ${active.map((a) => `<div class="alert">${esc(a.words)}</div>`).join("")}
       <div class="row">
-        <button class="link" data-act="plan">Today: ${esc(plan ? (GONE.has(plan.state) ? shown(plan) : plan.state) : "plan missing")}</button>
-        <button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Edit policy</button>
+        ${planLink(plan, demands)}
+        <button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Priorities</button>
       </div>
-      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">shared${planShare(demands, d)}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${esc(d.today || "")}</span></div>`).join("") || `<div class="muted">No demands</div>`}</div>` : ""}
+      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">shares surplus${planShare(demands, d)}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${esc(d.today || "")}</span></div>`).join("") || `<div class="muted">Nothing planned today</div>`}</div>` : ""}
       ${this._actHtml("site", false)}
-      ${past.length ? `<button class="link small" data-act="history">${this._history ? "Hide" : "Alert history"} (${past.length})</button>` : ""}
-      ${this._history ? past.map((a) => `<div class="past"><span>${esc(a.load ? a.load + ": " : "")}${esc(a.words)}</span><span class="muted">${esc(when(a.cleared))}</span></div>`).join("") : ""}
+      ${past.length ? `<button class="link small" data-act="history">${this._history ? "Hide alert history" : `Alert history (${past.length})`}</button>` : ""}
+      ${this._history ? past.map((a) => `<div class="past"><span>${esc(a.load && !String(a.words).startsWith(a.load) ? a.load + ": " : "")}${esc(a.words)}</span><span class="muted">cleared ${esc(when(a.cleared))}</span></div>`).join("") : ""}
     </div>`;
   }
 
@@ -206,20 +207,21 @@ class SolchargeCard extends HTMLElement {
     const st = v(LOAD.state);
     const reason = v(LOAD.reason);
     const prog = v(LOAD.progress);
-    const exp = v(LOAD.expected);
     const alerts = v(LOAD.alerts);
     const active = (alerts && !GONE.has(alerts.state) && alerts.attributes.alerts) || [];
     const open = this._open === l.slug;
     const pct = prog && !GONE.has(prog.state) ? Math.max(0, Math.min(100, Number(prog.state))) : null;
     const state = st && !GONE.has(st.state) ? st.state : shown(st);
+    const lost = !st || GONE.has(st.state);
+    const line = pct !== null ? progressLine(v, pct) : null;
     return `<div class="load ${open ? "open" : ""}">
       <button class="lrow" data-act="toggle" data-load="${esc(l.slug)}" aria-expanded="${open}">
         <span class="lname">${esc(l.name)}</span>
         <span class="chip st-${slug(state)}">${esc(state)}</span>
-        <span class="draw">${val(v(LOAD.draw), kw)}</span>
+        <span class="draw">${has(v(LOAD.draw)) ? esc(kw(v(LOAD.draw).state)) : `<span class="muted">–</span>`}</span>
       </button>
-      <div class="reason ${reason && !GONE.has(reason.state) ? "" : "muted"}">${esc(reason && !GONE.has(reason.state) ? reason.attributes.reason || reason.state : "Reason " + shown(reason))}</div>
-      ${pct !== null ? `<div class="bar"><div style="width:${pct}%"></div></div><div class="sub">${pct.toFixed(0)}% of ${val(v(LOAD.target), kwh)}${exp && !GONE.has(exp.state) ? " · done " + esc(when(exp.state)) : ""}</div>` : ""}
+      ${has(reason) ? `<div class="reason">${esc(reason.attributes.reason || reason.state)}</div>` : lost ? "" : `<div class="reason muted">Reason ${shown(reason)}</div>`}
+      ${line ? `<div class="bar"><div style="width:${pct}%"></div></div><div class="sub ${line.bad ? "bad" : ""}">${line.text}</div>` : ""}
       ${active.map((a) => `<div class="alert">${esc(a.words)}</div>`).join("")}
       ${open ? this._detailHtml(l, v) : ""}
     </div>`;
@@ -227,8 +229,11 @@ class SolchargeCard extends HTMLElement {
 
   _detailHtml(l, v) {
     const today = [v(LOAD.solar), v(LOAD.intended), v(LOAD.other)];
-    const energy = today.every((e) => e && !GONE.has(e.state)) ? today.reduce((s, e) => s + Number(e.state), 0) : null;
+    const energy = today.every(has) ? today.reduce((s, e) => s + Number(e.state), 0) : null;
     const solarShare = energy ? Math.round((100 * Number(today[0].state)) / energy) : null;
+    const sessions = v(LOAD.sessions);
+    const list = (has(sessions) && sessions.attributes.sessions) || [];
+    const last = list[list.length - 1];
     const stop = v(LOAD.stop);
     const forced = v(LOAD.forced);
     const lim = this._oneOff(l.slug, l.name);
@@ -240,17 +245,15 @@ class SolchargeCard extends HTMLElement {
     return `<div class="detail">
       <div class="facts">
         ${fact("Demand", v(LOAD.demand))}
-        ${fact("Deadline", v(LOAD.deadline), when)}
-        ${fact("Expectation", v(LOAD.expectation))}
-        <div><span class="k">Today</span><span>${energy === null ? "unavailable" : kwh(energy) + (solarShare !== null ? ` · ${solarShare}% solar` : "")}</span></div>
-        ${fact("Sessions", v(LOAD.sessions))}
+        <div><span class="k">Used today</span><span>${energy === null ? `<span class="muted">unavailable</span>` : kwh(energy) + (solarShare !== null ? `, ${solarShare}% from solar` : "")}</span></div>
+        ${!has(sessions) ? fact("Last session", sessions) : last ? `<div><span class="k">${last.current ? "This session" : "Last session"}</span><span>${kwh(last.energy_wh)}${last.current ? " so far" : ""}${Number.isFinite(Number(last.solar_share_pct)) ? `, ${Math.round(Number(last.solar_share_pct))}% from solar` : ""}</span></div>` : ""}
       </div>
       <div class="acts">
         <div class="act">
           <div class="ah"><span class="k">Session target</span>${targetHeld ? `<button class="link small" data-act="clear-target" data-load="${esc(l.slug)}">Clear target</button>` : ""}</div>
           <div class="ctrls">
             ${unitInput(l.slug + ".kwh", f("kwh"), "kWh", 'min="0.1" step="0.1" inputmode="decimal"')}
-            <label class="in by"><span>by</span><input type="datetime-local" data-field="${esc(l.slug)}.by" value="${f("by")}"></label>
+            <label class="in by"><span>ready by</span><input type="time" data-field="${esc(l.slug)}.by" value="${f("by")}" aria-label="ready by"></label>
             <button class="pill" data-act="target" data-load="${esc(l.slug)}">Set</button>
           </div>
         </div>
@@ -258,8 +261,8 @@ class SolchargeCard extends HTMLElement {
           <span class="k">Forced run</span>
           <div class="ctrls">
           ${forcedHeld ? `<button class="pill" data-act="end-forced" data-load="${esc(l.slug)}">Cancel forced run</button>` : `
-            ${unitInput(l.slug + ".minutes", f("minutes", "60"), "min", 'min="1" max="10080" step="1" inputmode="numeric"')}
-            ${unitInput(l.slug + ".power_w", f("power_w", lim.maxW || ""), "W", 'min="1" step="100" inputmode="numeric"')}
+            ${unitInput(l.slug + ".minutes", f("minutes", "60"), "min", 'min="1" max="10080" step="1" inputmode="numeric"', "for")}
+            ${unitInput(l.slug + ".kw", f("kw", lim.maxW ? lim.maxW / 1000 : ""), "kW", 'min="0.1" step="0.1" inputmode="decimal"', "at")}
             <button class="pill" data-act="forced" data-load="${esc(l.slug)}">Start</button>`}
           </div>
         </div>` : ""}
@@ -279,22 +282,21 @@ class SolchargeCard extends HTMLElement {
     if (!a || (place === "site" && !inDialog && this._dialog)) return "";
     const ans = this._entity(this._site(), SITE.answers);
     if (!a.answer) {
-      if (!ans || GONE.has(ans.state)) return `<div class="answer bad">No answers: Latest answers ${shown(ans)}</div>`;
-      const late = Date.now() - a.at > WAIT_MS;
-      return `<div class="answer ${late ? "bad" : "muted"}">${late ? "No answer. Is solcharge running?" : "Waiting for the answer…"}${late ? ` <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Close</button>` : ""}</div>`;
+      const late = !ans || GONE.has(ans.state) || Date.now() - a.at > WAIT_MS;
+      return `<div class="answer ${late ? "bad" : "muted"}">${late ? "No reply from solcharge. Is it running?" : "Waiting for solcharge…"}${late ? ` <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button>` : ""}</div>`;
     }
     const r = a.answer;
     if (!r.accepted) {
       return `<div class="answer bad"><b>Refused:</b><ul>${(r.reasons || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
-        <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Close</button></div>`;
+        <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button></div>`;
     }
     if (r.preview) {
       return `<div class="answer"><div>${esc(r.words || "")}</div>
         <div class="row end"><button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Cancel</button>
         <button class="pill" data-act="confirm" data-place="${esc(place)}">Confirm</button></div></div>`;
     }
-    return `<div class="answer good"><b>Accepted:</b> ${esc(r.command || "")}
-      <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Close</button></div>`;
+    return `<div class="answer good row"><span>${esc(done(a))}</span>
+      <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button></div>`;
   }
 
   // ---- the standing policy ----
@@ -387,24 +389,28 @@ class SolchargeCard extends HTMLElement {
     const groups = this._groups();
     const groupOf = (i) => groups.find((g) => g.includes(i));
     const joins = this._dialog.joins;
-    const label = (m) => (m.battery ? "Battery" : `${m.load} · ${m.demand}`);
-    return `<div class="scrim" data-act="close-dialog"></div>
-    <div class="dialog" role="dialog" aria-label="Standing policy">
-      <div class="head"><span class="title">Priority</span><button class="icon" data-act="close-dialog" aria-label="Close">✕</button></div>
-      <div class="sub muted">Highest first</div>
-      <ol class="prio">${items
-        .map(
-          (m, i) => `<li class="${groupOf(i) ? "grp" : ""} ${joins[i] ? "joined" : ""}">
+    const label = (m) => (m.battery ? batteryLabel(m.battery) : `${m.load} · ${m.demand}`);
+    const row = (m, i) => `<div class="mem">
           <span class="pn">${esc(label(m))}</span>
           ${groupOf(i) ? `<label class="in pct"><input type="number" min="1" max="${101 - groupOf(i).length}" step="1" inputmode="numeric" data-share="${i}" value="${esc(shareOf(m))}" aria-label="Share of the surplus, percent"><span>%</span></label>` : ""}
           <span class="ctl">
             <button class="icon" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
             <button class="icon" data-act="down" data-i="${i}" ${i === items.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
-            ${i < items.length - 1 ? `<button class="share ${joins[i] ? "on" : ""}" data-act="join" data-i="${i}" aria-pressed="${joins[i]}" title="Share group with next">Share</button>` : `<span class="share"></span>`}
-          </span>
-        </li>`,
-        )
-        .join("")}</ol>
+          </span></div>`;
+    const join = (i) => `<button class="join ${joins[i] ? "on" : ""}" data-act="join" data-i="${i}" aria-pressed="${joins[i]}">${joins[i] ? "sharing surplus" : "share surplus"}</button>`;
+    let list = "";
+    items.forEach((m, i) => {
+      if (i === 0 || !joins[i - 1]) list += `<li class="blk ${groupOf(i) ? "grp" : ""}">`;
+      list += row(m, i);
+      if (i === items.length - 1) list += `</li>`;
+      else if (joins[i]) list += join(i);
+      else list += `</li><li class="gap">${join(i)}</li>`;
+    });
+    return `<div class="scrim" data-act="close-dialog"></div>
+    <div class="dialog" role="dialog" aria-label="Priorities">
+      <div class="head"><span class="title">Priorities</span><button class="icon" data-act="close-dialog" aria-label="Close">✕</button></div>
+      <div class="sub muted">Top goes first</div>
+      <ol class="prio">${list}</ol>
       ${this._actHtml("site", true)}
       ${this._acts.site ? "" : `<div class="row end"><button class="pill quiet" data-act="close-dialog">Cancel</button><button class="pill" data-act="save">Save</button></div>`}
     </div>`;
@@ -497,13 +503,13 @@ class SolchargeCard extends HTMLElement {
       }
       case "target": {
         const f = { command: "target", kwh: num("kwh") };
-        if (form("by")) f.by = localTime(form("by"));
+        if (form("by")) f.by = nextAt(form("by"), new Date());
         return this._send(load, "load", f, true);
       }
       case "clear-target":
         return this._send(load, "load", { command: "withdraw", request: "target" }, true);
       case "forced":
-        return this._send(load, "load", { command: "forced_run", minutes: num("minutes") ?? 60, power_w: num("power_w") ?? this._oneOff(load).maxW }, true);
+        return this._send(load, "load", { command: "forced_run", minutes: num("minutes") ?? 60, power_w: num("kw") === undefined ? this._oneOff(load).maxW : Math.round(num("kw") * 1000) }, true);
       case "end-forced":
         return this._send(load, "load", { command: "withdraw", request: "forced_run" }, true);
       case "stop":
@@ -584,8 +590,8 @@ function planShare(demands, d) {
   if (g.length < 2 || ws.some((w) => !Number.isFinite(w) || w <= 0)) return "";
   return " " + apportion(ws, 100)[g.indexOf(d)] + "%";
 }
-function unitInput(field, value, unit, attrs) {
-  return `<label class="in"><input type="number" ${attrs} data-field="${esc(field)}" value="${value}" aria-label="${unit}"><span>${unit}</span></label>`;
+function unitInput(field, value, unit, attrs, before = "") {
+  return `<label class="in">${before ? `<span class="pre">${before}</span>` : ""}<input type="number" ${attrs} data-field="${esc(field)}" value="${value}" aria-label="${unit}"><span>${unit}</span></label>`;
 }
 function stat(label, e, fmt, main) {
   return `<div class="stat ${main ? "main" : ""}"><span class="k">${label}</span><span class="v">${val(e, fmt)}</span></div>`;
@@ -600,12 +606,63 @@ function when(t) {
   const today = new Date().toDateString() === d.toDateString();
   return d.toLocaleString([], today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
 }
-// localTime is a datetime-local value with the browser's offset, as a command's deadline is written.
-function localTime(v) {
-  const d = new Date(v);
-  const off = -d.getTimezoneOffset();
+// nextAt is the next time the clock shows hh:mm after now, as a command's deadline is written: the local
+// time with the browser's offset.
+function nextAt(hhmm, now) {
+  const [h, m] = hhmm.split(":").map(Number);
+  const d = new Date(now);
+  d.setHours(h, m, 0, 0);
+  if (d <= now) d.setDate(d.getDate() + 1);
   const p = (n) => String(Math.floor(Math.abs(n))).padStart(2, "0");
-  return `${v.length === 16 ? v + ":00" : v}${off >= 0 ? "+" : "-"}${p(off / 60)}:${p(off % 60)}`;
+  const off = -d.getTimezoneOffset();
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(h)}:${p(m)}:00${off >= 0 ? "+" : "-"}${p(off / 60)}:${p(off % 60)}`;
+}
+function has(e) {
+  return !!e && !GONE.has(e.state);
+}
+// gridStat names the grid's direction rather than signing it: the reading is positive for import.
+function gridStat(e) {
+  if (!has(e)) return stat("Grid", e, kw);
+  const n = Number(e.state);
+  const label = n > 0 ? "Importing" : n < 0 ? "Exporting" : "Grid";
+  return `<div class="stat"><span class="k">${label}</span><span class="v">${esc(kw(Math.abs(n)))}</span></div>`;
+}
+// planLink is today's plan in a few words: on track, or how many demands are expected to miss.
+function planLink(plan, demands) {
+  if (!has(plan)) return `<button class="link" data-act="plan">Today's plan <span class="muted">${shown(plan)}</span></button>`;
+  const judged = demands.filter((d) => d.verdict && !d.outcome);
+  const miss = judged.filter((d) => d.verdict === "expected to miss").length;
+  const words = !judged.length ? "" : miss ? `<span class="bad">${miss} off track</span>` : "on track";
+  return `<button class="link" data-act="plan">Today's plan${words ? ": " + words : ""}</button>`;
+}
+// progressLine is how far a load is toward its target and whether it will get there in time.
+function progressLine(v, pct) {
+  const dl = v(LOAD.deadline);
+  const ex = v(LOAD.expectation);
+  const exp = v(LOAD.expected);
+  const od = v(LOAD.overdue);
+  let text = `${pct.toFixed(0)}% of ${val(v(LOAD.target), kwh)}` + (has(dl) ? ` by ${esc(when(dl.state))}` : "");
+  const about = has(exp) ? `done about ${esc(when(exp.state))}` : "";
+  const e = has(ex) ? ex.state : "";
+  let how = about;
+  let bad = false;
+  if (od && od.state === "on") [how, bad] = [["overdue", about].filter(Boolean).join(", "), true];
+  else if (e === "will miss its deadline") [how, bad] = [["late", about].filter(Boolean).join(", "), true];
+  else if (e === "expected by its deadline") how = ["on time", about].filter(Boolean).join(", ");
+  else if (e === "not expected") [how, bad] = ["not expected to finish", has(dl)];
+  return { text: text + (how ? " · " + how : ""), bad };
+}
+// batteryLabel names the site battery's priority entry, with the charge it is kept to when that is one level.
+function batteryLabel(b) {
+  const t = b.threshold || [];
+  return t.length === 1 && t[0].state_of_charge !== undefined ? `Home battery · charging to ${t[0].state_of_charge}%` : "Home battery";
+}
+// done is what an accepted action did, in the card's own words for the button that sent it.
+function done(a) {
+  if (a.kind === "policy") return "Priorities saved.";
+  const f = a.fields;
+  if (f.command === "withdraw") return { target: "Target cleared.", forced_run: "Forced run cancelled.", stop: "Resumed." }[f.request] || "Done.";
+  return { target: "Target set.", forced_run: "Forced run started.", stop: "Stopped." }[f.command] || "Done.";
 }
 
 const STYLE = `<style>
@@ -646,6 +703,7 @@ const STYLE = `<style>
   .bar { height: 6px; border-radius: 3px; background: var(--divider-color); margin-top: 8px; overflow: hidden; }
   .bar > div { height: 100%; background: var(--primary-color); }
   .sub { font-size: .85em; color: var(--secondary-text-color); margin-top: 4px; }
+  .sub.bad { color: var(--error-color, #c62828); }
   .detail { margin-top: 10px; }
   .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 12px; font-size: .9em; }
   .facts > div { display: flex; flex-direction: column; min-width: 0; }
@@ -657,8 +715,9 @@ const STYLE = `<style>
   .in input { border: none; width: 3.4em; background: transparent; }
   .in span { color: var(--secondary-text-color); font-size: .85em; }
   .in.pct input { width: 2.6em; text-align: right; }
-  .in.by { flex: 1 1 8em; min-width: 0; max-width: 15em; padding: 0 0 0 8px; }
-  .in.by input { flex: 1; width: 100%; min-width: 0; padding-left: 4px; }
+  .in .pre { padding-left: 8px; }
+  .in.by { padding: 0 0 0 8px; }
+  .in.by input { width: auto; }
   .ah { display: flex; justify-content: space-between; align-items: baseline; }
   .ah .link.small { margin-top: 0; }
   button { font: inherit; cursor: pointer; }
@@ -678,17 +737,18 @@ const STYLE = `<style>
   .dialog { position: fixed; z-index: 11; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box;
     background: var(--card-background-color, #fff); color: var(--primary-text-color); border-radius: 16px; padding: 16px; box-shadow: 0 8px 32px rgba(0,0,0,.35); }
   .prio { list-style: none; margin: 8px 0; padding: 0; counter-reset: p; }
-  .prio li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border: 1px solid var(--divider-color); border-radius: 8px; margin-bottom: 6px; }
+  .prio li.blk { display: flex; flex-direction: column; align-items: stretch; padding: 4px 8px; border: 1px solid var(--divider-color); border-radius: 8px; }
   .prio li.grp { border-color: var(--primary-color); background: rgba(127,127,127,.06); }
-  .prio li.joined { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-style: dashed; }
-  .prio li.joined + li { border-top-left-radius: 0; border-top-right-radius: 0; border-top: none; }
+  .prio li.gap { display: flex; justify-content: center; padding: 3px 0; }
+  .mem { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; }
+  .blk > .join { align-self: center; }
   .prio .pn { flex: 1 1 8em; }
   .ctl { display: flex; gap: 2px; margin-left: auto; }
   .icon { width: 32px; height: 32px; border: none; border-radius: 50%; background: transparent; color: var(--primary-text-color); display: inline-flex; align-items: center; justify-content: center; }
   .icon:hover:not([disabled]) { background: var(--secondary-background-color, rgba(127,127,127,.12)); }
-  .share { min-width: 4.2em; height: 28px; border-radius: 999px; border: 1px solid var(--divider-color); background: transparent; color: var(--primary-text-color); font-size: .85em; }
-  .share.on { color: var(--text-primary-color, #fff); background: var(--primary-color); border-color: var(--primary-color); }
-  span.share { border: none; }
+  .join { height: 24px; padding: 0 10px; border-radius: 999px; border: 1px dashed var(--divider-color); background: transparent; color: var(--secondary-text-color); font-size: .8em; }
+  .join.on { color: var(--primary-color); border: 1px solid var(--primary-color); }
+  .bad { color: var(--error-color, #c62828); }
   .stat .v .muted, .draw .muted { font-size: .75em; }
 </style>`;
 
