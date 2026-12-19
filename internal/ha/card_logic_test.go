@@ -389,3 +389,158 @@ JSON.stringify({
 		}
 	}
 }
+
+// cardScene is a script that loads the whole card, with the browser stubbed
+// out, and a fake home-automation system: the site, one load "car" with its
+// request command entity (when cmdState is not "") whose max is cmdMax, and
+// the person's administrator flag. calls holds every action the card calls.
+const cardScene = `
+class HTMLElement {}
+var customElements = { define() {} };
+var window = {};
+globalThis.setTimeout = () => 0;
+Date.now = () => 0;
+Math.random = () => 0.5;
+` + "%s" + `
+var calls = [];
+function scene(admin, cmdState, cmdMax) {
+  const devices = { s: { id: "s", identifiers: [["mqtt", "solcharge"]], name: "solcharge" },
+    c: { id: "c", identifiers: [["mqtt", "solcharge_car"]], via_device_id: "s", name: "car" } };
+  const entities = { "sensor.p": { entity_id: "sensor.p", device_id: "s", name: "Standing policy" } };
+  const states = { "sensor.p": { state: "configuration", attributes: { policy: { priority: [{ load: "car", demand: "d" }] } } } };
+  if (cmdState) {
+    entities["text.c"] = { entity_id: "text.car_request_command", device_id: "c", name: "Request command" };
+    states["text.car_request_command"] = { entity_id: "text.car_request_command", state: cmdState, attributes: cmdMax ? { max: cmdMax } : {} };
+  }
+  const c = new SolchargeCard();
+  c.shadowRoot = { innerHTML: "", querySelectorAll: () => [], activeElement: null };
+  c.setConfig({});
+  c._open = "car";
+  c.hass = { user: { is_admin: admin }, devices, entities, states, callService: (d, s, data) => calls.push([d, s, data]) };
+  return c;
+}
+// target sends a target command whose payload is exactly n characters long.
+function target(c, n) {
+  const pad = (k) => JSON.stringify({ id: "card-0-i", command: "target", kwh: 1, by: "x".repeat(k), preview: true }).length;
+  calls = [];
+  c._send("car", "load", { command: "target", kwh: 1, by: "x".repeat(n - pad(0)) }, true);
+  return { calls, step: c._acts["load:car"] && c._acts["load:car"].step, html: c.shadowRoot.innerHTML };
+}
+`
+
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS, PER-HOUSEHOLD-001.C1,
+// REQ-HA-REQUEST-ANSWER-001.C4: run as a home-automation system would run it
+// (on macOS's osascript; skipped elsewhere), the card writes a load's command
+// into that load's request command entity, which any user may set, and
+// publishes a standing-policy change through the MQTT publish action. A load
+// command of exactly the entity's 255 characters is sent; one of 256 is not,
+// and the card says so in a plain sentence. A person who is not an
+// administrator sees, in place of the standing-policy button, the one plain
+// line saying who can change it, and the editor does not open; an
+// administrator sees the button and not the line. A load whose request command
+// entity is missing or unavailable shows its requests as such, with no button
+// to fail; one never yet written to (state unknown) is usable.
+func TestCardSendsEachCommandByTheActionItsSenderMayUse(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+const admin = scene(true, "unknown", 255);
+const member = scene(false, "unknown", 255);
+const r = {};
+r.at255 = target(member, 255);
+r.at256 = target(member, 256);
+r.noMax = [target(scene(false, "unknown", 0), 255).calls.length, target(scene(false, "unknown", 0), 256).calls.length];
+calls = [];
+admin._send(null, "policy", { policy: { priority: [] } }, true);
+r.policy = calls;
+calls = [];
+member._send("car", "load", { command: "stop" }, true);
+r.stop = calls;
+r.adminHtml = admin.shadowRoot.innerHTML;
+r.memberHtml = scene(false, "unknown", 255).shadowRoot.innerHTML;
+const m = scene(false, "unknown", 255);
+m._openEditor();
+r.memberEditor = !!m._dialog;
+r.missing = scene(false, "", 0).shadowRoot.innerHTML;
+r.unavailable = scene(false, "unavailable", 255).shadowRoot.innerHTML;
+JSON.stringify(r);`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	type call struct {
+		Domain, Service string
+		Data            map[string]any
+	}
+	type sent struct {
+		Calls [][3]json.RawMessage `json:"calls"`
+		Step  string               `json:"step"`
+		HTML  string               `json:"html"`
+	}
+	var got struct {
+		At255, At256          sent
+		NoMax                 []int
+		Policy, Stop          [][3]json.RawMessage
+		AdminHTML, MemberHTML string
+		MemberEditor          bool
+		Missing, Unavailable  string
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	read := func(c [3]json.RawMessage) (out call) {
+		_ = json.Unmarshal(c[0], &out.Domain)
+		_ = json.Unmarshal(c[1], &out.Service)
+		_ = json.Unmarshal(c[2], &out.Data)
+		return out
+	}
+	const tooLong = "This request is too long for Home Assistant to send, so it was not sent."
+	if len(got.At255.Calls) != 1 {
+		t.Fatalf("a load command of 255 characters made the calls %v, want one", got.At255.Calls)
+	}
+	c := read(got.At255.Calls[0])
+	v, _ := c.Data["value"].(string)
+	if c.Domain != "text" || c.Service != "set_value" || c.Data["entity_id"] != "text.car_request_command" || len([]rune(v)) != 255 ||
+		!strings.Contains(v, `"command":"target"`) || got.At255.Step != "preview" {
+		t.Errorf("a load command of 255 characters is sent as %+v (step %q), want it set into the load's request command", c, got.At255.Step)
+	}
+	if len(got.At256.Calls) != 0 || got.At256.Step != "long" || !strings.Contains(got.At256.HTML, tooLong) {
+		t.Errorf("a load command of 256 characters made the calls %v (step %q), want none and the card saying why", got.At256.Calls, got.At256.Step)
+	}
+	if !reflect.DeepEqual(got.NoMax, []int{1, 0}) {
+		t.Errorf("with no max on the entity, 255 and 256 characters made %v calls, want [1 0]", got.NoMax)
+	}
+	if len(got.Stop) != 1 || read(got.Stop[0]).Domain != "text" {
+		t.Errorf("a stop is sent as %v, want through the request command", got.Stop)
+	}
+	if len(got.Policy) != 1 {
+		t.Fatalf("a standing-policy change made the calls %v, want one", got.Policy)
+	}
+	if p := read(got.Policy[0]); p.Domain != "mqtt" || p.Service != "publish" || p.Data["topic"] != "solcharge/site/policy/command" ||
+		!strings.Contains(p.Data["payload"].(string), `"policy":{"priority":[]}`) {
+		t.Errorf("a standing-policy change is sent as %+v, want published on the policy command topic", p)
+	}
+	const onlyAdmin = "Only a Home Assistant administrator can change the standing policy."
+	if !strings.Contains(got.AdminHTML, `data-act="edit"`) || strings.Contains(got.AdminHTML, onlyAdmin) {
+		t.Error("an administrator does not see the standing-policy button alone")
+	}
+	if strings.Contains(got.MemberHTML, `data-act="edit"`) || !strings.Contains(got.MemberHTML, onlyAdmin) || got.MemberEditor {
+		t.Error("a person who is not an administrator is offered the standing-policy editor, or is not told who can change it")
+	}
+	if !strings.Contains(got.MemberHTML, `data-act="plan"`) || !strings.Contains(got.MemberHTML, `data-act="target"`) {
+		t.Error("a person who is not an administrator does not see today's plan and the load's requests")
+	}
+	for name, html := range map[string]string{"missing": got.Missing, "unavailable": got.Unavailable} {
+		if !strings.Contains(html, "Requests "+name) || strings.Contains(html, `data-act="target"`) || strings.Contains(html, `data-act="stop"`) {
+			t.Errorf("with its request command %s, a load does not show its requests as %s, or still offers them", name, name)
+		}
+	}
+}

@@ -157,3 +157,53 @@ func (w *watcher) countAnswersTo(text string) (n int) {
 	}
 	return n
 }
+
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS, REQ-HA-REQUEST-ANSWER-001.C4: while
+// requests are taken, every load's device announces a text entity, "Request
+// command", on the load's own command topic, not retained and taking at most
+// 255 characters, so any home-automation user can send a load command where
+// the message publish action is for administrators only. It is announced
+// whatever the policy offers (the car offers no stop), so a request in force
+// can always be withdrawn. Near-miss: a system that takes no requests
+// announces none.
+func TestEachLoadAnnouncesItsRequestCommandWhileRequestsAreTaken(t *testing.T) {
+	r := newRequestRig(t)
+	r.observe(up("car"), up("heater"))
+	for _, load := range []string{"car", "heater"} {
+		topic := "homeassistant/text/solcharge_" + load + "/command/config"
+		eventually(t, load+"'s request command is announced", func() bool { return r.w.get(topic) != "" })
+		var body struct {
+			Name     string              `json:"name"`
+			ID       string              `json:"unique_id"`
+			Cmd      string              `json:"command_topic"`
+			State    *string             `json:"state_topic"`
+			Retain   *bool               `json:"retain"`
+			Max      int                 `json:"max"`
+			Mode     string              `json:"mode"`
+			Category string              `json:"entity_category"`
+			Avail    []map[string]string `json:"availability"`
+		}
+		if err := json.Unmarshal([]byte(r.w.get(topic)), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Name != "Request command" || body.ID != "solcharge_"+load+"_command" || body.Cmd != r.in.CommandTopic(load) ||
+			body.Cmd != "solcharge/load/"+load+"/command" || body.State != nil || body.Retain == nil || *body.Retain ||
+			body.Max != 255 || body.Mode != "text" || body.Category != "config" ||
+			len(body.Avail) != 2 || body.Avail[1]["topic"] != "solcharge/load/"+load+"/availability" {
+			t.Errorf("%s's request command is announced as %s", load, r.w.get(topic))
+		}
+	}
+	// What the entity writes is a command like any other, and is answered.
+	r.w.publish(t, "solcharge/load/heater/command", `{"id":"t1","command":"stop","preview":true}`, false)
+	eventually(t, "the command written into the entity is answered", func() bool { return strings.Contains(r.w.get("solcharge/answer"), `"id":"t1"`) })
+
+	plain := newRig(t)
+	plain.observe(0, 0, up("car"))
+	plain.w.expect(t, "solcharge/status", "online")
+	eventually(t, "the car's draw is announced", func() bool { return plain.w.get("homeassistant/sensor/solcharge_car/draw_w/config") != "" })
+	for _, m := range plain.w.seen() {
+		if strings.HasPrefix(m.topic, "homeassistant/text/") {
+			t.Errorf("a system taking no requests announces %s", m.topic)
+		}
+	}
+}

@@ -140,6 +140,7 @@ const (
 	keyMinutes    = "forced_run_minutes"
 	keyTargetKWh  = "session_target_kwh"
 	keyAnswer     = "request_answer"
+	keyCommand    = "command"
 	commandLeaf   = "command"
 	maxQueuedReqs = 64
 	maxRemembered = 4096
@@ -148,6 +149,10 @@ const (
 	keyAnswers = "answers"
 	maxAnswers = 10
 )
+
+// MaxCommandText is the most characters the request command entity takes: the
+// most the home-automation system allows a text entity.
+const MaxCommandText = 255
 
 // MaxForcedMinutes is the most minutes the forced-run control takes.
 const MaxForcedMinutes = 10080

@@ -67,6 +67,17 @@ func (p *Publisher) requestEntities(l loop.LoadView, slug, node string, dev map[
 			state = append(state, msg{p.loadTopic(slug, keyTargetKWh), strconv.FormatFloat(st.TargetKWh, 'f', -1, 64)})
 		}
 	}
+	// The request command is a text entity on the load's command topic, which
+	// any home-automation user may set, where the system's message publish
+	// action is for administrators only: the card writes each load command
+	// into it, the same JSON the command topic takes. It is announced whenever
+	// requests are taken, whatever the policy offers, so a request in force can
+	// always be withdrawn (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
+	announce = append(announce, p.config("text", node, keyCommand, map[string]any{
+		"name": "Request command", "unique_id": node + "_" + keyCommand, "command_topic": p.loadTopic(slug, commandLeaf),
+		"retain": false, "max": MaxCommandText, "mode": "text", "entity_category": "config",
+		"availability": avail, "availability_mode": "all", "payload_available": Online, "payload_not_available": Offline, "device": dev,
+	}))
 	announce = append(announce, p.config("sensor", node, keyAnswer, map[string]any{
 		"name": "Latest request answer", "unique_id": node + "_" + keyAnswer, "state_topic": p.loadTopic(slug, keyAnswer),
 		"json_attributes_topic": p.loadTopic(slug, keyAnswer+"/attributes"),

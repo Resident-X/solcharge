@@ -193,6 +193,12 @@ A household member asks one load for something once, from the home-automation sy
 | a command to one load | `<base>/load/<load>/command` | JSON, below. Not retained. |
 | the answer to every command | `<base>/answer` | JSON, below. Not retained. |
 
+Any Home Assistant user can send a load command: each load's device has a text entity, `command` ("Request command"), that writes what is set into it, exactly as given, on the load's command topic. Home Assistant's own MQTT publish action is for administrators only, so the card sends every load command through this entity. It is announced for every load while the system takes requests, whatever the standing policy allows, so a request in force can always be withdrawn.
+
+| Entity | Command topic | State topic | Payload |
+| --- | --- | --- | --- |
+| `command` (text, "Request command"), discovery `<prefix>/text/<node>_<load>/command/config` | `<base>/load/<load>/command` | none | a command, as below, of at most 255 characters (the most Home Assistant lets a text entity take). Not retained |
+
 Every command carries `id` (any text of the sender's own, unique to the command) and `command`, and then the fields of its kind. A field a command does not take is refused.
 
 | `command` | Fields | What it asks |
@@ -275,7 +281,7 @@ Times are the site's local clock in `words`, and RFC 3339 in `expected`, with th
 
 ## The standing policy: change it, and read what is in force
 
-The site owner changes the whole standing policy while the system runs, from the home-automation system, and reads back the policy in force. A change is one message carrying the whole policy; it replaces the policy in force, and nothing is applied in part.
+The site owner changes the whole standing policy while the system runs, from the home-automation system, and reads back the policy in force. A change is one message carrying the whole policy; it replaces the policy in force, and nothing is applied in part. A policy is far longer than a text entity can take, so the card publishes a change through Home Assistant's MQTT publish action, and only a Home Assistant administrator can change the standing policy; anyone can read it.
 
 | What | Topic | Payload |
 | --- | --- | --- |
@@ -388,6 +394,7 @@ Each entity is announced, retained, as JSON on
 <prefix>/switch/<node>_<load>/forced_run/config     a load's plain forced-run control
 <prefix>/number/<node>_<load>/<entity>/config       a load's forced-run minutes and session target controls
 <prefix>/sensor/<node>_<load>/request_answer/config a load's latest request answer
+<prefix>/text/<node>_<load>/command/config          a load's request command
 <prefix>/sensor/<node>/policy/config                the standing policy in force
 <prefix>/sensor/<node>/answers/config               the latest answers
 <prefix>/sensor/<node>/run_mode/config              a simulated run's mode

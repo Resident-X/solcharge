@@ -1,8 +1,10 @@
 // solcharge card: the site and every load at a glance, and each role's common actions close at hand.
 // One dependency-free module with no build step. It reads only the entities solcharge announces by
-// discovery and acts only by publishing solcharge's documented commands (docs/MQTT.md) through Home
-// Assistant's own MQTT publish action. Every action is previewed, then confirmed, and its answer is read
-// from the site's "Latest answers" entity and shown where the action was taken.
+// discovery and acts only by solcharge's documented commands (docs/MQTT.md): a load's command is written
+// into that load's "Request command" entity, which any Home Assistant user may set; a standing-policy
+// change is published through Home Assistant's MQTT publish action, which only an administrator may use.
+// Every action is previewed, then confirmed, and its answer is read from the site's "Latest answers"
+// entity and shown where the action was taken.
 //
 //   type: custom:solcharge-card
 //   base_topic: solcharge   # optional, as home_automation.base_topic
@@ -38,10 +40,11 @@ const LOAD = {
   other: "Other load-caused import today",
   stop: "Stop",
   forced: "Forced run",
+  command: "Request command",
 };
-// The command topics, below the base topic, and the only fields a command may carry.
+// The command topic the card publishes to, below the base topic, and the only fields a command may carry.
+// A load's command goes through its "Request command" entity, on that load's command topic.
 const TOPICS = {
-  load: "/load/{load}/command",
   policy: "/site/policy/command",
 };
 const FIELDS = ["id", "command", "kwh", "by", "power_w", "minutes", "request", "preview", "policy"];
@@ -49,6 +52,8 @@ const COMMANDS = ["target", "forced_run", "stop", "withdraw"];
 
 const GONE = new Set(["unavailable", "unknown"]);
 const WAIT_MS = 15000;
+// The most characters Home Assistant lets a text entity take, where the entity does not say.
+const MAX_TEXT = 255;
 
 class SolchargeCard extends HTMLElement {
   setConfig(config) {
@@ -118,18 +123,44 @@ class SolchargeCard extends HTMLElement {
 
   // ---- acting ----
 
-  // _send publishes a command for the load with the slug (none for the policy) and tracks it at its place.
+  // _command is the "Request command" entity of the load with the slug: null when it is missing.
+  _command(slug) {
+    const l = this._loads().find((x) => x.slug === slug);
+    return l ? this._entity(l.dev, LOAD.command) : null;
+  }
+
+  // _send sends a command for the load with the slug (none for the policy) and tracks it at its place: a load's
+  // through its "Request command" entity, the standing policy through the MQTT publish action. A load's command
+  // longer than its entity takes is not sent, and the card says so.
   _send(slug, kind, fields, preview) {
     const place = kind === "policy" ? "site" : loadPlace(slug);
-    const topic = this._cfg.base_topic + (kind === "policy" ? TOPICS.policy : TOPICS.load.replace("{load}", slug));
     const body = { id: "card-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7), ...fields };
     if (preview) body.preview = true;
     for (const k of Object.keys(body)) if (!FIELDS.includes(k)) throw new Error("not a command field: " + k);
     if (body.command && !COMMANDS.includes(body.command)) throw new Error("not a command: " + body.command);
-    this._acts[place] = { step: preview ? "preview" : "sent", kind, slug, fields, id: body.id, at: Date.now() };
-    this._hass.callService("mqtt", "publish", { topic, payload: JSON.stringify(body) });
+    const payload = JSON.stringify(body);
+    const act = { step: preview ? "preview" : "sent", kind, slug, fields, id: body.id, at: Date.now() };
+    if (kind === "policy") {
+      const topic = this._cfg.base_topic + TOPICS.policy;
+      this._hass.callService("mqtt", "publish", { topic, payload });
+    } else {
+      const cmd = this._command(slug);
+      if (!reachable(cmd)) return this._render();
+      if (tooLong(payload, cmd.attributes.max)) {
+        this._acts[place] = { ...act, step: "long" };
+        return this._render();
+      }
+      this._hass.callService("text", "set_value", { entity_id: cmd.entity_id, value: payload });
+    }
+    this._acts[place] = act;
     setTimeout(() => this._render(), WAIT_MS + 100);
     this._render();
+  }
+
+  // _admin is whether the person using the card may change the standing policy: only a Home Assistant
+  // administrator may use the MQTT publish action.
+  _admin() {
+    return !!(this._hass && this._hass.user && this._hass.user.is_admin);
   }
 
   // _settle matches each action under way with its answer from the answers entity.
@@ -193,9 +224,10 @@ class SolchargeCard extends HTMLElement {
       ${active.map((a) => `<div class="alert">${esc(a.words)}</div>`).join("")}
       <div class="row">
         ${planLink(plan, demands)}
-        <button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Standing policy</button>
+        ${this._admin() ? `<button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Standing policy</button>` : ""}
       </div>
       ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">share group${planShare(demands, d)}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${esc(d.today || "")}</span></div>`).join("") || `<div class="muted">Nothing planned today</div>`}</div>` : ""}
+      ${this._admin() ? "" : `<div class="row muted">Only a Home Assistant administrator can change the standing policy.</div>`}
       ${this._actHtml("site", false)}
       ${past.length ? `<button class="link small" data-act="history">${this._history ? "Hide alert history" : `Alert history (${past.length})`}</button>` : ""}
       ${this._history ? past.map((a) => `<div class="past"><span>${esc(a.load && !String(a.words).startsWith(a.load) ? a.load + ": " : "")}${esc(a.words)}</span><span class="muted">cleared ${esc(when(a.cleared))}</span></div>`).join("") : ""}
@@ -242,13 +274,14 @@ class SolchargeCard extends HTMLElement {
     const forcedHeld = forced && forced.state === "on";
     const target = v(LOAD.target);
     const targetHeld = target && !GONE.has(target.state);
+    const cmd = v(LOAD.command);
     return `<div class="detail">
       <div class="facts">
         ${fact("Demand", v(LOAD.demand))}
         <div><span class="k">Used today</span><span>${energy === null ? `<span class="muted">unavailable</span>` : kwh(energy) + (solarShare !== null ? `, ${solarShare}% from solar` : "")}</span></div>
         ${!has(sessions) ? fact("Last session", sessions) : last ? `<div><span class="k">${last.current ? "This session" : "Last session"}</span><span>${kwh(last.energy_wh)}${last.current ? " so far" : ""}${Number.isFinite(Number(last.solar_share_pct)) ? `, ${Math.round(Number(last.solar_share_pct))}% from solar` : ""}</span></div>` : ""}
       </div>
-      <div class="acts">
+      ${!reachable(cmd) ? `<div class="row muted">Requests ${shown(cmd)}</div>` : `<div class="acts">
         <div class="act">
           <div class="ah"><span class="k">Session target</span>${targetHeld ? `<button class="link small" data-act="clear-target" data-load="${esc(l.slug)}">Clear target</button>` : ""}</div>
           <div class="ctrls">
@@ -271,7 +304,7 @@ class SolchargeCard extends HTMLElement {
             <button class="pill ${stopHeld ? "" : "warn"}" data-act="${stopHeld ? "end-stop" : "stop"}" data-load="${esc(l.slug)}">${stopHeld ? "Resume" : "Stop"}</button>
           </div>
         </div>` : ""}
-      </div>
+      </div>`}
       ${this._actHtml(loadPlace(l.slug), false)}
     </div>`;
   }
@@ -280,6 +313,10 @@ class SolchargeCard extends HTMLElement {
   _actHtml(place, inDialog) {
     const a = this._acts[place];
     if (!a || (place === "site" && !inDialog && this._dialog)) return "";
+    if (a.step === "long") {
+      return `<div class="answer bad">This request is too long for Home Assistant to send, so it was not sent.
+        <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button></div>`;
+    }
     const ans = this._entity(this._site(), SITE.answers);
     if (!a.answer) {
       const late = !ans || GONE.has(ans.state) || Date.now() - a.at > WAIT_MS;
@@ -314,7 +351,7 @@ class SolchargeCard extends HTMLElement {
 
   _openEditor() {
     const doc = this._policyDoc();
-    if (!doc) return;
+    if (!doc || !this._admin()) return;
     this._dialog = editorOf(doc.priority || []);
     delete this._acts.site;
     this._render();
@@ -633,6 +670,16 @@ function nextAt(hhmm, now) {
 }
 function has(e) {
   return !!e && !GONE.has(e.state);
+}
+// reachable is whether a command entity can be set: it holds no value of its own, so only missing or
+// unavailable stops it ("unknown" is how it reads before anything was written into it).
+function reachable(e) {
+  return !!e && e.state !== "unavailable";
+}
+// tooLong is whether a command is longer than a text entity takes: its max, in characters, or Home Assistant's.
+function tooLong(payload, max) {
+  const n = Number(max) > 0 ? Number(max) : MAX_TEXT;
+  return [...payload].length > n;
 }
 // gridStat names the grid's direction rather than signing it: the reading is positive for import.
 function gridStat(e) {

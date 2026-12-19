@@ -331,9 +331,11 @@ no build step and nothing else to install. Without it, every entity and the plai
    If your configuration sets `home_automation.base_topic` or `home_automation.node_id`, give the card the same
    values as `base_topic` and `node_id` (both default to `solcharge`).
 
-The card sends each action through Home Assistant's own MQTT publish action, so anyone who can use the dashboard
-can act and read the answer, without access to the broker. Each action shows what it would do and asks to
-confirm before it is sent.
+Anyone who can use the dashboard can ask a load for something and read the answer, without access to the broker:
+the card sends each load's request through that load's "Request command" entity. Changing the standing policy
+needs a Home Assistant administrator, because it goes through Home Assistant's MQTT publish action, which only an
+administrator may use; anyone else sees the standing policy and today's plan read-only. Each action shows what it
+would do and asks to confirm before it is sent.
 
 ## What leaves the host
 

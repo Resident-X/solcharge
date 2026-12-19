@@ -88,9 +88,11 @@ func announced(t *testing.T) map[string]map[string]bool {
 // DEC-HA-CARD-AND-ANSWERED-COMMANDS: the card acts only by the system's
 // commands and reads only what the system announces. Every command topic, command
 // and payload field the card's module names is one docs/MQTT.md defines, it
-// publishes only through the home-automation system's MQTT publish action, it
-// names no other command topic, and every entity it reads, by the name the
-// system announces it with, is announced on the site's device or a load's.
+// sends a load's command only by setting that load's request command entity
+// and the standing policy only through the MQTT publish action, both from one
+// checked path, it names no other command topic, and every entity it reads or
+// sets, by the name the system announces it with, is announced on the site's
+// device or a load's.
 // Its base topic and node default to the contract's defaults.
 func TestCardNamesOnlyDocumentedCommandsAndAnnouncedEntities(t *testing.T) {
 	b, err := os.ReadFile(cardPath)
@@ -127,15 +129,31 @@ func TestCardNamesOnlyDocumentedCommandsAndAnnouncedEntities(t *testing.T) {
 			t.Errorf("the card's command %q is not one docs/MQTT.md defines", c)
 		}
 	}
+	// It acts by exactly two actions, both from the one sending path and both
+	// carrying the one checked command: a load's command written into the
+	// load's request command entity, and the standing policy published.
 	calls := regexp.MustCompile(`callService\(([^)]*)\)`).FindAllStringSubmatch(card, -1)
-	if len(calls) != 1 || calls[0][1] != `"mqtt", "publish", { topic, payload: JSON.stringify(body` {
-		t.Errorf("the card calls %v, want only the MQTT publish action with a command", calls)
+	want := []string{`"mqtt", "publish", { topic, payload }`, `"text", "set_value", { entity_id: cmd.entity_id, value: payload }`}
+	if len(calls) != len(want) || calls[0][1] != want[0] || calls[1][1] != want[1] {
+		t.Errorf("the card calls %v, want only %v", calls, want)
 	}
+	send := card[strings.Index(card, "\n  _send("):]
+	send = send[:strings.Index(send, "\n  }\n")]
 	// Near-miss guard: the card refuses, rather than sends, a field or command
-	// outside its documented lists.
-	for _, want := range []string{"if (!FIELDS.includes(k)) throw", "if (body.command && !COMMANDS.includes(body.command)) throw"} {
-		if !strings.Contains(card, want) {
-			t.Errorf("the card does not check its payload: %q", want)
+	// outside its documented lists, before it makes the one payload both
+	// actions carry.
+	checks := []string{"if (!FIELDS.includes(k)) throw", "if (body.command && !COMMANDS.includes(body.command)) throw", "const payload = JSON.stringify(body);"}
+	at := -1
+	for _, c := range checks {
+		i := strings.Index(send, c)
+		if i < 0 || i < at {
+			t.Errorf("the card's sending path does not check its payload before making it: %q", c)
+		}
+		at = i
+	}
+	for _, c := range want {
+		if i := strings.Index(send, "callService("+c+")"); i < 0 || i < at {
+			t.Errorf("the action %s is not on the one checked sending path", c)
 		}
 	}
 	if !strings.Contains(card, `base_topic: "`+config.DefaultBaseTopic+`"`) || !strings.Contains(card, `node_id: "`+config.DefaultNodeID+`"`) {
