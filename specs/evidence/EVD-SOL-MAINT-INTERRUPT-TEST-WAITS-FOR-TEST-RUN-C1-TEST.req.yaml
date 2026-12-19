@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-INTERRUPT-TEST-WAITS-FOR-TEST-RUN-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-INTERRUPT-TEST-WAITS-FOR-TEST-RUN.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T03:30:03.174317Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/e2e_test.go::TestChecksStopOnInterrupt
+  artifact_version: 562c0ef7cde7cdb8091c6edeb5c4aa97d382c932
+attested_by: crun-125266a6b066ebde
+links:
+  - target: SOL-MAINT-INTERRUPT-TEST-WAITS-FOR-TEST-RUN.C1
+    type: satisfies

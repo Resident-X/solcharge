@@ -1,0 +1,30 @@
+id: SOL-MAINT-INTERRUPT-TEST-WAITS-FOR-TEST-RUN
+type: deliverable
+category: solution
+title: 'The daily full run is green on darwin/arm64: tests judge a correct program only after what they read has settled'
+status: active
+version: 1
+text: |
+  Restores the daily full run on main to green on darwin/arm64, where it failed on 2026-12-18 and 2026-12-19. Each failure was a test judging a correct program or tool on a read taken before the thing it reads had settled; none was a defect in the program or the checks tool, and the pull-request runs and local runs stay green because only the daily runs these slow tests on a loaded runner.
+
+  The checks tool's interrupt test waited for the first output line starting "== go test" and signalled 300 ms later. Since the compile-only pass of the test binaries was added (go test -exec true), that pass prints a line with the same start, and on the loaded runner its real compile outlasted the 300 ms, so the stop was named "(go test -exec true ./... interrupted)" instead of "(go test interrupted)". The test now waits for the test run's own line (go test -json) and judges tests-started by it, with a slow-compile near miss, a compile-pass boundary and the vet case.
+
+  The loop's previewed-target test sends the same target for real, waits for two other published values, and then read the load's expected completion at once; it could still hold the earlier value, so the load showed a different time from the preview. The test now waits, bounded, for the load to show the preview's expected time and fails with the last value seen if it never does.
+
+  Scope: the two tests (internal/tools/checks/e2e_test.go, internal/loop/policy_plan_program_test.go); no change to the program, the checks tool or any requirement. A further daily failure of the same kind is a further criterion of this solution until the daily has run green.
+rationale: |
+  ## Why
+  The interrupt must be judged at the phase it is sent in, however long an earlier phase takes. A test that depends on a compile pass finishing within a fixed settle time breaks the daily verdict on a correct tool (DEC-MAINTENANCE-CONTINUOUS-LANE).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: fee7cbcb96232321f7377255eeed6ec743d6ebbee88194013a82cebb7c02cf5f
+  gating_profile: ""

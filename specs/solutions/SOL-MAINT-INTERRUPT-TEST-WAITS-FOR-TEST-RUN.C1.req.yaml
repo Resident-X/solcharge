@@ -1,0 +1,12 @@
+id: SOL-MAINT-INTERRUPT-TEST-WAITS-FOR-TEST-RUN.C1
+type: criterion
+title: An interrupt during the tests is named as the test run however long the compile pass takes
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  An interrupt sent during the tests is named as the test run however long the compile pass of the test binaries takes, and the test signals only once the test run has started. Positive: an interrupt during the tests is named "(go test interrupted)" in the round and the full run. Near-miss: with the compile pass delayed by seconds, the interrupt is still named as the test run and not as the compile pass. Boundary: an interrupt during the compile pass itself is named "(go test -exec true ./... interrupted)". Out of scope: the checks tool.
+links:
+  - target: SOL-MAINT-INTERRUPT-TEST-WAITS-FOR-TEST-RUN
+    type: criterion-of

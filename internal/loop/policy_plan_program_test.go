@@ -231,9 +231,20 @@ func TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame(t 
 	}
 	p.settle("demand_source", loop.SourceOneOff)
 	p.settle("grid_import_needed", "OFF")
-	got, err := time.Parse(time.RFC3339, p.get(carTopic+"expected_completion"))
+	// The topic is read once the publisher has delivered the real command's
+	// expectation to it, not at the moment the other topics settle: it can
+	// still hold the earlier value, and a view that never shows the preview's
+	// expectation still fails here with the last value seen.
 	want, _ := time.Parse(time.RFC3339, fmt.Sprint(exp["expected_at"]))
-	if err != nil || !got.Equal(want) {
+	shown := func() (time.Time, error) {
+		return time.Parse(time.RFC3339, p.get(carTopic+"expected_completion"))
+	}
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if got, err := shown(); err == nil && got.Equal(want) {
+			break
+		}
+	}
+	if got, err := shown(); err != nil || !got.Equal(want) {
 		t.Errorf("the load shows %q, the preview said it would be expected at %s", p.get(carTopic+"expected_completion"), want)
 	}
 	if ls := p.views.last().Loads[0].Progress.LatestStart; fmt.Sprint(exp["grid_from"]) != ls.Format(time.RFC3339) {

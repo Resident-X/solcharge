@@ -639,6 +639,23 @@ func TestChecksNameAHungModuleRead(t *testing.T) {
 	}
 }
 
+// slowCompileHungTests is a go whose compile-only pass of the test binaries
+// takes three seconds and whose test run hangs, so a signal sent once the
+// test run has started is sent well after the compile pass began.
+func slowCompileHungTests(t *testing.T) []string {
+	t.Helper()
+	real, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go not installed")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = test ]; then case \" $* \" in *\" -exec \"*) sleep 3 ;; *) sleep 600 ;; esac; fi\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")}
+}
+
 // PER-MAINTAINER-001.C5: end to end, an interrupt (and a termination) during a
 // non-test check or during the tests stops the command and its children,
 // starts no further check or test, names what it stopped as a failure and ends
@@ -653,9 +670,17 @@ func TestChecksStopOnInterrupt(t *testing.T) {
 		name, sub, running, stopped string
 		sig                         os.Signal
 		testsRun                    bool
+		env                         func(*testing.T) []string
 	}{
-		{"during vet", "vet", "== go vet", "(go vet ./... interrupted)", syscall.SIGINT, false},
-		{"during the tests", "test", "== go test", "(go test interrupted)", syscall.SIGTERM, true},
+		{"during vet", "vet", "== go vet", "(go vet ./... interrupted)", syscall.SIGINT, false, nil},
+		// The test run is told from the compile pass of the test binaries by
+		// its -json: the pass before it prints a line with the same start.
+		{"during the tests", "test", "== go test -json", "(go test interrupted)", syscall.SIGTERM, true, nil},
+		// Near miss: a compile pass that takes seconds is no reason to read
+		// the signal as sent during it.
+		{"during the tests after a slow compile pass", "test", "== go test -json", "(go test interrupted)", syscall.SIGTERM, true, slowCompileHungTests},
+		// Boundary: sent during the compile pass itself, the stop is named so.
+		{"during the compile pass", "test", "== go test -exec", "(go test -exec true ./... interrupted)", syscall.SIGTERM, false, func(t *testing.T) []string { return fakeGoTestBuild(t, 600) }},
 	} {
 		for _, task := range [][]string{
 			{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "3m", "-check-timeout", "5m"},
@@ -664,7 +689,11 @@ func TestChecksStopOnInterrupt(t *testing.T) {
 			dir := fixtureModule(t)
 			cmd := exec.Command(bin, task...)
 			cmd.Dir = dir
-			cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GITHUB_STEP_SUMMARY="), fakeGo(t, c.sub, 600)...)
+			fake := fakeGo(t, c.sub, 600)
+			if c.env != nil {
+				fake = c.env(t)
+			}
+			cmd.Env = append(append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GITHUB_STEP_SUMMARY="), fake...)
 			var out syncBuffer
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if err := cmd.Start(); err != nil {
@@ -693,8 +722,11 @@ func TestChecksStopOnInterrupt(t *testing.T) {
 			if !slices.Contains(FailuresInLog(got), platform()+" "+c.stopped) {
 				t.Errorf("%s %s: the interrupt was not named %q\n%s", task[0], c.name, c.stopped, got)
 			}
-			if ran := strings.Contains(got, "== go test"); ran != c.testsRun {
+			if ran := strings.Contains(got, "== go test -json"); ran != c.testsRun {
 				t.Errorf("%s %s: tests started = %v, want %v\n%s", task[0], c.name, ran, c.testsRun, got)
+			}
+			if c.sub == "vet" && strings.Contains(got, "== go test") {
+				t.Errorf("%s %s: a test pass started after the interrupt\n%s", task[0], c.name, got)
 			}
 			if c.sub == "vet" && strings.Contains(got, "== CGO_ENABLED") {
 				t.Errorf("%s %s: the build started after the interrupt\n%s", task[0], c.name, got)
