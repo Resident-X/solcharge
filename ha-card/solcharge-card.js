@@ -105,15 +105,12 @@ class SolchargeCard extends HTMLElement {
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  // _entity is the state of the device's entity with the announced name: null when it is missing.
+  // _entity is the state of the device's entity with exactly the announced name: null when it is missing.
+  // Only the exact name matches, so one name never stands in for another ("Target" is not "Session target").
   _entity(dev, name) {
     if (!dev) return null;
-    const want = slug(name);
     for (const e of Object.values(this._hass.entities || {})) {
-      if (e.device_id !== dev.id) continue;
-      if (e.name === name || e.entity_id.split(".")[1].endsWith("_" + want)) {
-        return this._hass.states[e.entity_id] || null;
-      }
+      if (e.device_id === dev.id && e.name === name) return this._hass.states[e.entity_id] || null;
     }
     return null;
   }
@@ -248,12 +245,11 @@ class SolchargeCard extends HTMLElement {
       </div>
       <div class="acts">
         <div class="act">
-          <span class="k">Session target</span>
+          <div class="ah"><span class="k">Session target</span>${targetHeld ? `<button class="link small" data-act="clear-target" data-load="${esc(l.slug)}">Clear target</button>` : ""}</div>
           <div class="ctrls">
             ${unitInput(l.slug + ".kwh", f("kwh"), "kWh", 'min="0.1" step="0.1" inputmode="decimal"')}
-            <input type="datetime-local" class="by" data-field="${esc(l.slug)}.by" value="${f("by")}" aria-label="by">
+            <label class="in by"><span>by</span><input type="datetime-local" data-field="${esc(l.slug)}.by" value="${f("by")}"></label>
             <button class="pill" data-act="target" data-load="${esc(l.slug)}">Set</button>
-            ${targetHeld ? `<button class="pill quiet" data-act="clear-target" data-load="${esc(l.slug)}">Clear</button>` : ""}
           </div>
         </div>
         ${lim.forced ? `<div class="act">
@@ -555,7 +551,10 @@ const STYLE = `<style>
   .in { display: inline-flex; align-items: center; border: 1px solid var(--divider-color); border-radius: 8px; padding-right: 8px; background: var(--card-background-color, transparent); }
   .in input { border: none; width: 3.4em; background: transparent; }
   .in span { color: var(--secondary-text-color); font-size: .85em; }
-  input.by { flex: 1 1 9em; max-width: 13em; }
+  .in.by { flex: 1 1 8em; min-width: 0; max-width: 15em; padding: 0 0 0 8px; }
+  .in.by input { flex: 1; width: 100%; min-width: 0; padding-left: 4px; }
+  .ah { display: flex; justify-content: space-between; align-items: baseline; }
+  .ah .link.small { margin-top: 0; }
   button { font: inherit; cursor: pointer; }
   button[disabled] { opacity: .4; cursor: default; }
   .pill { border: none; border-radius: 999px; padding: 6px 14px; background: var(--primary-color); color: var(--text-primary-color, #fff); }

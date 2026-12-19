@@ -262,3 +262,104 @@ func TestEveryUserFacingStringUsesOneNameForEachThing(t *testing.T) {
 		}
 	}
 }
+
+// cardEntityRules are the ways the card's _entity might pick a device's entity
+// for an announced name, by the condition the card's module writes: the exact
+// name, which the card uses, and the bare entity-id suffix it once used, kept
+// as the near-miss whose ambiguity this test proves it would catch.
+var cardEntityRules = map[string]func(node, entity, want string) bool{
+	`e.device_id === dev.id && e.name === name`: func(_, entity, want string) bool { return entity == want },
+	`e.name === name || e.entity_id.split(".")[1].endsWith("_" + want)`: func(node, entity, want string) bool {
+		return entity == want || strings.HasSuffix(haSlug(node+"_"+entity), "_"+haSlug(want))
+	},
+}
+
+// haSlug is the object id the home-automation system derives from a name.
+func haSlug(s string) string {
+	return strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(s), "_"), "_")
+}
+
+// cardResolves is every entity of one device that a rule picks for a name.
+func cardResolves(rule func(node, entity, want string) bool, node string, names map[string]bool, want string) []string {
+	var out []string
+	for n := range names {
+		if rule(node, n, want) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// SOL-HA-CARD.C1, .C5 (DEC-HA-CARD-AND-ANSWERED-COMMANDS): every name the card
+// reads resolves to exactly the one entity announced with that name on each
+// device that announces it, and to none, shown as missing, where it is not
+// announced. A load without a target announces no Target sensor but still its
+// Session target control: the card shows the target missing and offers no
+// Clear, never the control's value as the target.
+func TestCardResolvesEachNameToExactlyOneAnnouncedEntity(t *testing.T) {
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := string(b)
+	m := regexp.MustCompile(`(?s)_entity\(dev, name\) \{.*?if \(([^\n]*)\) return this\._hass\.states`).FindStringSubmatch(card)
+	if m == nil {
+		m = regexp.MustCompile(`(?s)_entity\(dev, name\) \{.*?if \((e\.name === [^\n]*)\) \{`).FindStringSubmatch(card)
+	}
+	if m == nil {
+		t.Fatal("the card has no _entity match this test reads")
+	}
+	rule, ok := cardEntityRules[m[1]]
+	if !ok {
+		t.Fatalf("the card picks an entity by %q, a rule this test does not model", m[1])
+	}
+	if !strings.Contains(card, "const target = v(LOAD.target);\n    const targetHeld = target && !GONE.has(target.state);") ||
+		!strings.Contains(card, `${targetHeld ? `+"`"+`<button class="link small" data-act="clear-target"`) {
+		t.Error("the card's Clear is not offered only while the Target sensor shows a target")
+	}
+
+	seen := announced(t)
+	site, loads := cardMap(t, card, "SITE"), cardMap(t, card, "LOAD")
+	check := func(node string, names map[string]bool, want string) {
+		got := cardResolves(rule, node, names, want)
+		switch {
+		case names[want] && (len(got) != 1 || got[0] != want):
+			t.Errorf("on %s the card reads %q from %v, want only the entity announced with that name", node, want, got)
+		case !names[want] && len(got) != 0:
+			t.Errorf("on %s, which announces no %q, the card reads it from %v instead of showing it missing", node, want, got)
+		}
+	}
+	held := 0
+	for node, names := range seen {
+		reads := loads
+		if node == "solcharge" {
+			reads = site
+		} else if names["Session target"] && names[loads["target"]] {
+			held++
+		}
+		for _, want := range reads {
+			check(node, names, want)
+		}
+	}
+	if held == 0 {
+		t.Fatal("no load announced both its Target sensor and its Session target control")
+	}
+	// The same loads without a target: the system announces no Target sensor
+	// nor the readings that follow from one, but keeps the Session target
+	// control, and the card must show the target missing.
+	for node, names := range seen {
+		if node == "solcharge" || !names["Session target"] {
+			continue
+		}
+		none := map[string]bool{}
+		for n := range names {
+			none[n] = true
+		}
+		for _, n := range []string{"Target", "Delivered toward target", "Progress", "Expected completion", "Expectation"} {
+			delete(none, n)
+		}
+		for _, want := range loads {
+			check(node, none, want)
+		}
+	}
+}
