@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -301,6 +303,244 @@ func TestALoadsAnswerFromBeforeARestartIsNotShownAsCurrent(t *testing.T) {
 	for _, m := range second.w.seen() {
 		if m.topic == state && strings.HasPrefix(m.payload, "Accepted") {
 			t.Errorf("the load's entity carried %q, another load's answer", m.payload)
+		}
+	}
+}
+
+// answerConn is a broker connection on virtual time that records when each
+// message was published. Like a real broker that is slow to take a message, it
+// holds an answer on the answer topic for the whole wait it is given
+// (blockAnswer), so anything the program does after that publish lands that
+// much later. Before it holds, it waits (in real time, at most a moment) for
+// the latest-answers entity to carry the answer, so a program that has not
+// refreshed the entity first is seen to be late.
+type answerConn struct {
+	clk         *simsite.Virtual
+	blockAnswer atomic.Bool
+	mu          sync.Mutex
+	log         []pubd
+}
+
+func (c *answerConn) Publish(topic string, payload []byte, _ bool, wait time.Duration) error {
+	c.mu.Lock()
+	c.log = append(c.log, pubd{topic, string(payload), wait, c.clk.Now()})
+	c.mu.Unlock()
+	if c.blockAnswer.Load() && topic == "solcharge/answer" {
+		var a struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(payload, &a)
+		if a.ID == "second" {
+			c.awaitEntity(a.ID)
+			c.clk.Advance(wait)
+		}
+	}
+	return nil
+}
+
+// awaitEntity waits, in real time and at most a few seconds (it returns as soon as it does), for the entity to
+// carry the answer with this id.
+func (c *answerConn) awaitEntity(id string) {
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if _, ok := c.entityAt(id); ok {
+			return
+		}
+	}
+}
+
+// entityAt is when the latest-answers entity first carried the answer with
+// this id: its list headed by the id, and its newest-answer topic equal to it.
+func (c *answerConn) entityAt(id string) (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var list, state time.Time
+	var haveList, haveState bool
+	for _, m := range c.log {
+		switch m.topic {
+		case answersAttrs:
+			var d struct {
+				Answers []struct {
+					ID string `json:"id"`
+				} `json:"answers"`
+			}
+			if json.Unmarshal([]byte(m.payload), &d) == nil && len(d.Answers) > 0 && d.Answers[0].ID == id && !haveList {
+				list, haveList = m.at, true
+			}
+		case answersState:
+			if m.payload == id && !haveState {
+				state, haveState = m.at, true
+			}
+		}
+	}
+	if !haveList || !haveState {
+		return time.Time{}, false
+	}
+	if state.After(list) {
+		return state, true
+	}
+	return list, true
+}
+
+// answerTimeRig runs the publisher and the request intake on one virtual-time
+// connection, with the intake's change hook as the program wires it and no
+// periodic publish (so a timer round cannot hide a missing refresh).
+type answerTimeRig struct {
+	clk  *simsite.Virtual
+	loop *bookLoop
+	conn *answerConn
+	pub  *ha.Publisher
+	in   *ha.Intake
+	// applyGate and applyEntered hold a policy change inside its handler.
+	applyGate    chan struct{}
+	applyEntered chan struct{}
+}
+
+func newAnswerTimeRig(t *testing.T, answerTime time.Duration, changed func(r *answerTimeRig)) *answerTimeRig {
+	t.Helper()
+	clk := simsite.NewVirtual(t0)
+	r := &answerTimeRig{clk: clk, loop: newBookLoop(clk, "car", "heater"), conn: &answerConn{clk: clk}}
+	r.applyEntered = make(chan struct{}, 1)
+	po := &ha.PolicyOptions{Source: ha.SourceFile,
+		Check: func([]byte) (config.Policy, []string) { return config.Policy{}, nil },
+		Apply: func(config.Policy, json.RawMessage) {
+			if g := r.applyGate; g != nil {
+				r.applyEntered <- struct{}{}
+				<-g
+			}
+		},
+		Preview: func(config.Policy) []loop.TodayDemand { return nil }}
+	r.in = ha.NewIntake(ha.RequestOptions{Clock: clk, Base: "solcharge", Loop: r.loop, AnswerTime: answerTime, MaxTargetKWh: 80,
+		Loads: []ha.RequestLoad{
+			{Name: "car", FloorW: 1400, CeilingW: 7000},
+			{Name: "heater", FloorW: 2000, CeilingW: 2000},
+		}, Changed: func() { changed(r) }, Policy: po})
+	r.pub = ha.New(ha.Options{Clock: clk, Names: names, Wait: 2 * time.Second,
+		Solar: site.Bounds{MaxAge: 50 * time.Second, Max: 20000}, HasSolar: true, Requests: r.in})
+	r.pub.Attach(r.conn)
+	r.in.Attach(r.conn)
+	t.Cleanup(func() { r.in.Close(); r.pub.Close() })
+	// One observation first, so the publisher has a view to publish; its
+	// round settles before any request is sent.
+	in := site.Inputs{Grid: site.Reading{Received: clk.Now()}, PV: site.Reading{Received: clk.Now()}}
+	loads := []loop.LoadView{up("car"), up("heater")}
+	for i := range loads {
+		loads[i].Draw = site.Reading{Received: clk.Now()}
+		loads[i].Bounds = site.Bounds{MaxAge: 25 * time.Second, Min: -40, Max: 9000}
+	}
+	r.pub.Observe(loop.Observation{At: clk.Now(), Cfg: siteCfg, Real: in, Control: in, Loads: loads})
+	eventually(t, "the first view is published", func() bool { return r.conn.has(answersState) })
+	return r
+}
+
+func (c *answerConn) has(topic string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, m := range c.log {
+		if m.topic == topic {
+			return true
+		}
+	}
+	return false
+}
+
+// carriedLate is the check: the entity carried the answer later than the
+// answer time after the request arrived.
+func carriedLate(at, arrival time.Time, answerTime time.Duration) bool {
+	return at.After(arrival.Add(answerTime))
+}
+
+// refreshNow is the change hook as the program wires it.
+func refreshNow(r *answerTimeRig) { r.pub.Refresh() }
+
+// askAfter sends a first command that holds the worker inside the loop, then
+// the one asked about, lets the clock run on by held and releases the worker.
+// The one asked about is held again inside its handler until the first
+// answer's entity has settled, so the first answer's refresh cannot also carry
+// the one asked about. It returns when the one asked about arrived.
+func (r *answerTimeRig) askAfter(t *testing.T, held time.Duration, policy bool) time.Time {
+	t.Helper()
+	gate, entered := make(chan struct{}), make(chan struct{}, 1)
+	r.loop.gate, r.loop.entered = gate, entered
+	r.in.Receive(broker.Message{Topic: "solcharge/load/heater/command", Payload: []byte(`{"id":"first","command":"stop"}`)})
+	<-entered
+	arrival := r.clk.Now()
+	hold := make(chan struct{})
+	holdEntered := r.applyEntered
+	if policy {
+		r.applyGate = hold
+		r.in.Receive(broker.Message{Topic: policyTopic, Payload: []byte(`{"id":"second","policy":{}}`)})
+	} else {
+		holdEntered = make(chan struct{}, 1)
+		r.in.Receive(broker.Message{Topic: "solcharge/load/heater/command", Payload: []byte(`{"id":"second","command":"forced_run","power_w":2000,"minutes":10}`)})
+	}
+	r.clk.Advance(held)
+	if !policy {
+		// The loop is held again for the second request's own call.
+		r.loop.gate, r.loop.entered = hold, holdEntered
+	}
+	close(gate)
+	<-holdEntered
+	r.conn.awaitEntity("first")
+	close(hold)
+	return arrival
+}
+
+// REQ-HA-REQUEST-ANSWER-001.C3, REQ-HA-REQUEST-ANSWER-001.C4: the latest-answers
+// entity carries the answer to a request or a policy change by the configured
+// answer time after the request reached the program, for the default time and
+// a shorter configured one, even when the broker holds the answer topic's
+// message for all the time it is given. Positive: handled at once. Boundary:
+// handled exactly at the answer time, the entity carries it at exactly that
+// time.
+func TestTheLatestAnswersCarryEachAnswerWithinTheAnswerTime(t *testing.T) {
+	for _, at := range []struct {
+		name string
+		time time.Duration
+	}{{"the default answer time", 5 * time.Second}, {"a shorter configured answer time", 2 * time.Second}} {
+		for _, kind := range []struct {
+			name   string
+			policy bool
+		}{{"a request", false}, {"a policy change", true}} {
+			for _, c := range []struct {
+				name string
+				held time.Duration
+			}{{"positive: handled at once", 0}, {"boundary: handled exactly at the answer time", at.time}} {
+				t.Run(at.name+"/"+kind.name+"/"+c.name, func(t *testing.T) {
+					r := newAnswerTimeRig(t, at.time, refreshNow)
+					r.conn.blockAnswer.Store(true)
+					arrival := r.askAfter(t, c.held, kind.policy)
+					eventually(t, "the entity carries the answer", func() bool { _, ok := r.conn.entityAt("second"); return ok })
+					got, _ := r.conn.entityAt("second")
+					if carriedLate(got, arrival, at.time) {
+						t.Fatalf("the entity carried the answer at %v after the request, want by %v", got.Sub(arrival), at.time)
+					}
+					if c.held == at.time && got.Sub(arrival) != at.time {
+						t.Errorf("handled at the boundary, the entity carried the answer at %v after the request, want exactly %v", got.Sub(arrival), at.time)
+					}
+				})
+			}
+		}
+	}
+}
+
+// REQ-HA-REQUEST-ANSWER-001.C3: near-miss: a view refresh that lands one
+// millisecond past the answer time is reported late by the same check.
+func TestALatestAnswersRefreshOneMillisecondLateFailsTheCheck(t *testing.T) {
+	for _, policy := range []bool{false, true} {
+		answers := 0
+		r := newAnswerTimeRig(t, answerTime, func(r *answerTimeRig) {
+			// The first request's answer is on time; the one asked about lands
+			// a millisecond late.
+			if answers++; answers == 2 {
+				r.clk.Advance(time.Millisecond)
+			}
+			r.pub.Refresh()
+		})
+		arrival := r.askAfter(t, answerTime, policy)
+		eventually(t, "the entity carries the answer", func() bool { _, ok := r.conn.entityAt("second"); return ok })
+		got, _ := r.conn.entityAt("second")
+		if !carriedLate(got, arrival, answerTime) || got.Sub(arrival) != answerTime+time.Millisecond {
+			t.Errorf("policy=%v: the entity carried the answer %v after the request, want the check to report it late at %v", policy, got.Sub(arrival), answerTime+time.Millisecond)
 		}
 	}
 }
