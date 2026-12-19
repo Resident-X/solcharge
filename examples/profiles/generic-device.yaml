@@ -120,9 +120,7 @@ site:
   #       min_pct: 0
   #       max_pct: 100
 
-# Where the system listens for chargers. Each charger is set, in its own
-# settings, to dial ws://<this host>:<port>/ocpp/<its charge point id> over
-# OCPP-J 1.6.
+# The directory the system keeps its one state file in, apart from this file.
 state_dir: /var/lib/solcharge
 
 # The profile files, by the name a load selects them by (a path relative to this
