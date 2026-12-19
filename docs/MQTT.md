@@ -130,11 +130,11 @@ off it, the reason says so and names the battery.
 
 A load held off by a stop request says so in its reason, whatever else
 also holds it (a load that is lost or faulted shows that instead):
-`Stopped at the household's request until 17:30 on 3 Jan.` for a stop with an
-end (the year is added when it is not this year, and seconds only when the end
-has them), `… until its session ends or it is withdrawn.` for a stop with no end on a load with
-sessions, and `… until withdrawn.` for one on a load without. A stop with an end
-adds the other ways it can finish sooner: `… until 17:30 on 3 Jan, or sooner if
+`Stopped at the household's request. It holds until 17:30 on 3 Jan.` for a stop
+with an end (seconds only when the end has them, and the year only for an end a year or more away),
+`… It holds until its session ends or it is withdrawn.` for a stop with no end on a load with
+sessions, and `… It holds until withdrawn.` for one on a load without. A stop with an end
+adds the other ways it can finish sooner: `… It holds until 17:30 on 3 Jan, or sooner if
 its session ends or it is withdrawn.` on a load with sessions, and `… or sooner
 if it is withdrawn.` on a load without. The reason changes at the decision the
 stop lapses or is withdrawn. A stop that a device's minimum on time defers is
@@ -210,27 +210,28 @@ Every command carries `id` (any text of the sender's own, unique to the command)
 
 The answer is JSON: `id` (the command's), `load` (absent for a change of the standing policy), `command` (what it asked, in words), `accepted` (`true` or `false`) and, when it is refused, `reasons`, a list of every problem found, never only the first. It is published within `tuning.answer_time` of the command reaching the system (5 seconds unless set), however slow the broker is. A command that has waited that long before the system could start judging it is not acted on and is answered asking to send it again; one already being judged when the time runs out is acted on and answered as soon as it is decided. A refused command's `id` may be used again: a resend under it, once the problem is corrected, is judged afresh. An accepted command's `id` is acted on once: a resend under it is ignored.
 
-The reasons a command is refused, each in the words it is answered in. A power is written in kW from 1000 W up and in watts below it, as the card shows power, each figure exact (`1.399 kW`, never rounded to `1.4 kW`); the command fields stay in watts:
+The reasons a command is refused, each in the words it is answered in. Each reason is one or more short sentences, each ending in a full stop. A power is written in kW from 1000 W up and in watts below it, as the card shows power, each figure exact (`1.399 kW`, never rounded to `1.4 kW`); the command fields stay in watts:
 
 | Reason | When |
 | --- | --- |
-| `forced runs are not allowed for <load>` | the standing policy's `forced_runs_allowed` is `false` for the load |
-| `the forced power <power> is above the most allowed for <load>, <power>` | above the standing policy's `forced_run_max_w` for the load, or, where it states none, the load's hard limit |
-| `the forced power <power> is below the lowest <load> can run at, <power>` | below the load's lowest running power |
-| `stop requests are not allowed for <load>` | the standing policy's `stops_allowed` is `false` for the load |
-| `the target <kWh> kWh is not above 0 and at most the most allowed, <kWh> kWh` | above `standing_policy.max_target_kwh` (100 kWh where unset) |
-| `the energy <kWh> kWh is not above 0 and at most <kWh> kWh` | a forced run's energy bound, against the same most |
-| `the minutes <n> are not above 0 and at most 10080` | a forced run's duration |
-| `no session is open, so the request has nothing to apply to; make it once the load is available` | a load that has sessions has none open |
-| `a forced run needs an end: a duration, a stated end or an amount of energy` | a forced run with neither `minutes` nor `energy_kwh` |
-| `the target ... is not above its start within 0 to 100 %`, `no capacity is given with the request or configured for the load` | a level target that cannot be converted to energy |
-| `the deadline is not after the time of the request` | a deadline already past |
-| `load "<load>" is being checked for commissioning, which alone commands it until the check ends, so the request is refused; ask again once the check has ended` | a request while the installer's check runs; a withdrawal is still accepted |
-| `there is no load called "<name>"` | a command on the topic of a load the system does not know |
-| `"<field>" must be a number` (or `text`), `"<field>" is not a field of a <command> command`, `"command" is missing`, `"<name>" is not a command`, `"request" must say what to withdraw ...` | a field value that is not valid |
-| `the id "<id>" is reserved for the plain controls' answers ...` | a command whose `id` starts with `press-` |
-| `too many requests arrived at once, so this one was not handled and nothing was changed; send it again` | requests arrived faster than they can be handled |
-| `the request could not be handled within <answer time> of arriving, so nothing was changed; send it again` | the request waited longer than `tuning.answer_time` before it could be handled |
+| `Forced runs are not allowed for <load>.` | the standing policy's `forced_runs_allowed` is `false` for the load |
+| `Forced run power <power> is above the <load>'s <power> limit.` | above the standing policy's `forced_run_max_w` for the load, or, where it states none, the load's hard limit |
+| `Forced run power <power> is below the <load>'s lowest running power of <power>.` | below the load's lowest running power |
+| `Forced run power <power> is not above 0 W.` | a forced run's power of 0 or less |
+| `Stop requests are not allowed for <load>.` | the standing policy's `stops_allowed` is `false` for the load |
+| `Target <kWh> kWh is out of range. It must be above 0 and at most <kWh> kWh.` | above `standing_policy.max_target_kwh` (100 kWh where unset) |
+| `Forced run energy <kWh> kWh is out of range. It must be above 0 and at most <kWh> kWh.` | a forced run's energy bound, against the same most |
+| `Forced run minutes <n> are out of range. They must be above 0 and at most 10080.` | a forced run's duration |
+| `No session is open, so the request has nothing to apply to. Make it once the load is available.` | a load that has sessions has none open |
+| `A forced run needs an end. Give a duration, a stated end or an amount of energy.` | a forced run with neither `minutes` nor `energy_kwh` |
+| `Target level <n> % must be above its start of <n> %, within 0 to 100 %.`, `No capacity is given with the request or configured for the load.` | a level target that cannot be converted to energy |
+| `The deadline is not after the time of the request.` | a deadline already past |
+| `The load "<load>" is being checked for commissioning. The check alone commands it. Ask again once the check has ended.` | a request while the installer's check runs; a withdrawal is still accepted |
+| `There is no load called "<name>". Use a load's name as the home-automation system shows it.` | a command on the topic of a load the system does not know |
+| `"<field>" must be a number.` (or `text`), `"<field>" is not a field of a <command> command.`, `"command" is missing. ...`, `"<name>" is not a command. ...`, `"request" must say what to withdraw. ...`, `"by" "<text>" is not a time. ...` | a field value that is not valid |
+| `The id "<id>" is reserved for the plain controls, as it starts with "press-". Send the command again with another id.` | a command whose `id` starts with `press-` |
+| `Too many requests arrived at once. This one was not handled and nothing changed. Send it again.` | requests arrived faster than they can be handled |
+| `The request was not handled within <answer time> of arriving. Nothing changed. Send it again.` | the request waited longer than `tuning.answer_time` before it could be handled |
 
 ### The latest answers, on the site device
 
@@ -255,9 +256,9 @@ The commonest actions are also controls on each load's device, so they can be us
 | --- | --- | --- | --- |
 | `stop` (switch) | `<base>/load/<load>/stop/set` | `<base>/load/<load>/stop` | `ON` holds a stop; `OFF` withdraws it. The state is `ON` while a stop is held |
 | `forced_run_minutes` (number, minutes) | `<base>/load/<load>/forced_run_minutes/set` | `<base>/load/<load>/forced_run_minutes` | minutes from 1 to 10080. It starts nothing; it shows the minutes last asked for, not a countdown |
-| `forced_run` (switch) | `<base>/load/<load>/forced_run/set` | `<base>/load/<load>/forced_run` | `ON` starts a forced run for the minutes last entered at the greatest power the standing policy allows the load (its hard limit where the policy states none); with no minutes entered it is refused, answering `set the minutes for the forced run first, then turn it on`, and the switch stays `OFF`. `OFF` withdraws the forced run. The state is `ON` while a forced run is held |
+| `forced_run` (switch) | `<base>/load/<load>/forced_run/set` | `<base>/load/<load>/forced_run` | `ON` starts a forced run for the minutes last entered at the greatest power the standing policy allows the load (its hard limit where the policy states none); with no minutes entered it is refused, answering `Set the minutes for the forced run first, then turn it on.`, and the switch stays `OFF`. `OFF` withdraws the forced run. The state is `ON` while a forced run is held |
 | `session_target_kwh` (number, kWh) | `<base>/load/<load>/session_target_kwh/set` | `<base>/load/<load>/session_target_kwh` | an energy to deliver in the session, up to the most `standing_policy.max_target_kwh` allows; power and level forms of a forced run or target are made by command |
-| `request_answer` (sensor, "Latest request answer") | | `<base>/load/<load>/request_answer` | the latest request's answer: `Accepted: <what>` or `Refused: <every reason>`, retained, cut at a word boundary to at most 255 characters and ending with `…`; the whole answer is in `<base>/load/<load>/request_answer/attributes` as `{"answer": "..."}` |
+| `request_answer` (sensor, "Latest request answer") | | `<base>/load/<load>/request_answer` | the latest request's answer: `Accepted: <what>` or `Refused.` followed by every reason, retained, cut at a word boundary to at most 255 characters and ending with `…`; the whole answer is in `<base>/load/<load>/request_answer/attributes` as `{"answer": "..."}` |
 
 A press that is not one of the payloads above is ignored.
 
@@ -265,17 +266,17 @@ A press that is not one of the payloads above is ignored.
 
 Any command to a load, and any change of the standing policy, may carry `"preview": true`. It is checked exactly as if it were applied and answered with what applying it would do now, and it changes nothing. `"preview": false` is no preview, and a `preview` that is not `true` or `false` (text, a number, `null`) is refused as malformed, on both kinds of command, with `"preview" must be true or false`.
 
-A preview that is not refused is answered with `accepted: true`, `preview: true`, `words` (one plain sentence) and `expected` (the same in detail). A refused preview is answered exactly as the real command's refusal is: `accepted: false`, every reason, no `preview`. `accepted: true` in a preview answer means the command would be accepted, not that it was: a consumer must key on `preview` and never treat `accepted` alone as committed.
+A preview that is not refused is answered with `accepted: true`, `preview: true`, `words` (short sentences of one fact each: the outcome first, then what is expected, then what the person must act on) and `expected` (the same in detail). A refused preview is answered exactly as the real command's refusal is: `accepted: false`, every reason, no `preview`. `accepted: true` in a preview answer means the command would be accepted, not that it was: a consumer must key on `preview` and never treat `accepted` alone as committed.
 
 | Command | `words`, for example | `expected` |
 | --- | --- | --- |
-| `target` with `by` | `Expected to reach 8 kWh by 07:00; no grid needed now, and from 05:10 if still short; if it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends.`; or `Expected to miss its deadline of 07:00: the target of 8 kWh is expected at 09:30; needs grid import now; ...` | `outcome` (`met` or `expected to miss`), `target_kwh`, `deadline`, `expected_at` (absent where the load can deliver nothing), `met`, `grid_needed_now`, `grid_from` (absent when grid is needed now), `if_deadline_missed` |
-| `target` with no deadline | `Expected to reach 3 kWh by 13:00.`, `The target of 3 kWh is already reached.` or `The target of 3 kWh is not expected to be reached: the load can deliver nothing.` | `outcome` (`expected`, `reached` or `not expected`), `target_kwh`, `expected_at` |
-| `forced_run` | `The load runs at 7.4 kW until 16:30.`, or `... until 2 kWh have been delivered.` when it is bounded by energy alone | `outcome` `runs`, `power_w`, `until`, `energy_kwh` |
-| `stop` | `The load stops now.` | `outcome` `stops now` |
-| `withdraw` | what the load does after it: the one-off requests that remain and the standing demand that governs, or that none does | `outcome` `withdrawn`, `after` |
-| any command that would change nothing | `This would change nothing: the same stop is already in force.` or `There is no stop in force to withdraw, so nothing would change.` | `outcome` `no change` |
-| a policy change | `Under this standing policy today: 1 of 3 expected to miss.` | `today`: the same document as the `plan` entity's attributes, under the candidate policy |
+| `target` with `by` | `Will meet the 07:00 deadline. 8 kWh expected by 05:30.`; or `Will miss the 07:00 deadline on Sun 20 Dec. 40 kWh expected by 19:20 on Sun 20 Dec. Needs grid import now.` (`Grid import from 05:10 if still short.` where none is needed now). What a deadline demand does if it is still short at its deadline is in `if_deadline_missed`, not in `words` | `outcome` (`met` or `expected to miss`), `target_kwh`, `deadline`, `expected_at` (absent where the load can deliver nothing), `met`, `grid_needed_now`, `grid_from` (absent when grid is needed now), `if_deadline_missed` |
+| `target` with no deadline | `3 kWh expected by 13:00.`, `Target of 3 kWh already reached.` or `Target of 3 kWh not expected. The load can deliver nothing.` | `outcome` (`expected`, `reached` or `not expected`), `target_kwh`, `expected_at` |
+| `forced_run` | `Runs at 7.4 kW for 45 min, until 11:40.`, or `Runs at 2 kW until 2 kWh is delivered.` when it is bounded by energy alone | `outcome` `runs`, `power_w`, `until`, `energy_kwh` |
+| `stop` | `Stops now.` | `outcome` `stops now` |
+| `withdraw` | `Withdraws the <request>.` and what the load does after it: the one-off requests that remain and the standing demand that governs, or that none does, one sentence each | `outcome` `withdrawn`, `after` |
+| any command that would change nothing | `No change. The same stop is already in force.` or `No stop is in force to withdraw. Nothing would change.` | `outcome` `no change` |
+| a policy change | `With this standing policy, 1 of 3 expected to miss today.` | `today`: the same document as the `plan` entity's attributes, under the candidate policy |
 
 Times are the site's local clock in `words`, and RFC 3339 in `expected`, with the day added when it is not today. A preview records nothing: its `id` is not remembered (the same `id` may be previewed again, and then sent for real, and the real command is acted on), it sets no remembered target or minutes, it applies no request or policy, it is not the load's latest answer (`request_answer`), and it never feeds the load's learned rate. The plain controls commit when pressed and have no preview.
 
@@ -304,7 +305,7 @@ The policy is checked by the very checks the installation configuration's own `s
 | `demands[<n>]: minimum power <W> W is outside the load's limits, <W> W to <W> W` | a power (or a target) beyond the load's hard limits |
 | `demands[<n>].from_battery: missing: whether the demand "<demand>" may draw from the battery ...` | on a site with a battery, a demand entitled to grid draw that leaves `from_battery` unset (each such demand is named) |
 | `peak_import_cap_w: <n> is out of range: it must be at least 0` | a negative cap |
-| `"policy" is missing; ...`, `"<field>" is not a field of a policy change ...` | the command itself |
+| `"policy" is missing. ...`, `"<field>" is not a field of a policy change. ...` | the command itself |
 | `the id "<id>" is reserved for the plain controls' answers ...`, `too many requests arrived at once ...`, `the request could not be handled within <answer time> of arriving ...` | as for a one-off request |
 
 An accepted policy governs from the next decision, with no restart: the order, share groups and weights the allocator follows, the demands and scheduled forced runs of every load (a demand still listed under the same name keeps its window's progress, and one renamed or removed starts afresh), the peak-import cap and the battery's threshold. What it says of one-off requests decides only whether a new request is accepted: a request already in force runs to its end. It is kept in the state file and, after a restart, used in place of the configuration file's section. A kept policy that no longer fits the installation configuration (a load removed from it, say) is not used: the system starts from the file's section and raises the site alert `kept-policy`, naming why, until the next accepted change; no alert is raised for a kept policy that fits. A policy that cannot be written to the state file is still applied, and the failure is the state-file alert; it is then not in force after a restart.
@@ -320,7 +321,7 @@ One entity on the site device, "Standing policy and today's plan" (`plan`, disco
 
 Each of `demands` has `load`, `demand` (the names the installation and the policy give), `kind` (`demand` or `scheduled forced run`), `place` (its place in the one priority order), `share_group` and `weight` (in a share group), `days`, `window` (`09:00 to 20:00`), `deadline`, `target` and `grid` (what its grid allowance allows, in words), `today` (what it does today, in words) and, where it is judged, `verdict`. Times are the site's local clock, and no internal identifier is shown.
 
-A demand with a deadline is judged at the most its load can draw and is `met` when its expected completion is not after its deadline, otherwise `expected to miss`; `today` says when it is expected to run and finish, and "no grid needed now; from 11:57 if still short" or "needs grid from 11:00". A minimum-power demand with a target and no deadline is judged at its minimum power across its window; with no target it is shown with its minimum and no verdict. A surplus-only demand is shown with its window and that whether it is met depends on surplus, with no verdict; a scheduled forced run shows its start and end and no verdict. A demand whose days do not include today says `does not apply today`. A deadline demand whose window ended today keeps its `outcome` in words and its `verdict` (`met` or `missed`). Any other demand whose window ended today is shown as `ended at <time>`, with no outcome and no verdict. Every deadline demand carries `if_deadline_missed`: if it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends. The plan follows each decision, so an accepted policy change shows at the next one. Each demand takes about 550 bytes of attributes, and Home Assistant records no more than 16 KB of an entity's attributes, so a policy of about thirty demands or more is not fully recorded there; the topic always carries all of it.
+A demand with a deadline is judged at the most its load can draw and is `met` when its expected completion is not after its deadline, otherwise `expected to miss`; `today` says, in short sentences, when it is expected to run and finish, and "No grid needed now. Grid from 11:57 if still short." or "Needs grid from 11:00." A minimum-power demand with a target and no deadline is judged at its minimum power across its window; with no target it is shown with its minimum and no verdict. A surplus-only demand is shown with its window and that whether it is met depends on surplus, with no verdict; a scheduled forced run shows its start and end and no verdict. A demand whose days do not include today says `Does not apply today.` A deadline demand whose window ended today keeps its `outcome` in words and its `verdict` (`met` or `missed`). Any other demand whose window ended today is shown as `Ended at <time>.`, with no outcome and no verdict. Every deadline demand carries `if_deadline_missed`: `If short at its deadline, it keeps drawing, from the grid if needed. It stops when its target is reached or its window or session ends.` The plan follows each decision, so an accepted policy change shows at the next one. Each demand takes about 550 bytes of attributes, and Home Assistant records no more than 16 KB of an entity's attributes, so a policy of about thirty demands or more is not fully recorded there; the topic always carries all of it.
 
 A change is answered within `tuning.answer_time` of reaching the system, like a request, and shares its ignore rules and one id memory: a change retained before the system started, a redelivered one, one whose `id` was already accepted (by a request or a change), and one whose payload cannot be read or has no `id` get no answer and change nothing. Changes and requests are judged one at a time in the order they were accepted, each against one whole policy, and answered in that order.
 
@@ -343,7 +344,7 @@ two conditions at once are two alerts; an alert stays until its cause no longer
 holds, at the decision where that is so, and then moves to the history. A
 stall's alert clears at the first decision taken within the decision bound
 again. Each alert is a JSON object with `kind`, `words` and `since` (when it was
-raised, an ISO time in the site's time zone).
+raised, an ISO time in the site's time zone). An alert's `words` are short sentences of one fact each, with a time said as a person says it (`Charger will miss its 18:00 deadline today.`), never a year or an ISO date.
 
 | Entity | Topics | Meaning |
 | --- | --- | --- |

@@ -156,8 +156,8 @@ func TestLatestAnswersAreAnnouncedOnTheSiteDeviceWithTheirIDs(t *testing.T) {
 	// The refusal names every reason, and replaced nothing: the accepted
 	// answer before it is still shown.
 	if no.ID != "no-1" || no.Accepted || no.Load != "car" || len(no.Reasons) != 2 ||
-		!strings.Contains(strings.Join(no.Reasons, "|"), "is above the most allowed for car") ||
-		!strings.Contains(strings.Join(no.Reasons, "|"), "a forced run needs an end") {
+		!strings.Contains(strings.Join(no.Reasons, "|"), "is above the car's 3 kW limit") ||
+		!strings.Contains(strings.Join(no.Reasons, "|"), "A forced run needs an end") {
 		t.Errorf("the refused request is shown as %+v", no)
 	}
 	if pv.ID != "pv-1" || !pv.Preview || !pv.Accepted || pv.Words == "" {

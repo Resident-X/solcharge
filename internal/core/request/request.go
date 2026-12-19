@@ -12,7 +12,12 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/plain"
 )
+
+// ErrNoEnergy refuses a target of no energy.
+var ErrNoEnergy = errors.New("The target has no energy.")
 
 // Kind is what a one-off request asks.
 type Kind int
@@ -94,21 +99,21 @@ type Conversion struct {
 // efficiency that is missing or out of range.
 func (l Level) NeededWh(c Conversion) (float64, error) {
 	if math.IsNaN(l.Start) || math.IsNaN(l.Goal) || l.Start < 0 || l.Goal > 100 || l.Goal <= l.Start || math.IsInf(l.Start, 0) {
-		return 0, fmt.Errorf("the target %v %% from %v %% is not above its start within 0 to 100 %%", l.Goal, l.Start)
+		return 0, fmt.Errorf("Target level %v %% must be above its start of %v %%, within 0 to 100 %%.", l.Goal, l.Start)
 	}
 	capWh := l.CapacityWh
 	if capWh == 0 {
 		capWh = c.CapacityWh
 	}
 	if math.IsNaN(capWh) || math.IsInf(capWh, 0) || !(capWh > 0) {
-		return 0, fmt.Errorf("no capacity is given with the request or configured for the load")
+		return 0, fmt.Errorf("No capacity is given with the request or configured for the load.")
 	}
 	eff := c.Efficiency
 	if eff == 0 {
 		eff = 1
 	}
 	if math.IsNaN(eff) || eff < 0 || eff > 1 {
-		return 0, fmt.Errorf("the configured efficiency %v is outside above 0 up to 1", eff)
+		return 0, fmt.Errorf("The configured efficiency %v must be above 0 and at most 1.", eff)
 	}
 	return (l.Goal - l.Start) / 100 * capWh / eff, nil
 }
@@ -190,11 +195,11 @@ type Book struct {
 func (b Book) Set(r Request, now time.Time, s Session, hasSessions bool, c Conversion) (Book, error) {
 	var problems []error
 	if hasSessions && s.Start.IsZero() {
-		problems = append(problems, errors.New("no session is open, so the request has nothing to apply to; make it once the load is available"))
+		problems = append(problems, errors.New("No session is open, so the request has nothing to apply to. Make it once the load is available."))
 	}
 	if r.For != 0 {
 		if r.Kind != Forced || r.For < 0 || !r.Until.IsZero() {
-			problems = append(problems, errors.New("a duration is for a forced run with no stated end, and is above zero"))
+			problems = append(problems, errors.New("A duration is only for a forced run with no stated end. It must be above zero."))
 		} else {
 			r.Until, r.For = now.Add(r.For), 0
 		}
@@ -229,11 +234,11 @@ func (r Request) admit(now time.Time, c Conversion) error {
 		problems = append(problems, err)
 	}
 	if !r.Until.IsZero() && !r.Until.After(now) {
-		add("the stated end is not after the time of the request")
+		add("The stated end is not after the time of the request.")
 	}
 	if r.Kind == Goal {
 		if !r.By.IsZero() && !r.By.After(now) {
-			add("the deadline is not after the time of the request")
+			add("The deadline is not after the time of the request.")
 		}
 		if _, _, err := targetOf(r, c); err != nil {
 			problems = append(problems, err)
@@ -254,23 +259,23 @@ func (r Request) wellFormed() error {
 	switch r.Kind {
 	case Stop, Forced, Goal:
 	default:
-		return fmt.Errorf("the request kind %d is not one this load takes", int(r.Kind))
+		return fmt.Errorf("The request kind %d is not one this load takes.", int(r.Kind))
 	}
 	if !r.By.IsZero() && r.Kind != Goal {
-		add("a deadline is for a target: this request is not one")
+		add("A deadline is only for a target.")
 	}
 	if r.EnergyWh != 0 && r.Kind != Forced {
-		add("an amount of energy to end on is for a forced run: this request is not one")
+		add("An amount of energy to end on is only for a forced run.")
 	}
 	if r.Kind == Forced {
 		if math.IsNaN(r.W) || math.IsInf(r.W, 0) || r.W < 0 {
-			add("the forced run's power %v W is not a finite power from 0 up", r.W)
+			add("Forced run power %s is not a finite power from 0 W up.", plain.Power(r.W))
 		}
 		if math.IsNaN(r.EnergyWh) || math.IsInf(r.EnergyWh, 0) || r.EnergyWh < 0 {
-			add("the forced run's energy %v Wh is not a finite amount above 0", r.EnergyWh)
+			add("Forced run energy %s is not a finite amount above 0.", plain.Energy(r.EnergyWh))
 		}
 		if r.Until.IsZero() && !(r.EnergyWh > 0) {
-			add("a forced run needs an end: a duration, a stated end or an amount of energy")
+			add("A forced run needs an end. Give a duration, a stated end or an amount of energy.")
 		}
 	}
 	return errors.Join(problems...)
@@ -361,9 +366,9 @@ func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View
 func targetOf(r Request, c Conversion) (wh float64, text string, err error) {
 	if r.WantLevel == nil {
 		if !(r.WantWh > 0) || math.IsInf(r.WantWh, 0) {
-			return 0, "", fmt.Errorf("no energy")
+			return 0, "", ErrNoEnergy
 		}
-		return r.WantWh, fmt.Sprintf("a one-off target of %.2f kWh", r.WantWh/1000), nil
+		return r.WantWh, "a one-off target of " + plain.Energy(r.WantWh), nil
 	}
 	wh, err = r.WantLevel.NeededWh(c)
 	if err != nil {
@@ -373,14 +378,16 @@ func targetOf(r Request, c Conversion) (wh float64, text string, err error) {
 }
 
 // stopTime is a stated end in plain words: no seconds unless it has some, and
-// the year only when it is not the current one.
+// the year only for an end a year or more away, as a person says it; an end
+// across the turn of the year within that reads without one
+// (OBL-USABILITY-001.C1).
 func stopTime(t, now time.Time) string {
 	t = t.In(now.Location())
 	layout := "15:04 on 2 Jan"
 	if t.Second() != 0 || t.Nanosecond() != 0 {
 		layout = "15:04:05 on 2 Jan"
 	}
-	if t.Year() != now.Year() {
+	if !t.Before(now.AddDate(1, 0, 0)) {
 		layout += " 2006"
 	}
 	return t.Format(layout)
@@ -402,25 +409,29 @@ func stopEndsWords(r Request, s Session, now time.Time) string {
 	return "until withdrawn"
 }
 
-// endsWords says in plain words what ends the request.
+// endsWords says in plain words what ends the request: its own ends, short,
+// leaving out the withdrawal and the later request that end every request
+// (OBL-USABILITY-001.C1).
 func endsWords(r Request, s Session, now time.Time) string {
 	if r.Kind == Stop {
 		return stopEndsWords(r, s, now)
 	}
 	var parts []string
-	if !s.Start.IsZero() {
-		parts = append(parts, "the session ends")
-	}
 	if !r.Until.IsZero() {
-		parts = append(parts, "its stated time passes at "+r.Until.In(now.Location()).Format("15:04:05 on 2 Jan"))
+		parts = append(parts, stopTime(r.Until, now))
 	}
 	if r.Kind == Forced && r.EnergyWh > 0 {
-		parts = append(parts, fmt.Sprintf("%.2f kWh has been delivered", r.EnergyWh/1000))
+		parts = append(parts, plain.Energy(r.EnergyWh)+" is delivered")
 	}
 	if r.Kind == Goal {
 		parts = append(parts, "the target is reached")
 	}
-	parts = append(parts, "a later request replaces it", "it is withdrawn")
+	if !s.Start.IsZero() {
+		parts = append(parts, "the session ends")
+	}
+	if len(parts) == 0 {
+		return "until withdrawn"
+	}
 	out := parts[0]
 	for i, p := range parts[1:] {
 		if i == len(parts)-2 {

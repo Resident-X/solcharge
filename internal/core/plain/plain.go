@@ -7,6 +7,10 @@ package plain
 import (
 	"math"
 	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Power is a power in kW from 1000 W up and in watts below it, as the card
@@ -22,3 +26,55 @@ func Power(w float64) string {
 
 // Energy is an amount of energy in kWh, written exactly.
 func Energy(wh float64) string { return strconv.FormatFloat(wh/1000, 'f', -1, 64) + " kWh" }
+
+// Stop is s ended with a full stop where it has no closing mark. It never
+// changes a letter, so a load's or a demand's name that opens it keeps the one
+// spelling it has everywhere (OBL-USABILITY-001.C2).
+func Stop(s string) string {
+	s = strings.TrimSpace(s)
+	if s != "" && !strings.HasSuffix(s, ".") && !strings.HasSuffix(s, "?") && !strings.HasSuffix(s, "!") {
+		s += "."
+	}
+	return s
+}
+
+// Sentence is fixed text as a sentence on its own: its first letter
+// capitalised and a full stop at its end (OBL-USABILITY-001.C1). A part
+// that opens with a name is given to [Stop] instead.
+func Sentence(s string) string {
+	s = Stop(s)
+	if s == "" {
+		return ""
+	}
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
+}
+
+// Sentences are the parts, each ended as a sentence by [Stop], joined by a
+// space.
+func Sentences(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p = Stop(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// Day is the day of t as a person says it beside a time, against now in
+// now's zone: "today", "tomorrow", "yesterday" or "on Sun 20 Dec", never a
+// year or an ISO date (OBL-USABILITY-001.C1).
+func Day(t, now time.Time) string {
+	t = t.In(now.Location())
+	day := func(x time.Time) time.Time { y, m, d := x.Date(); return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	switch day(t).Sub(day(now)) / (24 * time.Hour) {
+	case 0:
+		return "today"
+	case 1:
+		return "tomorrow"
+	case -1:
+		return "yesterday"
+	}
+	return t.Format("on Mon 2 Jan")
+}

@@ -336,7 +336,7 @@ func (l *Loop) PreviewWithdraw(name string, kind request.Kind) (RequestPreview, 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !slices.Contains(l.o.Loads.Names(), name) {
-		return RequestPreview{}, fmt.Errorf("there is no load %q to withdraw the request of", name)
+		return RequestPreview{}, fmt.Errorf("There is no load %q to withdraw the request of.", name)
 	}
 	return l.preview(name, l.reqs[name].Withdraw(kind), RequestPreview{Kind: kind, Withdrawn: true}), nil
 }

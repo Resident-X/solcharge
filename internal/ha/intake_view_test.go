@@ -109,7 +109,7 @@ func TestPlainControlsAreAnnouncedWhereThePolicyAllowsAndShowTheLatestAnswer(t *
 	}
 	// A refusal is shown with every reason, on the device.
 	r.w.publish(t, "solcharge/load/car/command", `{"id":"a1","command":"stop"}`, false)
-	r.w.expect(t, "solcharge/load/car/request_answer", "Refused: stop requests are not allowed for car")
+	r.w.expect(t, "solcharge/load/car/request_answer", "Refused. Stop requests are not allowed for car.")
 	eventually(t, "the answer is published", func() bool { return strings.Contains(r.w.get("solcharge/answer"), `"id":"a1"`) })
 	var ans reply
 	if err := json.Unmarshal([]byte(r.w.get("solcharge/answer")), &ans); err != nil || ans.Accepted || ans.Load != "car" {

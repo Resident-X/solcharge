@@ -1,6 +1,9 @@
 package plain
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The unit rule's boundary: kW from 1000 W up, watts below, each exact
 // (OBL-USABILITY-001.C2).
@@ -22,6 +25,29 @@ func TestEnergy(t *testing.T) {
 	for wh, want := range map[float64]string{12000: "12 kWh", 40000: "40 kWh", 7250: "7.25 kWh"} {
 		if got := Energy(wh); got != want {
 			t.Errorf("Energy(%v) = %q, want %q", wh, got, want)
+		}
+	}
+}
+
+// The guard catches each fault, at each boundary, and passes a clean message
+// (OBL-USABILITY-001.C1).
+func TestFaultsCatchEachBreakAtItsBoundary(t *testing.T) {
+	long := "Runs " + strings.Repeat("x", MaxSentence-5) + "."
+	for msg, want := range map[string]int{
+		"Runs at 7.4 kW for 45 min, until 11:40.": 0,
+		"Runs at 999 W.":                      0,
+		"Runs at 1000 W.":                     1,
+		"Runs at 1 kW.":                       0,
+		"Runs at 0.999 kW.":                   1,
+		"Will miss its deadline; needs grid.": 1,
+		"Charger will miss its deadline of 2026-12-19 18:00.": 1,
+		"Will miss the 07:00 deadline":                        1,
+		long[:len(long)-2] + ".":                              0,
+		long:                                                  1,
+		"Met. 8 kWh reached at 06:10 on 20 Dec.":              0,
+	} {
+		if got := Faults(msg); len(got) != want {
+			t.Errorf("Faults(%q) = %q, want %d", msg, got, want)
 		}
 	}
 }

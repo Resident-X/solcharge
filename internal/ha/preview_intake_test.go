@@ -143,7 +143,6 @@ func TestAPreviewSaysEachOutcomeInAPlainSentence(t *testing.T) {
 	zone := time.FixedZone("local", 3600)
 	at := func(h, m int) time.Time { return time.Date(2026, 6, 1, h, m, 0, 0, zone) }
 	now := at(11, 0)
-	const missed = "keeps drawing, from the grid if needed, until its target is reached or its window or session ends"
 	for _, c := range []struct {
 		name   string
 		cmd    string
@@ -151,21 +150,23 @@ func TestAPreviewSaysEachOutcomeInAPlainSentence(t *testing.T) {
 		want   []string
 	}{
 		{"reached", `"command":"target","kwh":3`, loop.RequestPreview{Now: now, TargetWh: 3000, Reached: true},
-			[]string{"The target of 3 kWh is already reached."}},
+			[]string{"Target of 3 kWh already reached."}},
 		{"nothing can be delivered", `"command":"target","kwh":3`, loop.RequestPreview{Now: now, TargetWh: 3000, CannotDeliver: true},
-			[]string{"not expected to be reached: the load can deliver nothing"}},
+			[]string{"Target of 3 kWh not expected. The load can deliver nothing."}},
 		{"no deadline", `"command":"target","kwh":3`, loop.RequestPreview{Now: now, TargetWh: 3000, Expected: at(13, 0)},
-			[]string{"Expected to reach 3 kWh by 13:00."}},
+			[]string{"3 kWh expected by 13:00."}},
 		{"met, grid later", `"command":"target","kwh":8,"by":"2099-06-01T07:00:00+01:00"`, loop.RequestPreview{Now: now, TargetWh: 8000, Deadline: at(18, 0), Expected: at(16, 0), Met: true, GridFrom: at(12, 30)},
-			[]string{"Expected to reach 8 kWh by 18:00; no grid needed now, and from 12:30 if still short;", missed}},
+			[]string{"Will meet the 18:00 deadline. 8 kWh expected by 16:00."}},
 		{"expected to miss, grid now", `"command":"target","kwh":8,"by":"2099-06-01T07:00:00+01:00"`, loop.RequestPreview{Now: now, TargetWh: 8000, Deadline: at(12, 0), Expected: at(16, 0), NeedsGrid: true},
-			[]string{"Expected to miss its deadline of 12:00: the target of 8 kWh is expected at 16:00; needs grid import now;", missed}},
+			[]string{"Will miss the 12:00 deadline. 8 kWh expected by 16:00. Needs grid import now."}},
+		{"expected to miss, grid later, another day", `"command":"target","kwh":40,"by":"2099-06-01T07:00:00+01:00"`, loop.RequestPreview{Now: now, TargetWh: 40000, Deadline: at(12, 0).Add(24 * time.Hour), Expected: at(19, 20).Add(24 * time.Hour), GridFrom: at(11, 0)},
+			[]string{"Will miss the 12:00 deadline on Tue 2 Jun. 40 kWh expected by 19:20 on Tue 2 Jun. Grid import from 11:00 if still short."}},
 		{"energy-bound forced run", `"command":"forced_run","power_w":2000,"energy_kwh":2`, loop.RequestPreview{Now: now, PowerW: 2000, EnergyWh: 2000},
-			[]string{"The load runs at 2 kW until 2 kWh have been delivered."}},
+			[]string{"Runs at 2 kW until 2 kWh is delivered."}},
 		{"timed forced run", `"command":"forced_run","power_w":2000,"minutes":90`, loop.RequestPreview{Now: now, PowerW: 2000, Until: at(12, 30)},
-			[]string{"The load runs at 2 kW until 12:30."}},
+			[]string{"Runs at 2 kW for 1 h 30 min, until 12:30."}},
 		{"no change", `"command":"stop"`, loop.RequestPreview{Now: now, NoChange: true},
-			[]string{"This would change nothing: the same stop is already in force."}},
+			[]string{"No change. The same stop is already in force."}},
 	} {
 		r := newIntakeRig(t)
 		r.loop.canned = c.canned
@@ -175,10 +176,10 @@ func TestAPreviewSaysEachOutcomeInAPlainSentence(t *testing.T) {
 			t.Errorf("%s: answered %+v (%+v)", c.name, got, a)
 			continue
 		}
-		for _, w := range c.want {
-			if !strings.Contains(got[0].Words, w) {
-				t.Errorf("%s: sentence %q lacks %q", c.name, got[0].Words, w)
-			}
+		// The whole sentence, and no rule of what a demand does after its
+		// deadline: that is the detail's, not the person's choice.
+		if want := strings.Join(c.want, " "); got[0].Words != want {
+			t.Errorf("%s: sentence %q, want %q", c.name, got[0].Words, want)
 		}
 	}
 	// A refused preview is a real refusal.
@@ -222,7 +223,7 @@ func TestAPreviewIsAnsweredWithinTheAnswerTime(t *testing.T) {
 				if a.Accepted != c.accepted || a.Preview != c.accepted {
 					t.Fatalf("held %v: %s answered %+v, want accepted=%v", c.held, id, a, c.accepted)
 				}
-				if !c.accepted && !strings.Contains(joined(a.Reasons), "send it again") {
+				if !c.accepted && !strings.Contains(joined(a.Reasons), "Send it again") {
 					t.Errorf("the late preview %s was answered %+v, want it to ask for a resend", id, a)
 				}
 			}

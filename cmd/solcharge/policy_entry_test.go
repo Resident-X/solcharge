@@ -695,10 +695,10 @@ func TestAPolicyChangeDoesNotCutARunInForceAndWithdrawsOnlyWhatIsNotHeld(t *test
 		if c, _ := w.drawsAfter(3 * time.Minute); !within(c, 2070, 30) {
 			fail("the change cut the run in force: the charger draws %.0f W", c)
 		}
-		if a := w.forcedRun("run-2", 2070); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "forced runs are not allowed for charger") {
+		if a := w.forcedRun("run-2", 2070); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "Forced runs are not allowed for charger.") {
 			fail("a new forced run was answered %+v", a)
 		}
-		if a := w.press("charger", "forced_run", "ON"); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "forced runs are not allowed for charger") {
+		if a := w.press("charger", "forced_run", "ON"); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "Forced runs are not allowed for charger.") {
 			fail("a start from the control was answered %+v", a)
 		}
 		if c, _ := w.drawsAfter(time.Minute); !within(c, 2070, 30) {
@@ -1068,12 +1068,12 @@ func TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram(t *testing.T) {
 
 		// A policy change with the heater first, previewed: answered with today's plan, nothing changes.
 		a := w.previewIn(policyTopic, "pv-1", `"policy":`+policyJSON(heaterFirst, ""))
-		if !a.Accepted || !a.Preview || !strings.Contains(a.Words, "Under this standing policy today") {
+		if !a.Accepted || !a.Preview || !strings.HasPrefix(a.Words, "With this standing policy, ") {
 			fail("a policy preview was answered %+v", a)
 		}
 		// A target preview on the charger.
 		a = w.previewIn("solcharge/load/charger/command", "pv-2", `"command":"target","kwh":3`)
-		if !a.Accepted || !a.Preview || !strings.Contains(a.Words, "Expected to reach 3 kWh") && !strings.Contains(a.Words, "already reached") {
+		if !a.Accepted || !a.Preview || !strings.Contains(a.Words, "3 kWh expected by") && !strings.Contains(a.Words, "already reached") {
 			fail("a target preview was answered %+v", a)
 		}
 		c1, h1 := w.drawsAfter(2 * time.Minute)
@@ -1086,7 +1086,7 @@ func TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram(t *testing.T) {
 		if got := plan.get("solcharge/site/plan"); got != planBefore {
 			fail("a preview changed the plan:\n%s\n%s", planBefore, got)
 		}
-		if st := w.view.get("solcharge/load/charger/request_answer"); strings.Contains(st, "Expected") || strings.Contains(st, "Under this standing policy") {
+		if st := w.view.get("solcharge/load/charger/request_answer"); strings.Contains(st, "expected by") || strings.Contains(st, "With this standing policy") {
 			fail("a preview is the load's latest answer: %q", st)
 		}
 		// The same policy for real, under the same id the preview used, governs.

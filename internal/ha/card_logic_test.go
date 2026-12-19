@@ -554,17 +554,16 @@ var proseCases = []struct {
 	in   string
 	want []string
 }{
-	{"Expected to miss its deadline of 07:00 on Sun 20 Dec: the target of 40 kWh is expected at 19:20 on Sun 20 Dec; needs grid import now; if it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends",
-		[]string{"Expected to miss its deadline of 07:00 on Sun 20 Dec.", "The target of 40 kWh is expected at 19:20 on Sun 20 Dec.", "Needs grid import now.",
-			"If it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends."}},
-	{"charger will miss its deadline of 2026-12-19 18:00: its target is not expected by then",
-		[]string{"Charger will miss its deadline of 2026-12-19 18:00.", "Its target is not expected by then."}},
+	{"Will miss the 07:00 deadline on Sun 20 Dec. 40 kWh expected by 19:20 on Sun 20 Dec. Needs grid import now.",
+		[]string{"Will miss the 07:00 deadline on Sun 20 Dec.", "40 kWh expected by 19:20 on Sun 20 Dec.", "Needs grid import now."}},
+	// A load's name keeps its spelling in the program's words; the card
+	// capitalises the line it opens.
+	{"charger will miss its 18:00 deadline today.", []string{"Charger will miss its 18:00 deadline today."}},
 	{`priority[2]: "overnight" of "Charger" is listed twice; each is listed once`,
 		[]string{`Priority[2]: "overnight" of "Charger" is listed twice.`, "Each is listed once."}},
-	{`load "car" is being checked for commissioning, which alone commands it until the check ends, so the request is refused; ask again once the check has ended`,
-		[]string{`Load "car" is being checked for commissioning, which alone commands it until the check ends, so the request is refused.`, "Ask again once the check has ended."}},
-	{"Expected to reach 12 kWh by 07:00; no grid needed now, and from 03:40 if still short.",
-		[]string{"Expected to reach 12 kWh by 07:00.", "No grid needed now, and from 03:40 if still short."}},
+	{`The load "car" is being checked for commissioning. The check alone commands it. Ask again once the check has ended.`,
+		[]string{`The load "car" is being checked for commissioning.`, "The check alone commands it.", "Ask again once the check has ended."}},
+	{"Runs at 7.4 kW for 45 min, until 11:40.", []string{"Runs at 7.4 kW for 45 min, until 11:40."}},
 	{"Runs on surplus 09:00 to 16:00. Whether it is met depends on surplus.",
 		[]string{"Runs on surplus 09:00 to 16:00.", "Whether it is met depends on surplus."}},
 	// Short: a label's colon and a short sentence keep their line.

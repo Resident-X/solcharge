@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 )
 
 var t0 = time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
@@ -331,7 +332,10 @@ func TestAMissNamesWhatHeldTheLoadBelowTheDrawItNeeded(t *testing.T) {
 	if r.Cause != "load-maximum" || !strings.Contains(r.CauseWords, "load maximum held it") {
 		t.Errorf("the cause %q (%q), want the binding that held the load longest, in words", r.Cause, r.CauseWords)
 	}
-	if strings.Contains(r.Words, "load-maximum") || !strings.HasPrefix(r.Words, "Missed:") {
+	for _, f := range plain.Faults(r.Words) {
+		t.Errorf("the record %q has %s", r.Words, f)
+	}
+	if strings.Contains(r.Words, "load-maximum") || !strings.HasPrefix(r.Words, "Missed.") {
 		t.Errorf("the record reads %q, want plain words with no identifier", r.Words)
 	}
 	// Near-miss: time the load drew what it needed names nothing.

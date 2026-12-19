@@ -264,22 +264,22 @@ func TestARefusedRequestChangesNothingAndNamesEveryProblem(t *testing.T) {
 	}{
 		{"no session open", true, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: 3000, For: time.Minute}
-		}, []string{"no session is open"}},
+		}, []string{"No session is open"}},
 		{"every problem at once", true, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: math.NaN(), EnergyWh: -5, Until: r.clock.Now().Add(-time.Minute)}
-		}, []string{"no session is open", "stated end is not after", "not a finite power", "not a finite amount"}},
+		}, []string{"No session is open", "stated end is not after", "not a finite power", "not a finite amount"}},
 		{"a forced run with no bound", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: 3000}
 		}, []string{"needs an end"}},
 		{"a negative duration", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: 3000, For: -1}
-		}, []string{"a duration is for a forced run with no stated end, and is above zero"}},
+		}, []string{"A duration is only for a forced run with no stated end. It must be above zero."}},
 		{"a duration beside a stated end", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: 3000, For: time.Minute, Until: r.clock.Now().Add(time.Hour)}
-		}, []string{"a duration is for a forced run with no stated end, and is above zero"}},
+		}, []string{"A duration is only for a forced run with no stated end. It must be above zero."}},
 		{"a target the load cannot take", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: 80, Goal: 20, CapacityWh: 50000}}
-		}, []string{"is not above its start"}},
+		}, []string{"must be above its start"}},
 	}
 	for _, c := range refused {
 		t.Run(c.name, func(t *testing.T) {
@@ -406,7 +406,7 @@ func TestRequestsInForceSurviveARestartToTheirOriginalEnd(t *testing.T) {
 			}
 			if c.inForce && end.Sub(c.at) > time.Minute { // the load follows it a few ticks after a restart
 				r2.advance(20 * time.Second)
-				if got := r2.last(); got.in.Request.W != 3000 || got.cmd.W() <= 0 || !strings.Contains(d.in.Request.Ends, end.Format("15:04:05")) {
+				if got := r2.last(); got.in.Request.W != 3000 || got.cmd.W() <= 0 || !strings.Contains(d.in.Request.Ends, end.Format("15:04")) {
 					t.Errorf("the restored run is %+v, command %v W, want 3000 W to its original end %v", got.in.Request, got.cmd.W(), end)
 				}
 			}

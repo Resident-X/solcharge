@@ -472,7 +472,7 @@ func TestAStopIsShownInTheReasonUntilItLapsesOrIsWithdrawn(t *testing.T) {
 		t.Errorf("a withdrawn stop is named from %s to %s (unbroken %v), want %s to %s", first, last, unbroken, stopAt, wd.Add(-decisionEvery))
 	}
 	for at, r := range w {
-		if stopNamedAt(r) && r != "Stopped at the household's request until its session ends or it is withdrawn." {
+		if stopNamedAt(r) && r != "Stopped at the household's request. It holds until its session ends or it is withdrawn." {
 			t.Errorf("at %s a stop with no end says %q", at, r)
 		}
 	}
@@ -515,7 +515,7 @@ func TestAStopOnALoadWithoutSessionsSaysUntilWithdrawnThroughTheLoop(t *testing.
 		t.Errorf("the stop is named from %s to %s (unbroken %v), want %s to %s", first, last, unbroken, stopAt, wd.Add(-decisionEvery))
 	}
 	for at, r := range d.heaterObs.by {
-		if stopNamedAt(r) && r != "Stopped at the household's request until withdrawn." {
+		if stopNamedAt(r) && r != "Stopped at the household's request. It holds until withdrawn." {
 			t.Errorf("at %s a stop on a load without sessions says %q", at, r)
 		}
 	}
