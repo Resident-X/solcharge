@@ -24,6 +24,7 @@ func (f *file) readStanding(top *section, in *Installation) {
 		return
 	}
 	byLoad := map[string][]demand.Entry{}
+	rejected := map[string]bool{}
 	for _, kind := range []demand.Kind{demand.KindDemand, demand.KindRun} {
 		key, keys := "demands", demandKeys
 		if kind == demand.KindRun {
@@ -41,11 +42,13 @@ func (f *file) readStanding(top *section, in *Installation) {
 			es := s.r.section(item, item, fmt.Sprintf("%s[%d]", join(s.path, key), i), keys)
 			if e, load, ok := f.readEntry(es, kind, in); ok {
 				byLoad[load] = append(byLoad[load], e)
+			} else if k := rejectedKey(es); k != "" {
+				rejected[k] = true
 			}
 		}
 	}
 	oneOff := f.readOneOff(s)
-	battery := f.readPriority(s, byLoad)
+	battery := f.readPriority(s, byLoad, rejected)
 	for name, entries := range byLoad {
 		i := f.loadIndex(name)
 		if err := demand.CheckSet(entries, f.limits(i)); err != nil {
@@ -72,8 +75,8 @@ func (f *file) readStanding(top *section, in *Installation) {
 // (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS). Every entry of every
 // load is listed exactly once; one that is not, is named
 // (DEC-INSTALLATION-CONFIG-STRICT-YAML).
-func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry) BatteryEntry {
-	pr := &priorityReader{f: f, s: s, byLoad: byLoad, where: map[string]priorityAt{}, listed: map[string]bool{}}
+func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry, rejected map[string]bool) BatteryEntry {
+	pr := &priorityReader{f: f, s: s, byLoad: byLoad, rejected: rejected, where: map[string]priorityAt{}, listed: map[string]bool{}}
 	for l, es := range byLoad {
 		for i, e := range es {
 			pr.where[l+"/"+e.Name] = priorityAt{l, i}
@@ -108,6 +111,7 @@ type priorityReader struct {
 	s             *section
 	byLoad        map[string][]demand.Entry
 	where         map[string]priorityAt
+	rejected      map[string]bool
 	listed        map[string]bool
 	battery       BatteryEntry
 	batteryListed bool
@@ -163,6 +167,10 @@ func (pr *priorityReader) place(sec *section, group string, rank, seat int) {
 	}
 	w, has := pr.where[load+"/"+name]
 	switch {
+	case !has && pr.rejected[load+"/"+name]:
+		// JRN-SET-POLICY-001.C2: the demand's own problems are already named;
+		// saying it does not exist would be a second, false one.
+		return
 	case !has:
 		sec.r.add(sec.at, sec.path, "%q has no demand or forced run called %q; list a name from standing_policy.demands or forced_runs", load, name)
 		return
@@ -258,6 +266,22 @@ func (pr *priorityReader) reportUnlisted() {
 			pr.s.r.add(pr.s.at, join(pr.s.path, "priority"), "%q of %q is not listed: every demand and forced run is listed once, in priority order, highest first", e.Name, w.load)
 		}
 	}
+}
+
+// rejectedKey is the load/name key of a rejected entry, read without adding
+// a problem; empty when the entry names no usable load or name.
+func rejectedKey(s *section) string {
+	text := func(k string) string {
+		if n := s.vals[k]; n != nil && n.Kind == yaml.ScalarNode && n.Tag == "!!str" {
+			return n.Value
+		}
+		return ""
+	}
+	load, name := text("load"), text("name")
+	if load == "" || name == "" {
+		return ""
+	}
+	return load + "/" + name
 }
 
 func (f *file) loadIndex(name string) int {
@@ -456,12 +480,29 @@ func (f *file) readOneOff(s *section) map[string]OneOffLimits {
 		l.Stops, l.StopsSet = es.flag("stops_allowed")
 		if w, ok := es.atLeast("forced_run_max_w", 0, true); ok {
 			l.MaxForcedRunW = w
+			// JRN-SET-POLICY-001.C3: the bound can never promise more than
+			// the load may be commanded to. The ceiling is read from the
+			// load directly, so another problem in the policy does not
+			// silence this one.
+			if i := f.loadIndex(load); i >= 0 && f.loadJudgeable(i) {
+				if _, ceil := f.in.PowerLimits(i); w > ceil {
+					es.r.add(es.vals["forced_run_max_w"], join(es.path, "forced_run_max_w"), "the forced-run limit %g W for %q is above the load's hard limit of %g W; the most a one-off forced run of it may draw is %g W", w, load, ceil, ceil)
+				}
+			}
 		}
 		if load != "" {
 			out[load] = l
 		}
 	}
 	return out
+}
+
+// loadJudgeable reports whether load i was read whole enough to give its
+// limits: a load or tuning the file refused has none, and a bound on it is
+// judged once they are fixed.
+func (f *file) loadJudgeable(i int) bool {
+	l := f.in.loads[i]
+	return l.HardLimitA > 0 && f.in.site.HardLimitA > 0 && l.Variant.NominalV > 0 && l.Declaration.Max > 0
 }
 
 // PowerLimits are the lowest power load i runs at and the most it may be

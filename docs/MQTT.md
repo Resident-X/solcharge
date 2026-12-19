@@ -167,8 +167,8 @@ decimal; a standing demand is named as the standing policy names it.
 | `delivered_wh` (Delivered toward target) | `<base>/load/<load>/delivered_wh` | The energy delivered toward the target in the demand's occurrence. |
 | `progress_pct` (Progress) | `<base>/load/<load>/progress_pct` | Delivered as a percentage of the target, at most 100. |
 | `deadline` (Deadline) | `<base>/load/<load>/deadline` | When the target is to be reached by. Only for a deadline demand. |
-| `expected_completion` (Expected completion) | `<base>/load/<load>/expected_completion` | When the target is predicted to be reached, from the load's learned time to target. Unavailable when it is not expected at all. |
-| `expectation` (Expectation) | `<base>/load/<load>/expectation` | `expected by its deadline` (a predicted time equal to the deadline counts), `will miss its deadline`, `expected` (a target with no deadline), `not expected`. |
+| `expected_completion` (Expected completion) | `<base>/load/<load>/expected_completion` | When the target is predicted to be reached. While the load is drawing and has made progress it is worked out from the rate the load is achieving (energy delivered over the time spent drawing, never above what the load can draw now); before then, and whenever the draw is stale, missing or zero or the demand or its occurrence has changed, it is worked out from the load's learned time to target. Unavailable when it is not expected at all. |
+| `expectation` (Expectation) | `<base>/load/<load>/expectation` | `expected by its deadline` (a predicted time equal to the deadline counts), `will miss its deadline`, `expected` (a target with no deadline), `not expected`. The words, and the alert that a deadline will be missed, follow the time shown in `expected_completion`; the latest start, `grid_import_needed`, today's plan, the preview of a request not yet running and the recorded deadline outcome stay on the learned time, so the time shown here can differ from the plan. |
 | `grid_import_needed` (Grid import needed) | `<base>/load/<load>/grid_import_needed` | `ON` once the demand's latest start has passed with its target still short, `OFF` before. Only for a deadline demand. |
 | `overdue` (Overdue) | `<base>/load/<load>/overdue` | `ON` while the deadline has passed with the target short and the demand is still being served; `OFF` otherwise, including at the decision where the target is reached or the window or session ends. |
 | `solar_today_wh`, `intended_import_today_wh`, `other_import_today_wh` | `<base>/load/<load>/solar_today_wh`, `<base>/load/<load>/intended_import_today_wh`, `<base>/load/<load>/other_import_today_wh` | The load's energy for the local day so far, in the three classes: drawn from solar surplus, intended import and other load-caused import. They restart at local midnight and add up to the energy shown. |
@@ -246,7 +246,7 @@ A new answer never replaces another: it is added first and the oldest of more th
 
 A command is ignored, with no answer, no change and no command to any load, when it was retained on the broker before the system started, when the broker redelivers it, when its `id` was already accepted since the system started, when its payload cannot be read as JSON, or when it carries no `id`. A command published after the system started is acted on. A command whose `id` starts with `press-` is readable but takes an id reserved for the answers to the plain controls, so it is refused with an answer saying so (carrying its `load` and `command`), and nothing changes.
 
-The standing policy sets, per load, what may be asked, in `standing_policy.one_off_requests`: `forced_runs_allowed`, `forced_run_max_w` and `stops_allowed`. A setting left out constrains nothing, and the installation configuration's hard limits always bind.
+The standing policy sets, per load, what may be asked, in `standing_policy.one_off_requests`: `forced_runs_allowed`, `forced_run_max_w` and `stops_allowed`. A setting left out constrains nothing, and the installation configuration's hard limits always bind: a `forced_run_max_w` above the load's hard limit (the most it may be commanded to) is refused, and the previous policy stays in force.
 
 ### Plain controls on a load's device
 
@@ -303,6 +303,7 @@ The policy is checked by the very checks the installation configuration's own `s
 | `priority[<n>].weight: a weight is for a member of a share group: put the entry in a group, or remove the weight`, and `demands: load <load>: entry <n> ("<demand>"): weight <w>: a weight is for a member of a share group` | a weight on an entry outside a group |
 | `demands[<n>].load: "<load>" is not a load in this file; the loads are ...` | an unknown load |
 | `demands[<n>]: minimum power <W> W is outside the load's limits, <W> W to <W> W` | a power (or a target) beyond the load's hard limits |
+| `one_off_requests[<n>].forced_run_max_w: the forced-run limit <W> W for "<load>" is above the load's hard limit of <W> W; the most a one-off forced run of it may draw is <W> W` | a forced-run limit above the load's hard limit |
 | `demands[<n>].from_battery: missing: whether the demand "<demand>" may draw from the battery ...` | on a site with a battery, a demand entitled to grid draw that leaves `from_battery` unset (each such demand is named) |
 | `peak_import_cap_w: <n> is out of range: it must be at least 0` | a negative cap |
 | `"policy" is missing. ...`, `"<field>" is not a field of a policy change. ...` | the command itself |

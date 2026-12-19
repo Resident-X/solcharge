@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOAD-REASON-NAMES-MAXIMUM-AND-PROTECTION.C1
+type: criterion
+title: A load at its maximum or held by a protection reads that as its reason
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load running at its maximum draw reads that it is at its full draw, a load that would otherwise start and is held by a device protection reads the protection and when it ends, and a load just under its maximum or whose protection has ended reads neither; judged through the load's reason entity at a decision paired with the loads' own measurements.
+links:
+  - target: SOL-MAINT-LOAD-REASON-NAMES-MAXIMUM-AND-PROTECTION
+    type: criterion-of

@@ -1,0 +1,17 @@
+id: SOL-MAINT-POLICY-ORDER-TEST-FAILS-ON-MAIN
+type: deliverable
+category: solution
+title: The policy order, groups and weights test passes on main
+status: active
+version: 1
+text: |
+  Restores a slow test that fails on main. The policy order, groups and weights test, which reorders two demands and judges that the draws do not move when the demands never compete, fails with the draws moving from 6325 W and 2000 W to 7360 W and 0 W. Either the test's premise is wrong (at 9000 W of solar the two demands want 7360 W and 2000 W against 8600 W of surplus, so they do compete) or the allocation changed with the order of two demands that do not compete; the item is to find which, and to fix the test or the allocation so that the order, group and weight behaviour the journey promises is proven again. Scope: that test and, if it exposes one, the allocation it judges; the order kept inside a share group is another item.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C8
+    type: targets
