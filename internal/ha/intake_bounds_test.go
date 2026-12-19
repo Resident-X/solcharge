@@ -97,7 +97,7 @@ func TestAForcedRunNeverExceedsTheHardLimitWhateverThePolicyMaximum(t *testing.T
 			t.Errorf("%s: a forced run at the hard limit was answered %+v", c.load, a)
 		}
 		a := r.ask(t, c.load, fmt.Sprintf(`"command":"forced_run","power_w":%v,"minutes":30`, c.limit+1))
-		if a.Accepted || !strings.Contains(joined(a.Reasons), fmt.Sprintf("above the most allowed for %s, %v W", c.load, c.limit)) {
+		if a.Accepted || !strings.Contains(joined(a.Reasons), fmt.Sprintf("above the most allowed for %s, %v kW", c.load, c.limit/1000)) {
 			t.Errorf("%s: a forced run a watt above the hard limit was answered %+v", c.load, a)
 		}
 		if got := r.loop.held(c.load); len(got) != 1 || got[0].W != c.limit {

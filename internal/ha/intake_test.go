@@ -246,7 +246,7 @@ func TestAForcedRunIsAcceptedOnlyWithinThePolicysBounds(t *testing.T) {
 		t.Fatalf("the accepted forced run is not held: %+v", got)
 	}
 	a := r.ask(t, "car", `"command":"forced_run","power_w":3001,"minutes":30`)
-	if a.Accepted || !strings.Contains(joined(a.Reasons), "above the most allowed for car, 3000 W") {
+	if a.Accepted || !strings.Contains(joined(a.Reasons), "above the most allowed for car, 3 kW") {
 		t.Fatalf("a forced run one watt above was answered %+v, want refused naming the most allowed", a)
 	}
 	// Positive for the hard limit: the policy says nothing of the heater, so
@@ -254,7 +254,7 @@ func TestAForcedRunIsAcceptedOnlyWithinThePolicysBounds(t *testing.T) {
 	if a := r.ask(t, "heater", `"command":"forced_run","power_w":2000,"minutes":30`); !a.Accepted {
 		t.Errorf("a forced run at the heater's hard limit was answered %+v", a)
 	}
-	if a := r.ask(t, "heater", `"command":"forced_run","power_w":2001,"minutes":30`); a.Accepted || !strings.Contains(joined(a.Reasons), "2000 W") {
+	if a := r.ask(t, "heater", `"command":"forced_run","power_w":2001,"minutes":30`); a.Accepted || !strings.Contains(joined(a.Reasons), "2 kW") {
 		t.Errorf("a forced run above the heater's hard limit was answered %+v", a)
 	}
 	// The lowest running power: exactly it is accepted, a watt under is not.
@@ -296,7 +296,7 @@ func TestRefusalsNameEveryReasonInPlainWords(t *testing.T) {
 		{"a bad field value", "heater", `"command":"forced_run","power_w":"fast","minutes":5`, `"power_w" must be a number`},
 		{"a field the command does not take", "heater", `"command":"stop","kwh":3`, `"kwh" is not a field of a stop command`},
 		{"an unknown command", "heater", `"command":"boil"`, `"boil" is not a command`},
-		{"a forced run below the lowest running power", "car", `"command":"forced_run","power_w":1399,"minutes":5`, "below the lowest car can run at, 1400 W"},
+		{"a forced run below the lowest running power", "car", `"command":"forced_run","power_w":1399,"minutes":5`, "the forced power 1.399 kW is below the lowest car can run at, 1.4 kW"},
 		{"a level target with no start", "heater", `"command":"target","level_percent":80`, `"start_percent" is missing`},
 		{"a bad deadline", "heater", `"command":"target","kwh":5,"by":"tomorrow"`, `"by" "tomorrow" is not a time`},
 	} {

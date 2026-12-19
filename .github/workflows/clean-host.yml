@@ -30,6 +30,7 @@ on:
       - internal/core/deadline/*
       - internal/core/demand/*
       - internal/core/onoff/*
+      - internal/core/plain/*
       - internal/core/protect/*
       - internal/core/request/*
       - internal/core/site/*

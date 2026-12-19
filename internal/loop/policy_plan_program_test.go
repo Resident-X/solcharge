@@ -277,10 +277,10 @@ func TestEveryCommandKindIsPreviewedAndARefusedChangeIsAnsweredAsARealRefusal(t 
 	ask := func(id, body string) map[string]any { return p.send(carTopic+"command", id, body) }
 	words := func(a map[string]any) string { return fmt.Sprint(a["words"]) }
 
-	if a := ask("k-1", `{"command":"forced_run","power_w":3000,"minutes":30,"preview":true}`); !strings.Contains(words(a), "The load runs at 3000 W until 11:30") {
+	if a := ask("k-1", `{"command":"forced_run","power_w":3000,"minutes":30,"preview":true}`); !strings.Contains(words(a), "The load runs at 3 kW until 11:30") {
 		t.Errorf("a forced run previews %v, want its power and end", a)
 	}
-	if a := ask("k-2", `{"command":"forced_run","power_w":3000,"energy_kwh":2,"preview":true}`); !strings.Contains(words(a), "runs at 3000 W until 2 kWh have been delivered") {
+	if a := ask("k-2", `{"command":"forced_run","power_w":3000,"energy_kwh":2,"preview":true}`); !strings.Contains(words(a), "runs at 3 kW until 2 kWh have been delivered") {
 		t.Errorf("a forced run bounded by energy previews %v, want the energy it stops at", a)
 	}
 	if a := ask("k-3", `{"command":"stop","preview":true}`); words(a) != "The load stops now." {

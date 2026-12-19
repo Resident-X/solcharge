@@ -210,13 +210,13 @@ Every command carries `id` (any text of the sender's own, unique to the command)
 
 The answer is JSON: `id` (the command's), `load` (absent for a change of the standing policy), `command` (what it asked, in words), `accepted` (`true` or `false`) and, when it is refused, `reasons`, a list of every problem found, never only the first. It is published within `tuning.answer_time` of the command reaching the system (5 seconds unless set), however slow the broker is. A command that has waited that long before the system could start judging it is not acted on and is answered asking to send it again; one already being judged when the time runs out is acted on and answered as soon as it is decided. A refused command's `id` may be used again: a resend under it, once the problem is corrected, is judged afresh. An accepted command's `id` is acted on once: a resend under it is ignored.
 
-The reasons a command is refused, each in the words it is answered in:
+The reasons a command is refused, each in the words it is answered in. A power is written in kW from 1000 W up and in watts below it, as the card shows power, each figure exact (`1.399 kW`, never rounded to `1.4 kW`); the command fields stay in watts:
 
 | Reason | When |
 | --- | --- |
 | `forced runs are not allowed for <load>` | the standing policy's `forced_runs_allowed` is `false` for the load |
-| `the forced power <W> W is above the most allowed for <load>, <W> W` | above the standing policy's `forced_run_max_w` for the load, or, where it states none, the load's hard limit |
-| `the forced power <W> W is below the lowest <load> can run at, <W> W` | below the load's lowest running power |
+| `the forced power <power> is above the most allowed for <load>, <power>` | above the standing policy's `forced_run_max_w` for the load, or, where it states none, the load's hard limit |
+| `the forced power <power> is below the lowest <load> can run at, <power>` | below the load's lowest running power |
 | `stop requests are not allowed for <load>` | the standing policy's `stops_allowed` is `false` for the load |
 | `the target <kWh> kWh is not above 0 and at most the most allowed, <kWh> kWh` | above `standing_policy.max_target_kwh` (100 kWh where unset) |
 | `the energy <kWh> kWh is not above 0 and at most <kWh> kWh` | a forced run's energy bound, against the same most |
@@ -271,7 +271,7 @@ A preview that is not refused is answered with `accepted: true`, `preview: true`
 | --- | --- | --- |
 | `target` with `by` | `Expected to reach 8 kWh by 07:00; no grid needed now, and from 05:10 if still short; if it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends.`; or `Expected to miss its deadline of 07:00: the target of 8 kWh is expected at 09:30; needs grid import now; ...` | `outcome` (`met` or `expected to miss`), `target_kwh`, `deadline`, `expected_at` (absent where the load can deliver nothing), `met`, `grid_needed_now`, `grid_from` (absent when grid is needed now), `if_deadline_missed` |
 | `target` with no deadline | `Expected to reach 3 kWh by 13:00.`, `The target of 3 kWh is already reached.` or `The target of 3 kWh is not expected to be reached: the load can deliver nothing.` | `outcome` (`expected`, `reached` or `not expected`), `target_kwh`, `expected_at` |
-| `forced_run` | `The load runs at 7400 W until 16:30.`, or `... until 2 kWh have been delivered.` when it is bounded by energy alone | `outcome` `runs`, `power_w`, `until`, `energy_kwh` |
+| `forced_run` | `The load runs at 7.4 kW until 16:30.`, or `... until 2 kWh have been delivered.` when it is bounded by energy alone | `outcome` `runs`, `power_w`, `until`, `energy_kwh` |
 | `stop` | `The load stops now.` | `outcome` `stops now` |
 | `withdraw` | what the load does after it: the one-off requests that remain and the standing demand that governs, or that none does | `outcome` `withdrawn`, `after` |
 | any command that would change nothing | `This would change nothing: the same stop is already in force.` or `There is no stop in force to withdraw, so nothing would change.` | `outcome` `no change` |

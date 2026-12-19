@@ -731,7 +731,7 @@ func TestAPolicyChangeDoesNotCutARunInForceAndWithdrawsOnlyWhatIsNotHeld(t *test
 		if a := w.change(policyJSON(chargerFirst, oneOff(true, 1495, true))); !a.Accepted {
 			fail("a limit of 1495 W was answered %+v", a)
 		}
-		if a := w.forcedRun("run-3", 1496); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "1495 W") {
+		if a := w.forcedRun("run-3", 1496); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "1.495 kW") {
 			fail("a forced run a watt over the new limit was answered %+v", a)
 		}
 		if a := w.forcedRun("run-4", 1495); !a.Accepted {
@@ -753,7 +753,7 @@ func TestAPolicyChangeDoesNotCutARunInForceAndWithdrawsOnlyWhatIsNotHeld(t *test
 		if !announced(chargerRunConfig) {
 			fail("the control of the run in force was withdrawn by a lower limit")
 		}
-		if a := w.forcedRun("run-5", 1495); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "1380 W") {
+		if a := w.forcedRun("run-5", 1495); a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "1.38 kW") {
 			fail("a forced run above the lowered limit was answered %+v", a)
 		}
 		// The run in force goes on to its original end, neither cut nor

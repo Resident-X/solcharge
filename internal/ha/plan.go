@@ -3,11 +3,11 @@ package ha
 import (
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/loop"
 )
@@ -28,9 +28,10 @@ func at(t, now time.Time) string {
 	return s
 }
 
-func kwh(wh float64) string { return strconv.FormatFloat(wh/1000, 'f', -1, 64) + " kWh" }
+func kwh(wh float64) string { return plain.Energy(wh) }
 
-func watt(w float64) string { return strconv.FormatFloat(w, 'f', -1, 64) + " W" }
+// watt is a power in the unit the card shows (OBL-USABILITY-001.C2).
+func watt(w float64) string { return plain.Power(w) }
 
 // demandView is one standing demand in the entity's attributes, in the
 // installation's and the policy's own names and the site's local time.

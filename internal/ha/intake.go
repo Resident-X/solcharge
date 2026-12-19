@@ -1003,11 +1003,11 @@ func (i *Intake) forcedProblems(l RequestLoad, sp spec, req *request.Request) (o
 		most := l.MostForcedW()
 		switch {
 		case req.W <= 0:
-			out = append(out, fmt.Sprintf("the forced power %s W is not above 0", num(req.W)))
+			out = append(out, fmt.Sprintf("the forced power %s is not above 0", watt(req.W)))
 		case req.W > most:
-			out = append(out, fmt.Sprintf("the forced power %s W is above the most allowed for %s, %s W", num(req.W), l.Name, num(most)))
+			out = append(out, fmt.Sprintf("the forced power %s is above the most allowed for %s, %s", watt(req.W), l.Name, watt(most)))
 		case req.W < l.FloorW:
-			out = append(out, fmt.Sprintf("the forced power %s W is below the lowest %s can run at, %s W", num(req.W), l.Name, num(l.FloorW)))
+			out = append(out, fmt.Sprintf("the forced power %s is below the lowest %s can run at, %s", watt(req.W), l.Name, watt(l.FloorW)))
 		}
 	}
 	if sp.minutes != nil {

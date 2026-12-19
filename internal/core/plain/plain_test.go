@@ -1,0 +1,27 @@
+package plain
+
+import "testing"
+
+// The unit rule's boundary: kW from 1000 W up, watts below, each exact
+// (OBL-USABILITY-001.C2).
+func TestPowerUnitBoundary(t *testing.T) {
+	for w, want := range map[float64]string{
+		0: "0 W", 999: "999 W", 1000: "1 kW", 1001: "1.001 kW", 1399: "1.399 kW", 1400: "1.4 kW",
+		7400: "7.4 kW", 9000: "9 kW", 1500.5: "1.5005 kW", 999.5: "999.5 W",
+	} {
+		if got := Power(w); got != want {
+			t.Errorf("Power(%v) = %q, want %q", w, got, want)
+		}
+	}
+	if Power(1399) == Power(1400) {
+		t.Error("1399 W and 1400 W read the same")
+	}
+}
+
+func TestEnergy(t *testing.T) {
+	for wh, want := range map[float64]string{12000: "12 kWh", 40000: "40 kWh", 7250: "7.25 kWh"} {
+		if got := Energy(wh); got != want {
+			t.Errorf("Energy(%v) = %q, want %q", wh, got, want)
+		}
+	}
+}

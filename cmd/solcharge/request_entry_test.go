@@ -162,7 +162,7 @@ func TestOneOffRequestsReachTheRunningProgramAndAreAnswered(t *testing.T) {
 		}
 		// Near-miss: one watt above what the policy allows.
 		over := ask("device", `"command":"forced_run","power_w":2501,"minutes":30`)
-		if over.Accepted || !strings.Contains(strings.Join(over.Reasons, "|"), "above the most allowed for device, 2500 W") {
+		if over.Accepted || !strings.Contains(strings.Join(over.Reasons, "|"), "above the most allowed for device, 2.5 kW") {
 			fail("a forced run one watt above the policy was answered %+v", over)
 		}
 		advance(2 * time.Minute)
@@ -172,7 +172,7 @@ func TestOneOffRequestsReachTheRunningProgramAndAreAnswered(t *testing.T) {
 		if got := v.get("solcharge/load/device/stop"); got != "ON" {
 			fail("a refused forced run changed the held stop: %q", got)
 		}
-		if got := v.get("solcharge/load/device/request_answer"); !strings.HasPrefix(got, "Refused: ") || !strings.Contains(got, "2500 W") {
+		if got := v.get("solcharge/load/device/request_answer"); !strings.HasPrefix(got, "Refused: ") || !strings.Contains(got, "2.5 kW") {
 			fail("the load's device shows the latest answer %q, want the refusal", got)
 		}
 		// Boundary: exactly the allowed power is accepted and the load runs.

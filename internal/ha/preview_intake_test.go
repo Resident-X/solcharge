@@ -161,9 +161,9 @@ func TestAPreviewSaysEachOutcomeInAPlainSentence(t *testing.T) {
 		{"expected to miss, grid now", `"command":"target","kwh":8,"by":"2099-06-01T07:00:00+01:00"`, loop.RequestPreview{Now: now, TargetWh: 8000, Deadline: at(12, 0), Expected: at(16, 0), NeedsGrid: true},
 			[]string{"Expected to miss its deadline of 12:00: the target of 8 kWh is expected at 16:00; needs grid import now;", missed}},
 		{"energy-bound forced run", `"command":"forced_run","power_w":2000,"energy_kwh":2`, loop.RequestPreview{Now: now, PowerW: 2000, EnergyWh: 2000},
-			[]string{"The load runs at 2000 W until 2 kWh have been delivered."}},
+			[]string{"The load runs at 2 kW until 2 kWh have been delivered."}},
 		{"timed forced run", `"command":"forced_run","power_w":2000,"minutes":90`, loop.RequestPreview{Now: now, PowerW: 2000, Until: at(12, 30)},
-			[]string{"The load runs at 2000 W until 12:30."}},
+			[]string{"The load runs at 2 kW until 12:30."}},
 		{"no change", `"command":"stop"`, loop.RequestPreview{Now: now, NoChange: true},
 			[]string{"This would change nothing: the same stop is already in force."}},
 	} {
