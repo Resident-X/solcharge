@@ -19,3 +19,7 @@ links:
     type: justified-by
   - target: REQ-GIVE-WAY-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 50235b955cc403b5b73fc0ac8ca2e6334b4905ceb31f933c8d7e784145ceda5d
+  gating_profile: ""
