@@ -2,11 +2,11 @@ id: SOL-MAINT-GIVE-WAY-DIP-ON-UNPAIRED-DECISION-RESTARTS-CLOCK.C1
 type: criterion
 title: A surplus dip seen on a decision with no paired measurement restarts the give-way time
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Where the site's newest fresh reading shows the surplus below a waiting higher-ranked demand's floor, the give-way time restarts even though that decision has no paired load measurement, so a dip between two paired decisions never lets a transient cause a give-way. Positive: surplus steady across alternating paired and unpaired decisions gives way at the configured time. Near-miss: a dip visible only on an unpaired decision, with paired decisions either side at steady surplus, restarts the time and nothing gives way at the original time. Boundary: the load gives way at exactly the configured time after the dip ends and not one control step before, judged through the decision boundary with the site and load meters at different cadences. Out of scope: the start rule, the stop request and every command.
+  Where the site's newest fresh reading shows the surplus below a waiting higher-ranked demand's floor, the give-way time restarts even though that decision has no paired load measurement, so a dip between two paired decisions never lets a transient cause a give-way. Positive: surplus steady across alternating paired and unpaired decisions gives way at the configured time. Near-miss: a dip visible only on an unpaired decision, with paired decisions either side at steady surplus, restarts the time and nothing gives way at the original time. Boundary: the load gives way at exactly the configured time after the dip ends and not one control step before, where the time counts from the first paired decision after the dip (an unpaired decision only clears the time and never starts it), judged through the decision boundary with the site and load meters at different cadences. Out of scope: the start rule, the stop request and every command.
 links:
   - target: SOL-MAINT-GIVE-WAY-DIP-ON-UNPAIRED-DECISION-RESTARTS-CLOCK
     type: criterion-of
