@@ -2,9 +2,11 @@ package loop_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
@@ -337,8 +339,10 @@ type stepAchieved struct {
 	stop func()
 }
 
-func newStepAchieved(t *testing.T) *stepAchieved {
-	r, v := progressRig(t, t0, t.TempDir(), achievedPolicy)
+func newStepAchieved(t *testing.T) *stepAchieved { return newStepPolicy(t, achievedPolicy) }
+
+func newStepPolicy(t *testing.T, policy string) *stepAchieved {
+	r, v := progressRig(t, t0, t.TempDir(), policy)
 	r.site.SetSolar(simsite.Constant(4000))
 	r.loop.Start()
 	s := &stepAchieved{t: t, r: r, v: v, stop: r.meter(time.Second)}
@@ -428,4 +432,94 @@ func TestViewADecreasingRegisterKeepsDeliveredEnergyAndShowsATime(t *testing.T) 
 	if l = s.step(time.Second, 2760); l.Progress.Expected.IsZero() || l.Progress.DeliveredWh < before {
 		t.Errorf("after the dip progress %+v, want a time shown and delivered energy kept", l.Progress)
 	}
+}
+
+// drawing holds the car's draw reading fresh at the achieved 2760 W whatever it
+// is commanded, so a decision that serves nothing does not stop the draw.
+func (s *stepAchieved) drawing() {
+	now := s.r.clock.Now()
+	s.r.car.Set(func(rep *load.Report) { rep.Draw = site.Reading{Value: 2760, Received: now.Add(time.Second)} })
+}
+
+// run advances one second at a time at the achieved rate, the draw held, until
+// stop is true of the latest decision's view, within limit seconds.
+func (s *stepAchieved) run(limit int, stop func(loop.LoadView) bool) loop.LoadView {
+	s.t.Helper()
+	for i := 0; i < limit; i++ {
+		s.drawing()
+		if l := s.step(time.Second, 2760); stop(l) {
+			return l
+		}
+	}
+	s.t.Fatalf("the view never reached the awaited state within %d s: %+v at %s", limit, s.v.last().Loads[0].Progress, s.v.last().At)
+	return loop.LoadView{}
+}
+
+const (
+	// aForcedRun is a scheduled forced run ahead of the target demand that is met
+	// after three seconds of running, so the decisions that serve it are within
+	// the decision bound of the ones either side.
+	aForcedRun = `  forced_runs:
+    - name: free power
+      load: car
+      days: [mon]
+      from: "11:01"
+      until: "11:02"
+      power_w: 3000
+      bound: duration
+      duration: 3s
+`
+)
+
+// REQ-HA-LOAD-PROGRESS-001.C2, DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING:
+// a decision between two decisions of the same target demand that serves a
+// forced run, a demand with no target, or nothing ends the stretch though the
+// load keeps drawing in the same occurrence: the first decision back shows the
+// learned time and the next that sees a rise the achieved time. Near miss: with
+// no such decision between, the achieved time stays.
+func TestViewADecisionThatDoesNotServeTheTargetEndsTheStretch(t *testing.T) {
+	// A late deadline keeps the target demand from being urgent, which would
+	// govern ahead of the forced run and the demand with no target.
+	relaxed := strings.NewReplacer(`until: "20:00"`, `until: "23:00"`, `deadline: "15:00"`, `deadline: "22:00"`).Replace(achievedPolicy)
+	forced := aForcedRun + relaxed
+	for _, c := range []struct {
+		name   string
+		policy string
+		skip   func(loop.LoadView) bool
+	}{
+		{"a forced run in force", forced, func(l loop.LoadView) bool { return l.Progress.Source == loop.SourceForcedRun }},
+	} {
+		s := newStepPolicy(t, c.policy)
+		s.warm(10)
+		s.drawing()
+		s.wantAchieved(s.step(time.Second, 2760), c.name+", successive decisions of the demand") // near miss
+		s.run(120, c.skip)
+		l := s.run(120, func(l loop.LoadView) bool { return !c.skip(l) })
+		if l.Progress.Demand != "by afternoon" {
+			t.Fatalf("%s: back on %+v, want the target demand", c.name, l.Progress)
+		}
+		s.wantLearned(l, c.name+", first decision back")
+		s.drawing()
+		s.wantAchieved(s.step(time.Second, 2760), c.name+", progress seen again")
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C2: two decisions at the same instant credit no
+// progress between them: a request decided on at the time of a measurement's
+// decision, with the register risen in between, leaves the achieved rate as it
+// was, and the next decision a second on credits normally.
+func TestViewTwoDecisionsAtOneInstantCreditNoProgress(t *testing.T) {
+	s := newStepAchieved(t)
+	s.warm(10)
+	at := s.v.last().At
+	s.wh += 50
+	registerAt(s.r, s.wh)
+	s.drawing()
+	mustRequest(t, s.r, request.Request{Kind: request.Stop})
+	if o := s.v.last(); !o.At.Equal(at) {
+		t.Fatalf("the request was decided at %s, want the instant of the last decision %s", o.At, at)
+	}
+	s.wantLearned(s.v.last().Loads[0], "the second decision of the instant") // restarted, the rise in between credited to no one
+	s.drawing()
+	s.wantAchieved(s.step(time.Second, 2760), "a second on")
 }
