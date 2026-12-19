@@ -139,6 +139,7 @@ func (p Policy) Document() map[string]any {
 	// order, a share group's members together.
 	type item struct {
 		rank  int
+		seat  int
 		group string
 		body  map[string]any
 	}
@@ -148,7 +149,7 @@ func (p Policy) Document() map[string]any {
 		if a.e.Weight > 0 {
 			body["weight"] = a.e.Weight
 		}
-		items = append(items, item{a.e.Rank, a.e.Group, body})
+		items = append(items, item{a.e.Rank, a.e.Seat, a.e.Group, body})
 	}
 	if b := p.Battery; b.Listed {
 		body := map[string]any{}
@@ -158,9 +159,14 @@ func (p Policy) Document() map[string]any {
 		if b.ThresholdSet {
 			body["threshold"] = []any{map[string]any{"state_of_charge": b.ThresholdPct}}
 		}
-		items = append(items, item{b.Rank, b.Group, map[string]any{"battery": body}})
+		items = append(items, item{b.Rank, b.Seat, b.Group, map[string]any{"battery": body}})
 	}
-	sort.SliceStable(items, func(i, j int) bool { return items[i].rank < items[j].rank })
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].rank != items[j].rank {
+			return items[i].rank < items[j].rank
+		}
+		return items[i].seat < items[j].seat
+	})
 	list := []any{}
 	for i := 0; i < len(items); {
 		j := i + 1

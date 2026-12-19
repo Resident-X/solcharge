@@ -193,3 +193,73 @@ func TestMQTTContractStatesThePolicyTopicsAndEveryRefusalReason(t *testing.T) {
 		}
 	}
 }
+
+// JRN-SET-POLICY-001.C8, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS: a
+// share group's members read back in the order they were saved, before and
+// after a restart (the read-back document read again), and the order changes
+// no member's rank, group or weight.
+func TestPolicyShareGroupOrderReadsBackAsSaved(t *testing.T) {
+	in := batteryInstallation(t)
+	const head = `{"demands":[` +
+		`{"name":"a","load":"car","days":["mon"],"from":"00:00","until":"00:00","from_battery":false},` +
+		`{"name":"b","load":"car","days":["mon"],"from":"00:00","until":"00:00","from_battery":false},` +
+		`{"name":"c","load":"car","days":["mon"],"from":"00:00","until":"00:00","from_battery":false},` +
+		`{"name":"d","load":"car","days":["mon"],"from":"00:00","until":"00:00","from_battery":false}],"priority":[`
+	a, b := `{"load":"car","demand":"a","weight":2}`, `{"load":"car","demand":"b"}`
+	c, d := `{"load":"car","demand":"c"}`, `{"load":"car","demand":"d"}`
+	type saved struct{ name, list string }
+	cases := []saved{
+		{"two members, saved b then a", `{"group":[` + b + `,` + a + `]},` + c + `,{"group":[` + d + `,` + `{"battery":{"weight":1}}` + `]}`},
+		{"two members, saved a then b", `{"group":[` + a + `,` + b + `]},` + c + `,{"group":[` + `{"battery":{"weight":1}}` + `,` + d + `]}`},
+		{"groups listed the other way over", `{"group":[` + d + `,` + `{"battery":{"weight":1}}` + `]},` + c + `,{"group":[` + b + `,` + a + `]}`},
+	}
+	read := func(raw string) (Policy, string) {
+		p, probs := in.CheckPolicy([]byte(raw))
+		if len(probs) > 0 {
+			t.Fatal(probs)
+		}
+		j, _ := json.Marshal(p.Document()["priority"])
+		return p, string(j)
+	}
+	shape := func(p Policy) string {
+		var out []string
+		for _, e := range p.DemandsOf("car") {
+			out = append(out, e.Name+":"+e.Group+":"+string(rune('0'+e.Rank))+":"+string(rune('0'+int(e.Weight))))
+		}
+		slices.Sort(out)
+		return strings.Join(out, ",")
+	}
+	var shapes []string
+	for _, cs := range cases {
+		name := cs.name
+		p, got := read(head + cs.list + `]}`)
+		// the member order inside each group is the saved one
+		ia, ib := strings.Index(got, `"demand":"a"`), strings.Index(got, `"demand":"b"`)
+		id, ibat := strings.Index(got, `"demand":"d"`), strings.Index(got, `"battery"`)
+		switch name {
+		case "two members, saved b then a", "groups listed the other way over":
+			if !(ib < ia) {
+				t.Errorf("%s: b should precede a: %s", name, got)
+			}
+		default:
+			if !(ia < ib) {
+				t.Errorf("%s: a should precede b: %s", name, got)
+			}
+		}
+		if (name == "two members, saved b then a" && !(id < ibat)) ||
+			(name == "two members, saved a then b" && !(ibat < id)) ||
+			(name == "groups listed the other way over" && !(id < ibat)) {
+			t.Errorf("%s: battery/d order wrong: %s", name, got)
+		}
+		// restart: the read-back document is read again and reads back the same
+		raw, _ := json.Marshal(p.Document())
+		if _, again := read(string(raw)); again != got {
+			t.Errorf("%s: after restart %s, before %s", name, again, got)
+		}
+		shapes = append(shapes, shape(p))
+	}
+	// ranks, groups and weights are the same whatever order members were saved in
+	if shapes[0] != shapes[1] {
+		t.Errorf("order changed a rank, group or weight: %v", shapes)
+	}
+}

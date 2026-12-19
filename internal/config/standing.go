@@ -122,11 +122,11 @@ func (pr *priorityReader) item(item *yaml.Node, path string, i int) {
 	s := pr.s
 	switch {
 	case isBatteryItem(item):
-		pr.placeBattery(item, path, "", i+1)
+		pr.placeBattery(item, path, "", i+1, 0)
 	case item.Kind == yaml.MappingNode && len(item.Content) >= 2 && item.Content[0].Value == "group":
 		pr.group(item, path, i)
 	default:
-		pr.place(s.r.section(item, item, path, priorityKeys), "", i+1)
+		pr.place(s.r.section(item, item, path, priorityKeys), "", i+1, 0)
 	}
 }
 
@@ -142,15 +142,15 @@ func (pr *priorityReader) group(item *yaml.Node, path string, i int) {
 	for j, m := range gn.Content {
 		mp, name := fmt.Sprintf("%s.group[%d]", path, j), fmt.Sprintf("group-%d", i+1)
 		if isBatteryItem(m) {
-			pr.placeBattery(m, mp, name, i+1)
+			pr.placeBattery(m, mp, name, i+1, j)
 			continue
 		}
-		pr.place(s.r.section(m, m, mp, priorityKeys), name, i+1)
+		pr.place(s.r.section(m, m, mp, priorityKeys), name, i+1, j)
 	}
 }
 
 // place gives one demand or forced run its place.
-func (pr *priorityReader) place(sec *section, group string, rank int) {
+func (pr *priorityReader) place(sec *section, group string, rank, seat int) {
 	load, _ := sec.text("load")
 	name, _ := sec.text("demand")
 	for _, k := range []string{"load", "demand"} {
@@ -172,7 +172,7 @@ func (pr *priorityReader) place(sec *section, group string, rank int) {
 	}
 	pr.listed[load+"/"+name] = true
 	e := &pr.byLoad[w.load][w.i]
-	e.Rank, e.Group = rank, group
+	e.Rank, e.Group, e.Seat = rank, group, seat
 	if sec.has("weight") {
 		if x, ok := sec.atLeast("weight", 0, true); ok {
 			e.Weight = x
@@ -185,7 +185,7 @@ func (pr *priorityReader) place(sec *section, group string, rank int) {
 
 // placeBattery gives the battery its place, with its optional weight and
 // threshold.
-func (pr *priorityReader) placeBattery(m *yaml.Node, path, group string, rank int) {
+func (pr *priorityReader) placeBattery(m *yaml.Node, path, group string, rank, seat int) {
 	s := pr.s
 	bs := s.r.section(m, m, path, []string{"battery"})
 	if pr.batteryListed {
@@ -193,7 +193,7 @@ func (pr *priorityReader) placeBattery(m *yaml.Node, path, group string, rank in
 		return
 	}
 	pr.batteryListed = true
-	e := BatteryEntry{Listed: true, Rank: rank, Group: group}
+	e := BatteryEntry{Listed: true, Rank: rank, Group: group, Seat: seat}
 	if pr.f.in.site.Battery.Topic == "" {
 		s.r.add(m, path, "a battery entry needs a battery: declare site.battery with its power and state_of_charge, or remove the entry")
 	}
