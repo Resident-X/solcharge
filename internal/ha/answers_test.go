@@ -284,6 +284,11 @@ func TestALoadsAnswerFromBeforeARestartIsNotShownAsCurrent(t *testing.T) {
 		h := second.w.get("solcharge/load/heater/request_answer")
 		return h != "" && h != "none"
 	})
+	// A whole round after the other load's answer, shown by a reading only
+	// that round carries, has read this load's panel too.
+	in := site.Inputs{Grid: site.Reading{Value: 4242, Received: second.clk.Now()}, PV: site.Reading{Received: second.clk.Now()}}
+	second.pub.Observe(loop.Observation{At: second.clk.Now(), Cfg: siteCfg, Real: in, Control: in, Loads: []loop.LoadView{up("car"), up("heater")}})
+	second.w.expect(t, "solcharge/site/real_grid_w", "4242.0")
 	if got := second.w.get(state); got != "none" {
 		t.Errorf("the load's answer reads %q after another load was answered, want none", got)
 	}
