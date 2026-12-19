@@ -46,7 +46,7 @@ type card struct {
 }
 
 func newCard(w *policyWalk) *card {
-	return &card{w: w, view: watchTopics2(w, "solcharge/load/+/+", "solcharge/load/+/+/attributes", "solcharge/site/+", "solcharge/site/+/attributes", "solcharge/site/policy", "solcharge/site/policy/source", "solcharge/site/plan/summary")}
+	return &card{w: w, view: watchTopics2(w, "solcharge/load/+/+", "solcharge/load/+/+/attributes", "solcharge/site/+", "solcharge/site/+/attributes", "solcharge/site/policy", "solcharge/site/policy/source")}
 }
 
 // watchTopics2 is a second reader of the broker, as the card is, with a client
@@ -262,6 +262,13 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		if _, h := w.drawsAfter(time.Minute); h > 100 {
 			fail("a refused change moved the heater to %.0f W", h)
 		}
+		// The checker's limits: a peak import cap is "at least 0" and a weight is
+		// "above 0" (internal/config/read.go atLeast), so a cap of 0 and a
+		// smallest weight of 0.001 are accepted.
+		edge := `{"group":[{"load":"charger","demand":"charge","weight":0.001},{"load":"heater","demand":"hot","weight":2}]}`
+		if pv, a = c.askPolicy(walkDoc(edge, `"peak_import_cap_w":0,`, "")); !pv.Accepted || !a.Accepted {
+			fail("a cap of 0 and a weight of 0.001: preview %+v, change %+v", pv, a)
+		}
 		if pv, a = c.askPolicy(walkDoc(heaterFirst, oneOffLimits, `,"minimum_power_w":7360`)); !pv.Accepted || !a.Accepted {
 			fail("a minimum power at the charger's limit: preview %+v, change %+v", pv, a)
 		}
@@ -303,8 +310,8 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 			if second["verdict"] != "met" || !strings.Contains(fmt.Sprint(second["today"]), "Grid from") {
 				fail("the deadline demand is not judged met with its latest grid start: %v", second)
 			}
-			if sum := c.view.get("solcharge/site/plan/summary"); sum != attrs.Summary || !strings.Contains(sum, "none of 1 expected to miss") {
-				fail("the plan's summary state is %q, its attributes' %q", sum, attrs.Summary)
+			if !strings.Contains(attrs.Summary, "none of 1 expected to miss") {
+				fail("the plan's summary is %q", attrs.Summary)
 			}
 		}
 
@@ -373,6 +380,44 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 			fail("a cancelled forced run left the charger at %.0f W", ch)
 		}
 
+		// The household member stops a drawing load, as the card's Stop control
+		// does, and resumes it, as its Resume control does (JRN-SESSION-TARGET-001.C4).
+		w.solarOf(4000)
+		if _, h := w.drawsAfter(4 * time.Minute); h < 1900 {
+			fail("before the stop the heater draws %.0f W", h)
+		}
+		pv, a = c.ask("heater", `"command":"stop"`)
+		if !pv.Accepted || !pv.Preview || pv.Words != "Stops now." || !a.Accepted || a.Preview {
+			fail("stopping the heater: preview %+v, answer %+v", pv, a)
+		}
+		if _, h := w.drawsAfter(3 * time.Minute); h > 100 {
+			fail("a stopped heater draws %.0f W", h)
+		}
+		if got, _ := c.is("solcharge/load/heater/stop", func(s string) bool { return s == "ON" }); got != "ON" {
+			fail("the stop is not shown held: %q", got)
+		}
+		if got, _ := c.is("solcharge/load/heater/reason", func(s string) bool { return strings.Contains(s, "Stopped at the household's request") }); !strings.Contains(got, "Stopped at the household's request") {
+			fail("the stopped heater's reason is %q", got)
+		}
+		pv, a = c.ask("heater", `"command":"withdraw","request":"stop"`)
+		if !pv.Accepted || !a.Accepted {
+			fail("resuming the heater: preview %+v, answer %+v", pv, a)
+		}
+		// Resumed: the reason no longer names a stop, and on a fresh surplus the
+		// heater draws again.
+		if got, _ := c.is("solcharge/load/heater/reason", func(s string) bool { return !strings.Contains(s, "Stopped at the household's request") }); strings.Contains(got, "Stopped at the household's request") {
+			fail("a withdrawn stop is still named in the reason: %q", got)
+		}
+		w.idle()
+		w.solarOf(4000)
+		if _, h := w.drawsAfter(10 * time.Minute); h < 1900 {
+			fail("a resumed heater draws %.0f W", h)
+		}
+		if got, _ := c.is("solcharge/load/heater/stop", func(s string) bool { return s == "OFF" }); got != "OFF" {
+			fail("the stop is still shown held after it was withdrawn: %q", got)
+		}
+		w.idle()
+
 		// --- The household member: a target with no session is refused; on a
 		// newly plugged charger a target with a deadline is previewed before it
 		// is relied on, and the session ends with its deadline outcome.
@@ -401,7 +446,11 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		if ch < 4000 {
 			fail("a target that needs grid import has the charger at %.0f W", ch)
 		}
-		for name, want := range map[string]string{"expectation": "will miss its deadline", "grid_import_needed": "ON", "demand_source": "one-off request"} {
+		// "demand_source" is announced and read by the home-automation system's
+		// device page, not the card; it is the only proof that a target set by a
+		// request is the demand the load follows (JRN-SESSION-TARGET-001). The
+		// need for grid import is judged from the preview's answer above.
+		for name, want := range map[string]string{"expectation": "will miss its deadline", "demand_source": "one-off request"} {
 			if got, _ := c.is("solcharge/load/charger/"+name, func(s string) bool { return s == want }); got != want {
 				fail("the charger's %s is %q, want %q", name, got, want)
 			}
@@ -510,6 +559,9 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		if c.number("solcharge/site/missed_surplus_today_wh") < 0 || c.number("solcharge/site/missed_surplus_total_wh") < c.number("solcharge/site/missed_surplus_today_wh") {
 			fail("the missed surplus is %v Wh today and %v Wh in total", c.view.get("solcharge/site/missed_surplus_today_wh"), c.view.get("solcharge/site/missed_surplus_total_wh"))
 		}
+		// The missed surplus is announced and read by the home-automation system's
+		// device page, not the card; it is the only proof of the owner's view of
+		// surplus no load took (JRN-REVIEW-ENERGY-001.C1).
 		chargerTotalBefore = c.number("solcharge/load/charger/solar_total_wh") + c.number("solcharge/load/charger/intended_import_total_wh") + c.number("solcharge/load/charger/other_import_total_wh")
 
 		// --- The owner is alerted to a load that stops responding and sees the

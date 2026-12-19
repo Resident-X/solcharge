@@ -709,7 +709,7 @@ function outcomeFact(e) {
   if (!has(e)) return fact("Last deadline", e);
   const list = (e.attributes && e.attributes.outcomes) || [];
   const last = list[list.length - 1];
-  const short = last && Number.isFinite(Number(last.shortfall_wh)) ? `, ${kwh(last.shortfall_wh)} short` : "";
+  const short = last && Number(last.shortfall_wh) >= 50 ? `, ${kwh(last.shortfall_wh)} short` : "";
   const text = e.state === "met" ? "Met" : e.state === "missed" ? "Missed" + short : e.state;
   return `<div><span class="k">Last deadline</span><span class="${e.state === "missed" ? "bad" : ""}">${esc(text)}</span></div>`;
 }

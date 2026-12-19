@@ -695,7 +695,7 @@ func TestCardShowsEachLoadsEnergyTotalAndLatestDeadlineOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := strings.Replace(cardScene, "%s", string(b), 1) + `
-function detail(over) {
+function detail(over, short) {
   const c = scene(false, "unknown", 255);
   const h = c._hass;
   const set = (name, state, attributes) => {
@@ -710,7 +710,7 @@ function detail(over) {
   };
   const outcomes = { outcomes: [
     { demand: "overnight", deadline: "2026-12-18T07:00:00+10:00", met: true, shortfall_wh: 0 },
-    { demand: "overnight", deadline: "2026-12-19T07:00:00+10:00", met: false, shortfall_wh: 2400 },
+    { demand: "overnight", deadline: "2026-12-19T07:00:00+10:00", met: false, shortfall_wh: short === undefined ? 2400 : short },
   ] };
   for (const [n, s] of Object.entries({ ...base, ...over })) if (s !== null) set(n, s, n === "Latest deadline outcome" ? outcomes : {});
   c.hass = h;
@@ -724,6 +724,8 @@ JSON.stringify({
   outcomeGone: detail({ "Latest deadline outcome": "unavailable" }),
   totalGone: detail({ "Intended import total": "unavailable" }),
   totalMissing: detail({ "Other load-caused import total": null }),
+  shortNear: detail({}, 49),
+  shortAt: detail({}, 50),
 });`
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -731,7 +733,7 @@ JSON.stringify({
 	if err != nil {
 		t.Fatalf("running the card: %v\n%s", err, out)
 	}
-	var got struct{ Missed, Met, None, OutcomeGone, TotalGone, TotalMissing string }
+	var got struct{ Missed, Met, None, OutcomeGone, TotalGone, TotalMissing, ShortNear, ShortAt string }
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("reading %s: %v", out, err)
 	}
@@ -752,6 +754,9 @@ JSON.stringify({
 		"outcomeGone":  {got.OutcomeGone, today, total, `<span class="muted">unavailable</span>`},
 		"totalGone":    {got.TotalGone, today, `<span class="muted">unavailable</span>`, "Missed, 2.4 kWh short"},
 		"totalMissing": {got.TotalMissing, today, `<span class="muted">unavailable</span>`, "Missed, 2.4 kWh short"},
+		// A shortfall under 0.05 kWh would print as "0.0 kWh short": the line says only Missed.
+		"shortNear": {got.ShortNear, today, total, "Missed"},
+		"shortAt":   {got.ShortAt, today, total, "Missed, 0.1 kWh short"},
 	} {
 		if v, ok := fact(c.html, "Used today"); !ok || v != c.today {
 			t.Errorf("%s: today's energy shows %q, want %q in %s", name, v, c.today, c.html)
