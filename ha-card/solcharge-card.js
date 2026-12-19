@@ -194,7 +194,7 @@ class SolchargeCard extends HTMLElement {
         <button class="link" data-act="plan">Today: ${esc(plan ? (GONE.has(plan.state) ? shown(plan) : plan.state) : "plan missing")}</button>
         <button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Edit policy</button>
       </div>
-      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">shared${d.weight ? " ×" + d.weight : ""}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${esc(d.today || "")}</span></div>`).join("") || `<div class="muted">No demands</div>`}</div>` : ""}
+      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">shared${planShare(demands, d)}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${esc(d.today || "")}</span></div>`).join("") || `<div class="muted">No demands</div>`}</div>` : ""}
       ${this._actHtml("site", false)}
       ${past.length ? `<button class="link small" data-act="history">${this._history ? "Hide" : "Alert history"} (${past.length})</button>` : ""}
       ${this._history ? past.map((a) => `<div class="past"><span>${esc(a.load ? a.load + ": " : "")}${esc(a.words)}</span><span class="muted">${esc(when(a.cleared))}</span></div>`).join("") : ""}
@@ -323,6 +323,11 @@ class SolchargeCard extends HTMLElement {
       });
     }
     this._dialog = { items, joins };
+    // Each share group shows its members' shares of the surplus in whole percent: the weights, normalised.
+    for (const g of this._groups()) {
+      const ps = apportion(g.map((i) => shareOf(items[i]) ?? 1), 100);
+      g.forEach((i, k) => setShare(items[i], ps[k]));
+    }
     delete this._acts.site;
     this._render();
   }
@@ -339,11 +344,10 @@ class SolchargeCard extends HTMLElement {
         else delete m.weight;
         out.push(m);
       } else {
-        // A member is sent with the weight its field shows: 1 when never set, which is what a missing weight means.
+        // A member is sent with the percent its field shows as its weight: only the weights' ratio counts.
         const group = items.slice(i, j + 1).map((x) => {
           const m = JSON.parse(JSON.stringify(x));
-          if (m.battery) m.battery.weight = m.battery.weight ?? 1;
-          else m.weight = m.weight ?? 1;
+          setShare(m, shareOf(x) ?? 1);
           return m;
         });
         out.push({ group });
@@ -353,20 +357,46 @@ class SolchargeCard extends HTMLElement {
     return out;
   }
 
-  _dialogHtml() {
+  // _groups is each share group of the dialog, as the indices of its members.
+  _groups() {
     const { items, joins } = this._dialog;
-    const grouped = (i) => joins[i] || (i > 0 && joins[i - 1]);
+    const out = [];
+    for (let i = 0; i < items.length; ) {
+      let j = i;
+      while (j < items.length - 1 && joins[j]) j++;
+      if (j > i) out.push(Array.from({ length: j - i + 1 }, (_, k) => i + k));
+      i = j + 1;
+    }
+    return out;
+  }
+
+  // _regroup gives each share group that is new or changed since before equal shares; an unchanged group keeps its own.
+  _regroup(before) {
+    const items = this._dialog.items;
+    const key = (ms) => ms.map((m) => items.indexOf(m)).join(",");
+    const kept = new Set(before.map(key));
+    for (const g of this._groups()) {
+      if (kept.has(key(g.map((i) => items[i])))) continue;
+      const ps = apportion(g.map(() => 1), 100);
+      g.forEach((i, k) => setShare(items[i], ps[k]));
+    }
+  }
+
+  _dialogHtml() {
+    const { items } = this._dialog;
+    const groups = this._groups();
+    const groupOf = (i) => groups.find((g) => g.includes(i));
+    const joins = this._dialog.joins;
     const label = (m) => (m.battery ? "Battery" : `${m.load} · ${m.demand}`);
-    const weight = (m) => (m.battery ? m.battery.weight : m.weight);
     return `<div class="scrim" data-act="close-dialog"></div>
     <div class="dialog" role="dialog" aria-label="Standing policy">
       <div class="head"><span class="title">Priority</span><button class="icon" data-act="close-dialog" aria-label="Close">✕</button></div>
-      <div class="sub muted">Highest first${joins.some(Boolean) ? ". Shared demands split the surplus by weight: a bigger weight, a bigger share." : ""}</div>
+      <div class="sub muted">Highest first</div>
       <ol class="prio">${items
         .map(
-          (m, i) => `<li class="${grouped(i) ? "grp" : ""} ${joins[i] ? "joined" : ""}">
+          (m, i) => `<li class="${groupOf(i) ? "grp" : ""} ${joins[i] ? "joined" : ""}">
           <span class="pn">${esc(label(m))}</span>
-          ${grouped(i) ? `<label class="w" title="A bigger weight takes a bigger share of the surplus">weight <input type="number" min="0.1" step="0.1" data-weight="${i}" value="${esc(weight(m) ?? 1)}"></label>` : ""}
+          ${groupOf(i) ? `<label class="in pct"><input type="number" min="1" max="${101 - groupOf(i).length}" step="1" inputmode="numeric" data-share="${i}" value="${esc(shareOf(m))}" aria-label="Share of the surplus, percent"><span>%</span></label>` : ""}
           <span class="ctl">
             <button class="icon" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
             <button class="icon" data-act="down" data-i="${i}" ${i === items.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
@@ -398,17 +428,33 @@ class SolchargeCard extends HTMLElement {
     root.querySelectorAll("[data-field]").forEach((el) =>
       el.addEventListener("input", () => (this._form[el.dataset.field] = el.value)),
     );
-    root.querySelectorAll("[data-field],[data-weight]").forEach((el) =>
+    root.querySelectorAll("[data-field],[data-share]").forEach((el) =>
       el.addEventListener("blur", () => this._deferred && setTimeout(() => this._render(), 0)),
     );
-    root.querySelectorAll("[data-weight]").forEach((el) =>
+    root.querySelectorAll("[data-share]").forEach((el) => {
+      const i = Number(el.dataset.share);
+      const others = () => this._groups().find((g) => g.includes(i)).filter((k) => k !== i);
+      // The others' shares as editing began: each keystroke rescales from these, so the ratio among them holds.
+      let from = null;
+      el.addEventListener("focus", () => (from = others().map((k) => shareOf(this._dialog.items[k]))));
       el.addEventListener("input", () => {
-        const m = this._dialog.items[Number(el.dataset.weight)];
-        const w = Number(el.value);
-        if (m.battery) m.battery.weight = w;
-        else m.weight = w;
-      }),
-    );
+        if (el.value === "" || !Number.isFinite(Number(el.value))) return;
+        const ks = others();
+        from = from || ks.map((k) => shareOf(this._dialog.items[k]));
+        const mine = Math.min(100 - ks.length, Math.max(1, Math.round(Number(el.value))));
+        setShare(this._dialog.items[i], mine);
+        const ps = apportion(from, 100 - mine);
+        ks.forEach((k, n) => {
+          setShare(this._dialog.items[k], ps[n]);
+          const o = root.querySelector(`[data-share="${k}"]`);
+          if (o) o.value = ps[n];
+        });
+      });
+      el.addEventListener("change", () => {
+        el.value = shareOf(this._dialog.items[i]);
+        from = null;
+      });
+    });
     root.querySelectorAll("[data-act]").forEach((el) => el.addEventListener("click", (ev) => this._act(el.dataset, ev)));
   }
 
@@ -433,12 +479,18 @@ class SolchargeCard extends HTMLElement {
         delete this._acts.site;
         break;
       case "up":
-      case "down":
+      case "down": {
+        const before = this._groups().map((g) => g.map((i) => this._dialog.items[i]));
         this._move(Number(d.i), d.act === "up" ? -1 : 1);
+        this._regroup(before);
         break;
-      case "join":
+      }
+      case "join": {
+        const before = this._groups().map((g) => g.map((i) => this._dialog.items[i]));
         this._dialog.joins[Number(d.i)] = !this._dialog.joins[Number(d.i)];
+        this._regroup(before);
         break;
+      }
       case "save": {
         const doc = { ...this._policyDoc(), priority: this._priority() };
         return this._send(null, "policy", { policy: doc }, true);
@@ -494,6 +546,43 @@ function kwh(wh) {
 }
 function val(e, fmt) {
   return e && !GONE.has(e.state) ? esc(fmt(e.state)) : `<span class="muted">${shown(e)}</span>`;
+}
+// apportion splits total into whole numbers in proportion to ws, each at least 1, summing to exactly total
+// (largest remainder; a tie goes to the earlier).
+function apportion(ws, total) {
+  const sum = ws.reduce((a, b) => a + b, 0);
+  const raw = ws.map((w) => (sum > 0 ? (total * w) / sum : total / ws.length));
+  const out = raw.map(Math.floor);
+  let left = total - out.reduce((a, b) => a + b, 0);
+  raw
+    .map((r, i) => [r - out[i], i])
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1])
+    .slice(0, left)
+    .forEach(([, i]) => out[i]++);
+  // No member drops to 0: it takes 1 from the biggest.
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] < 1) {
+      const big = out.indexOf(Math.max(...out));
+      out[big] -= 1 - out[i];
+      out[i] = 1;
+    }
+  }
+  return out;
+}
+// shareOf and setShare read and write a priority entry's weight, a battery's included.
+function shareOf(m) {
+  return m.battery ? m.battery.weight : m.weight;
+}
+function setShare(m, w) {
+  if (m.battery) m.battery.weight = w;
+  else m.weight = w;
+}
+// planShare is a shared demand's share of the surplus in today's plan, as " 67%", or nothing when the plan cannot tell.
+function planShare(demands, d) {
+  const g = demands.filter((x) => x.share_group === d.share_group);
+  const ws = g.map((x) => (x.weight === undefined || x.weight === null ? 1 : Number(x.weight)));
+  if (g.length < 2 || ws.some((w) => !Number.isFinite(w) || w <= 0)) return "";
+  return " " + apportion(ws, 100)[g.indexOf(d)] + "%";
 }
 function unitInput(field, value, unit, attrs) {
   return `<label class="in"><input type="number" ${attrs} data-field="${esc(field)}" value="${value}" aria-label="${unit}"><span>${unit}</span></label>`;
@@ -567,6 +656,7 @@ const STYLE = `<style>
   .in { display: inline-flex; align-items: center; border: 1px solid var(--divider-color); border-radius: 8px; padding-right: 8px; background: var(--card-background-color, transparent); }
   .in input { border: none; width: 3.4em; background: transparent; }
   .in span { color: var(--secondary-text-color); font-size: .85em; }
+  .in.pct input { width: 2.6em; text-align: right; }
   .in.by { flex: 1 1 8em; min-width: 0; max-width: 15em; padding: 0 0 0 8px; }
   .in.by input { flex: 1; width: 100%; min-width: 0; padding-left: 4px; }
   .ah { display: flex; justify-content: space-between; align-items: baseline; }
@@ -593,8 +683,6 @@ const STYLE = `<style>
   .prio li.joined { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-style: dashed; }
   .prio li.joined + li { border-top-left-radius: 0; border-top-right-radius: 0; border-top: none; }
   .prio .pn { flex: 1 1 8em; }
-  .prio .w { font-size: .85em; color: var(--secondary-text-color); display: flex; align-items: center; gap: 4px; }
-  .prio .w input { width: 4.5em; }
   .ctl { display: flex; gap: 2px; margin-left: auto; }
   .icon { width: 32px; height: 32px; border: none; border-radius: 50%; background: transparent; color: var(--primary-text-color); display: inline-flex; align-items: center; justify-content: center; }
   .icon:hover:not([disabled]) { background: var(--secondary-background-color, rgba(127,127,127,.12)); }
