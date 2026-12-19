@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART.C1
+type: criterion
+title: A load's latest-request answer from before a restart is not shown as current
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  After a restart, a load's latest-request-answer entity shows no answer until the new run has answered a request, and an answer from the earlier run is not shown. Boundary: a request answered after the restart is shown at once. Out of scope: the commands, their answers on the broker and the site's answer entity.
+links:
+  - target: SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART
+    type: criterion-of

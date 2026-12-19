@@ -1,0 +1,17 @@
+id: SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART
+type: deliverable
+category: solution
+title: A load's latest-request answer from before a restart is not shown as current
+status: active
+version: 1
+text: |
+  Restores the load's latest-request-answer entity so an answer from before a restart is never shown as current. The entity keeps the last answer the program retained at the broker; after a restart the program publishes nothing to it until a new request arrives, so the previous run's answer stays on the broker and reads as the current one. The fix publishes the entity on every round, empty when the run has no answer yet, the same rule the site's answer entity follows. Scope: the load's latest-request-answer entity; no change to the commands or their answers.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-HA-SITE-VIEW-001.C1
+    type: targets
