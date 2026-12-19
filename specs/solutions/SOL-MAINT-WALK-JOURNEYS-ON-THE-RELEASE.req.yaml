@@ -1,0 +1,71 @@
+id: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE
+type: deliverable
+category: solution
+title: The installer, owner and household-member journeys are walked on the unpacked release in real time
+status: active
+version: 1
+text: |-
+  A slow on-demand test unpacks the release built by the release task and walks the installer, owner and household-member journeys against simulated devices on the released program run as its own process.
+links:
+  - target: RM-FIRST-RELEASE.C5
+    type: derives-from
+  - target: DEC-RELEASE-WALK-RUNS-THE-RELEASED-BINARY-IN-REAL-TIME
+    type: justified-by
+  - target: DEC-MAINTAINER-JOURNEYS-WALKED-AT-THE-RELEASED-COMMIT
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-SUPPORTED-PLATFORMS
+    type: justified-by
+  - target: JRN-CONFIGURE-SITE-001.C1
+    type: targets
+  - target: JRN-CONFIGURE-SITE-001.C2
+    type: targets
+  - target: JRN-SET-POLICY-001.C2
+    type: targets
+  - target: JRN-SET-POLICY-001.C3
+    type: targets
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: targets
+  - target: JRN-OUTAGE-001.C1
+    type: targets
+  - target: JRN-OUTAGE-001.C2
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C1
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C1
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C4
+    type: targets
+  - target: JRN-OVERRIDE-001.C1
+    type: targets
+  - target: JRN-OVERRIDE-001.C4
+    type: targets
+design_question_answers:
+  - answered_by: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE.C2
+    class: whole-set
+  - answered_by: DEC-RELEASE-WALK-RUNS-THE-RELEASED-BINARY-IN-REAL-TIME
+    class: existing-capability
+  - answered_by: DEC-MAINTAINER-JOURNEYS-WALKED-AT-THE-RELEASED-COMMIT
+    class: consumer-self-sufficiency
+interfaces:
+  - the release task (dist/release)
+  - the released program's validate, simulate and commissioning commands
+  - the documented broker topics (docs/MQTT.md)
+  - the daily full workflow
+locus:
+  - marking: created
+    ref: cmd/solcharge release-walk test (slow), reusing the SOL-HA-JOURNEY-WALK rig where it applies
+  - marking: existing
+    ref: release/clean-host.sh timing model and the release task's dist/release
+  - marking: existing
+    ref: cmd/solcharge/journey_ha_walk_test.go
+plan_provenance:
+  approved_plan_id: PLAN-RM-FIRST-RELEASE-C5-JOURNEYS-ON-THE-RELEASE
+  target: RM-FIRST-RELEASE

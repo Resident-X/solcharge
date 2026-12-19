@@ -1,0 +1,28 @@
+id: DEC-MAINTAINER-JOURNEYS-WALKED-AT-THE-RELEASED-COMMIT
+type: decision
+category: tactical
+title: The maintainer journeys are walked from the repository at the released commit, and the release does not ship the benchmark tool
+status: active
+version: 1
+text: |
+  The maintainer journeys (tuning the control, adding a device type) are walked for the release from the repository at the released commit, through the benchmark and check tools, and the evidence names the released commit as the maintainer's artefact. The release does not ship the benchmark tool. The installer, owner and household-member journeys are walked on the unpacked release.
+rationale: |
+  ## Context
+  The release holds the program, examples, schema, documents and the card; the maintainer works from the repository with its benchmark and check tools.
+  ## Trade-offs
+  Walking from the repository keeps the release small and adds no supported surface in a first release; the cost is that the maintainer's artefact is a commit, not a download.
+  ## Reversibility
+  Shipping the benchmark tool later is a product decision of its own and would move these walks onto the archive.
+  ## Consequences
+  Release acceptance has two artefacts, named in its evidence: the unpacked release for site roles, the released commit for the maintainer role.
+options_considered:
+  - option: Walk from the repository at the released commit
+    reason_rejected: ""
+  - option: Ship the benchmark tool in the release
+    reason_rejected: a bigger download and a new supported surface in a first release
+  - option: Leave the maintainer journeys out of the walk
+    reason_rejected: the criterion covers every active journey
+chosen: Walk from the repository at the released commit
+links:
+  - target: RM-FIRST-RELEASE.C5
+    type: addresses
