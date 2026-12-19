@@ -49,3 +49,7 @@ links:
     type: depends-on
   - target: REQ-HA-REQUEST-ANSWER-001.C4
     type: targets
+brief_confirmation:
+  confirmer: reviewer-sonnet
+  fingerprint: 64c34f336556f522ec3ab6d354a1a42161bb166563c1f550cf198d77e0711fab
+  gating_profile: ""
