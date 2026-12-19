@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: The contract document and examples describe how a deadline is judged and how many loads run
 status: active
-version: 1
-text: |
-  Restores the contract document and the examples to what the program does. The contract document says a deadline demand "is judged at the most its load can draw", but the program judges it at the load's cautious rate until the load has completed the configured number of runs and at the learned rate after (never above the most it can draw), as the requirement and its decision state. The charger example says "This version controls exactly one" load, though a site of several loads runs, and the generic-device example keeps a comment about the charger listener with no such section under it. Scope: those sentences in docs/MQTT.md and the two examples; no change to the program.
+version: 3
+text: |-
+  Restores the contract document and the examples to what the program does, for the site owner who reads the plan entity's verdicts and needs to trust them. The contract document says a deadline demand "is judged at the most its load can draw", but the program judges it at the load's rate: the cautious rate until the load has completed the configured number of runs, then the learned rate, lowered to the pace of the run in progress (in either period) when that is slower, and never above the most the load can draw, as the requirement and its decision state. The next sentence says a minimum-power demand with a target is "judged at its minimum power", but the program judges it at the lower of its minimum power and that same rate. The document also says why a verdict can change as the load is learned or runs slowly. The charger example says "This version controls exactly one" load, though a site of several loads runs, and the generic-device example keeps a comment about the charger listener with no such section under it. Scope: those sentences in docs/MQTT.md and the two examples; no change to the program.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +15,7 @@ links:
     type: justified-by
   - target: REQ-TIME-TO-TARGET-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, executor for crun-2d6c1aa2faf70725)
+  fingerprint: bf187d1fb5849475670b15b6cda642568502b24c8283af2700f42775d072197c
+  gating_profile: ""

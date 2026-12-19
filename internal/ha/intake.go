@@ -740,6 +740,13 @@ func (i *Intake) publish(a answer, name string, known bool, at time.Time) {
 	}
 	conn := i.conn
 	i.mu.Unlock()
+	// The latest-answers entity is refreshed before the broker is given the
+	// answer, so a broker that holds the message for all the time it is given
+	// cannot make the entity late (REQ-HA-REQUEST-ANSWER-001.C3). Changed only
+	// hands off.
+	if i.o.Changed != nil {
+		i.o.Changed()
+	}
 	if conn != nil {
 		wait := i.o.AnswerTime - i.o.Clock.Now().Sub(at)
 		if wait < time.Millisecond {
@@ -748,9 +755,6 @@ func (i *Intake) publish(a answer, name string, known bool, at time.Time) {
 		if err := conn.Publish(i.AnswerTopic(), b, false, wait); err != nil && i.o.Log != nil {
 			_, _ = fmt.Fprintf(i.o.Log, "cannot publish the answer to request %s: %v\n", a.ID, err)
 		}
-	}
-	if i.o.Changed != nil {
-		i.o.Changed()
 	}
 }
 

@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T10:22:20.560096Z"
+artifact:
+  kind: external
+  reference: internal/ha/answers_test.go::TestALoadsAnswerFromBeforeARestartIsNotShownAsCurrent
+  artifact_version: c04c886d0b0456a41f689b120c447e1bceb3c7b8
+attested_by: crun-e2ef0e8737933c2b
+links:
+  - target: SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART.C1
+    type: satisfies
