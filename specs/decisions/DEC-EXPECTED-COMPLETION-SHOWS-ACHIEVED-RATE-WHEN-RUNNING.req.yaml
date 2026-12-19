@@ -1,0 +1,34 @@
+id: DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING
+type: decision
+category: tactical
+title: The expected completion of a running load uses its achieved rate; the learned time still decides the start
+status: active
+version: 1
+decided_by: david
+text: |
+  The time shown as when a demand's target is expected to be reached uses the rate the load is actually achieving once the load is drawing and making progress, and the learned time to target before that. This refines the learned prediction (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD) for what is shown; the learned prediction, with its cautious default until a load is known, still decides the latest start and the deadline judgement, so a momentary fast reading never makes the system start later than its margin allows.
+rationale: |
+  ## Context
+  The home-automation walk showed a load already running at a good rate with an expected time taken from the cautious default, because the load had not yet completed enough runs, so the time looked far too late.
+
+  ## Trade-offs
+  Owner decision, 2026-12-19: show what the load is doing. The shown time may move as the rate moves; that is honest, and a wrong shown time costs nothing, whereas a wrong latest start could cost the deadline, so the start rule keeps the cautious prediction.
+
+  ## Reversibility
+  Only the shown time changes; the learned prediction and the start rule are untouched.
+
+  ## Consequences
+  A load not yet drawing, or drawing with no progress yet, still shows the learned time.
+options_considered:
+  - option: Show the achieved rate once the load is drawing, the learned time before, and keep the learned time for the start rule
+    reason_rejected: ""
+  - option: Keep the cautious learned time until the load has completed runs
+    reason_rejected: shows a plainly wrong time for a load that is running well, and the owner stops trusting the view
+  - option: Use the achieved rate for the start rule as well
+    reason_rejected: a brief fast reading could delay the latest start and cost the deadline; that safety margin is the learned prediction's job
+chosen: Show the achieved rate once the load is drawing, the learned time before, and keep the learned time for the start rule
+links:
+  - target: OBL-USABILITY-001.C1
+    type: addresses
+  - target: REQ-HA-LOAD-PROGRESS-001.C2
+    type: addresses

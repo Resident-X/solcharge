@@ -1,0 +1,12 @@
+id: SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE.C1
+type: criterion
+title: A deadline occurrence the household stops is recorded and shown as stopped, not missed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A deadline occurrence the household stopped before its deadline is recorded and shown as stopped, ended early by the household's stop, with the shortfall at the stop rounded in the units the home-automation view uses, naming the stop, and never as missed, never with a constraint as its cause and never in words that say it ended at its deadline. Positive: a stop one decision before the deadline with the target short leaves a stopped record naming the stop. Near-miss: a stop that is withdrawn before the deadline, with the target still short at the deadline, is judged as an ordinary miss with its constraint. Boundary: a stop in force at the deadline decision, with the target short, is recorded as stopped; a target reached at the stop is met. Proven through the decision boundary in virtual time and the deadline records the view publishes. Out of scope: the stop request itself and the shown stop state.
+links:
+  - target: SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE
+    type: criterion-of

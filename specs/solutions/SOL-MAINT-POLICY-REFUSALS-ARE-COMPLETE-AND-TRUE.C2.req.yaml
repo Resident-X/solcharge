@@ -1,0 +1,12 @@
+id: SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE.C2
+type: criterion
+title: A rejected demand named in the priority order adds no second, false problem
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  When a standing policy change is refused because a demand is rejected, a priority entry that names that same demand adds no further problem saying the demand or forced run does not exist; the owner reads that demand's own problem. Positive: a rejected demand named in the priority order is reported with its own problem and no unknown-name problem. Near-miss: a priority entry naming a demand or forced run that is in no list is still refused as unknown. Boundary: a demand rejected for two problems is reported with both of its own problems and still no unknown-name problem. Proven through the configuration given and what is reported or refused. Out of scope: the wording of the other problems.
+links:
+  - target: SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE
+    type: criterion-of

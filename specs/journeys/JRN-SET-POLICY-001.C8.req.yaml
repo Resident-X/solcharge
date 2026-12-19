@@ -2,11 +2,11 @@ id: JRN-SET-POLICY-001.C8
 type: criterion
 title: The owner can order demands, let demands share a rank, and weight the shares
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The owner can put the standing demands in one order, let demands of different loads hold one rank together with equal shares of spare surplus unless they weight them, and change either without a restart.
+  The owner can put the standing demands in one order, let demands of different loads hold one rank together with equal shares of spare surplus unless they weight them, and change either without a restart; the order they saved, including the order of demands within a shared rank, is the order the policy reads back in.
 links:
   - target: JRN-SET-POLICY-001
     type: criterion-of

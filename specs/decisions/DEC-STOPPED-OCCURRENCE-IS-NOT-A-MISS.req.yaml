@@ -1,0 +1,34 @@
+id: DEC-STOPPED-OCCURRENCE-IS-NOT-A-MISS
+type: decision
+category: tactical
+title: A deadline occurrence the household stops before its deadline is recorded as stopped, not missed
+status: active
+version: 1
+decided_by: david
+text: |
+  When a household member stops a load before a deadline occurrence's deadline, the occurrence is recorded as stopped: ended early by the household's stop, with the shortfall at that moment and the stop named as the reason. It is not recorded as missed, and the words read to the owner never say it ended at its deadline or name a constraint the load did not meet. A deadline occurrence therefore ends as met, missed or stopped. A stop that ends or is withdrawn before the deadline leaves the occurrence to the ordinary judgement at the deadline.
+rationale: |
+  ## Context
+  The home-automation walk showed a load the household had stopped recorded as a missed deadline whose cause read as a constraint ("at its full draw") that was never in play, and with the shortfall as a raw number. The owner reads the record to learn whether the system let the household down.
+
+  ## Trade-offs
+  Owner decision, 2026-12-19: a household stop is the household's own choice, so it reads as Stopped, not Missed. A third outcome costs every reader of the record one more state to understand, but a miss then always means the system could not deliver, which is what the owner acts on.
+
+  ## Reversibility
+  The outcome set is a record vocabulary; folding stopped back into missed later changes only the words and the count of outcomes.
+
+  ## Consequences
+  The deadline outcome requirement names three outcomes. The shortfall in a stopped record is rounded in the units the view uses. Records already kept are unchanged.
+options_considered:
+  - option: Record the occurrence as stopped, with the shortfall at the stop and the stop as its reason
+    reason_rejected: ""
+  - option: Keep the occurrence as missed, with the cause words fixed to name the stop
+    reason_rejected: a miss would then also cover the household's own choice, so the owner could not tell the system's failure from a stop they asked for
+  - option: Leave a stopped occurrence unrecorded
+    reason_rejected: the owner loses the record of what was left unmet, and the shortfall at the stop is useful when the stop was a mistake
+chosen: Record the occurrence as stopped, with the shortfall at the stop and the stop as its reason
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: addresses
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: addresses

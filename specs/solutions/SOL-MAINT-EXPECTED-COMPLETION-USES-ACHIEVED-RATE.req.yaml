@@ -1,0 +1,17 @@
+id: SOL-MAINT-EXPECTED-COMPLETION-USES-ACHIEVED-RATE
+type: deliverable
+category: solution
+title: A running load's expected completion uses the rate it is achieving
+status: active
+version: 1
+text: |
+  Delivers the owner's decision of 2026-12-19 (DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING). A load that is already running at a good rate showed an expected completion from the cautious default, because it had not yet completed enough runs, so the time looked far too late. The expected completion now follows the rate the load is achieving once it is drawing and making progress, and the learned time before that. Scope: the expected completion shown; the learned prediction, the latest start, the deadline judgement and the preview of a request not yet running are unchanged. The delivered progress-view criterion that says the time comes from the learned time is carried through, not reopened.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-HA-LOAD-PROGRESS-001.C2
+    type: targets

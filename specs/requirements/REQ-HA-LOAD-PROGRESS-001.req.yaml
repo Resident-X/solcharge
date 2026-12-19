@@ -4,7 +4,7 @@ category: interface
 title: Each load shows the demand it is serving and its progress toward it
 status: active
 priority: must
-version: 1
+version: 2
 text: |
   The system shall present, for each controlled load, the demand or one-off request it is serving, that demand's target and deadline, and the progress toward the target.
 links:
@@ -18,3 +18,5 @@ links:
     type: derives-from
   - target: JRN-UNATTENDED-DAY-001.C4
     type: derives-from
+  - target: DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING
+    type: justified-by

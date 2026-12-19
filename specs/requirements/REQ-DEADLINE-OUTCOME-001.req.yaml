@@ -4,9 +4,9 @@ category: functional
 title: Each deadline's outcome is recorded with the cause of any miss
 status: active
 priority: must
-version: 1
+version: 2
 text: |
-  The system shall record, for each occurrence of a deadline demand, whether its target was reached by the deadline and, if not, the shortfall and the constraint that prevented it.
+  The system shall record, for each occurrence of a deadline demand, whether its target was reached by the deadline, the occurrence was ended early by the household's stop, or it was missed, with the shortfall and, for a miss, the constraint that prevented it.
 links:
   - target: JRN-UNATTENDED-DAY-001.C3
     type: derives-from
@@ -14,3 +14,5 @@ links:
     type: derives-from
   - target: PER-OWNER-001.C4
     type: derives-from
+  - target: DEC-STOPPED-OCCURRENCE-IS-NOT-A-MISS
+    type: justified-by

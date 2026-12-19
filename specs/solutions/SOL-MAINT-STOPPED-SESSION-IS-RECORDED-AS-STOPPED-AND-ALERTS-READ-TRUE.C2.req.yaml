@@ -1,0 +1,12 @@
+id: SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE.C2
+type: criterion
+title: The alert for a passed deadline reads that the deadline was missed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Once a deadline demand's deadline has passed with its target still short, the alert for it reads that the deadline was missed, in plain words naming the load, and no longer reads that it will miss its deadline today; before the deadline it reads as expected to be missed. Positive: a decision one step after the deadline with the target short presents the missed wording. Near-miss: a decision before the deadline, with the same shortfall, presents the expected-miss wording. Boundary: at the deadline decision itself with the target short the missed wording is presented, and with the target reached no alert is. Proven through the decision boundary and the alert the view publishes. Out of scope: when the alert is raised or cleared.
+links:
+  - target: SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE
+    type: criterion-of
