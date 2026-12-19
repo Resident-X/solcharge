@@ -3,13 +3,19 @@ type: deliverable
 category: solution
 title: The owner's and household member's journeys are walked end to end from the home-automation system
 status: active
-version: 1
+version: 2
 text: |
   Proves the task as a whole, from outside: the site owner's and the household member's journeys are walked end to end through the home-automation contract alone, on the whole program against simulated devices over a test broker in virtual time. The walk acts only as the card does (publishing the documented commands, including previews) and judges only what the card reads (the announced entities and the answers), never setting anything past the decision boundary or reading the program's internals; the commands the simulated devices receive are the second witness. It is an ongoing test: a short walk in every build and the full walk slow (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY). A one-off demonstration in a home-automation instance with the released card closes the same journeys by hand.
 
   Journeys walked: the owner sets and changes the standing policy (order, share groups and weights; an invalid change refused; the change kept across a restart; the whole policy and today's plan read), reviews what each load did (state, reason, energy split today and in total, sessions and deadline outcomes) and is alerted to a failure and sees it clear; the household member sets a session target with a deadline and learns before relying on it whether it will be met, sees it reached and the session recorded, stops a load, starts, is refused and cancels a forced run.
 
-  No new behaviour: a walk that exposes a defect in a delivered slice is fixed in the same change.
+  How the ongoing walk is run: on the existing whole-program release setup (no new harness), acting as the card does. Each action is a preview and then the same command for real; load commands and policy changes are JSON on their command topics; each answer is read by its id from the latest-answers entity; the commands and draw the simulated devices receive are the only second witness. The owner's policy change is one compact pass inside the owner walk (reorder, share group, weight, and an invalid grouping with two problems refused with both named and nothing changed); the threshold cases stay pinned by the existing policy walk. A minimum power equal to a load's hard maximum is accepted and one above it refused; a forced run at exactly the permitted power is accepted and one watt over refused. The walk also covers what no whole-program test yet does: a session target with a deadline on a newly plugged charger through expectation, grid import needed and expected completion; the target reached, the charger unplugged and the session recorded with its deadline outcome; the energy split today and in total; a load that stops responding raising its alert and clearing it; and a forced run that runs out its minutes and its cancel. The short walk runs in every build if it fits the fast-test target, otherwise it is marked slow and the change says so.
+
+  Card defect fixed here (owner's decision, 2026-12-19): the owner reviewing a load on the card reads its energy total beside today's split and its latest deadline outcome (met or missed, with the shortfall) without leaving the card. This closes the review-energy journey on the card alone; card layout and wording are verified by screenshots.
+
+  The one-off demonstration runs a throwaway local home-automation instance with the release candidate's card against the simulator, the owner as an administrator and the member as a non-administrator, and is recorded as steps and screenshots in a new evidence folder holding nothing real. The simulator cannot make a load stop responding, so the demonstration shows the alert for a deadline that will be missed, raised by the member's tight session target; the not-responding alert is proven by the ongoing walk.
+
+  No new behaviour beyond that card fix: a walk that exposes a defect in a delivered slice is fixed in the same change.
 links:
   - target: TSK-HOME-AUTOMATION.C1
     type: derives-from
@@ -51,3 +57,7 @@ links:
     type: depends-on
   - target: SOL-HA-LOAD-PROGRESS-ONE-OFF
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: b03c2faa924662e1a58984d22b9b1002830837ad8f6838fb09469e827d8368e7
+  gating_profile: ""

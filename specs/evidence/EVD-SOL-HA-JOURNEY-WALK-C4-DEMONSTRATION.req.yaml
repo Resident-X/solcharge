@@ -1,0 +1,17 @@
+id: EVD-SOL-HA-JOURNEY-WALK-C4-DEMONSTRATION
+type: evidence
+title: Home Assistant walk of both roles' journeys, C4
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-19T11:39:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: evidence/ha-journey-walk/README.md
+text: |
+  Demonstration on a throwaway Home Assistant against a simulated two-load site, with the card from this branch (steps and images in evidence/ha-journey-walk). The owner (an administrator) set the standing policy from the card (order, a share group, a weight, each previewed and then saved), saw a refused invalid change with each reason named, reviewed each load's energy today and in total and its latest deadline outcome, and saw the alert for a deadline that will be missed. The household member set a session target with a deadline and read whether it would be met and whether grid import was needed before confirming, started a forced run, was refused one above the load's limit with the reason, cancelled it, and stopped and resumed a load. The invalid policy was published from Home Assistant's developer tools because the card's editor cannot produce one. The simulator cannot make a load stop responding, so that alert is shown by the whole-program walk, not here. The run raised defects recorded as maintenance work; none stops a journey completing.
+links:
+  - target: SOL-HA-JOURNEY-WALK.C4
+    type: satisfies

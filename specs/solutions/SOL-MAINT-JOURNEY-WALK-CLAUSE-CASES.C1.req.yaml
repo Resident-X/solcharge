@@ -1,0 +1,12 @@
+id: SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES.C1
+type: criterion
+title: The journey walk covers each targeted journey clause's positive, near-miss and boundary cases
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The walk judges each clause of the targeted journey criteria at a positive, a near-miss and a boundary case through the announced entities and answers only: the plan's verdict for every demand including an expected miss; equal and weighted shares in both orders; each binding constraint in words with the draw read from the entity; a session target met with grid, missed without grid, and one at the met/miss boundary, with the expectation present within the answer time; an alert for a load that does not follow a command, one that recovers within the alert time and leaves none, and the alert time measured from the first reading that shows it. Out of scope: any new behaviour.
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES
+    type: criterion-of
