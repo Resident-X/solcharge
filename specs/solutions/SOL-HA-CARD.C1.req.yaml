@@ -5,8 +5,9 @@ status: active
 version: 1
 measurement_type: binary
 verification: demonstration
-text: |-
-  For any number of configured loads, the card shows the site device's and each load's entities, shows a stale or unavailable value as such and never as current, and publishes only commands the MQTT contract document defines, each followed by its answer shown where the action was taken. Shown by a one-off demonstration in a home-automation instance against simulated devices for a two-load site, including one load made unreachable and a site measurement made stale. Guarded cheaply by a build test, with no toolchain beyond the project's own, that every command topic and payload field the card's module names is one the contract defines and every entity it reads is one the system announces. Out of scope: the entities, commands and answers themselves, which the contract's own slices prove.
+text: |
+  For any number of configured loads, the card shows the site device's and each load's entities, shows a stale or unavailable value as such and never as current, and publishes only commands the MQTT contract document defines, each followed by its answer shown where the action was taken and read from the answer entity. Shown by a one-off demonstration in a home-automation instance against simulated devices for a two-load site, including one load made unreachable and a site measurement made stale. Guarded cheaply by a build test, with no toolchain beyond the project's own, that every command topic and payload field the card's module names is one the contract defines and every entity it reads is one the system announces.
+   Out of scope: the entities, commands and answers themselves, which the contract's own slices prove, apart from the answer entity this slice adds (SOL-HA-CARD.C5).
 links:
   - target: SOL-HA-CARD
     type: criterion-of

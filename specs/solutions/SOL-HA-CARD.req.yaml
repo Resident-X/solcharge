@@ -3,11 +3,15 @@ type: deliverable
 category: solution
 title: The released no-build card lays out the site and every load and puts each role's common actions close at hand
 status: active
-version: 1
+version: 2
 text: |
-  The shipped home-automation view: one dependency-free card with no build step (DEC-HA-CARD-AND-ANSWERED-COMMANDS), released with the artefact. It reads only what the system announces by discovery and acts only by publishing the system's commands. It lays out the site (measurements, surplus, alerts and their history, the standing policy and today's plan) and each load (state, reason, demand, progress, expected completion, energy and sessions), and puts each role's common actions close to where that role looks: on a load, a session target with deadline, a forced run, a stop and withdrawing a request; on the site, the policy editor with its ordered list, share groups and weights. Every action shows its preview before it is confirmed and then its answer. The release gains the card and its installation steps beside the setup documentation.
+  The shipped home-automation view: one dependency-free card with no build step (DEC-HA-CARD-AND-ANSWERED-COMMANDS), released with the artefact. It reads only what the system announces by discovery and acts only by publishing the system's commands. One card, laid out to be read at a glance on a phone and a desktop, light and dark: the site at the top (measurements, surplus, alerts and their history, the standing policy and today's plan), then one row per load (state, reason, demand, progress, expected completion, energy and sessions). Tapping a load opens that load's actions: a session target with deadline, a forced run, a stop and withdrawing a request. The policy editor opens from the site section: reorder demands up and down, group a demand with the next to share a rank, set weights; no drag and drop. Every action shows its preview before it is confirmed and then its answer, in the place where the action was taken. The card is obvious without explanation: few controls, short plain labels, no instructions text.
 
-  Scope boundary: the card, its packaging in the release and its documentation. It adds no entity, command or answer of its own: anything it needs that the contract lacks is a defect in the slice that owns that part of the contract.
+  The slice also adds the entity that carries answers: a discovered site entity holding the latest answers (each with the id of its command, acceptance or refusal, every reason, and the preview or policy outcome), so any home-automation user reads the answer to what they sent without access to the message broker. The card reads answers only from it. The contract document owns the entity, and the document's statement that the view is read-only is corrected.
+
+  The release gains the card (a single module beside the artefact, copied by the release build) and its installation steps in the setup documentation. The card's base topic and node name default to the contract's defaults and are set in the card's configuration. User-facing text uses one name per thing (demand, share group, forced run, session, target, surplus, alert); the two remaining "spare solar" phrasings in the README and setup documentation are corrected.
+
+  Scope boundary: the card, the answer entity, the corrections above, the card's packaging in the release and its documentation. Any other entity, command or answer it needs that the contract lacks is a defect in the slice that owns that part of the contract.
 links:
   - target: TSK-HOME-AUTOMATION.C1
     type: derives-from
@@ -41,3 +45,5 @@ links:
     type: depends-on
   - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
     type: depends-on
+  - target: REQ-HA-REQUEST-ANSWER-001.C4
+    type: targets
