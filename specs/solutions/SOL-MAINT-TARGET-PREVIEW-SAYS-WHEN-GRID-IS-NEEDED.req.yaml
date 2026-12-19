@@ -1,0 +1,17 @@
+id: SOL-MAINT-TARGET-PREVIEW-SAYS-WHEN-GRID-IS-NEEDED
+type: deliverable
+category: solution
+title: A session-target preview says when meeting the target needs grid import
+status: active
+version: 1
+text: |
+  Restores what the session-target preview tells the household member. A household member who sets a target and deadline is told whether the target will be met, and the preview never says whether meeting it will need grid import: a target met only with grid import reads the same as one met from sunshine alone ("Will meet..."), and the card shows nothing else for it, since the card carries the preview's words and a member who is not an administrator cannot open the device page. The fix has the preview say, in a short plain sentence, when meeting the target needs grid import, as today's plan already does for a demand ("No grid needed now. Grid from ..."). Which sentence to show a member whose target is met from sunshine but could need grid later is the owner's choice, brought to them with a recommendation before this is built. The case that proves it is a target met but needing grid, with a near-miss just under the time at which grid becomes needed and a boundary at it, walked through the card's preview and the expectation entity. Scope: the target preview's words; no change to what is decided or drawn.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SESSION-TARGET-001.C5
+    type: targets

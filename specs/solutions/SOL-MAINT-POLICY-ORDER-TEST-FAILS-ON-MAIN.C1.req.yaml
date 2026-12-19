@@ -1,0 +1,12 @@
+id: SOL-MAINT-POLICY-ORDER-TEST-FAILS-ON-MAIN.C1
+type: criterion
+title: Reordering demands that never compete does not move the draws
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  At a surplus where two demands do not compete, reordering them does not change the draws; at a surplus where they do compete, the demand first in the list is served first; the test that proves both passes.
+links:
+  - target: SOL-MAINT-POLICY-ORDER-TEST-FAILS-ON-MAIN
+    type: criterion-of
