@@ -1,0 +1,12 @@
+id: SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT.C1
+type: criterion
+title: The maintainer journeys reach their success outcome at the released commit
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  At a checkout of the released commit, the benchmark tool and the check tools are run to walk the tuning journey (JRN-TUNE-CONTROL-001: a reproducible benchmark that scores every element of the objective, breaks losses down by constraint, covers fast-changing solar and house load, and ranks the same across the import and export range) and the add-a-device-type journey (JRN-ADD-DEVICE-TYPE-001: a device type with a device-owned fail-safe, tested against a simulated device and configured as a load that is scheduled like any other of its control shape). Every maintainer journey active at release is walked, none skipped. The existing walks are cited where they already prove a clause through the tools' outside, and any clause they do not prove is walked anew. Near-miss: a device type without a device-owned fail-safe is refused; boundary: a benchmark baseline compared against itself ranks as no difference. Out of scope: the installer, owner and household-member journeys, which are walked on the unpacked release, and shipping the benchmark tool in the release.
+links:
+  - target: SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT
+    type: criterion-of
