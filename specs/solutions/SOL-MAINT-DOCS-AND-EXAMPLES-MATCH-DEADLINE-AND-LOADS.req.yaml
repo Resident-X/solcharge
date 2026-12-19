@@ -15,3 +15,7 @@ links:
     type: justified-by
   - target: REQ-TIME-TO-TARGET-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer, executor for crun-e5e9f3dec5440204)
+  fingerprint: 18c1f7c3d9f8996c8e18fd892dc8b95f79a19807ca680b445e8c0aa9de06ede3
+  gating_profile: ""
