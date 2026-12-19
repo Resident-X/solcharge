@@ -27,21 +27,31 @@ type latest struct {
 
 func watchTopics(t *testing.T, b *brokertest.Broker, filters ...string) *latest {
 	t.Helper()
+	return watchTopicsAs(t, b, "policy-watch", filters...)
+}
+
+// watchTopicsAs is watchTopics as the client of that id.
+func watchTopicsAs(t *testing.T, b *brokertest.Broker, clientID string, filters ...string) *latest {
+	t.Helper()
 	l := &latest{m: map[string]string{}}
-	c := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(b.URL).SetClientID("policy-watch").SetCleanSession(true))
+	c := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(b.URL).SetClientID(clientID).SetCleanSession(true))
 	if tok := c.Connect(); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatal("the watcher cannot connect")
 	}
 	t.Cleanup(func() { c.Disconnect(100) })
+	// One subscribe for every filter: a second subscribe from a client that is
+	// being sent the first filter's retained messages lost its connection.
+	qos := map[string]byte{}
 	for _, f := range filters {
-		tok := c.Subscribe(f, 1, func(_ mqtt.Client, m mqtt.Message) {
-			l.mu.Lock()
-			l.m[m.Topic()] = string(m.Payload())
-			l.mu.Unlock()
-		})
-		if !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
-			t.Fatal("the watcher cannot subscribe")
-		}
+		qos[f] = 1
+	}
+	tok := c.SubscribeMultiple(qos, func(_ mqtt.Client, m mqtt.Message) {
+		l.mu.Lock()
+		l.m[m.Topic()] = string(m.Payload())
+		l.mu.Unlock()
+	})
+	if !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
+		t.Fatalf("the watcher cannot subscribe to %v: %v", filters, tok.Error())
 	}
 	return l
 }
