@@ -111,11 +111,12 @@ type dayStretch struct {
 
 const dayMin = time.Minute
 
-// The stretches are timed to the give-way clock (REQ-GIVE-WAY-001.C2): "plenty"
-// is shorter than the configured time the heater, which ranks below the
-// charger, may be kept on while the charger waits, so the heater is still
-// drawing when "giveway" cuts the surplus. "covered" is as long as the rest of
-// the day needs to reach the end of the charger's allowance at its clock time.
+// The stretches are timed to the give-way clock (REQ-GIVE-WAY-001.C2): the
+// surplus has to reach "giveway" before the heater, which ranks below the
+// waiting charger, has been made to give way, so the heater is still drawing
+// when "giveway" cuts the surplus; "plenty" is short and its surplus covers both
+// loads, so nothing waits in it. "covered" is as long as the rest of the day
+// needs to reach the end of the charger's allowance at its clock time.
 var dayStretches = []dayStretch{
 	{name: "quiet", d: 4 * dayMin, solar: 0, house: 400},
 	{name: "surplus", d: 2 * dayMin, solar: 4000, house: 400},
@@ -753,8 +754,8 @@ func TestUnattendedDaySurplusDrawnImportIsUnintendedAndAttributedToTheLoadDrawin
 	if c.IntendedWh > 0.5 || c.UnintendedWh > 2 {
 		t.Errorf("the charger, whose allowance surplus covers, is blamed: intended %.1f unintended %.1f", c.IntendedWh, c.UnintendedWh)
 	}
-	// near-miss: a surplus peak shorter than the configured give-way time, with
-	// the charger waiting: the heater has not given way and its draw is solar
+	// near-miss: a surplus that covers both loads, so no load waits and none
+	// gives way: the heater's draw is solar
 	w = p.window("plenty")
 	if h, c := w.delta("heater"), w.delta("charger"); h.UnintendedWh+h.IntendedWh > 0.5 || c.UnintendedWh+c.IntendedWh > 0.5 || h.SolarWh < 0.9*p.drawn("heater", w) {
 		t.Errorf("with surplus for both, the heater's ledger is %+v and the charger's %+v: all solar", h, c)
