@@ -331,6 +331,9 @@ no build step and nothing else to install. Without it, every entity and the plai
    If your configuration sets `home_automation.base_topic` or `home_automation.node_id`, give the card the same
    values as `base_topic` and `node_id` (both default to `solcharge`).
 
+After you copy a newer `solcharge-card.js`, change the resource to `/local/solcharge-card.js?v=2` (and `v=3` for the
+next update). Browsers keep the old file otherwise, and the card keeps showing the old version.
+
 Anyone who can use the dashboard can ask a load for something and read the answer, without access to the broker:
 the card sends each load's request through that load's "Request command" entity. Changing the standing policy
 needs a Home Assistant administrator, because it goes through Home Assistant's MQTT publish action, which only an
