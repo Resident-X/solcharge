@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT.C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T05:50:39Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: internal/ha/sentences_test.go::TestEveryProgramSentenceIsShortAndPlain
+  artifact_version: 0145422eb288d3fd5e5ca49e7fb485f308a6db4f
+links:
+  - target: SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT.C1
+    type: satisfies
