@@ -1,0 +1,42 @@
+id: SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT
+type: deliverable
+category: solution
+title: The maintainer journeys are walked from the repository at the released commit
+status: active
+version: 1
+text: |-
+  The tuning and add-a-device-type journeys are walked at the released commit through the benchmark and check tools, reusing the existing walks, and the evidence names that commit as the maintainer's artefact.
+links:
+  - target: RM-FIRST-RELEASE.C5
+    type: derives-from
+  - target: DEC-MAINTAINER-JOURNEYS-WALKED-AT-THE-RELEASED-COMMIT
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: JRN-TUNE-CONTROL-001.C1
+    type: targets
+  - target: JRN-TUNE-CONTROL-001.C2
+    type: targets
+  - target: JRN-ADD-DEVICE-TYPE-001.C2
+    type: targets
+design_question_answers:
+  - answered_by: SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT.C1
+    class: whole-set
+  - answered_by: DEC-MAINTAINER-JOURNEYS-WALKED-AT-THE-RELEASED-COMMIT
+    class: existing-capability
+  - answered_by: DEC-MAINTAINER-JOURNEYS-WALKED-AT-THE-RELEASED-COMMIT
+    class: consumer-self-sufficiency
+interfaces:
+  - internal/tools/bench
+  - internal/tools/checks
+  - SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES and the SOL-BENCH-* walks
+locus:
+  - marking: existing
+    ref: the benchmark and check tools run at the released commit (internal/bench, internal/tools/checks)
+  - marking: created
+    ref: a maintainer-walk test or script that runs them and records the commit
+plan_provenance:
+  approved_plan_id: PLAN-RM-FIRST-RELEASE-C5-JOURNEYS-ON-THE-RELEASE
+  target: RM-FIRST-RELEASE
