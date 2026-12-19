@@ -252,3 +252,43 @@ func TestARejectedDemandNamedInThePriorityAddsNoFalseProblem(t *testing.T) {
 		t.Errorf("a name in no list gave %q, want the demand's problem and the unknown name", probs)
 	}
 }
+
+// JRN-SET-POLICY-001.C3, DEF-HARD-LIMIT: the hard limit of a load that is only
+// on or off is its on draw, so a one-off forced-run bound a watt above it is
+// refused, naming the load, the bound and the limit; exactly the on draw and
+// below it are accepted.
+func TestForcedRunLimitOfAnOnOffLoadIsJudgedAgainstItsOnDraw(t *testing.T) {
+	in, rep := parseOnOff(t, onOffFile(t, ""))
+	if len(rep) > 0 {
+		t.Fatalf("refused:\n%s", rep.Error())
+	}
+	doc := func(w string) string {
+		return `{"one_off_requests":[{"load":"car","forced_run_max_w":` + w + `}]}`
+	}
+	for _, w := range []string{"1999", "2000"} {
+		if p, probs := in.CheckPolicy([]byte(doc(w))); len(probs) > 0 || p.OneOffOf("car").MaxForcedRunW == 0 {
+			t.Errorf("a limit of %s W on a 2000 W on/off load was refused or lost: %q", w, probs)
+		}
+	}
+	p, probs := in.CheckPolicy([]byte(doc("2001")))
+	joined := strings.Join(probs, "|")
+	for _, want := range []string{"forced_run_max_w", "car", "2001", "hard limit", "2000"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("a limit a watt over the on draw was refused as %q, which lacks %q", probs, want)
+		}
+	}
+	if p.OneOffOf("car").MaxForcedRunW != 0 {
+		t.Errorf("a refused policy was given: %+v", p)
+	}
+}
+
+// JRN-SET-POLICY-001.C2: a scheduled forced run that is rejected is reported
+// with its own problem, and a priority entry naming it adds no claim that it
+// does not exist.
+func TestARejectedForcedRunNamedInThePriorityAddsNoFalseProblem(t *testing.T) {
+	in := accepted(t, validFile)
+	_, probs := in.CheckPolicy([]byte(`{"forced_runs":[{"name":"f","load":"car","days":["monday"],"from":"09:00","until":"17:00","power_w":3000}],"priority":[{"load":"car","demand":"f"}]}`))
+	if len(probs) != 1 || !strings.Contains(probs[0], "monday") || strings.Contains(probs[0], "no demand or forced run called") {
+		t.Errorf("a rejected forced run gave %q, want its own problem alone", probs)
+	}
+}
