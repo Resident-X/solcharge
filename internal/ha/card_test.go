@@ -255,6 +255,15 @@ func TestEveryUserFacingStringUsesOneNameForEachThing(t *testing.T) {
 			surfaces[p] = s
 		}
 	}
+	// The standing policy is never shortened to a bare "policy" in the two phrases
+	// that once were: each text is read with every full "standing policy" taken out.
+	full := regexp.MustCompile(`(?i)standing policy`)
+	bare := regexp.MustCompile(`(?i)\b(policy and today's plan|under this policy)\b`)
+	for where, text := range surfaces {
+		if got := bare.FindString(full.ReplaceAllString(text, "")); got != "" {
+			t.Errorf("%s shortens the standing policy to a bare policy: %q", where, got)
+		}
+	}
 	for _, n := range oneName {
 		for _, alt := range n.not {
 			re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(alt) + `\b`)

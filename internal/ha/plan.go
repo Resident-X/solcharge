@@ -219,7 +219,7 @@ func (p *Publisher) sitePlan(o loop.Observation, now time.Time, site1 string, de
 		return nil, nil
 	}
 	announce = append(announce, p.config("sensor", site1, "plan", map[string]any{
-		"name": "Policy and today's plan", "unique_id": site1 + "_plan", "state_topic": p.siteTopic("plan/summary"),
+		"name": "Standing policy and today's plan", "unique_id": site1 + "_plan", "state_topic": p.siteTopic("plan/summary"),
 		"json_attributes_topic": p.siteTopic("plan"),
 		"availability":          []map[string]string{status}, "payload_available": Online, "payload_not_available": Offline, "device": dev,
 	}))
@@ -232,7 +232,7 @@ func (p *Publisher) sitePlan(o loop.Observation, now time.Time, site1 string, de
 // plan under the candidate policy.
 func policyPreview(today []loop.TodayDemand, now time.Time) (string, any) {
 	d := planOf(today, now)
-	return "Under this policy today: " + d.Summary + ".", map[string]any{"today": d}
+	return "Under this standing policy today: " + d.Summary + ".", map[string]any{"today": d}
 }
 
 // detail is a request preview's expected detail.

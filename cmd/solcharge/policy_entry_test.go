@@ -1068,7 +1068,7 @@ func TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram(t *testing.T) {
 
 		// A policy change with the heater first, previewed: answered with today's plan, nothing changes.
 		a := w.previewIn(policyTopic, "pv-1", `"policy":`+policyJSON(heaterFirst, ""))
-		if !a.Accepted || !a.Preview || !strings.Contains(a.Words, "Under this policy today") {
+		if !a.Accepted || !a.Preview || !strings.Contains(a.Words, "Under this standing policy today") {
 			fail("a policy preview was answered %+v", a)
 		}
 		// A target preview on the charger.
@@ -1086,7 +1086,7 @@ func TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram(t *testing.T) {
 		if got := plan.get("solcharge/site/plan"); got != planBefore {
 			fail("a preview changed the plan:\n%s\n%s", planBefore, got)
 		}
-		if st := w.view.get("solcharge/load/charger/request_answer"); strings.Contains(st, "Expected") || strings.Contains(st, "Under this policy") {
+		if st := w.view.get("solcharge/load/charger/request_answer"); strings.Contains(st, "Expected") || strings.Contains(st, "Under this standing policy") {
 			fail("a preview is the load's latest answer: %q", st)
 		}
 		// The same policy for real, under the same id the preview used, governs.

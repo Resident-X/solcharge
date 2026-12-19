@@ -269,7 +269,7 @@ A preview that is not refused is answered with `accepted: true`, `preview: true`
 | `stop` | `The load stops now.` | `outcome` `stops now` |
 | `withdraw` | what the load does after it: the one-off requests that remain and the standing demand that governs, or that none does | `outcome` `withdrawn`, `after` |
 | any command that would change nothing | `This would change nothing: the same stop is already in force.` or `There is no stop in force to withdraw, so nothing would change.` | `outcome` `no change` |
-| a policy change | `Under this policy today: 1 of 3 expected to miss.` | `today`: the same document as the `plan` entity's attributes, under the candidate policy |
+| a policy change | `Under this standing policy today: 1 of 3 expected to miss.` | `today`: the same document as the `plan` entity's attributes, under the candidate policy |
 
 Times are the site's local clock in `words`, and RFC 3339 in `expected`, with the day added when it is not today. A preview records nothing: its `id` is not remembered (the same `id` may be previewed again, and then sent for real, and the real command is acted on), it sets no remembered target or minutes, it applies no request or policy, it is not the load's latest answer (`request_answer`), and it never feeds the load's learned rate. The plain controls commit when pressed and have no preview.
 
@@ -303,9 +303,9 @@ The policy is checked by the very checks the installation configuration's own `s
 
 An accepted policy governs from the next decision, with no restart: the order, share groups and weights the allocator follows, the demands and scheduled forced runs of every load (a demand still listed under the same name keeps its window's progress, and one renamed or removed starts afresh), the peak-import cap and the battery's threshold. What it says of one-off requests decides only whether a new request is accepted: a request already in force runs to its end. It is kept in the state file and, after a restart, used in place of the configuration file's section. A kept policy that no longer fits the installation configuration (a load removed from it, say) is not used: the system starts from the file's section and raises the site alert `kept-policy`, naming why, until the next accepted change; no alert is raised for a kept policy that fits. A policy that cannot be written to the state file is still applied, and the failure is the state-file alert; it is then not in force after a restart.
 
-### Policy and today's plan
+### Standing policy and today's plan
 
-One entity on the site device, "Policy and today's plan" (`plan`, discovery `<prefix>/sensor/<node>/plan/config`), presents every standing demand and scheduled forced run in priority order with what it does today. It is read-only: the editable policy document above is unchanged.
+One entity on the site device, "Standing policy and today's plan" (`plan`, discovery `<prefix>/sensor/<node>/plan/config`), presents every standing demand and scheduled forced run in priority order with what it does today. It is read-only: the editable policy document above is unchanged.
 
 | What | Topic | Payload |
 | --- | --- | --- |

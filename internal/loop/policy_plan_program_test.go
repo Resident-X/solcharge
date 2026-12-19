@@ -111,7 +111,7 @@ func jsonDemand(name, extra string) string {
 func jsonPlace(name string) string { return `{"load":"car","demand":"` + name + `"}` }
 
 // JRN-SET-POLICY-001.C5, JRN-SET-POLICY-001.C6: the site device presents every
-// standing demand once in one entity, "Policy and today's plan", with its
+// standing demand once in one entity, "Standing policy and today's plan", with its
 // schedule, grid allowance and place together, share groups and weights
 // included, in the installation's own names and the site's local time, with no
 // internal identifier; its state is the one line of how many are expected to

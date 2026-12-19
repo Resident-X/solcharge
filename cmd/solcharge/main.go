@@ -999,13 +999,13 @@ func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, 
 	var raw json.RawMessage
 	if ok, err := f.Get(loop.PolicySection, &raw); !ok || err != nil {
 		if err != nil {
-			unfit = "the policy kept in the state file cannot be read (" + err.Error() + "), so the installation configuration's standing policy is in force; send a policy change to replace it"
+			unfit = "the standing policy kept in the state file cannot be read (" + err.Error() + "), so the installation configuration's standing policy is in force; send a policy change to replace it"
 		}
 		return p, source, unfit
 	}
 	kept, probs := inst.CheckPolicy(raw)
 	if len(probs) > 0 {
-		unfit = "the policy kept from the owner's last change no longer fits the installation configuration (" + strings.Join(probs, "; ") + "), so the configuration's standing policy is in force; send a policy change to replace it"
+		unfit = "the standing policy kept from the owner's last change no longer fits the installation configuration (" + strings.Join(probs, "; ") + "), so the configuration's standing policy is in force; send a policy change to replace it"
 		say(stderr, "%s\n", unfit)
 		return p, source, unfit
 	}

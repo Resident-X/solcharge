@@ -16,7 +16,7 @@ const SITE = {
   alerts: "Alerts",
   history: "Alert history",
   policy: "Standing policy",
-  plan: "Policy and today's plan",
+  plan: "Standing policy and today's plan",
   answers: "Latest answers",
   mode: "Run mode",
 };
