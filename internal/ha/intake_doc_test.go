@@ -21,7 +21,7 @@ func TestDocumentationStatesEveryRequestCommandControlAndRefusal(t *testing.T) {
 		"`accepted`", "`reasons`", "tuning.answer_time", "standing_policy.one_off_requests", "forced_runs_allowed", "forced_run_max_w", "stops_allowed",
 		"`stop` (switch)", "`forced_run_minutes`", "`forced_run` (switch)", "`session_target_kwh`", "`request_answer`",
 		"<base>/load/<load>/stop/set", "<base>/load/<load>/forced_run_minutes/set", "<base>/load/<load>/forced_run/set", "<base>/load/<load>/session_target_kwh/set",
-		"retained on the broker before the system started", "redelivers", "already accepted", "may be used again", "acted on once", "Send it again"} {
+		"or `none` while the run has had no request answered", "published every round, so an answer from before a restart is replaced", "empty while there is none", "retained on the broker before the system started", "redelivers", "already accepted", "may be used again", "acted on once", "Send it again"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("docs/MQTT.md does not state %q", want)
 		}
