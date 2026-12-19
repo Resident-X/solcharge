@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-GIVE-WAY-CLOCK-SURVIVES-UNPAIRED-DECISIONS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-GIVE-WAY-CLOCK-SURVIVES-UNPAIRED-DECISIONS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T11:47:56.293931Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/allocate/allocate_test.go::TestGiveWayTimeSurvivesUnpairedDecisions,TestGiveWayTimeRestartsOnADipAcrossUnpairedDecisions,TestGiveWayTimeRestartsOnAStaleDecision
+    - internal/reqscenario/req_priority_order_test.go::TestGiveWayHappensWhenSomeDecisionsHaveNoPairedMeasurement,TestAWithdrawnSurplusGivesNoWayWhenSomeDecisionsHaveNoPairedMeasurement
+  artifact_version: 6f2e779475306a8a0b15dedfeea2a05ca3204aff
+attested_by: crun-a245586d88a9bc10
+links:
+  - target: SOL-MAINT-GIVE-WAY-CLOCK-SURVIVES-UNPAIRED-DECISIONS.C1
+    type: satisfies

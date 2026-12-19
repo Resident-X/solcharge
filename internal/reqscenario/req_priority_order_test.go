@@ -378,3 +378,74 @@ func TestALowerRankedContinuousLoadRisesToTakeATransientRise(t *testing.T) {
 		t.Errorf("the first is commanded %v W %v into a rise shorter than the give-way time, want it not started on a transient", got, r.Elapsed()-stepAt)
 	}
 }
+
+// unpairedCadenceSetup is the priority-order pair with every load measured at
+// twice the site's cadence, five seconds out of step, so that decisions
+// alternate between those with a site measurement every load has been measured
+// after and those without.
+var unpairedCadenceSetup = func() rs.Setup {
+	s := priorityOrderSetup
+	s.Load = rs.LoadModel{MeterEvery: 2 * every, MeterOffset: every / 2}
+	return s
+}()
+
+func settledBesideNeedUnpaired(t *testing.T) (r *rs.Rig, p, q rs.Params) {
+	t.Helper()
+	r = rs.New(t, unpairedCadenceSetup)
+	p, q = r.Params(), r.Second().Params()
+	r.SetSurplus(startNeedW(p) - 1)
+	r.Run(p.StartTime + q.StartTime + 5*time.Minute)
+	if r.Second().LevelW() < q.FloorW || r.LevelW() != 0 {
+		t.Fatalf("beside a surplus one watt short of the start need the loads are at %v W (first) and %v W (second), want the second drawing and the first off", r.LevelW(), r.Second().LevelW())
+	}
+	return r, p, q
+}
+
+// REQ-GIVE-WAY-001.C2, OBL-OBJECTIVE-001.C5: when the loads' own meters report
+// on a different cadence from the site's, so that some decisions have no site
+// and load measurement paired, surplus that lasts the give-way time still lowers
+// the lower-ranked load for the waiting higher-ranked one (positive), and not
+// before the give-way time (boundary).
+func TestGiveWayHappensWhenSomeDecisionsHaveNoPairedMeasurement(t *testing.T) {
+	r, p, q := settledBesideNeedUnpaired(t)
+	before := r.Second().LevelW()
+	stepAt := r.Elapsed()
+	r.SetSurplus(startNeedW(p) + q.FloorW + 3*q.StepW)
+	giveWay := giveWayTime(p, q)
+	r.Run(giveWay - every)
+	if at, ok := loweredBetween(r, stepAt, 0); ok {
+		t.Fatalf("the second was lowered %v after the surplus appeared, before the give-way time %v", at-stepAt, giveWay)
+	}
+	r.Run(5 * time.Minute)
+	at, ok := loweredBetween(r, stepAt, 0)
+	if !ok {
+		t.Fatalf("the second was never lowered for the waiting higher-ranked load (it stayed at %v W, was %v W)", r.Second().LevelW(), before)
+	}
+	if at-stepAt < giveWay {
+		t.Errorf("the second was lowered %v after the surplus appeared, before the give-way time %v", at-stepAt, giveWay)
+	}
+	if r.LevelW() != p.DeclaredOnW {
+		t.Errorf("the first is commanded %v W, want its on draw %v", r.LevelW(), p.DeclaredOnW)
+	}
+}
+
+// REQ-GIVE-WAY-001.C2: near-miss on the same cadences: a surplus withdrawn
+// before the give-way time lowers nothing below where the second was.
+func TestAWithdrawnSurplusGivesNoWayWhenSomeDecisionsHaveNoPairedMeasurement(t *testing.T) {
+	r, p, q := settledBesideNeedUnpaired(t)
+	before := r.Second().LevelW()
+	stepAt := r.Elapsed()
+	giveWay := giveWayTime(p, q)
+	r.SetSurplus(startNeedW(p) + q.FloorW + 3*q.StepW)
+	r.Run(giveWay - 2*every)
+	r.SetSurplus(startNeedW(p) - 1)
+	r.Run(2*giveWay + p.MinOff + 10*time.Minute)
+	for _, c := range r.Second().Changes() {
+		if at := c.At.Sub(r.Epoch()); at > stepAt && c.W < before {
+			t.Errorf("the second was lowered to %v W at %v, below the %v W it was at before a surplus withdrawn before the give-way time %v", c.W, at-stepAt, before, giveWay)
+		}
+	}
+	if r.LevelW() != 0 {
+		t.Errorf("the first is commanded %v W after a transient surplus, want it off", r.LevelW())
+	}
+}
