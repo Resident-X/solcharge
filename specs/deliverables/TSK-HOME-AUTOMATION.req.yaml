@@ -3,6 +3,8 @@ type: deliverable
 category: task
 title: The site and every load are run from the home-automation system
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: task
 version: 3
 text: |
