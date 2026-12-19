@@ -17,7 +17,7 @@ import (
 )
 
 // ErrNoEnergy refuses a target of no energy.
-var ErrNoEnergy = errors.New("The target has no energy.")
+var ErrNoEnergy = errors.New("the target has no energy")
 
 // Kind is what a one-off request asks.
 type Kind int
@@ -99,21 +99,21 @@ type Conversion struct {
 // efficiency that is missing or out of range.
 func (l Level) NeededWh(c Conversion) (float64, error) {
 	if math.IsNaN(l.Start) || math.IsNaN(l.Goal) || l.Start < 0 || l.Goal > 100 || l.Goal <= l.Start || math.IsInf(l.Start, 0) {
-		return 0, fmt.Errorf("Target level %v %% must be above its start of %v %%, within 0 to 100 %%.", l.Goal, l.Start)
+		return 0, fmt.Errorf("target level %v %% must be above its start of %v %%, within 0 to 100 %%", l.Goal, l.Start)
 	}
 	capWh := l.CapacityWh
 	if capWh == 0 {
 		capWh = c.CapacityWh
 	}
 	if math.IsNaN(capWh) || math.IsInf(capWh, 0) || !(capWh > 0) {
-		return 0, fmt.Errorf("No capacity is given with the request or configured for the load.")
+		return 0, fmt.Errorf("no capacity is given with the request or configured for the load")
 	}
 	eff := c.Efficiency
 	if eff == 0 {
 		eff = 1
 	}
 	if math.IsNaN(eff) || eff < 0 || eff > 1 {
-		return 0, fmt.Errorf("The configured efficiency %v must be above 0 and at most 1.", eff)
+		return 0, fmt.Errorf("the configured efficiency %v must be above 0 and at most 1", eff)
 	}
 	return (l.Goal - l.Start) / 100 * capWh / eff, nil
 }
@@ -195,11 +195,11 @@ type Book struct {
 func (b Book) Set(r Request, now time.Time, s Session, hasSessions bool, c Conversion) (Book, error) {
 	var problems []error
 	if hasSessions && s.Start.IsZero() {
-		problems = append(problems, errors.New("No session is open, so the request has nothing to apply to. Make it once the load is available."))
+		problems = append(problems, errors.New("no session is open, so the request has nothing to apply to. Make it once the load is available"))
 	}
 	if r.For != 0 {
 		if r.Kind != Forced || r.For < 0 || !r.Until.IsZero() {
-			problems = append(problems, errors.New("A duration is only for a forced run with no stated end. It must be above zero."))
+			problems = append(problems, errors.New("a duration is only for a forced run with no stated end. It must be above zero"))
 		} else {
 			r.Until, r.For = now.Add(r.For), 0
 		}
@@ -259,7 +259,7 @@ func (r Request) wellFormed() error {
 	switch r.Kind {
 	case Stop, Forced, Goal:
 	default:
-		return fmt.Errorf("The request kind %d is not one this load takes.", int(r.Kind))
+		return fmt.Errorf("the request kind %d is not one this load takes", int(r.Kind))
 	}
 	if !r.By.IsZero() && r.Kind != Goal {
 		add("A deadline is only for a target.")

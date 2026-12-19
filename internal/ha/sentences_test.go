@@ -194,13 +194,13 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 	if _, err := (request.Book{}).Set(request.Request{Kind: request.Forced, W: -1, EnergyWh: -1, By: now.Add(time.Hour), For: time.Minute, Until: now},
 		now, request.Session{}, true, request.Conversion{}); err != nil {
 		for _, x := range strings.Split(err.Error(), "\n") {
-			all.add("request rule", x)
+			all.add("request rule", plain.Sentence(x))
 		}
 	}
 	for _, lv := range []request.Level{{Start: 80, Goal: 10}, {Start: 10, Goal: 80}} {
 		lv := lv
 		if _, err := (request.Book{}).Set(request.Request{Kind: request.Goal, WantLevel: &lv}, now, sess, true, request.Conversion{Efficiency: 2}); err != nil {
-			all.add("request rule, level", err.Error())
+			all.add("request rule, level", plain.Sentence(err.Error()))
 		}
 	}
 

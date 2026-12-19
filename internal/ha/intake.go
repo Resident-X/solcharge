@@ -970,7 +970,7 @@ func (i *Intake) judge(name string, sp spec) judged {
 			// above (every branch of targetProblems gives a reason when the
 			// amount is missing, both or out of range), so the request rules'
 			// "no energy" is the same problem said twice, never a distinct one.
-			if len(reasons) > 0 && kind == request.Goal && pr == request.ErrNoEnergy.Error() {
+			if len(reasons) > 0 && kind == request.Goal && pr == plain.Sentence(request.ErrNoEnergy.Error()) {
 				continue
 			}
 			reasons = append(reasons, pr)
@@ -1086,7 +1086,9 @@ func (i *Intake) targetProblems(sp spec, req *request.Request) (out []string) {
 	return out
 }
 
-// problems splits a joined error into its problems, each in words.
+// problems splits a joined error into its problems, each a sentence for the
+// household: an error value is lower-case and unpunctuated, and reads here
+// with its first letter capitalised and a full stop (OBL-USABILITY-001.C1).
 func problems(err error) []string {
 	if err == nil {
 		return nil
@@ -1100,7 +1102,7 @@ func problems(err error) []string {
 			}
 			return
 		}
-		out = append(out, e.Error())
+		out = append(out, plain.Sentence(e.Error()))
 	}
 	walk(err)
 	return out

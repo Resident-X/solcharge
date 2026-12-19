@@ -416,10 +416,10 @@ func (l *Loop) CheckRequest(name string, r request.Request) error {
 // leaving the loop's own as it was. The caller holds mu.
 func (l *Loop) admit(name string, r request.Request) (request.Book, error) {
 	if !slices.Contains(l.o.Loads.Names(), name) {
-		return request.Book{}, fmt.Errorf("There is no load %q to make the request of.", name)
+		return request.Book{}, fmt.Errorf("there is no load %q to make the request of", name)
 	}
 	if l.o.Loads.Claimed(name) {
-		return request.Book{}, fmt.Errorf("The load %q is being checked for commissioning. The check alone commands it. Ask again once the check has ended.", name)
+		return request.Book{}, fmt.Errorf("the load %q is being checked for commissioning. The check alone commands it. Ask again once the check has ended", name)
 	}
 	snap := l.o.Loads.Snapshot()
 	cfg, now := snap.Config(name), snap.Time()
@@ -433,7 +433,7 @@ func (l *Loop) Withdraw(name string, kind request.Kind) error {
 	l.mu.Lock()
 	if !slices.Contains(l.o.Loads.Names(), name) {
 		l.mu.Unlock()
-		return fmt.Errorf("There is no load %q to withdraw the request of.", name)
+		return fmt.Errorf("there is no load %q to withdraw the request of", name)
 	}
 	l.reqs[name] = l.reqs[name].Withdraw(kind)
 	l.noteHeld(name)

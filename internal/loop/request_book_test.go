@@ -264,19 +264,19 @@ func TestARefusedRequestChangesNothingAndNamesEveryProblem(t *testing.T) {
 	}{
 		{"no session open", true, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: 3000, For: time.Minute}
-		}, []string{"No session is open"}},
+		}, []string{"no session is open"}},
 		{"every problem at once", true, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: math.NaN(), EnergyWh: -5, Until: r.clock.Now().Add(-time.Minute)}
-		}, []string{"No session is open", "stated end is not after", "not a finite power", "not a finite amount"}},
+		}, []string{"no session is open", "stated end is not after", "not a finite power", "not a finite amount"}},
 		{"a forced run with no bound", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: 3000}
 		}, []string{"needs an end"}},
 		{"a negative duration", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: 3000, For: -1}
-		}, []string{"A duration is only for a forced run with no stated end. It must be above zero."}},
+		}, []string{"a duration is only for a forced run with no stated end. It must be above zero"}},
 		{"a duration beside a stated end", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Forced, W: 3000, For: time.Minute, Until: r.clock.Now().Add(time.Hour)}
-		}, []string{"A duration is only for a forced run with no stated end. It must be above zero."}},
+		}, []string{"a duration is only for a forced run with no stated end. It must be above zero"}},
 		{"a target the load cannot take", false, func(r *rig) request.Request {
 			return request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: 80, Goal: 20, CapacityWh: 50000}}
 		}, []string{"must be above its start"}},

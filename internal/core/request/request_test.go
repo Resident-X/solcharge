@@ -451,7 +451,7 @@ func TestRefusalNamesEveryProblemAndAnUnboundedRunIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("admitted")
 	}
-	for _, want := range []string{"No session is open", "A duration is only for a forced run with no stated end", "stated end is not after", "A deadline is only for a target", "not a finite power", "not a finite amount"} {
+	for _, want := range []string{"no session is open", "a duration is only for a forced run with no stated end", "stated end is not after", "A deadline is only for a target", "not a finite power", "not a finite amount"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
