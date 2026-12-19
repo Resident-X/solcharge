@@ -1,0 +1,20 @@
+id: EVD-REQ-GIVE-WAY-001.C2-ATTEST-3
+type: evidence
+title: Attestation of REQ-GIVE-WAY-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-19T23:44:40Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-GIVE-WAY-001.C2","synthesised_at":"2026-12-19T23:44:40.792361Z","entries":[{"input_id":"SOL-MAINT-GIVE-WAY-CLOCK-SURVIVES-UNPAIRED-DECISIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"6f2e779475306a8a0b15dedfeea2a05ca3204aff"},{"input_id":"SOL-MAINT-GIVE-WAY-DIP-ON-UNPAIRED-DECISION-RESTARTS-CLOCK","kind":"solution","state":"satisfied","status":"active","artifact_version":"a0d37e1efbb616d05937b78738caaad09bf70cb5"},{"input_id":"SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN","kind":"solution","state":"satisfied","status":"active","artifact_version":"99e4664e3032e2915219f0ac81383e3996d00660"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Every clause is proven at the decision boundary in virtual time: a withdrawn surplus gives no way (positive and near-miss, equal and unequal cadences); the give-way time is exact to one decision and an unpaired decision only clears it, never starts it; a dip seen only on an unpaired decision restarts the time (loop sweep of the dip across the meter offset, allocator at-floor 2100 W holds and 2099 W restarts). The withdrawn attestation's gaps are closed; the loop pins not-before and the allocator pins the exact lowering.
+links:
+  - target: REQ-GIVE-WAY-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
