@@ -403,17 +403,11 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		if !pv.Accepted || !a.Accepted {
 			fail("resuming the heater: preview %+v, answer %+v", pv, a)
 		}
-		// Resumed: the reason no longer names a stop, and on a fresh surplus the
-		// heater draws again.
+		// Resumed: the reason no longer names a stop, and under the same steady
+		// surplus the heater draws again (REQ-GIVE-WAY-001.C2: the charger gives way once it has lasted).
 		if got, _ := c.is("solcharge/load/heater/reason", func(s string) bool { return !strings.Contains(s, "Stopped at the household's request") }); strings.Contains(got, "Stopped at the household's request") {
 			fail("a withdrawn stop is still named in the reason: %q", got)
 		}
-		// The resume is made on a fresh surplus on purpose: under the steady surplus the
-		// charger is not asked to give way while measurements pair on alternate decisions
-		// (REQ-GIVE-WAY-001 asks that surplus sustained for the configured time makes it give way). Once
-		// that is restored, resume under steady surplus here instead.
-		w.idle()
-		w.solarOf(4000)
 		if _, h := w.drawsAfter(10 * time.Minute); h < 1900 {
 			fail("a resumed heater draws %.0f W", h)
 		}
