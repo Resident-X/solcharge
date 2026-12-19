@@ -60,18 +60,49 @@ func TestStretchRestarts(t *testing.T) {
 }
 
 // REQ-HA-LOAD-PROGRESS-001.C2: the time at a rate is never taken above the
-// draw the load can achieve now, and is Forever when that is nothing.
+// draw the load can achieve now; with nothing achievable the learned time stands.
 func TestTimeAtRateIsCappedByWhatTheLoadCanDraw(t *testing.T) {
-	if got := TimeAtRate(1000, 2000, 4000); got != 30*time.Minute {
+	const learned = 90 * time.Minute
+	if got := TimeAtRate(1000, 2000, 4000, learned); got != 30*time.Minute {
 		t.Errorf("uncapped %v, want 30m", got)
 	}
-	if got := TimeAtRate(1000, 8000, 2000); got != 30*time.Minute {
+	if got := TimeAtRate(1000, 8000, 2000, learned); got != 30*time.Minute {
 		t.Errorf("capped %v, want 30m at the achievable 2000 W", got)
 	}
-	if got := TimeAtRate(1000, 2000, 0); got != Forever {
-		t.Errorf("nothing achievable %v, want Forever", got)
+	if got := TimeAtRate(1000, 2000, 0, learned); got != learned {
+		t.Errorf("nothing achievable %v, want the learned %v", got, learned)
 	}
-	if got := TimeAtRate(0, 2000, 0); got != 0 {
+	if got := TimeAtRate(1000, 2000, 0, Forever); got != Forever {
+		t.Errorf("nothing achievable and no learned time %v, want Forever", got)
+	}
+	if got := TimeAtRate(0, 2000, 0, learned); got != 0 {
 		t.Errorf("nothing remaining %v, want 0", got)
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C2: a decision that does not observe the stretch
+// ends it, so progress is not credited across it; one that does keeps it.
+func TestStretchBeginEndsAStretchTheLastDecisionDidNotObserve(t *testing.T) {
+	for _, observed := range []bool{true, false} {
+		var s Stretch
+		s.Begin()
+		s.Observe("d", t0, t0, 0, true, gap)
+		s.Begin()
+		s.Observe("d", t0, t0.Add(time.Second), 1, true, gap)
+		s.Begin()
+		if observed {
+			s.Observe("d", t0, t0.Add(2*time.Second), 2, true, gap)
+		}
+		s.Begin() // the decision after the one that did or did not observe
+		s.Observe("d", t0, t0.Add(3*time.Second), 3, true, gap)
+		_, ok := s.RateW()
+		if observed && !ok {
+			t.Error("a stretch observed at every decision restarted")
+		}
+		if !observed {
+			if r, ok := s.RateW(); ok {
+				t.Errorf("progress credited across an unobserved decision: %v W", r)
+			}
+		}
 	}
 }

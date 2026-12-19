@@ -19,6 +19,17 @@ type Stretch struct {
 	ran       time.Duration
 	gained    float64
 	live      bool
+	seen      bool // observed since the last Begin
+}
+
+// Begin opens a decision for the load: a stretch the previous decision did not
+// observe (nothing served, a forced run, no target, a skipped decision) ends,
+// so continuing is the exception and every other path starts afresh.
+func (s *Stretch) Begin() {
+	if !s.seen {
+		s.live = false
+	}
+	s.seen = false
 }
 
 // Observe brings the stretch up to date at now: the demand's key and the start
@@ -36,6 +47,7 @@ func (s *Stretch) Observe(key string, start, now time.Time, deliveredWh float64,
 	}
 	s.key, s.start, s.at, s.delivered = key, start, now, deliveredWh
 	s.live = drawing
+	s.seen = true
 }
 
 // RateW is the rate achieved in watts of energy delivered, and whether the
@@ -49,14 +61,16 @@ func (s *Stretch) RateW() (float64, bool) {
 }
 
 // TimeAtRate is the time to deliver remainingWh at the rate achieved, never
-// taken above what the load can achieve now; Forever when that is nothing.
-func TimeAtRate(remainingWh, rateW, achievableW float64) time.Duration {
+// taken above what the load can achieve now. With nothing the load can achieve
+// the learned time stands, as Learner.TimeToTarget gives it, for the cap bounds
+// the rate and does not erase the prediction.
+func TimeAtRate(remainingWh, rateW, achievableW float64, learned time.Duration) time.Duration {
 	if remainingWh <= 0 {
 		return 0
 	}
 	rate := math.Min(rateW, achievableW)
 	if !(rate > 0) {
-		return Forever
+		return learned
 	}
 	d := remainingWh / rate * float64(time.Hour)
 	if d >= float64(Forever) {

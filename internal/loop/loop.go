@@ -982,6 +982,7 @@ func (l *Loop) restoreWindows() {
 // holds mu.
 func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override) core.Inputs {
 	entries := l.standing[name]
+	l.stretchOf(name).Begin()     // ends the stretch unless the last decision served a target and observed it
 	l.progress[name] = Progress{} // this tick's demand only, none until one is served
 	l.today[name] = nil
 	r, _ := snap.Report(name)

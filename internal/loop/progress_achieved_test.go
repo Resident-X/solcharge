@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
@@ -322,5 +324,108 @@ func TestViewANewOccurrenceRestartsTheStretch(t *testing.T) {
 			!near(o.Progress.Expected, o.At.Add(hours((o.Progress.TargetWh-o.Progress.DeliveredWh)/2760))) {
 			t.Errorf("once progress is seen in the new occurrence expected %s, want the achieved rate", o.Progress.Expected)
 		}
+	}
+}
+
+// stepAchieved is a car under achievedPolicy, advanced one second at a time
+// with its register and draw set by the test; each decision's view is kept.
+type stepAchieved struct {
+	t    *testing.T
+	r    *rig
+	v    *views
+	wh   float64
+	stop func()
+}
+
+func newStepAchieved(t *testing.T) *stepAchieved {
+	r, v := progressRig(t, t0, t.TempDir(), achievedPolicy)
+	r.site.SetSolar(simsite.Constant(4000))
+	r.loop.Start()
+	s := &stepAchieved{t: t, r: r, v: v, stop: r.meter(time.Second)}
+	t.Cleanup(func() { s.stop(); r.loop.Stop() })
+	return s
+}
+
+// step advances dt with the register rising by rateW over it.
+func (s *stepAchieved) step(dt time.Duration, rateW float64) loop.LoadView {
+	s.wh += rateW * dt.Hours()
+	registerAt(s.r, s.wh)
+	s.r.clock.Advance(dt)
+	return s.v.last().Loads[0]
+}
+
+// warm runs n seconds at the achieved 2760 W and checks it is shown.
+func (s *stepAchieved) warm(n int) loop.LoadView {
+	s.step(time.Second, 0)
+	s.step(time.Second, 0)
+	var l loop.LoadView
+	for i := 0; i < n; i++ {
+		l = s.step(time.Second, 2760)
+	}
+	g := l.Progress
+	if g.DeliveredWh <= 0 || !near(g.Expected, s.v.last().At.Add(hours((8000-g.DeliveredWh)/2760))) {
+		s.t.Fatalf("warm-up shows %+v, want the achieved rate", g)
+	}
+	return l
+}
+
+func (s *stepAchieved) wantLearned(l loop.LoadView, what string) {
+	s.t.Helper()
+	g := l.Progress
+	if !near(g.Expected, learnedAt(s.v.last().At, g.TargetWh-g.DeliveredWh)) {
+		s.t.Errorf("%s: expected %s, want the learned %s", what, g.Expected, learnedAt(s.v.last().At, g.TargetWh-g.DeliveredWh))
+	}
+}
+
+func (s *stepAchieved) wantAchieved(l loop.LoadView, what string) {
+	s.t.Helper()
+	g := l.Progress
+	if want := s.v.last().At.Add(hours((g.TargetWh - g.DeliveredWh) / 2760)); !near(g.Expected, want) {
+		s.t.Errorf("%s: expected %s, want the achieved %s", what, g.Expected, want)
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C2: a stale draw and a zero draw each show the
+// learned time, and the achieved rate returns only once progress is seen again
+// after the draw is back.
+func TestViewAStaleOrZeroDrawRestartsTheStretch(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		steps int
+		zero  bool
+	}{
+		{"a stale draw", 90, false},
+		{"a zero draw", 3, true},
+	} {
+		s := newStepAchieved(t)
+		s.warm(10)
+		s.r.car.Silence()
+		var l loop.LoadView
+		for i := 0; i < c.steps; i++ {
+			if c.zero {
+				s.r.car.Set(func(rep *load.Report) { rep.Draw = site.Reading{Value: 0, Received: s.r.clock.Now().Add(time.Second)} })
+			}
+			l = s.step(time.Second, 2760)
+		}
+		s.wantLearned(l, c.name)
+		s.r.car.Resume()
+		s.wantLearned(s.step(time.Second, 2760), c.name+", draw back with no rise seen since")
+		s.wantAchieved(s.step(time.Second, 2760), c.name+", progress seen again")
+	}
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C2: a register that goes down does not take
+// delivered energy back, and the stretch is restarted by the next decision,
+// which still shows a time.
+func TestViewADecreasingRegisterKeepsDeliveredEnergyAndShowsATime(t *testing.T) {
+	s := newStepAchieved(t)
+	before := s.warm(10).Progress.DeliveredWh
+	s.wh -= 5
+	l := s.step(time.Second, 0)
+	if l.Progress.DeliveredWh < before {
+		t.Errorf("delivered energy fell from %v to %v with the register", before, l.Progress.DeliveredWh)
+	}
+	if l = s.step(time.Second, 2760); l.Progress.Expected.IsZero() || l.Progress.DeliveredWh < before {
+		t.Errorf("after the dip progress %+v, want a time shown and delivered energy kept", l.Progress)
 	}
 }

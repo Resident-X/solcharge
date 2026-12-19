@@ -110,18 +110,14 @@ func (l *Loop) progressOf(name string, out demand.Outcome, served []demand.Serve
 	// the time at the rate it achieves, never above what it can draw now; the
 	// learned time stands before then. The plan, latest start and import need
 	// stay on the learned time (DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING).
-	st := l.stretches[name]
-	if st == nil {
-		st = &deadline.Stretch{}
-		l.stretches[name] = st
-	}
+	st := l.stretchOf(name)
 	key := s.Key
 	if s.OneOff { // a one-off target replacing a standing demand is another demand
 		key += "\x00one-off"
 	}
 	st.Observe(key, s.Start, now, s.DeliveredWh, drawing, l.bound)
 	if rate, ok := st.RateW(); ok {
-		ttt = deadline.TimeAtRate(remaining, rate, cfg.AchievableW(in))
+		ttt = deadline.TimeAtRate(remaining, rate, cfg.AchievableW(in), ttt)
 	}
 	if ttt < deadline.Forever {
 		p.Expected = now.Add(ttt).In(zone)
@@ -136,6 +132,16 @@ func (l *Loop) progressOf(name string, out demand.Outcome, served []demand.Serve
 		p.Overdue = occ.Judged && occ.Missed && !occ.Done
 	}
 	return p
+}
+
+// stretchOf is the load's stretch, made on first use.
+func (l *Loop) stretchOf(name string) *deadline.Stretch {
+	st := l.stretches[name]
+	if st == nil {
+		st = &deadline.Stretch{}
+		l.stretches[name] = st
+	}
+	return st
 }
 
 // recordsOf gives the view the load's open session, its recent ended sessions
