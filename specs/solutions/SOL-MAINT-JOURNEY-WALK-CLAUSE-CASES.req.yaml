@@ -25,3 +25,7 @@ links:
     type: targets
   - target: SOL-HA-JOURNEY-WALK
     type: depends-on
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer)
+  fingerprint: af18a0f3d6775ab0c0f242828f50c2e4591da5861dbd4c5d9031a84a1c4bf011
+  gating_profile: ""
