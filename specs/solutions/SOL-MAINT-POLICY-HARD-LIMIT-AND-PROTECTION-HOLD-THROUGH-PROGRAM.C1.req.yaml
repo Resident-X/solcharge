@@ -1,0 +1,12 @@
+id: SOL-MAINT-POLICY-HARD-LIMIT-AND-PROTECTION-HOLD-THROUGH-PROGRAM.C1
+type: criterion
+title: A policy accepted at the hard limit never leads a command beyond it, for a variable-power and an on/off load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A standing policy change whose forced-run limit is at the hard limit of a load is accepted, and the commands that then follow a one-off request of that load are never above the hard limit; a limit one watt over is refused and the commands stay as before. Positive - a limit one watt over the hard limit is refused through the policy-change command and the commands do not change. Near-miss - a limit below the hard limit is accepted and the commands stay at or below it. Boundary - a limit equal to the hard limit is accepted and the commands stay at or below it. Proven for a load whose power varies and for a load that is only on or off, through the policy given and the commands issued, in virtual time. Out of scope - the wording of a refusal.
+links:
+  - target: SOL-MAINT-POLICY-HARD-LIMIT-AND-PROTECTION-HOLD-THROUGH-PROGRAM
+    type: criterion-of

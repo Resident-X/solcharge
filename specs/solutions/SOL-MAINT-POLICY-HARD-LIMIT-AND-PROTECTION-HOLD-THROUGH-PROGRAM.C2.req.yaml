@@ -1,0 +1,12 @@
+id: SOL-MAINT-POLICY-HARD-LIMIT-AND-PROTECTION-HOLD-THROUGH-PROGRAM.C2
+type: criterion
+title: No accepted standing policy leads a command outside a device protection
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  No standing-policy setting, once accepted, leads a command that breaks a device protection of the load it concerns (for example a minimum on time or a limit on starts). Positive - a policy that would have the load switched on and off faster than its protection allows is followed by commands that keep the protection. Near-miss - a policy that stays inside the protection is followed as given. Boundary - the first change permitted by the protection is made at the configured protection time and not before. Proven through the policy given and the commands issued, in virtual time. Out of scope - the hard limit of the load.
+links:
+  - target: SOL-MAINT-POLICY-HARD-LIMIT-AND-PROTECTION-HOLD-THROUGH-PROGRAM
+    type: criterion-of
