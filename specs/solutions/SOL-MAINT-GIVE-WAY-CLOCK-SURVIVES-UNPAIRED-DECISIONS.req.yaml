@@ -3,9 +3,10 @@ type: deliverable
 category: solution
 title: Surplus that lasts the configured time makes a lower-ranked load give way when some decisions have no paired measurement
 status: active
-version: 1
+version: 2
 text: |
   Restores the give-way rule so surplus that has lasted the configured time makes a lower-ranked load give way even when the site's measurements are unpaired on alternate decisions. A decision made without a paired site and load measurement now neither advances nor resets the give-way clock; today it erases it, so with steady surplus and a measurement cadence that alternates paired and unpaired decisions the clock restarts every time and a waiting higher-ranked demand never gets its turn. Found by the home-automation journey walk (a heater held "surplus has not lasted long enough" for 30 minutes of steady surplus after a stop was withdrawn). Reproduced at the decision boundary by alternating unpaired and paired readings under steady surplus: the lower-ranked load is reduced after the configured time of paired surplus, and a dip below the floor still restarts the clock (near-miss) and exactly the configured time gives way (boundary). Scope: the give-way clock only; no change to the start rule, the stop request or any command. When delivered, the journey walk resumes the heater under steady surplus after a stop is withdrawn instead of on a fresh surplus.
+  Settled before building: a decision whose site reading is fresh but has no paired load measurement keeps the clock exactly as it stood, and time elapsed across it counts toward the configured time; the allocator still holds every load at its command on that decision, and a give-way is judged only on a paired decision. A decision whose site reading is stale still resets the clock, because surplus counts only over an unbroken run of fresh site readings. Placement: extend the allocator's existing pool input so it tells a fresh-but-unpaired pool from a stale one, and carry the clock only in the first case, at the single place the allocator already returns on a pool that is not usable (the same carry-through the mid-change branch already does). No new seam. Proof: through the decision boundary using the scenario rig's site and load meter cadences, with a positive case (alternating paired and unpaired decisions, steady surplus, the lower-ranked load gives way), a near-miss (a dip below the floor, or stale site data, restarts the clock) and a boundary (a paired decision at exactly the configured time gives way, one control step earlier does not).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +16,7 @@ links:
     type: justified-by
   - target: REQ-GIVE-WAY-001.C2
     type: targets
+  - target: DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY
+    type: justified-by
+  - target: DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS
+    type: justified-by
