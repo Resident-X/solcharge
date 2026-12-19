@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART.C2
+type: criterion
+title: The contract document describes the load answer entity's state before any answer
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The contract document's entry for a load's latest-request-answer entity says that the entity reads none, with an empty full answer, while the run has answered no request, and that it is published every round so an answer kept from before a restart is replaced.
+links:
+  - target: SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART
+    type: criterion-of
