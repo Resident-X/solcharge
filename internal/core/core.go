@@ -272,6 +272,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
@@ -811,11 +812,10 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 		// A stop holding the load off is named whatever else binds the
 		// command: never as waiting on surplus, reached or faulted
 		// (REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN).
-		d.Reason = "Stopped at the household's request"
+		d.Reason = "Stopped at the household's request."
 		if in.Request.Ends != "" {
-			d.Reason += " " + in.Request.Ends
+			d.Reason += " " + plain.Sentence("it holds "+in.Request.Ends)
 		}
-		d.Reason += "."
 	} else if in.Request.Kind == RequestStop && !d.Conditions.Lost && !d.Conditions.Fault &&
 		d.Hold != nil && d.Command.W() > 0 &&
 		(in.Request.EndsAt.IsZero() || in.Request.EndsAt.After(d.Hold.Ends)) {
@@ -1962,11 +1962,11 @@ func (cfg Config) StartHeldWords(prev State, now time.Time) string {
 // HoldWords says in plain words which declared protection holds the load and
 // when it ends, for a demand that waits on it.
 func HoldWords(h ProtectionHold, now time.Time) string {
-	what := holdWords[h.What]
+	what := holdNames[h.What]
 	if what == "" {
 		what = "a protection of the device"
 	}
-	return fmt.Sprintf("is held by %s, until %s", what, h.Ends.In(now.Location()).Format("15:04:05 MST on 2 Jan"))
+	return fmt.Sprintf("is held by %s until %s", what, holdEnd(h, now))
 }
 
 // HeldForOneChange is the decision d with its raise or start held back for the
@@ -1979,7 +1979,7 @@ func HeldForOneChange(cfg Config, d Decision, prev State, by string) Decision {
 		d.Command = cfg.Levels().Command(0)
 	}
 	d.Binding = BindingOneChange
-	d.Reason = "Another load is changed this step, so this one waits: " + by + " is started or raised first."
+	d.Reason = "Another load, " + by + ", is started or raised first this step."
 	d.Resume = false
 	return d
 }

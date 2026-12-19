@@ -1,0 +1,12 @@
+id: SOL-HA-CARD.C5
+type: criterion
+title: Any home-automation user reads the answer to what they sent
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The latest answers, previews and policy outcomes are announced as a discovered site entity, each with its command id, so a home-automation user without broker access reads the answer to what they sent. Proven through the discovery announcements and the published state in the program's tests: an accepted request, a refused request with its reasons, a preview and a policy change each appear with their ids; a refused answer replaces nothing else; an answer from before a restart is not shown as current. Out of scope: the commands themselves and how they are answered on the broker.
+links:
+  - target: SOL-HA-CARD
+    type: criterion-of

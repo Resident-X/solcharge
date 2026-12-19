@@ -14,6 +14,8 @@ import (
 	"math"
 	"sort"
 	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/plain"
 )
 
 // Forever is the time to target of a load that can deliver nothing: far
@@ -513,27 +515,28 @@ func cause(p *Occurrence) string {
 	return best
 }
 
+// words is a deadline's outcome in short sentences of one fact each: the
+// outcome first, then the figures, then what ended it and what held it back
+// (OBL-USABILITY-001.C1).
 func words(r Record, p *Occurrence, zone *time.Location) string {
 	if zone == nil {
 		zone = time.UTC
 	}
 	at := func(t time.Time) string { return t.In(zone).Format("15:04 on 2 Jan") }
-	kwh := func(wh float64) string { return fmt.Sprintf("%.2f kWh", wh/1000) }
 	switch {
 	case r.Met && !r.ReachedAt.IsZero():
-		return fmt.Sprintf("Met: the %s target was reached at %s, by its deadline of %s.", kwh(p.TargetWh), at(r.ReachedAt), at(r.Deadline))
+		return fmt.Sprintf("Met. %s reached at %s. Its deadline was %s.", plain.Energy(p.TargetWh), at(r.ReachedAt), at(r.Deadline))
 	case r.Met:
-		return fmt.Sprintf("Met: the target was reached by its deadline of %s.", at(r.Deadline))
+		return fmt.Sprintf("Met. The target was reached by its deadline, %s.", at(r.Deadline))
 	}
-	out := fmt.Sprintf("Missed: the %s target was %s short at its deadline of %s", kwh(p.TargetWh), kwh(r.ShortfallWh), at(r.Deadline))
+	out := fmt.Sprintf("Missed. The %s target was %s short at its deadline, %s.", plain.Energy(p.TargetWh), plain.Energy(r.ShortfallWh), at(r.Deadline))
 	if !r.ReachedAt.IsZero() {
-		out += fmt.Sprintf(" and was reached later, at %s", at(r.ReachedAt))
+		out += fmt.Sprintf(" It was reached later, at %s.", at(r.ReachedAt))
 	} else {
-		out += "; " + r.EndedBy
+		out += " " + plain.Sentence(r.EndedBy)
 	}
-	out += "."
 	if r.CauseWords != "" {
-		out += " What held the load below the draw it needed for longest: " + r.CauseWords
+		out += " What held it back longest: " + plain.Stop(r.CauseWords)
 	}
 	return out
 }

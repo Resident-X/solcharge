@@ -357,10 +357,10 @@ func TestEveryStateSaysWhatEndsItInPlainWords(t *testing.T) {
 		e    demand.Entry
 		want []string
 	}{
-		{demand.Entry{Name: "free power", Kind: demand.KindRun, Rank: 1, Schedule: win, PowerW: 3000}, []string{"free power", "scheduled forced run", "3000 W", "the window ends at 14:00"}},
-		{demand.Entry{Name: "free power", Kind: demand.KindRun, Rank: 1, Schedule: win, PowerW: 3000, Bound: demand.BoundEnergy, EnergyWh: 2500}, []string{"2.50 kWh has been drawn", "the window ends at 14:00"}},
+		{demand.Entry{Name: "free power", Kind: demand.KindRun, Rank: 1, Schedule: win, PowerW: 3000}, []string{"free power", "scheduled forced run", "3 kW", "the window ends at 14:00"}},
+		{demand.Entry{Name: "free power", Kind: demand.KindRun, Rank: 1, Schedule: win, PowerW: 3000, Bound: demand.BoundEnergy, EnergyWh: 2500}, []string{"2.5 kWh has been drawn", "the window ends at 14:00"}},
 		{demand.Entry{Name: "free power", Kind: demand.KindRun, Rank: 1, Schedule: win, PowerW: 3000, Bound: demand.BoundDuration, Duration: time.Hour}, []string{"it has run for 1h0m0s more", "the window ends at 14:00"}},
-		{demand.Entry{Name: "day", Kind: demand.KindDemand, Rank: 1, Schedule: win, MinW: 1500, TargetWh: 4000}, []string{"at least 1500 W", "4.00 kWh target is reached", "the window ends at 14:00"}},
+		{demand.Entry{Name: "day", Kind: demand.KindDemand, Rank: 1, Schedule: win, MinW: 1500, TargetWh: 4000}, []string{"at least 1.5 kW", "4 kWh target is reached", "the window ends at 14:00"}},
 		{demand.Entry{Name: "day", Kind: demand.KindDemand, Rank: 1, Schedule: win}, []string{"surplus only", "the window ends at 14:00"}},
 	}
 	for _, c := range cases {
@@ -482,7 +482,7 @@ func TestOneOffTargetReplacesTheStandingTargetKeepingRankAndAllowance(t *testing
 	if o.Entry != "top" || o.AllowanceW != 1400 || !o.OneOff {
 		t.Fatalf("the one-off target replaces the met target and the demand keeps its rank and allowance: %+v", o)
 	}
-	if !strings.Contains(o.Reason, "a one-off target of 5.00 kWh replaces its target until the session ends") {
+	if !strings.Contains(o.Reason, "one-off target of 5.00 kWh replaces its target. It holds until the session ends.") {
 		t.Errorf("reason %q", o.Reason)
 	}
 	// The target is counted in the session's energy: just under serves, exactly

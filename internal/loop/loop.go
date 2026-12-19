@@ -27,6 +27,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -418,7 +419,7 @@ func (l *Loop) admit(name string, r request.Request) (request.Book, error) {
 		return request.Book{}, fmt.Errorf("there is no load %q to make the request of", name)
 	}
 	if l.o.Loads.Claimed(name) {
-		return request.Book{}, fmt.Errorf("load %q is being checked for commissioning, which alone commands it until the check ends, so the request is refused; ask again once the check has ended", name)
+		return request.Book{}, fmt.Errorf("the load %q is being checked for commissioning. The check alone commands it. Ask again once the check has ended", name)
 	}
 	snap := l.o.Loads.Snapshot()
 	cfg, now := snap.Config(name), snap.Time()
@@ -1269,7 +1270,7 @@ func (l *Loop) written(err error) {
 		}
 		return
 	}
-	l.alerts.raise(l.o.Clock.Now(), "", AlertStateFile, fmt.Sprintf("the state file cannot be written, so energy totals since the last write would be lost on a restart: %v", err))
+	l.alerts.raise(l.o.Clock.Now(), "", AlertStateFile, plain.Sentences("The state file cannot be written", "Energy totals since the last write would be lost on a restart", fmt.Sprintf("The cause is %v", err)))
 	if !l.failing {
 		l.failing = true
 		l.log.say("the state file cannot be written, so energy totals since the last write would be lost on a restart: %v", err)
@@ -1442,7 +1443,7 @@ func (l *Loop) begin() {
 		return
 	}
 	l.stall = Stall{Active: true, Began: l.last}
-	l.alerts.raise(l.o.Clock.Now(), "", AlertStall, fmt.Sprintf("deciding has stalled: no decision has been taken since %s, longer than the %s allowed; the loads are no longer refreshed, so each falls back to its own fail-safe until deciding resumes", l.at(l.last), l.bound))
+	l.alerts.raise(l.o.Clock.Now(), "", AlertStall, fmt.Sprintf("Deciding has stalled. No decision since %s, longer than the %s allowed. Each load falls back to its own fail-safe until deciding resumes.", l.saidAt(l.last), l.bound))
 	l.log.say("deciding has stalled: no decision has been taken since %s, longer than the %s allowed; the loads are no longer refreshed, so each falls back to its own fail-safe until deciding resumes",
 		l.at(l.last), l.bound)
 }
@@ -1453,6 +1454,16 @@ func (l *Loop) at(t time.Time) string {
 		t = t.In(z)
 	}
 	return t.Format("2006-01-02 15:04:05 MST")
+}
+
+// saidAt is a time in an alert, as a person says it: the local clock and its
+// day, never a year or an ISO date (OBL-USABILITY-001.C1).
+func (l *Loop) saidAt(t time.Time) string {
+	now := l.o.Clock.Now()
+	if z := l.o.Loads.Zone(); z != nil {
+		t, now = t.In(z), now.In(z)
+	}
+	return t.Format("15:04:05") + " " + plain.Day(t, now)
 }
 
 // reporter writes log lines in its own goroutine, so reporting never makes

@@ -1,0 +1,12 @@
+id: SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT.C1
+type: criterion
+title: Answers and plans name power in the unit the card shows
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A refusal, a preview and today's plan name power in kW from 1000 W up and in watts below it, as the card does, and write each number exactly. Boundary: a request one watt under a floor of 1400 W is refused with both figures distinguishable; a power of exactly 1000 W reads in kW and one of 999 W in watts. Out of scope: command fields, which stay in watts, and installer-facing configuration errors.
+links:
+  - target: SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT
+    type: criterion-of

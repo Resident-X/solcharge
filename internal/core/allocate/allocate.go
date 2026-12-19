@@ -230,7 +230,7 @@ func slicesCloneLoads(a []Load) []Load { return append([]Load(nil), a...) }
 func holdUnpaired(loads []Load, grants []Grant) {
 	for i, l := range loads {
 		grants[i].CeilW = math.Max(math.Max(l.CmdW, l.GuaranteedW), 0)
-		grants[i].Wait, grants[i].Why = WaitAwaiting, "waiting for every load's own measurement before using the newest site measurement"
+		grants[i].Wait, grants[i].Why = WaitAwaiting, "waiting for every load's own measurement first"
 	}
 }
 
@@ -379,7 +379,7 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 		if now.Sub(since) < cfg.GiveWay {
 			why += " once the surplus has lasted " + cfg.GiveWay.String()
 		} else if l.HeldBy != "" && g.CeilW < l.FloorW {
-			why += ", which " + l.HeldBy
+			why += ". " + l.Name + " " + l.HeldBy
 		}
 		for j, o := range loads {
 			if wants(o, grants[j], l) && grants[j].Wait != WaitAwaiting {

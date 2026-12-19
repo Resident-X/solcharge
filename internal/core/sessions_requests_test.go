@@ -106,7 +106,7 @@ func allDay(name string, rank int, minW, targetWh float64) demand.Entry {
 }
 
 // internalIdentifier matches an identifier internal to the code or the graph.
-var internalIdentifier = regexp.MustCompile(`[A-Z]{2,}-[A-Z0-9-]+|no-demand|no-sustained-surplus|\bBinding|request\.`)
+var internalIdentifier = regexp.MustCompile(`[A-Z]{2,}-[A-Z0-9-]+|no-demand|no-sustained-surplus|\bBinding|request\.[A-Za-z]`)
 
 func plainWords(t *testing.T, what, words string) {
 	t.Helper()
@@ -127,7 +127,7 @@ func TestOneOffTargetWithNoStandingDemandIsServedFromSurplusThenOff(t *testing.T
 		d := p.tick()
 		if d.Command.W() > 0 && !started {
 			started = true
-			if d.Binding == core.BindingRequest || !strings.Contains(d.Reason, "a one-off target of 0.06 kWh") ||
+			if d.Binding == core.BindingRequest || !strings.Contains(d.Reason, "one-off target of 0.06 kWh") ||
 				!strings.Contains(d.Reason, "the session ends") {
 				t.Errorf("served: %+v, want the target and what ends it in the reason", d)
 			}
@@ -245,7 +245,7 @@ func TestStopHoldsUntilItsStatedTimeThenTheLoadReturnsToSurplus(t *testing.T) {
 		if d.Command.W() != 0 || d.Binding != core.BindingRequest {
 			t.Fatalf("at %s before its stated time: %+v, want off naming the request", until.Sub(p.l.Now), d)
 		}
-		if !strings.Contains(d.Reason, "Stopped at the household's request until 12:") || !strings.Contains(d.Reason, "its session ends or it is withdrawn") {
+		if !strings.Contains(d.Reason, "Stopped at the household's request. It holds until 12:") || !strings.Contains(d.Reason, "its session ends or it is withdrawn") {
 			t.Errorf("reason %q lacks what ends the stop", d.Reason)
 		}
 		plainWords(t, "the stop's reason", d.Reason)
@@ -457,7 +457,7 @@ func TestDecisionReasonsSayWhatEndsAStopAndAForcedRun(t *testing.T) {
 		p.set(r)
 		d := p.run(10 * time.Second)
 		plainWords(t, name+" reason", d.Reason)
-		wants := []string{"until the session ends", "a later request replaces it", "it is withdrawn"}
+		wants := []string{"It holds until 1000 kWh is delivered or the session ends."}
 		if r.Kind == request.Stop {
 			// REQ-HA-LOAD-PROGRESS-001.C5: a stop is named as a stop, and a
 			// later request does not replace it (a conflicting one ends it).

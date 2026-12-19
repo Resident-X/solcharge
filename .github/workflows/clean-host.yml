@@ -30,6 +30,7 @@ on:
       - internal/core/deadline/*
       - internal/core/demand/*
       - internal/core/onoff/*
+      - internal/core/plain/*
       - internal/core/protect/*
       - internal/core/request/*
       - internal/core/site/*
@@ -59,6 +60,7 @@ on:
       - docs/STATE.md
       - docs/MQTT.md
       - LICENSE
+      - ha-card/solcharge-card.js
       - release/clean-host.sh
       - Taskfile.yml
       - .github/workflows/clean-host.yml

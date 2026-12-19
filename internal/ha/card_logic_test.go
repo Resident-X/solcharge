@@ -1,0 +1,677 @@
+package ha_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"reflect"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// cardVisible is the text the card can show a person: its string literals and
+// template text from the card's class onward (the entity names it reads, above
+// the class, are not shown) up to its styles, with markup tags removed. Code
+// comments and identifiers are not in it, so a name only a comment uses does
+// not count as one the card shows.
+func cardVisible(t *testing.T, card string) string {
+	t.Helper()
+	from, to := strings.Index(card, "class SolchargeCard"), strings.Index(card, "const STYLE")
+	if from < 0 || to < from {
+		t.Fatal("the card has no class before its styles")
+	}
+	var texts []string
+	if _, err := jsScan(card[from:to], 0, false, &texts); err != nil {
+		t.Fatalf("reading the card's strings: %v", err)
+	}
+	tag := regexp.MustCompile(`<[^>]*>`)
+	for i, s := range texts {
+		texts[i] = tag.ReplaceAllString(s, " ")
+	}
+	return strings.Join(texts, "\n")
+}
+
+// jsScan walks JavaScript source from i, skipping comments and regular
+// expression literals, and adds every string literal and every template
+// literal (its text parts joined by a NUL where an expression stands) to out.
+// With inExpr it stops at the brace that closes a template's expression.
+func jsScan(src string, i int, inExpr bool, out *[]string) (int, error) {
+	depth := 0
+	prev := byte('(') // the last significant character: a slash after one of "(,=:[!&|?{};+-*%<>~^" opens a regular expression
+	for i < len(src) {
+		c := src[i]
+		switch {
+		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			continue
+		case c == '/' && i+1 < len(src) && src[i+1] == '*':
+			end := strings.Index(src[i+2:], "*/")
+			if end < 0 {
+				return i, fmt.Errorf("unclosed comment at %d", i)
+			}
+			i += end + 4
+			continue
+		case c == '/' && strings.IndexByte("(,=:[!&|?{};+-*%<>~^", prev) >= 0:
+			inClass := false
+			for i++; i < len(src) && (src[i] != '/' || inClass); i++ {
+				switch src[i] {
+				case '\\':
+					i++
+				case '[':
+					inClass = true
+				case ']':
+					inClass = false
+				}
+			}
+			i++
+			prev = 'x'
+			continue
+		case c == '"' || c == '\'':
+			var sb strings.Builder
+			for i++; i < len(src) && src[i] != c; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+				sb.WriteByte(src[i])
+			}
+			*out = append(*out, sb.String())
+			i++
+			prev = 'x'
+			continue
+		case c == '`':
+			var sb strings.Builder
+			for i++; i < len(src) && src[i] != '`'; i++ {
+				switch {
+				case src[i] == '\\':
+					i++
+					sb.WriteByte(src[i])
+				case src[i] == '$' && i+1 < len(src) && src[i+1] == '{':
+					sb.WriteByte(0)
+					j, err := jsScan(src, i+2, true, out)
+					if err != nil {
+						return j, err
+					}
+					i = j
+				default:
+					sb.WriteByte(src[i])
+				}
+			}
+			*out = append(*out, sb.String())
+			i++
+			prev = 'x'
+			continue
+		case c == '{':
+			depth++
+		case c == '}':
+			if inExpr && depth == 0 {
+				return i, nil
+			}
+			depth--
+		}
+		if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
+			prev = c
+			if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c == ')' || c == ']' {
+				prev = 'x'
+			}
+		}
+		i++
+	}
+	if inExpr {
+		return i, fmt.Errorf("unclosed template expression")
+	}
+	return i, nil
+}
+
+// OBL-USABILITY-001.C2: the reader of the card's visible text keeps what is
+// shown and drops what is not, so the one-name test cannot be satisfied by a
+// comment.
+func TestCardVisibleTextIsWhatTheCardShows(t *testing.T) {
+	src := "class SolchargeCard {\n" +
+		"  // a share group in a comment\n" +
+		"  /* standing policy in a block comment */\n" +
+		"  f(d) { const r = /[\"'`]/g; const n = a / b / c;\n" +
+		"    return `<div class=\"x ${d ? \"on\" : \"\"}\">Seen ${d ? `nested ${\"inner\"}` : 'single'}</div>`; }\n" +
+		"}\nconst STYLE = `hidden`;"
+	got := cardVisible(t, src)
+	for _, want := range []string{"Seen", "nested", "inner", "single"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the visible text %q lacks %q", got, want)
+		}
+	}
+	for _, not := range []string{"share group", "standing policy", "hidden", "class=", "div"} {
+		if strings.Contains(got, not) {
+			t.Errorf("the visible text %q has %q, which the card does not show", got, not)
+		}
+	}
+}
+
+// apportionSpec is the card's apportion as this test states it: total split in
+// whole numbers in proportion to ws by largest remainder (a tie to the earlier),
+// summing to exactly total, with no member below 1 (one that would takes it from
+// the biggest).
+func apportionSpec(ws []float64, total int) []int {
+	sum := 0.0
+	for _, w := range ws {
+		sum += w
+	}
+	raw := make([]float64, len(ws))
+	out := make([]int, len(ws))
+	left := total
+	for i, w := range ws {
+		raw[i] = float64(total) / float64(len(ws))
+		if sum > 0 {
+			raw[i] = float64(total) * w / sum
+		}
+		out[i] = int(math.Floor(raw[i]))
+		left -= out[i]
+	}
+	idx := make([]int, len(ws))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool {
+		return raw[idx[a]]-float64(out[idx[a]]) > raw[idx[b]]-float64(out[idx[b]])
+	})
+	for _, i := range idx[:max(0, min(left, len(idx)))] {
+		out[i]++
+	}
+	for i := range out {
+		if out[i] < 1 {
+			big := 0
+			for k := range out {
+				if out[k] > out[big] {
+					big = k
+				}
+			}
+			out[big] -= 1 - out[i]
+			out[i] = 1
+		}
+	}
+	return out
+}
+
+// nextAtSpec is the card's nextAt as this test states it: the next time the
+// local clock shows hh:mm strictly after now, written with its offset.
+func nextAtSpec(hhmm string, now time.Time) string {
+	h, _ := strconv.Atoi(hhmm[:2])
+	m, _ := strconv.Atoi(hhmm[3:])
+	d := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, now.Location())
+	if !d.After(now) {
+		d = d.AddDate(0, 0, 1)
+	}
+	return fmt.Sprintf("%04d-%02d-%02dT%02d:%02d:00%s", d.Year(), d.Month(), d.Day(), h, m, d.Format("-07:00"))
+}
+
+var apportionCases = []struct {
+	ws   []float64
+	want []int
+}{
+	{[]float64{1, 1, 1}, []int{34, 33, 33}},
+	{[]float64{1, 2}, []int{33, 67}},
+	{[]float64{1, 1000}, []int{1, 99}},
+	{[]float64{25, 25, 50}, []int{25, 25, 50}},
+	{[]float64{1, 1, 1, 1, 1, 1, 1}, []int{15, 15, 14, 14, 14, 14, 14}},
+	{[]float64{1, 1000, 1000}, []int{1, 49, 50}},
+}
+
+// nextAtCases are ready-by times against a clock at 10:00:30 on 19 December,
+// and against 23:59:59: how many days on the answer falls, at the typed time.
+var nextAtCases = []struct {
+	now  [6]int // y, mo, d, h, mi, s
+	hhmm string
+	days int
+}{
+	{[6]int{2026, 12, 19, 10, 0, 0}, "10:00", 1},   // exactly now: tomorrow
+	{[6]int{2026, 12, 19, 10, 0, 30}, "10:00", 1},  // the same minute as now: tomorrow
+	{[6]int{2026, 12, 19, 10, 0, 30}, "10:01", 0},  // a minute later: today
+	{[6]int{2026, 12, 19, 10, 0, 30}, "09:59", 1},  // a minute earlier: tomorrow
+	{[6]int{2026, 12, 31, 23, 59, 59}, "00:00", 1}, // the clock rolls over the year
+	{[6]int{2026, 12, 19, 23, 59, 59}, "23:59", 1},
+}
+
+// nextAtWant is the deadline a ready-by case should give.
+func nextAtWant(c struct {
+	now  [6]int
+	hhmm string
+	days int
+}) string {
+	h, _ := strconv.Atoi(c.hhmm[:2])
+	m, _ := strconv.Atoi(c.hhmm[3:])
+	d := time.Date(c.now[0], time.Month(c.now[1]), c.now[2]+c.days, h, m, 0, 0, time.Local)
+	return d.Format("2006-01-02T15:04:05-07:00")
+}
+
+// OBL-USABILITY-001.C2: a share group shows each member's share of the surplus
+// in whole percent that sum to 100 with no member at 0, and a ready-by time is
+// the next time the clock shows it, never the minute already under way.
+func TestCardPercentAndReadyByArithmetic(t *testing.T) {
+	for _, c := range apportionCases {
+		got := apportionSpec(c.ws, 100)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("apportion %v = %v, want %v", c.ws, got, c.want)
+		}
+	}
+	for n := 2; n <= 50; n++ {
+		for _, big := range []float64{1, 7, 1000, 1e6} {
+			ws := make([]float64, n)
+			for i := range ws {
+				ws[i] = 1
+			}
+			ws[n-1] = big
+			sum := 0
+			for i, p := range apportionSpec(ws, 100) {
+				if p < 1 {
+					t.Errorf("apportion %v gives member %d nothing", ws, i)
+				}
+				sum += p
+			}
+			if sum != 100 {
+				t.Errorf("apportion of %d members, the last %v, sums to %d", n, big, sum)
+			}
+		}
+	}
+	for _, c := range nextAtCases {
+		now := time.Date(c.now[0], time.Month(c.now[1]), c.now[2], c.now[3], c.now[4], c.now[5], 0, time.Local)
+		if got := nextAtSpec(c.hhmm, now); got != nextAtWant(c) {
+			t.Errorf("ready by %s at %v = %s, want %s", c.hhmm, now, got, nextAtWant(c))
+		}
+	}
+}
+
+// cardFuncs is the source of the card's named top-level functions.
+func cardFuncs(t *testing.T, card string, names ...string) string {
+	t.Helper()
+	var sb strings.Builder
+	for _, n := range names {
+		m := regexp.MustCompile(`(?s)\nfunction ` + n + `\(.*?\n}\n`).FindString(card)
+		if m == "" {
+			t.Fatalf("the card has no function %s", n)
+		}
+		sb.WriteString(m)
+	}
+	return sb.String()
+}
+
+// TestCardFunctionsRunAsStated runs the card's own functions, where the
+// machine has a JavaScript runtime with no install (macOS's osascript), against
+// the cases above, and the policy editor's round trip: a share group left as it
+// was goes out exactly as it was, and one edited or reshaped goes out in
+// percent. Elsewhere it is skipped; the stated arithmetic above still runs.
+func TestCardFunctionsRunAsStated(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := cardFuncs(t, string(b), "apportion", "nextAt", "shareOf", "setShare", "runs", "editorOf", "priorityOf")
+	type nowCase struct {
+		Now  [6]int `json:"now"`
+		HHMM string `json:"hhmm"`
+	}
+	var ws [][]float64
+	for _, c := range apportionCases {
+		ws = append(ws, c.ws)
+	}
+	var nows []nowCase
+	for _, c := range nextAtCases {
+		nows = append(nows, nowCase{c.now, c.hhmm})
+	}
+	in, _ := json.Marshal(map[string]any{"ws": ws, "nows": nows})
+	script := src + `
+const IN = ` + string(in) + `;
+const a = (x) => ({ load: "l" + x, demand: "d" });
+const w = (x, n) => ({ ...a(x), weight: n });
+const trip = (p, edit) => { const e = editorOf(p); if (edit) edit(e); return priorityOf(e.items, e.joins, e.opened); };
+JSON.stringify({
+  apportion: IN.ws.map((x) => apportion(x, 100)),
+  nextAt: IN.nows.map((c) => nextAt(c.hhmm, new Date(c.now[0], c.now[1] - 1, c.now[2], c.now[3], c.now[4], c.now[5]))),
+  untouched: trip([{ group: [w(1, 1), w(2, 1), w(3, 1)] }, a(4)]),
+  unweighted: trip([{ group: [a(1), a(2)] }, w(3, 5)]),
+  reordered: trip([a(0), { group: [w(1, 1), w(2, 1), w(3, 1)] }, a(4)], (e) => { [e.items[0], e.items[4]] = [e.items[4], e.items[0]]; }),
+  edited: trip([{ group: [w(1, 1), w(2, 1), w(3, 1)] }], (e) => { setShare(e.items[0], 50); setShare(e.items[1], 25); setShare(e.items[2], 25); }),
+  left: trip([{ group: [w(1, 1), w(2, 1), w(3, 1)] }], (e) => { e.joins[1] = false; }),
+  joined: trip([{ group: [w(1, 1), w(2, 2)] }, a(3)], (e) => { e.joins[1] = true; for (const [i, p] of [[0, 34], [1, 33], [2, 33]]) setShare(e.items[i], p); }),
+});`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card's functions: %v\n%s", err, out)
+	}
+	var got struct {
+		Apportion  [][]int         `json:"apportion"`
+		NextAt     []string        `json:"nextAt"`
+		Untouched  json.RawMessage `json:"untouched"`
+		Unweighted json.RawMessage `json:"unweighted"`
+		Reordered  json.RawMessage `json:"reordered"`
+		Edited     json.RawMessage `json:"edited"`
+		Left       json.RawMessage `json:"left"`
+		Joined     json.RawMessage `json:"joined"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	for i, c := range apportionCases {
+		if !reflect.DeepEqual(got.Apportion[i], c.want) {
+			t.Errorf("the card apportions %v as %v, want %v", c.ws, got.Apportion[i], c.want)
+		}
+	}
+	for i, c := range nextAtCases {
+		if got.NextAt[i] != nextAtWant(c) {
+			t.Errorf("the card's ready by %s at %v is %s, want %s", c.hhmm, c.now, got.NextAt[i], nextAtWant(c))
+		}
+	}
+	for name, c := range map[string]struct{ got, want string }{
+		// Left as it was: sent as it was, 1:1:1 and no weights alike, never normalised to percent.
+		"untouched":  {string(got.Untouched), `[{"group":[{"load":"l1","demand":"d","weight":1},{"load":"l2","demand":"d","weight":1},{"load":"l3","demand":"d","weight":1}]},{"load":"l4","demand":"d"}]`},
+		"unweighted": {string(got.Unweighted), `[{"group":[{"load":"l1","demand":"d"},{"load":"l2","demand":"d"}]},{"load":"l3","demand":"d"}]`},
+		// Moving other entries around a group leaves the group as it was.
+		"reordered": {string(got.Reordered), `[{"load":"l4","demand":"d"},{"group":[{"load":"l1","demand":"d","weight":1},{"load":"l2","demand":"d","weight":1},{"load":"l3","demand":"d","weight":1}]},{"load":"l0","demand":"d"}]`},
+		// Edited percents, a member leaving, a member joining: sent as the percents shown.
+		"edited": {string(got.Edited), `[{"group":[{"load":"l1","demand":"d","weight":50},{"load":"l2","demand":"d","weight":25},{"load":"l3","demand":"d","weight":25}]}]`},
+		"left":   {string(got.Left), `[{"group":[{"load":"l1","demand":"d","weight":34},{"load":"l2","demand":"d","weight":33}]},{"load":"l3","demand":"d"}]`},
+		"joined": {string(got.Joined), `[{"group":[{"load":"l1","demand":"d","weight":34},{"load":"l2","demand":"d","weight":33},{"load":"l3","demand":"d","weight":33}]}]`},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: the editor sends %s, want %s", name, c.got, c.want)
+		}
+	}
+}
+
+// cardScene is a script that loads the whole card, with the browser stubbed
+// out, and a fake home-automation system: the site, one load "car" with its
+// request command entity (when cmdState is not "") whose max is cmdMax, and
+// the person's administrator flag. calls holds every action the card calls.
+const cardScene = `
+class HTMLElement {}
+var customElements = { define() {} };
+var window = {};
+globalThis.setTimeout = () => 0;
+Date.now = () => 0;
+Math.random = () => 0.5;
+` + "%s" + `
+var calls = [];
+function scene(admin, cmdState, cmdMax) {
+  const devices = { s: { id: "s", identifiers: [["mqtt", "solcharge"]], name: "solcharge" },
+    c: { id: "c", identifiers: [["mqtt", "solcharge_car"]], via_device_id: "s", name: "car" } };
+  const entities = { "sensor.p": { entity_id: "sensor.p", device_id: "s", name: "Standing policy" } };
+  const states = { "sensor.p": { state: "configuration", attributes: { policy: { priority: [{ load: "car", demand: "d" }] } } } };
+  if (cmdState) {
+    entities["text.c"] = { entity_id: "text.car_request_command", device_id: "c", name: "Request command" };
+    states["text.car_request_command"] = { entity_id: "text.car_request_command", state: cmdState, attributes: cmdMax ? { max: cmdMax } : {} };
+  }
+  const c = new SolchargeCard();
+  c.shadowRoot = { innerHTML: "", querySelectorAll: () => [], activeElement: null };
+  c.setConfig({});
+  c._open = "car";
+  c.hass = { user: { is_admin: admin }, devices, entities, states, callService: (d, s, data) => calls.push([d, s, data]) };
+  return c;
+}
+// target sends a target command whose payload is exactly n characters long.
+function target(c, n) {
+  const pad = (k) => JSON.stringify({ id: "card-0-i", command: "target", kwh: 1, by: "x".repeat(k), preview: true }).length;
+  calls = [];
+  c._send("car", "load", { command: "target", kwh: 1, by: "x".repeat(n - pad(0)) }, true);
+  return { calls, step: c._acts["load:car"] && c._acts["load:car"].step, html: c.shadowRoot.innerHTML };
+}
+`
+
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS, PER-HOUSEHOLD-001.C1,
+// REQ-HA-REQUEST-ANSWER-001.C4: run as a home-automation system would run it
+// (on macOS's osascript; skipped elsewhere), the card writes a load's command
+// into that load's request command entity, which any user may set, and
+// publishes a standing-policy change through the MQTT publish action. A load
+// command of exactly the entity's 255 characters is sent; one of 256 is not,
+// and the card says so in a plain sentence. A person who is not an
+// administrator sees, in place of the standing-policy button, the one plain
+// line saying who can change it, and the editor does not open; an
+// administrator sees the button and not the line. A load whose request command
+// entity is missing or unavailable shows its requests as such, with no button
+// to fail; one never yet written to (state unknown) is usable.
+func TestCardSendsEachCommandByTheActionItsSenderMayUse(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+const admin = scene(true, "unknown", 255);
+const member = scene(false, "unknown", 255);
+const r = {};
+r.at255 = target(member, 255);
+r.at256 = target(member, 256);
+r.noMax = [target(scene(false, "unknown", 0), 255).calls.length, target(scene(false, "unknown", 0), 256).calls.length];
+calls = [];
+admin._send(null, "policy", { policy: { priority: [] } }, true);
+r.policy = calls;
+calls = [];
+member._send("car", "load", { command: "stop" }, true);
+r.stop = calls;
+r.adminHtml = admin.shadowRoot.innerHTML;
+r.memberHtml = scene(false, "unknown", 255).shadowRoot.innerHTML;
+const m = scene(false, "unknown", 255);
+m._openEditor();
+r.memberEditor = !!m._dialog;
+r.missing = scene(false, "", 0).shadowRoot.innerHTML;
+r.unavailable = scene(false, "unavailable", 255).shadowRoot.innerHTML;
+JSON.stringify(r);`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	type call struct {
+		Domain, Service string
+		Data            map[string]any
+	}
+	type sent struct {
+		Calls [][3]json.RawMessage `json:"calls"`
+		Step  string               `json:"step"`
+		HTML  string               `json:"html"`
+	}
+	var got struct {
+		At255, At256          sent
+		NoMax                 []int
+		Policy, Stop          [][3]json.RawMessage
+		AdminHTML, MemberHTML string
+		MemberEditor          bool
+		Missing, Unavailable  string
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	read := func(c [3]json.RawMessage) (out call) {
+		_ = json.Unmarshal(c[0], &out.Domain)
+		_ = json.Unmarshal(c[1], &out.Service)
+		_ = json.Unmarshal(c[2], &out.Data)
+		return out
+	}
+	const tooLong = "This request is too long for Home Assistant to send, so it was not sent."
+	if len(got.At255.Calls) != 1 {
+		t.Fatalf("a load command of 255 characters made the calls %v, want one", got.At255.Calls)
+	}
+	c := read(got.At255.Calls[0])
+	v, _ := c.Data["value"].(string)
+	if c.Domain != "text" || c.Service != "set_value" || c.Data["entity_id"] != "text.car_request_command" || len([]rune(v)) != 255 ||
+		!strings.Contains(v, `"command":"target"`) || got.At255.Step != "preview" {
+		t.Errorf("a load command of 255 characters is sent as %+v (step %q), want it set into the load's request command", c, got.At255.Step)
+	}
+	if len(got.At256.Calls) != 0 || got.At256.Step != "long" || !strings.Contains(got.At256.HTML, tooLong) {
+		t.Errorf("a load command of 256 characters made the calls %v (step %q), want none and the card saying why", got.At256.Calls, got.At256.Step)
+	}
+	if !reflect.DeepEqual(got.NoMax, []int{1, 0}) {
+		t.Errorf("with no max on the entity, 255 and 256 characters made %v calls, want [1 0]", got.NoMax)
+	}
+	if len(got.Stop) != 1 || read(got.Stop[0]).Domain != "text" {
+		t.Errorf("a stop is sent as %v, want through the request command", got.Stop)
+	}
+	if len(got.Policy) != 1 {
+		t.Fatalf("a standing-policy change made the calls %v, want one", got.Policy)
+	}
+	if p := read(got.Policy[0]); p.Domain != "mqtt" || p.Service != "publish" || p.Data["topic"] != "solcharge/site/policy/command" ||
+		!strings.Contains(p.Data["payload"].(string), `"policy":{"priority":[]}`) {
+		t.Errorf("a standing-policy change is sent as %+v, want published on the policy command topic", p)
+	}
+	const onlyAdmin = "Only a Home Assistant administrator can change the standing policy."
+	if !strings.Contains(got.AdminHTML, `data-act="edit"`) || strings.Contains(got.AdminHTML, onlyAdmin) {
+		t.Error("an administrator does not see the standing-policy button alone")
+	}
+	if strings.Contains(got.MemberHTML, `data-act="edit"`) || !strings.Contains(got.MemberHTML, onlyAdmin) || got.MemberEditor {
+		t.Error("a person who is not an administrator is offered the standing-policy editor, or is not told who can change it")
+	}
+	if !strings.Contains(got.MemberHTML, `data-act="plan"`) || !strings.Contains(got.MemberHTML, `data-act="target"`) {
+		t.Error("a person who is not an administrator does not see today's plan and the load's requests")
+	}
+	for name, html := range map[string]string{"missing": got.Missing, "unavailable": got.Unavailable} {
+		if !strings.Contains(html, "Requests "+name) || strings.Contains(html, `data-act="target"`) || strings.Contains(html, `data-act="stop"`) {
+			t.Errorf("with its request command %s, a load does not show its requests as %s, or still offers them", name, name)
+		}
+	}
+}
+
+// proseCases are sentences the program writes, from docs/MQTT.md and the live
+// walk, with the short lines the card shows each as: broken at sentence ends,
+// and a sentence longer than 60 characters also at each "; " and at each ": "
+// after three words or more, each line capitalised and ending in a full stop,
+// every word and figure as written.
+var proseCases = []struct {
+	in   string
+	want []string
+}{
+	{"Will miss the 07:00 deadline on Sun 20 Dec. 40 kWh expected by 19:20 on Sun 20 Dec. Needs grid import now.",
+		[]string{"Will miss the 07:00 deadline on Sun 20 Dec.", "40 kWh expected by 19:20 on Sun 20 Dec.", "Needs grid import now."}},
+	// A load's name keeps its spelling in the program's words; the card
+	// capitalises the line it opens.
+	{"charger will miss its 18:00 deadline today.", []string{"Charger will miss its 18:00 deadline today."}},
+	{`priority[2]: "overnight" of "Charger" is listed twice; each is listed once`,
+		[]string{`Priority[2]: "overnight" of "Charger" is listed twice.`, "Each is listed once."}},
+	{`The load "car" is being checked for commissioning. The check alone commands it. Ask again once the check has ended.`,
+		[]string{`The load "car" is being checked for commissioning.`, "The check alone commands it.", "Ask again once the check has ended."}},
+	{"Runs at 7.4 kW for 45 min, until 11:40.", []string{"Runs at 7.4 kW for 45 min, until 11:40."}},
+	{"Runs on surplus 09:00 to 16:00. Whether it is met depends on surplus.",
+		[]string{"Runs on surplus 09:00 to 16:00.", "Whether it is met depends on surplus."}},
+	// Short: a label's colon and a short sentence keep their line.
+	{"Held off: the daily heat demand's window starts at 11:00.", []string{"Held off: the daily heat demand's window starts at 11:00."}},
+	{"The grid reading is stale: no fresh reading for 52 s.", []string{"The grid reading is stale: no fresh reading for 52 s."}},
+	// Boundary: 60 characters keep their line, 61 break.
+	{strings.Repeat("x", 27) + "; " + strings.Repeat("y", 31), []string{"X" + strings.Repeat("x", 26) + "; " + strings.Repeat("y", 31) + "."}},
+	{strings.Repeat("x", 27) + "; " + strings.Repeat("y", 32), []string{"X" + strings.Repeat("x", 26) + ".", strings.Repeat("Y", 1) + strings.Repeat("y", 31) + "."}},
+	{"", []string{}},
+}
+
+// OBL-USABILITY-001.C6: the card shows the program's own words
+// (previews, refusals' reasons, alerts, load reasons, today's plan) only
+// through its one prose function, never escaped straight into the page; run
+// (on macOS's osascript; skipped elsewhere), that function turns each example
+// sentence into the short lines above and changes nothing else.
+func TestCardBreaksProgramProseIntoShortLines(t *testing.T) {
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := string(b)
+	for _, re := range []string{`esc\([^)]*\.words`, `esc\([^)]*\.reason\b`, `esc\([^)]*\.today`, `reasons \|\| \[\]\)\.map\(\(x\) => ` + "`" + `<li>\$\{esc`} {
+		if m := regexp.MustCompile(re).FindString(card); m != "" {
+			t.Errorf("the card shows the program's words without its prose function: %s", m)
+		}
+	}
+	if n := strings.Count(card, "${prose("); n < 7 {
+		t.Errorf("the card shows the program's words through its prose function in %d places, want every one of its 7", n)
+	}
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	src := "const LONG = 60;\n" + cardFuncs(t, card, "esc", "sentences", "clauses", "prose")
+	var ins []string
+	for _, c := range proseCases {
+		ins = append(ins, c.in)
+	}
+	in, _ := json.Marshal(ins)
+	script := src + `JSON.stringify({ lines: ` + string(in) + `.map(sentences), html: prose('a <b> & c; ` + strings.Repeat("d", 60) + `') });`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card's prose function: %v\n%s", err, out)
+	}
+	var got struct {
+		Lines [][]string `json:"lines"`
+		HTML  string     `json:"html"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	for i, c := range proseCases {
+		if !reflect.DeepEqual(got.Lines[i], c.want) {
+			t.Errorf("the card shows %q as %q, want %q", c.in, got.Lines[i], c.want)
+		}
+	}
+	if want := `<span class="ln">A &lt;b&gt; &amp; c.</span><span class="ln">` + strings.Repeat("D", 1) + strings.Repeat("d", 59) + `.</span>`; got.HTML != want {
+		t.Errorf("the card's prose is %s, want each line escaped in its own line: %s", got.HTML, want)
+	}
+}
+
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS, OBL-USABILITY-001.C2: run as a home-automation system would
+// run it (on macOS's osascript; skipped elsewhere), the card shows no Solar
+// tile for a site that announces no solar generation, shows one reading
+// unavailable for a site whose solar reading is unavailable, and shows the
+// reading when it is current.
+func TestCardShowsSolarOnlyForASiteThatReadsIt(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+function solar(state) {
+  const c = scene(true, "unknown", 255);
+  const h = c._hass;
+  if (state !== null) {
+    h.entities["sensor.solar"] = { entity_id: "sensor.solar", device_id: "s", name: "Solar generation" };
+    h.states["sensor.solar"] = { entity_id: "sensor.solar", state, attributes: {} };
+  }
+  c.hass = h;
+  return c.shadowRoot.innerHTML.slice(0, c.shadowRoot.innerHTML.indexOf('class="loads"'));
+}
+JSON.stringify({ none: solar(null), unavailable: solar("unavailable"), current: solar("5230") });`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	var got struct{ None, Unavailable, Current string }
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	tile := regexp.MustCompile(`<span class="k">Solar</span><span class="v">(.*?)</span></div>`)
+	if tile.MatchString(got.None) || strings.Contains(got.None, ">Solar<") {
+		t.Errorf("a site with no solar generation shows a Solar tile: %s", got.None)
+	}
+	if m := tile.FindStringSubmatch(got.Unavailable); m == nil || !strings.Contains(m[1], "unavailable") {
+		t.Errorf("a site whose solar reading is unavailable does not show it as unavailable: %s", got.Unavailable)
+	}
+	if m := tile.FindStringSubmatch(got.Current); m == nil || m[1] != "5.2 kW" {
+		t.Errorf("a site with a current solar reading does not show it: %s", got.Current)
+	}
+}

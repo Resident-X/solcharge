@@ -16,6 +16,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/loop"
 )
@@ -128,6 +129,9 @@ type RequestPanel interface {
 	State(load string) PanelState
 	// MaxTargetKWh is the most a session target control may be set to.
 	MaxTarget() float64
+	// Answers are the latest answers, newest first, each as the answer topic
+	// carries it.
+	Answers() []json.RawMessage
 }
 
 // Plain control keys, by the leaf of the control's topic below the load's.
@@ -137,10 +141,19 @@ const (
 	keyMinutes    = "forced_run_minutes"
 	keyTargetKWh  = "session_target_kwh"
 	keyAnswer     = "request_answer"
+	keyCommand    = "command"
 	commandLeaf   = "command"
 	maxQueuedReqs = 64
 	maxRemembered = 4096
+	// keyAnswers is the site entity that holds the latest answers, and
+	// maxAnswers how many it holds.
+	keyAnswers = "answers"
+	maxAnswers = 10
 )
+
+// MaxCommandText is the most characters the request command entity takes: the
+// most the home-automation system allows a text entity.
+const MaxCommandText = 255
 
 // MaxForcedMinutes is the most minutes the forced-run control takes.
 const MaxForcedMinutes = 10080
@@ -173,7 +186,10 @@ type Intake struct {
 	seenList []string
 	plain    int
 	panel    map[string]*PanelState
-	closed   bool
+	// recent is the latest answers, newest first, as published; held in
+	// memory only, so none outlives a restart.
+	recent []json.RawMessage
+	closed bool
 
 	wake chan struct{}
 	stop chan struct{}
@@ -359,6 +375,14 @@ func (i *Intake) Offers(load string) Offers {
 	// and the most it allows is at least the lowest power the load runs at
 	// (DEC-HA-CARD-AND-ANSWERED-COMMANDS, JRN-OVERRIDE-001.C5).
 	return Offers{Stop: l.Policy.StopsAllowed(), ForcedRun: l.Policy.ForcedRunsAllowed() && l.MostForcedW() >= l.FloorW, Target: true}
+}
+
+// Answers are the latest answers, newest first, each as the answer topic
+// carried it.
+func (i *Intake) Answers() []json.RawMessage {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return slices.Clone(i.recent)
 }
 
 // MaxTarget is the most a session target may be, in kWh.
@@ -557,20 +581,20 @@ func (i *Intake) handle(r received) {
 	}
 	switch {
 	case r.overflow:
-		a.Reasons = []string{"too many requests arrived at once, so this one was not handled and nothing was changed; send it again"}
+		a.Reasons = []string{"Too many requests arrived at once. This one was not handled and nothing changed. Send it again."}
 	case i.o.Clock.Now().Sub(r.at) > i.o.AnswerTime:
-		a.Reasons = []string{fmt.Sprintf("the request could not be handled within %s of arriving, so nothing was changed; send it again", i.o.AnswerTime)}
+		a.Reasons = []string{fmt.Sprintf("The request was not handled within %s of arriving. Nothing changed. Send it again.", i.o.AnswerTime)}
 	case r.policy && r.reserved:
-		a.Reasons = []string{fmt.Sprintf("the id %q is reserved for the plain controls' answers (ids starting %q); send the command again with another id", r.id, plainIDPrefix)}
+		a.Reasons = []string{reservedWords(r.id)}
 	case r.policy:
 		var j judged
 		j = i.judgePolicy(r.fields)
 		a.Reasons, pv = j.reasons, j
 	case !known:
-		a.Reasons = []string{fmt.Sprintf("there is no load called %q; use a load's name as the home-automation system shows it", r.slug)}
+		a.Reasons = []string{fmt.Sprintf("There is no load called %q. Use a load's name as the home-automation system shows it.", r.slug)}
 	case r.reserved:
 		a.Command = readSpec(r.fields).cmd
-		a.Reasons = []string{fmt.Sprintf("the id %q is reserved for the plain controls' answers (ids starting %q); send the command again with another id", r.id, plainIDPrefix)}
+		a.Reasons = []string{reservedWords(r.id)}
 	default:
 		var sp spec
 		if r.plain != nil {
@@ -619,7 +643,7 @@ func (i *Intake) judgePolicy(f map[string]json.RawMessage) judged {
 	var reasons []string
 	for k := range f {
 		if k != "id" && k != "policy" && k != previewKey {
-			reasons = append(reasons, fmt.Sprintf("%q is not a field of a policy change; it takes \"id\", \"policy\" and, to see what it would do first, \"preview\"", k))
+			reasons = append(reasons, fmt.Sprintf("%q is not a field of a policy change. It takes \"id\", \"policy\" and, to preview it, \"preview\".", k))
 		}
 	}
 	slices.Sort(reasons)
@@ -630,7 +654,7 @@ func (i *Intake) judgePolicy(f map[string]json.RawMessage) judged {
 	j := judged{preview: preview}
 	raw, ok := f["policy"]
 	if !ok {
-		j.reasons = append(reasons, `"policy" is missing; give the whole standing policy, as it is published`)
+		j.reasons = append(reasons, `"policy" is missing. Give the whole standing policy, as it is published.`)
 		return j
 	}
 	p, probs := i.o.Policy.Check(raw)
@@ -642,7 +666,7 @@ func (i *Intake) judgePolicy(f map[string]json.RawMessage) judged {
 		// A preview stops here: nothing below is reached, so the policy in
 		// force, the limits, the document and the loop are as they were.
 		if i.o.Policy.Preview == nil {
-			j.reasons = []string{"a policy preview is not available here; nothing was judged or changed"}
+			j.reasons = []string{"A policy preview is not available here. Nothing was judged or changed."}
 			return j
 		}
 		today := i.o.Policy.Preview(p)
@@ -692,7 +716,7 @@ func readPreview(f map[string]json.RawMessage) (bool, string) {
 	case "false":
 		return false, ""
 	}
-	return false, `"preview" must be true or false`
+	return false, `"preview" must be true or false.`
 }
 
 // publish records the answer as the load's latest and publishes it, giving the
@@ -707,6 +731,13 @@ func (i *Intake) publish(a answer, name string, known bool, at time.Time) {
 	}
 	b, _ := json.Marshal(a) // strings, a bool and a list of strings: cannot fail
 	i.mu.Lock()
+	// Every answer, a refusal, a preview and a press's included, joins the
+	// latest answers, so whoever sent it reads it in the home-automation
+	// system (REQ-HA-REQUEST-ANSWER-001.C4).
+	i.recent = append([]json.RawMessage{b}, i.recent...)
+	if len(i.recent) > maxAnswers {
+		i.recent = i.recent[:maxAnswers]
+	}
 	conn := i.conn
 	i.mu.Unlock()
 	if conn != nil {
@@ -731,7 +762,7 @@ func wordsOf(a answer) string {
 	if a.Accepted {
 		return "Accepted: " + what
 	}
-	return "Refused: " + strings.Join(a.Reasons, "; ")
+	return "Refused. " + plain.Sentences(a.Reasons...)
 }
 
 // spec is a request as it was asked, from a command or a plain control.
@@ -763,7 +794,7 @@ func readSpec(f map[string]json.RawMessage) spec {
 		}
 		var v string
 		if json.Unmarshal(raw, &v) != nil {
-			sp.probs = append(sp.probs, fmt.Sprintf("%q must be text", key))
+			sp.probs = append(sp.probs, fmt.Sprintf("%q must be text.", key))
 			return "", false
 		}
 		return v, true
@@ -775,7 +806,7 @@ func readSpec(f map[string]json.RawMessage) spec {
 		}
 		var v float64
 		if json.Unmarshal(raw, &v) != nil {
-			sp.probs = append(sp.probs, fmt.Sprintf("%q must be a number", key))
+			sp.probs = append(sp.probs, fmt.Sprintf("%q must be a number.", key))
 			return nil
 		}
 		return &v
@@ -791,14 +822,14 @@ func readSpec(f map[string]json.RawMessage) spec {
 	}
 	cmd, ok := text("command")
 	if !ok && len(f["command"]) == 0 {
-		sp.probs = append(sp.probs, `"command" is missing; it is one of target, forced_run, stop or withdraw`)
+		sp.probs = append(sp.probs, `"command" is missing. It is one of target, forced_run, stop or withdraw.`)
 		badPreview()
 		return sp
 	}
 	allowed, known := fieldsOf[cmd]
 	if !known {
 		if ok {
-			sp.probs = append(sp.probs, fmt.Sprintf("%q is not a command; it is one of target, forced_run, stop or withdraw", cmd))
+			sp.probs = append(sp.probs, fmt.Sprintf("%q is not a command. It is one of target, forced_run, stop or withdraw.", cmd))
 		}
 		badPreview()
 		return sp
@@ -806,7 +837,7 @@ func readSpec(f map[string]json.RawMessage) spec {
 	sp.cmd = cmd
 	for k := range f {
 		if k != "id" && k != "command" && k != previewKey && !slices.Contains(allowed, k) {
-			sp.probs = append(sp.probs, fmt.Sprintf("%q is not a field of a %s command", k, cmd))
+			sp.probs = append(sp.probs, fmt.Sprintf("%q is not a field of a %s command.", k, cmd))
 		}
 	}
 	slices.Sort(sp.probs)
@@ -843,7 +874,7 @@ func (i *Intake) plainSpec(name string, p *plainPress) spec {
 		have, minutes := i.panel[name].HaveMinutes, i.panel[name].Minutes
 		i.mu.Unlock()
 		if !have {
-			return spec{cmd: "refuse", probs: []string{"set the minutes for the forced run first, then turn it on"}}
+			return spec{cmd: "refuse", probs: []string{"Set the minutes for the forced run first, then turn it on."}}
 		}
 		l, _ := i.load(name)
 		w := l.MostForcedW()
@@ -883,7 +914,7 @@ func (i *Intake) judge(name string, sp spec) judged {
 	if sp.cmd == "minutes" {
 		m := *sp.minutes
 		if !(m > 0) || m > MaxForcedMinutes {
-			return refuse("the minutes of the next forced run", append(reasons, fmt.Sprintf("the minutes %s are not above 0 and at most %d", num(m), MaxForcedMinutes)))
+			return refuse("the minutes of the next forced run", append(reasons, minutesWords(m)))
 		}
 		i.mu.Lock()
 		i.panel[name].Minutes, i.panel[name].HaveMinutes = m, true
@@ -894,7 +925,7 @@ func (i *Intake) judge(name string, sp spec) judged {
 	if sp.cmd == "withdraw" {
 		kind, ok := kinds[sp.what]
 		if !ok {
-			return refuse("withdraw", append(reasons, `"request" must say what to withdraw: stop, forced_run or target`))
+			return refuse("withdraw", append(reasons, `"request" must say what to withdraw. It is one of stop, forced_run or target.`))
 		}
 		if len(reasons) > 0 {
 			return refuse("withdraw", reasons)
@@ -923,18 +954,27 @@ func (i *Intake) judge(name string, sp spec) judged {
 	switch kind {
 	case request.Stop:
 		if !l.Policy.StopsAllowed() {
-			reasons = append(reasons, fmt.Sprintf("stop requests are not allowed for %s", name))
+			reasons = append(reasons, fmt.Sprintf("Stop requests are not allowed for %s.", name))
 		}
 	case request.Forced:
 		if !l.Policy.ForcedRunsAllowed() {
-			reasons = append(reasons, fmt.Sprintf("forced runs are not allowed for %s", name))
+			reasons = append(reasons, fmt.Sprintf("Forced runs are not allowed for %s.", name))
 		}
 		reasons = append(reasons, i.forcedProblems(l, sp, &req)...)
 	case request.Goal:
 		reasons = append(reasons, i.targetProblems(sp, &req)...)
 	}
 	if !typed {
-		reasons = append(reasons, problems(i.o.Loop.CheckRequest(name, req))...)
+		for _, pr := range problems(i.o.Loop.CheckRequest(name, req)) {
+			// A target with no energy has always been refused for its amount
+			// above (every branch of targetProblems gives a reason when the
+			// amount is missing, both or out of range), so the request rules'
+			// "no energy" is the same problem said twice, never a distinct one.
+			if len(reasons) > 0 && kind == request.Goal && pr == plain.Sentence(request.ErrNoEnergy.Error()) {
+				continue
+			}
+			reasons = append(reasons, pr)
+		}
 	}
 	if len(reasons) > 0 {
 		return refuse(word, reasons)
@@ -963,33 +1003,44 @@ func (i *Intake) judge(name string, sp spec) judged {
 
 func num(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
+// minutesWords is the refusal of a forced run's minutes out of range.
+func minutesWords(m float64) string {
+	return fmt.Sprintf("Forced run minutes %s are out of range. They must be above 0 and at most %d.", num(m), MaxForcedMinutes)
+}
+
+// reservedWords is the refusal of a command whose id the plain controls'
+// answers use.
+func reservedWords(id string) string {
+	return fmt.Sprintf("The id %q is reserved for the plain controls, as it starts with %q. Send the command again with another id.", id, plainIDPrefix)
+}
+
 // forcedProblems reads a forced run's power and bound into req and names what
 // is wrong with them against the load's limits and the policy's.
 func (i *Intake) forcedProblems(l RequestLoad, sp spec, req *request.Request) (out []string) {
 	if sp.power == nil {
-		out = append(out, `"power_w" is missing; give the power the load is to run at`)
+		out = append(out, `"power_w" is missing. Give the power the load is to run at.`)
 	} else {
 		req.W = *sp.power
 		most := l.MostForcedW()
 		switch {
 		case req.W <= 0:
-			out = append(out, fmt.Sprintf("the forced power %s W is not above 0", num(req.W)))
+			out = append(out, fmt.Sprintf("Forced run power %s is not above 0 W.", watt(req.W)))
 		case req.W > most:
-			out = append(out, fmt.Sprintf("the forced power %s W is above the most allowed for %s, %s W", num(req.W), l.Name, num(most)))
+			out = append(out, fmt.Sprintf("Forced run power %s is above the %s's %s limit.", watt(req.W), l.Name, watt(most)))
 		case req.W < l.FloorW:
-			out = append(out, fmt.Sprintf("the forced power %s W is below the lowest %s can run at, %s W", num(req.W), l.Name, num(l.FloorW)))
+			out = append(out, fmt.Sprintf("Forced run power %s is below the %s's lowest running power of %s.", watt(req.W), l.Name, watt(l.FloorW)))
 		}
 	}
 	if sp.minutes != nil {
 		if m := *sp.minutes; !(m > 0) || m > MaxForcedMinutes {
-			out = append(out, fmt.Sprintf("the minutes %s are not above 0 and at most %d", num(m), MaxForcedMinutes))
+			out = append(out, minutesWords(m))
 		} else {
 			req.For = time.Duration(m * float64(time.Minute))
 		}
 	}
 	if sp.energyKWh != nil {
 		if e := *sp.energyKWh; !(e > 0) || e > i.MaxTarget() {
-			out = append(out, fmt.Sprintf("the energy %s kWh is not above 0 and at most %s kWh", num(e), num(i.MaxTarget())))
+			out = append(out, fmt.Sprintf("Forced run energy %s kWh is out of range. It must be above 0 and at most %s kWh.", num(e), num(i.MaxTarget())))
 		} else {
 			req.EnergyWh = e * 1000
 		}
@@ -1002,16 +1053,16 @@ func (i *Intake) forcedProblems(l RequestLoad, sp spec, req *request.Request) (o
 func (i *Intake) targetProblems(sp spec, req *request.Request) (out []string) {
 	switch {
 	case sp.kwh != nil && sp.levelPct != nil:
-		out = append(out, `give the target as "kwh" or as "level_percent", not both`)
+		out = append(out, `Give the target as "kwh" or as "level_percent", not both.`)
 	case sp.kwh != nil:
 		if e := *sp.kwh; !(e > 0) || e > i.MaxTarget() {
-			out = append(out, fmt.Sprintf("the target %s kWh is not above 0 and at most the most allowed, %s kWh", num(e), num(i.MaxTarget())))
+			out = append(out, fmt.Sprintf("Target %s kWh is out of range. It must be above 0 and at most %s kWh.", num(e), num(i.MaxTarget())))
 		} else {
 			req.WantWh = e * 1000
 		}
 	case sp.levelPct != nil:
 		if sp.startPct == nil {
-			out = append(out, `"start_percent" is missing; a level target needs the level it starts from`)
+			out = append(out, `"start_percent" is missing. A level target needs the level it starts from.`)
 		} else {
 			req.WantLevel = &request.Level{Start: *sp.startPct, Goal: *sp.levelPct}
 			if sp.capKWh != nil {
@@ -1019,15 +1070,15 @@ func (i *Intake) targetProblems(sp spec, req *request.Request) (out []string) {
 			}
 		}
 	default:
-		out = append(out, `give the target as "kwh", or as "level_percent" with "start_percent"`)
+		out = append(out, `Give the target as "kwh", or as "level_percent" with "start_percent".`)
 	}
 	if sp.levelPct == nil && (sp.startPct != nil || sp.capKWh != nil) {
-		out = append(out, `"start_percent" and "capacity_kwh" are for a level target`)
+		out = append(out, `"start_percent" and "capacity_kwh" are only for a level target.`)
 	}
 	if sp.hasBy {
 		t, err := time.Parse(time.RFC3339, sp.by)
 		if err != nil {
-			out = append(out, fmt.Sprintf(`"by" %q is not a time written like 2026-01-02T15:04:05+10:00`, sp.by))
+			out = append(out, fmt.Sprintf(`"by" %q is not a time. Write it as an RFC 3339 date and time with its offset.`, sp.by))
 		} else {
 			req.By = t
 		}
@@ -1035,7 +1086,9 @@ func (i *Intake) targetProblems(sp spec, req *request.Request) (out []string) {
 	return out
 }
 
-// problems splits a joined error into its problems, each in words.
+// problems splits a joined error into its problems, each a sentence for the
+// household: an error value is lower-case and unpunctuated, and reads here
+// with its first letter capitalised and a full stop (OBL-USABILITY-001.C1).
 func problems(err error) []string {
 	if err == nil {
 		return nil
@@ -1049,7 +1102,7 @@ func problems(err error) []string {
 			}
 			return
 		}
-		out = append(out, e.Error())
+		out = append(out, plain.Sentence(e.Error()))
 	}
 	walk(err)
 	return out

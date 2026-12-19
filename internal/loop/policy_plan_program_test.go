@@ -111,7 +111,7 @@ func jsonDemand(name, extra string) string {
 func jsonPlace(name string) string { return `{"load":"car","demand":"` + name + `"}` }
 
 // JRN-SET-POLICY-001.C5, JRN-SET-POLICY-001.C6: the site device presents every
-// standing demand once in one entity, "Policy and today's plan", with its
+// standing demand once in one entity, "Standing policy and today's plan", with its
 // schedule, grid allowance and place together, share groups and weights
 // included, in the installation's own names and the site's local time, with no
 // internal identifier; its state is the one line of how many are expected to
@@ -204,9 +204,8 @@ func TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame(t 
 	if first["accepted"] != true || first["preview"] != true {
 		t.Fatalf("the preview was answered %v, want an accepted preview", first)
 	}
-	if w := fmt.Sprint(first["words"]); !strings.HasPrefix(w, "Expected to reach 3 kWh by 19:00") || !strings.Contains(w, "no grid needed now, and from ") ||
-		!strings.Contains(w, "keeps drawing, from the grid if needed, until its target is reached or its window or session ends") {
-		t.Errorf("the sentence %q lacks the expectation, grid and what a missed deadline does", w)
+	if w := fmt.Sprint(first["words"]); !strings.HasPrefix(w, "Will meet the 19:00 deadline. 3 kWh expected by ") || strings.Contains(w, "keeps drawing") {
+		t.Errorf("the sentence %q, want the outcome and the expectation, with what a missed deadline does left to the detail", w)
 	}
 	exp, _ := first["expected"].(map[string]any)
 	if exp["outcome"] != "met" || exp["met"] != true || exp["grid_needed_now"] != false || exp["grid_from"] == nil || exp["expected_at"] == nil {
@@ -269,7 +268,7 @@ func TestAPreviewedTargetPastItsLatestStartNeedsGridNow(t *testing.T) {
 	deadline := t0.Add(7 * time.Hour) // 18:00 local: 8 kWh needs nearly 6 hours
 	a := p.send(carTopic+"command", "late-1", fmt.Sprintf(`{"command":"target","kwh":8,"by":%q,"preview":true}`, deadline.Format(time.RFC3339)))
 	exp, _ := a["expected"].(map[string]any)
-	if a["accepted"] != true || exp["grid_needed_now"] != true || exp["met"] != false || !strings.Contains(fmt.Sprint(a["words"]), "needs grid import now") {
+	if a["accepted"] != true || exp["grid_needed_now"] != true || exp["met"] != false || !strings.Contains(fmt.Sprint(a["words"]), "Needs grid import now.") {
 		t.Errorf("a target that cannot be reached is previewed %v, want expected to miss and grid import needed now", a)
 	}
 	if exp["grid_from"] != nil {
@@ -288,19 +287,19 @@ func TestEveryCommandKindIsPreviewedAndARefusedChangeIsAnsweredAsARealRefusal(t 
 	ask := func(id, body string) map[string]any { return p.send(carTopic+"command", id, body) }
 	words := func(a map[string]any) string { return fmt.Sprint(a["words"]) }
 
-	if a := ask("k-1", `{"command":"forced_run","power_w":3000,"minutes":30,"preview":true}`); !strings.Contains(words(a), "The load runs at 3000 W until 11:30") {
+	if a := ask("k-1", `{"command":"forced_run","power_w":3000,"minutes":30,"preview":true}`); !strings.Contains(words(a), "Runs at 3 kW for 30 min, until 11:30.") {
 		t.Errorf("a forced run previews %v, want its power and end", a)
 	}
-	if a := ask("k-2", `{"command":"forced_run","power_w":3000,"energy_kwh":2,"preview":true}`); !strings.Contains(words(a), "runs at 3000 W until 2 kWh have been delivered") {
+	if a := ask("k-2", `{"command":"forced_run","power_w":3000,"energy_kwh":2,"preview":true}`); !strings.Contains(words(a), "Runs at 3 kW until 2 kWh is delivered.") {
 		t.Errorf("a forced run bounded by energy previews %v, want the energy it stops at", a)
 	}
-	if a := ask("k-3", `{"command":"stop","preview":true}`); words(a) != "The load stops now." {
+	if a := ask("k-3", `{"command":"stop","preview":true}`); words(a) != "Stops now." {
 		t.Errorf("a stop previews %v", a)
 	}
-	if a := ask("k-4", `{"command":"withdraw","request":"stop","preview":true}`); !strings.Contains(words(a), "no stop in force to withdraw, so nothing would change") {
+	if a := ask("k-4", `{"command":"withdraw","request":"stop","preview":true}`); !strings.Contains(words(a), "No stop is in force to withdraw. Nothing would change.") {
 		t.Errorf("withdrawing nothing previews %v", a)
 	}
-	if a := ask("k-5", `{"command":"target","kwh":2,"preview":true}`); !strings.HasPrefix(words(a), "Expected to reach 2 kWh by") {
+	if a := ask("k-5", `{"command":"target","kwh":2,"preview":true}`); !strings.HasPrefix(words(a), "Will meet the 18:00 deadline. 2 kWh expected by ") {
 		t.Errorf("a target with no deadline previews %v, want when it is expected", a)
 	}
 	// With a forced run and a target in force, withdrawing the forced run
@@ -308,13 +307,13 @@ func TestEveryCommandKindIsPreviewedAndARefusedChangeIsAnsweredAsARealRefusal(t 
 	ask("k-6", `{"command":"forced_run","power_w":3000,"minutes":600}`)
 	ask("k-7", `{"command":"target","kwh":2}`)
 	a := ask("k-8", `{"command":"withdraw","request":"forced_run","preview":true}`)
-	if w := words(a); !strings.Contains(w, "the one-off target") || !strings.Contains(w, "stays in force") || !strings.Contains(w, "governs the load") {
+	if w := words(a); !strings.Contains(w, "A one-off target of 2 kWh stays in force.") || !strings.Contains(w, "governs the load.") {
 		t.Errorf("withdrawing the forced run previews %q, want what remains and the standing policy", w)
 	}
 	if !p.heldNow("forced_run") {
 		t.Error("previewing a withdrawal withdrew the forced run")
 	}
-	if a := ask("k-9", `{"command":"forced_run","power_w":3000,"minutes":600,"preview":true}`); !strings.Contains(words(a), "change nothing") {
+	if a := ask("k-9", `{"command":"forced_run","power_w":3000,"minutes":600,"preview":true}`); !strings.HasPrefix(words(a), "No change.") {
 		t.Errorf("a command that would change nothing previews %v, want it said", a)
 	}
 
@@ -437,10 +436,10 @@ func TestAPolicyPreviewEqualsTodaysPlanOnceTheSamePolicyIsApplied(t *testing.T) 
 				fresh = d
 			}
 		}
-		if kept == nil || !strings.Contains(fmt.Sprint(kept["today"]), "needs grid from 14:30") {
+		if kept == nil || !strings.Contains(fmt.Sprint(kept["today"]), "Needs grid from 14:30.") {
 			t.Errorf("%s: the kept urgent demand is %v of %v, want it to need grid (urgency carried over)", who, kept, demands)
 		}
-		if fresh == nil || !strings.Contains(fmt.Sprint(fresh["today"]), "no grid needed now") {
+		if fresh == nil || !strings.Contains(fmt.Sprint(fresh["today"]), "No grid needed now.") {
 			t.Errorf("%s: the new demand is %v, want it not urgent", who, fresh)
 		}
 	}
@@ -465,8 +464,8 @@ func TestAPreviewedTargetOfALoadThatCanDeliverNothingIsNotExpectedToBeReached(t 
 	p.open()
 	by := t0.Add(8 * time.Hour).Format(time.RFC3339)
 	for _, c := range []struct{ name, body, want string }{
-		{"no deadline", `{"command":"target","kwh":3,"preview":true}`, "The target of 3 kWh is not expected to be reached: the load can deliver nothing."},
-		{"with a deadline", fmt.Sprintf(`{"command":"target","kwh":3,"by":%q,"preview":true}`, by), "is not expected to be reached"},
+		{"no deadline", `{"command":"target","kwh":3,"preview":true}`, "Target of 3 kWh not expected. The load can deliver nothing."},
+		{"with a deadline", fmt.Sprintf(`{"command":"target","kwh":3,"by":%q,"preview":true}`, by), "3 kWh not expected."},
 	} {
 		a := p.send(carTopic+"command", "nd-"+c.name, c.body)
 		if a["accepted"] != true || !strings.Contains(fmt.Sprint(a["words"]), c.want) {
@@ -499,13 +498,13 @@ func TestAnEndedDemandKeepsItsOutcomeOnlyWhenItHasADeadline(t *testing.T) {
 	p.open()
 	p.r.clock.Advance(2 * time.Hour) // 11:30, both windows ended at 10:30
 	a, _ := p.plan(func(a planAttrs) bool {
-		return len(a.Demands) == 2 && strings.HasPrefix(fmt.Sprint(a.Demands[0]["today"]), "ended")
+		return len(a.Demands) == 2 && strings.HasPrefix(fmt.Sprint(a.Demands[0]["today"]), "Missed.")
 	})
 	by, top := a.Demands[0], a.Demands[1]
-	if !strings.HasPrefix(fmt.Sprint(by["today"]), "ended: ") || by["verdict"] != "missed" {
+	if !strings.HasPrefix(fmt.Sprint(by["today"]), "Missed. ") || by["verdict"] != "missed" {
 		t.Errorf("the deadline demand %v, want it ended with its outcome in words and its verdict missed", by)
 	}
-	if fmt.Sprint(top["today"]) != "ended at 10:30" || top["verdict"] != nil {
+	if fmt.Sprint(top["today"]) != "Ended at 10:30." || top["verdict"] != nil {
 		t.Errorf("the demand with no deadline %v, want it ended at 10:30 with no outcome or verdict", top)
 	}
 }

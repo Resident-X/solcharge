@@ -246,7 +246,7 @@ func TestAForcedRunIsAcceptedOnlyWithinThePolicysBounds(t *testing.T) {
 		t.Fatalf("the accepted forced run is not held: %+v", got)
 	}
 	a := r.ask(t, "car", `"command":"forced_run","power_w":3001,"minutes":30`)
-	if a.Accepted || !strings.Contains(joined(a.Reasons), "above the most allowed for car, 3000 W") {
+	if a.Accepted || !strings.Contains(joined(a.Reasons), "Forced run power 3.001 kW is above the car's 3 kW limit.") {
 		t.Fatalf("a forced run one watt above was answered %+v, want refused naming the most allowed", a)
 	}
 	// Positive for the hard limit: the policy says nothing of the heater, so
@@ -254,7 +254,7 @@ func TestAForcedRunIsAcceptedOnlyWithinThePolicysBounds(t *testing.T) {
 	if a := r.ask(t, "heater", `"command":"forced_run","power_w":2000,"minutes":30`); !a.Accepted {
 		t.Errorf("a forced run at the heater's hard limit was answered %+v", a)
 	}
-	if a := r.ask(t, "heater", `"command":"forced_run","power_w":2001,"minutes":30`); a.Accepted || !strings.Contains(joined(a.Reasons), "2000 W") {
+	if a := r.ask(t, "heater", `"command":"forced_run","power_w":2001,"minutes":30`); a.Accepted || !strings.Contains(joined(a.Reasons), "2 kW") {
 		t.Errorf("a forced run above the heater's hard limit was answered %+v", a)
 	}
 	// The lowest running power: exactly it is accepted, a watt under is not.
@@ -277,7 +277,7 @@ func TestAForcedRunIsAcceptedOnlyWithinThePolicysBounds(t *testing.T) {
 	// Two problems, one the policy finds and one the request rules find, are
 	// named together.
 	a = r.ask(t, "car", `"command":"forced_run","power_w":3001`)
-	if a.Accepted || len(a.Reasons) != 2 || !strings.Contains(joined(a.Reasons), "above the most allowed") || !strings.Contains(joined(a.Reasons), "needs an end") {
+	if a.Accepted || len(a.Reasons) != 2 || !strings.Contains(joined(a.Reasons), "limit.") || !strings.Contains(joined(a.Reasons), "needs an end") {
 		t.Errorf("a forced run with no end and too much power was answered %+v, want both problems", a)
 	}
 }
@@ -291,12 +291,12 @@ func TestRefusalsNameEveryReasonInPlainWords(t *testing.T) {
 	for _, c := range []struct {
 		name, load, fields, want string
 	}{
-		{"a stop the policy does not allow", "car", `"command":"stop"`, "stop requests are not allowed for car"},
-		{"a target above the most", "heater", `"command":"target","kwh":80.1`, "at most the most allowed, 80 kWh"},
+		{"a stop the policy does not allow", "car", `"command":"stop"`, "Stop requests are not allowed for car."},
+		{"a target above the most", "heater", `"command":"target","kwh":80.1`, "Target 80.1 kWh is out of range. It must be above 0 and at most 80 kWh."},
 		{"a bad field value", "heater", `"command":"forced_run","power_w":"fast","minutes":5`, `"power_w" must be a number`},
 		{"a field the command does not take", "heater", `"command":"stop","kwh":3`, `"kwh" is not a field of a stop command`},
 		{"an unknown command", "heater", `"command":"boil"`, `"boil" is not a command`},
-		{"a forced run below the lowest running power", "car", `"command":"forced_run","power_w":1399,"minutes":5`, "below the lowest car can run at, 1400 W"},
+		{"a forced run below the lowest running power", "car", `"command":"forced_run","power_w":1399,"minutes":5`, "Forced run power 1.399 kW is below the car's lowest running power of 1.4 kW."},
 		{"a level target with no start", "heater", `"command":"target","level_percent":80`, `"start_percent" is missing`},
 		{"a bad deadline", "heater", `"command":"target","kwh":5,"by":"tomorrow"`, `"by" "tomorrow" is not a time`},
 	} {
@@ -400,7 +400,7 @@ func TestTheAnswerIsPublishedWithinTheAnswerTime(t *testing.T) {
 				t.Fatalf("held %v: answered %+v, want accepted=%v", c.held, a, c.accepted)
 			}
 			if !c.accepted {
-				if !strings.Contains(joined(a.Reasons), "send it again") {
+				if !strings.Contains(joined(a.Reasons), "Send it again") {
 					t.Errorf("the late request's answer is %+v, want it to ask for a resend", a)
 				}
 				if got := r.loop.held("heater"); len(got) != 1 || got[0].Kind != request.Stop {
@@ -484,7 +484,7 @@ func TestRequestsBeyondWhatCanBeHandledAreRefusedWithAnAnswer(t *testing.T) {
 		switch {
 		case a.Accepted:
 			accepted++
-		case strings.Contains(joined(a.Reasons), "send it again"):
+		case strings.Contains(joined(a.Reasons), "Send it again"):
 			refused++
 		default:
 			t.Fatalf("request %d was refused for %v", n, a.Reasons)
@@ -528,7 +528,7 @@ func TestPlainControlsPublishTheSameCommandsAndAreAnswered(t *testing.T) {
 		return len(rs) == 4
 	})
 	rs, _ := r.conn.answers(t)
-	if last := rs[3]; last.Accepted || !strings.Contains(joined(last.Reasons), "set the minutes for the forced run first") || len(r.loop.held("heater")) != 0 {
+	if last := rs[3]; last.Accepted || !strings.Contains(joined(last.Reasons), "Set the minutes for the forced run first") || len(r.loop.held("heater")) != 0 {
 		t.Fatalf("the forced run with no minutes was answered %+v and held %+v", last, r.loop.held("heater"))
 	}
 	press("car", "forced_run_minutes", "45")
@@ -543,8 +543,8 @@ func TestPlainControlsPublishTheSameCommandsAndAreAnswered(t *testing.T) {
 	press("car", "session_target_kwh", "12")
 	eventually(t, "the target is held", func() bool { return len(r.loop.held("car")) == 1 })
 	press("car", "session_target_kwh", "81") // above the most
-	eventually(t, "the refusal is shown", func() bool { return strings.HasPrefix(r.in.State("car").Answer, "Refused:") })
-	if st := r.in.State("car"); !strings.Contains(st.AnswerFull, "at most the most allowed, 80 kWh") || st.TargetKWh != 12 {
+	eventually(t, "the refusal is shown", func() bool { return strings.HasPrefix(r.in.State("car").Answer, "Refused.") })
+	if st := r.in.State("car"); !strings.Contains(st.AnswerFull, "at most 80 kWh.") || st.TargetKWh != 12 {
 		t.Errorf("the car's latest answer is %+v", st)
 	}
 	// An unreadable press is ignored, and every press that was handled has its

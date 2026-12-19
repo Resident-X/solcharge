@@ -1089,7 +1089,7 @@ func TestMultiLoadVerdictIsPrintedInPlainWordsAfterTheScores(t *testing.T) {
 	}
 	out := o.String()
 	for _, s := range []string{"multi-deadline-just-unachievable/1\tdeadlines-met\t", "multi-load\tmulti-deadline-just-unachievable/1\tPASS\tdeadlines met 0 of 1\n",
-		"deadline missed but not achievable", "Missed: the 19.21 kWh target"} {
+		"deadline missed but not achievable", "Missed. The 19.206 kWh target"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("the report lacks %q:\n%s", s, out)
 		}
