@@ -68,6 +68,10 @@ type Entry struct {
 	// affect only spare surplus, never guaranteed draw.
 	Group  string
 	Weight float64
+	// Seat is the entry's position among the members of its share group, as
+	// listed. It only keeps the saved order readable: no rank, share or start
+	// order follows it (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
+	Seat int
 	// Schedule is when the entry applies: its days (each the day the span
 	// starts on) and its wall-clock window in the site's zone.
 	Schedule calendar.Weekly
