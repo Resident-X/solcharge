@@ -12,7 +12,9 @@ text: |
   Settled behaviour:
   - The achieved rate is the rate of progress: energy delivered while drawing over the time spent drawing, not the instantaneous draw. A load drawing with no progress yet shows the learned time.
   - Drawing means a fresh, non-zero draw reading; progress means the delivered energy has gone up since drawing began in this stretch. A stale or missing reading, a restart, or no draw shows the learned time until progress resumes. Nothing is persisted.
-  - A stretch of drawing and progress belongs to one served demand: when the served demand or occurrence changes (a window rolling over, a one-off request replacing a standing demand), the stretch restarts and the learned time is shown until progress resumes.
+  - A stretch of drawing and progress belongs to one served demand: when the served demand or occurrence changes (a window rolling over, a one-off request replacing a standing demand; the same demand with a new occurrence counts), the stretch restarts and the learned time is shown until progress resumes.
+  - The achieved rate is never taken above the draw the load can achieve now, as the learned time is not.
+  - A rate close to the one that just meets the deadline may flap the shown time and alert between decisions; that is accepted, not a defect.
   - It applies to one-off requests and to demands without a deadline alike.
   - The expected-by-deadline / will-miss words and the will-miss-its-deadline alert follow the shown time, so the alert is raised and cleared as the shown time crosses the deadline. The latest start, the grid-import-needed signal, today's plan, the preview of a request not yet running and the recorded deadline outcome stay on the learned time, so the card may show a different time from the plan.
 
