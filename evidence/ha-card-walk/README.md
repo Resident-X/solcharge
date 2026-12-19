@@ -21,9 +21,12 @@ The member is a non-admin Home Assistant user; the owner is an administrator.
 | 13 | owner | Publish a policy with a share of 0 and a demand that does not exist | Refused, both reasons named; the answer is in Latest answers (answer text only, no image) | - |
 | 14 | any | Stop the program | Every site tile, alerts, the plan and both loads read "unavailable"; no figure is shown as current | 13 |
 
+| 15 | member | Session target 5 kWh, ready by 20:30, Set | Preview "Will miss the 20:30 deadline. 5 kWh expected by 21:45. Needs grid import now." | 14 |
+| 16 | member | Confirm | "Target set." The progress line reads "5.0 kWh by 20:30" | 15 |
+| 17 | any | One load unreachable and one site measurement stale while the rest stays live | The heater and Surplus read "unavailable"; Importing and the charger stay live with figures | 16 |
+
 Every action showed its preview before it was confirmed, and each was reached in at most three steps from the load's
 row.
 
-Not shown: a single load made unreachable, and a single site measurement made stale, while the rest stayed live. The
-simulator has no control for either. Stopping the whole program (step 14) was shown instead, and the card shows any
-entity in the unavailable state as such.
+Step 17 was made by publishing the retained "offline" availability the program publishes for an unreachable load and a
+stale measurement, because the simulator has no control for either. Step 14 stopped the whole program instead.

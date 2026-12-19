@@ -12,7 +12,7 @@ artifact:
   reference: evidence/ha-card-walk/README.md
   artifact_version: b7466acfd497b1cedc6e26b92f9dcfc30065addf
 text: |
-  Demonstration on a throwaway Home Assistant against a simulated two-load site (steps and images in evidence/ha-card-walk). A non-admin household member started a forced run, cancelled it and stopped a load, each previewed before confirmation and reached in at most three steps from the load's row. The owner reordered the demands, joined two into a share group at 70 and 30 percent, saved, and the plan then showed that policy. A session target with a deadline was not walked in this run; it is proven by the card's logic tests and the contract's own slices.
+  Demonstration on a throwaway Home Assistant against a simulated two-load site (steps and images in evidence/ha-card-walk). A non-admin household member set a session target with a deadline, started and cancelled a forced run, and stopped a load, each previewed before confirmation and reached in at most three steps from the load's row. The owner reordered the demands, joined two into a share group at 70 and 30 percent, saved, and the plan then showed that policy.
 links:
   - target: SOL-HA-CARD.C2
     type: satisfies
