@@ -1,0 +1,12 @@
+id: SOL-MAINT-INTERRUPT-TEST-WAITS-FOR-TEST-RUN.C2
+type: criterion
+title: A preview's expectation is compared with the load's once the load shows it, so a slow publication is not judged a mismatch
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A previewed target sent for real is judged on the expected completion the load shows once it shows the preview's, bounded by a failure report and never a success. Positive: the load's expected completion equals the preview's once published. Near miss: a topic still holding an earlier value is waited on, not judged a mismatch. Boundary: a load that never shows the preview's expectation still fails the test, naming the last value seen. Out of scope: the program.
+links:
+  - target: SOL-MAINT-INTERRUPT-TEST-WAITS-FOR-TEST-RUN
+    type: criterion-of
