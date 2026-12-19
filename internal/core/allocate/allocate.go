@@ -176,6 +176,12 @@ type Pool struct {
 	// mid-change; a give-way is never judged from it
 	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 	MidChange bool
+	// Unpaired is a fresh site measurement that no load has been measured
+	// after yet (OK is false then): it justifies no judgement, but it is not
+	// stale, so a run of surplus it does not break keeps its clock
+	// (REQ-GIVE-WAY-001.C2). A stale reading (OK false, Unpaired false)
+	// breaks the run (OBL-SAFETY-001.C1, REQ-SUSTAINED-SURPLUS-001.C1).
+	Unpaired bool
 }
 
 // Allocate is the allocation for loads, given in the installation's order.
@@ -206,6 +212,13 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	reduceOrder(loads, order, res.Grants)
 	if !pool.OK {
 		holdUnpaired(loads, res.Grants)
+		if pool.Unpaired {
+			// The decision judges nothing, so it neither advances nor resets
+			// the give-way clock (REQ-GIVE-WAY-001.C2).
+			for k, v := range st.Since {
+				next.Since[k] = v
+			}
+		}
 		return res, next
 	}
 	rem := unclaimedSurplus(loads, pool)

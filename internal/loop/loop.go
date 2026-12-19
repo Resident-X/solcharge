@@ -846,7 +846,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	if batteryMember {
 		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
 	}
-	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay, ExportMarginW: marginW}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, MidChange: midChange}, loads)
+	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay, ExportMarginW: marginW}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, Unpaired: ok && !paired, MidChange: midChange}, loads)
 	l.alloc = st
 	for i := range ps {
 		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}
