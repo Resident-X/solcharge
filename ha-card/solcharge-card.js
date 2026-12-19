@@ -361,12 +361,12 @@ class SolchargeCard extends HTMLElement {
     return `<div class="scrim" data-act="close-dialog"></div>
     <div class="dialog" role="dialog" aria-label="Standing policy">
       <div class="head"><span class="title">Priority</span><button class="icon" data-act="close-dialog" aria-label="Close">✕</button></div>
-      <div class="sub muted">Highest first</div>
+      <div class="sub muted">Highest first${joins.some(Boolean) ? ". Shared demands split the surplus by weight: a bigger weight, a bigger share." : ""}</div>
       <ol class="prio">${items
         .map(
           (m, i) => `<li class="${grouped(i) ? "grp" : ""} ${joins[i] ? "joined" : ""}">
           <span class="pn">${esc(label(m))}</span>
-          ${grouped(i) ? `<label class="w">weight <input type="number" min="0.1" step="0.1" data-weight="${i}" value="${esc(weight(m) ?? 1)}"></label>` : ""}
+          ${grouped(i) ? `<label class="w" title="A bigger weight takes a bigger share of the surplus">weight <input type="number" min="0.1" step="0.1" data-weight="${i}" value="${esc(weight(m) ?? 1)}"></label>` : ""}
           <span class="ctl">
             <button class="icon" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
             <button class="icon" data-act="down" data-i="${i}" ${i === items.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
