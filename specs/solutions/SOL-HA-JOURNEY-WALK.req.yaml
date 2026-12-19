@@ -57,3 +57,7 @@ links:
     type: depends-on
   - target: SOL-HA-LOAD-PROGRESS-ONE-OFF
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: b03c2faa924662e1a58984d22b9b1002830837ad8f6838fb09469e827d8368e7
+  gating_profile: ""
