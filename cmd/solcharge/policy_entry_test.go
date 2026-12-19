@@ -303,6 +303,34 @@ func (w *policyWalk) untilTopic(topic string, ok func(string) bool) string {
 	return got
 }
 
+// viewOnceHolds is the topic's payload once it satisfies ok, or the last payload
+// seen if it never does within the wait. The rig settles when the program has
+// published; the broker's delivery to this watcher is not part of that, so a
+// read that expects a change waits for it. The caller judges the result, so a
+// payload that never arrives is reported by the caller's own message.
+func (w *policyWalk) viewOnceHolds(topic string, ok func(string) bool) string {
+	var got string
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		if got = w.view.get(topic); ok(got) {
+			break
+		}
+	}
+	return got
+}
+
+// deliveredWhOnceHolds is deliveredWh once the view's figure satisfies ok.
+func (w *policyWalk) deliveredWhOnceHolds(load string, ok func(float64) bool) float64 {
+	v := w.viewOnceHolds("solcharge/load/"+load+"/delivered_wh", func(s string) bool {
+		f, err := strconv.ParseFloat(s, 64)
+		return err == nil && ok(f)
+	})
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return -1
+	}
+	return f
+}
+
 // JRN-SET-POLICY-001.C2, REQ-BATTERY-DRAW-001.C5, REQ-HA-REQUEST-ANSWER-001.C2, OBL-SAFETY-001.C14,
 // DEC-HA-CARD-AND-ANSWERED-COMMANDS:
 // a change is checked by the installation configuration's checker and a
@@ -326,7 +354,7 @@ func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
 		if !strings.Contains(doc, `"priority":[{"demand":"charge","load":"charger"},{"demand":"hot","load":"heater"}]`) {
 			fail("the policy in force at start is not the file's: %s", doc)
 		}
-		if src := w.view.get("solcharge/site/policy/source"); src != "the installation configuration" {
+		if src := w.viewOnceHolds("solcharge/site/policy/source", func(s string) bool { return s == "the installation configuration" }); src != "the installation configuration" {
 			fail("the policy's source at start is %q", src)
 		}
 		w.solarOf(3500)
@@ -541,7 +569,7 @@ func TestAcceptedPolicySurvivesARestart(t *testing.T) {
 		if !strings.Contains(doc, `"priority":[{"demand":"charge","load":"charger"},{"demand":"hot","load":"heater"}]`) {
 			fail("a kept policy that does not fit was used: %s", doc)
 		}
-		if src := w.view.get("solcharge/site/policy/source"); src != "the installation configuration" {
+		if src := w.viewOnceHolds("solcharge/site/policy/source", func(s string) bool { return s == "the installation configuration" }); src != "the installation configuration" {
 			fail("the source with an unfit kept policy is %q", src)
 		}
 		got := w.untilTopic("solcharge/site/alerts/attributes", func(s string) bool { return strings.Contains(s, "kept-policy") })
@@ -806,7 +834,7 @@ func TestAPolicyChangeKeepsTheWindowProgressOfADemandKeptByName(t *testing.T) {
 		}
 		w.solarOf(4000)
 		w.r.advance(5 * time.Minute)
-		before := w.deliveredWh("heater")
+		before := w.deliveredWhOnceHolds("heater", func(f float64) bool { return f >= 100 })
 		if before < 100 {
 			t.Fatalf("the heater's demand has delivered %.0f Wh after five minutes, want it under way", before)
 		}
@@ -823,7 +851,7 @@ func TestAPolicyChangeKeepsTheWindowProgressOfADemandKeptByName(t *testing.T) {
 			fail("the change was answered %+v", a)
 		}
 		w.r.advance(10 * time.Second)
-		if after := w.deliveredWh("heater"); after < 0 || after > before/3 {
+		if after := w.deliveredWhOnceHolds("heater", func(f float64) bool { return f >= 0 && f <= before/3 }); after < 0 || after > before/3 {
 			fail("the renamed demand has %.0f Wh delivered, want it started afresh (it was %.0f Wh)", after, before)
 		}
 		// Boundary: a window that ends at the instant the change is accepted.
@@ -846,7 +874,7 @@ func TestAPolicyChangeKeepsTheWindowProgressOfADemandKeptByName(t *testing.T) {
 			fail("the change at the window's end was answered %+v", a)
 		}
 		w.r.advance(10 * time.Second)
-		if d := w.view.get("solcharge/load/heater/demand"); strings.Contains(d, "hot2") {
+		if d := w.viewOnceHolds("solcharge/load/heater/demand", func(d string) bool { return !strings.Contains(d, "hot2") }); strings.Contains(d, "hot2") {
 			fail("the demand is served after its window ended: %q", d)
 		}
 		if _, h := w.drawsAfter(3 * time.Minute); h > 100 {
@@ -909,7 +937,7 @@ func TestAnyOtherPartOfAPolicyChangeGovernsFromTheNextDecision(t *testing.T) {
 			fail("the change was answered %+v", a)
 		}
 		w.r.advance(10 * time.Second)
-		if d := w.view.get("solcharge/load/heater/demand"); d == "hot" {
+		if d := w.viewOnceHolds("solcharge/load/heater/demand", func(d string) bool { return d != "hot" }); d == "hot" {
 			fail("the heater's demand is served before its window")
 		}
 		now := w.toMinute(time.Minute)
@@ -917,7 +945,8 @@ func TestAnyOtherPartOfAPolicyChangeGovernsFromTheNextDecision(t *testing.T) {
 			fail("the change was answered %+v", a)
 		}
 		w.r.advance(2 * time.Second)
-		if d := w.view.get("solcharge/load/heater/demand"); d != "hot" {
+		d := w.viewOnceHolds("solcharge/load/heater/demand", func(d string) bool { return d == "hot" })
+		if d != "hot" {
 			fail("a window changed to start at exactly now did not govern that decision: the demand is %q", d)
 		}
 	})
