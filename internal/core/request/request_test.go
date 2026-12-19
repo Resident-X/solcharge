@@ -264,7 +264,7 @@ func TestRequestsSayWhatEndsThemInPlainWords(t *testing.T) {
 			t.Errorf("%s says %q", name, words)
 		}
 	}
-	for _, want := range []string{"until 13:00 on 11 Dec or the session ends"} {
+	for _, want := range []string{"until 13:00 today or the session ends"} {
 		if !strings.Contains(v.Ends, want) {
 			t.Errorf("a forced run's end %q lacks %q", v.Ends, want)
 		}
@@ -581,9 +581,9 @@ func TestAStatedEndNamesItsYearOnlyAYearOrMoreAway(t *testing.T) {
 	now := time.Date(2026, 12, 31, 22, 0, 0, 0, time.UTC)
 	s := request.Session{Start: now.Add(-time.Hour)}
 	for until, want := range map[time.Time]string{
-		time.Date(2027, 1, 1, 7, 0, 0, 0, time.UTC): "until 07:00 on 1 Jan",
-		now.AddDate(1, 0, 0).Add(-time.Minute):      "until 21:59 on 31 Dec",
-		now.AddDate(1, 0, 0):                        "until 22:00 on 31 Dec 2027",
+		time.Date(2027, 1, 1, 7, 0, 0, 0, time.UTC): "until 07:00 tomorrow",
+		now.AddDate(1, 0, 0).Add(-time.Minute):      "until 21:59 on Fri 31 Dec",
+		now.AddDate(1, 0, 0):                        "until 22:00 on Fri 31 Dec 2027",
 	} {
 		b, err := request.Book{}.Set(request.Request{Kind: request.Forced, W: 3000, Until: until}, now, s, true, request.Conversion{})
 		if err != nil {
@@ -593,5 +593,32 @@ func TestAStatedEndNamesItsYearOnlyAYearOrMoreAway(t *testing.T) {
 		if !strings.HasPrefix(v.Ends, want+" ") && v.Ends != want {
 			t.Errorf("an end at %v reads %q, want %q", until, v.Ends, want)
 		}
+	}
+}
+
+// OBL-USABILITY-001.C1: a stated end reads as minutes, never seconds, and as
+// today, tomorrow or a dated day.
+func TestAStatedEndReadsWithoutSecondsAsTodayTomorrowOrADay(t *testing.T) {
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	s := request.Session{Start: now.Add(-time.Hour)}
+	for name, c := range map[string]struct {
+		until time.Time
+		want  string
+	}{
+		"same day with seconds": {time.Date(2026, 12, 19, 18, 5, 53, 0, time.UTC), "until 18:05 today"},
+		"next day":              {time.Date(2026, 12, 20, 7, 30, 0, 0, time.UTC), "until 07:30 tomorrow"},
+		"three days away":       {time.Date(2026, 12, 22, 7, 30, 9, 0, time.UTC), "until 07:30 on Tue 22 Dec"},
+		"a year away":           {time.Date(2027, 12, 19, 10, 0, 0, 0, time.UTC), "until 10:00 on Sun 19 Dec 2027"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, err := request.Book{}.Set(request.Request{Kind: request.Forced, W: 3000, Until: c.until}, now, s, true, request.Conversion{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, v := b.At(now, s, false, request.Conversion{})
+			if !strings.HasPrefix(v.Ends, c.want) {
+				t.Errorf("an end at %v reads %q, want %q", c.until, v.Ends, c.want)
+			}
+		})
 	}
 }

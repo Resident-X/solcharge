@@ -377,20 +377,17 @@ func targetOf(r Request, c Conversion) (wh float64, text string, err error) {
 	return wh, fmt.Sprintf("a one-off target of %.0f %% from %.0f %%", r.WantLevel.Goal, r.WantLevel.Start), nil
 }
 
-// stopTime is a stated end in plain words: no seconds unless it has some, and
-// the year only for an end a year or more away, as a person says it; an end
+// stopTime is a stated end in plain words: minutes never seconds, today or
+// tomorrow or a dated day, and the year only for an end a year or more away, as a person says it; an end
 // across the turn of the year within that reads without one
 // (OBL-USABILITY-001.C1).
 func stopTime(t, now time.Time) string {
 	t = t.In(now.Location())
-	layout := "15:04 on 2 Jan"
-	if t.Second() != 0 || t.Nanosecond() != 0 {
-		layout = "15:04:05 on 2 Jan"
-	}
+	out := t.Format("15:04") + " " + plain.Day(t, now)
 	if !t.Before(now.AddDate(1, 0, 0)) {
-		layout += " 2006"
+		out += t.Format(" 2006")
 	}
-	return t.Format(layout)
+	return out
 }
 
 // stopEndsWords says in plain words how a stop ends, never with an end it was

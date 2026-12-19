@@ -457,7 +457,7 @@ func TestAStopIsShownInTheReasonUntilItLapsesOrIsWithdrawn(t *testing.T) {
 		t.Errorf("a stop with an end is named from %s to %s (unbroken %v), want %s to %s", first, last, unbroken, stopAt, end.Add(-decisionEvery))
 	}
 	for at, r := range got {
-		if stopNamedAt(r) && !strings.Contains(r, "until 10:20 on 1 Jun") {
+		if stopNamedAt(r) && !strings.Contains(r, "until 10:20 today") {
 			t.Errorf("at %s the stop says %q, want its stated end", at, r)
 		}
 	}
@@ -615,7 +615,7 @@ func TestAStopUnderAMinimumOnTimeIsPendingThenNamedThroughThePublishedView(t *te
 	if r := b[holdEnd.Add(-decisionEvery)]; !pendingAt(r) {
 		t.Errorf("a stop ending a decision after the protection shows %q at the decision before its end, want pending", r)
 	}
-	if r := b[holdEnd]; !stopNamedAt(r) || !strings.Contains(r, "10:12:10") {
+	if r := b[holdEnd]; !stopNamedAt(r) || !strings.Contains(r, "10:12 today") {
 		t.Errorf("a stop ending a decision after the protection shows %q at its end, want it named with its end", r)
 	}
 }

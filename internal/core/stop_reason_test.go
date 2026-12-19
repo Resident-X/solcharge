@@ -31,7 +31,7 @@ func TestAStopWithAnEndIsNamedUntilThatEndExactly(t *testing.T) {
 	until := p.next().Add(time.Minute)
 	p.set(request.Request{Kind: request.Stop, Until: until})
 	d := p.tick() // the decision the stop takes effect
-	want := stopNamed + " It holds until " + until.Format("15:04:05") + " on " + until.Format("2 Jan") + ", or sooner if its session ends or it is withdrawn."
+	want := stopNamed + " It holds until " + until.Format("15:04") + " today, or sooner if its session ends or it is withdrawn."
 	if d.Reason != want {
 		t.Fatalf("at the stop: reason %q, want %q", d.Reason, want)
 	}
@@ -52,14 +52,14 @@ func TestAFarOffStopEndNamesItsYear(t *testing.T) {
 	until := p.next().AddDate(1, 0, 0).Add(7 * time.Second)
 	p.set(request.Request{Kind: request.Stop, Until: until})
 	d := p.tick()
-	if !strings.Contains(d.Reason, until.Format("15:04:05 on 2 Jan 2006")) {
+	if !strings.Contains(d.Reason, until.Format("15:04 on Mon 2 Jan 2006")) {
 		t.Errorf("reason %q lacks the end with its year", d.Reason)
 	}
 	// An end on a whole minute carries no seconds.
 	q := newPlan(t, coretest.Cfg, 3000)
 	whole := q.next().AddDate(1, 0, 0).Truncate(time.Minute).Add(time.Minute)
 	q.set(request.Request{Kind: request.Stop, Until: whole})
-	if d := q.tick(); !strings.Contains(d.Reason, whole.Format("15:04 on 2 Jan 2006")) || strings.Contains(d.Reason, whole.Format("15:04:00")) {
+	if d := q.tick(); !strings.Contains(d.Reason, whole.Format("15:04 on Mon 2 Jan 2006")) || strings.Contains(d.Reason, whole.Format("15:04:00")) {
 		t.Errorf("reason %q, want the end without seconds", d.Reason)
 	}
 }

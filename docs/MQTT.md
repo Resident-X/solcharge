@@ -130,11 +130,11 @@ off it, the reason says so and names the battery.
 
 A load held off by a stop request says so in its reason, whatever else
 also holds it (a load that is lost or faulted shows that instead):
-`Stopped at the household's request. It holds until 17:30 on 3 Jan.` for a stop
-with an end (seconds only when the end has them, and the year only for an end a year or more away),
+`Stopped at the household's request. It holds until 17:30 on Sat 3 Jan.` for a stop
+with an end (minutes, never seconds, as today, tomorrow or a dated day, and the year only for an end a year or more away),
 `… It holds until its session ends or it is withdrawn.` for a stop with no end on a load with
 sessions, and `… It holds until withdrawn.` for one on a load without. A stop with an end
-adds the other ways it can finish sooner: `… It holds until 17:30 on 3 Jan, or sooner if
+adds the other ways it can finish sooner: `… It holds until 17:30 on Sat 3 Jan, or sooner if
 its session ends or it is withdrawn.` on a load with sessions, and `… or sooner
 if it is withdrawn.` on a load without. The reason changes at the decision the
 stop lapses or is withdrawn. A stop that a device's minimum on time defers is
