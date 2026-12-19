@@ -1,0 +1,27 @@
+id: SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES
+type: deliverable
+category: solution
+title: The journey walk judges each targeted journey clause at its positive, near-miss and boundary cases
+status: active
+version: 1
+text: |
+  Closes the clause cases the home-automation journey walk leaves open, so the owner's and household member's journey criteria can attest. The walk proves the journeys end to end, but a refute pass found each targeted criterion partial: the heater's demand verdict and an expected-to-miss case in today's plan, the equal share and the reverse order with a near-miss and a boundary for ordering and weighting, a charger reason and each other binding constraint in words with the load's draw read from its entity, a session target met but needing grid and one missing it without grid with a near-miss and the expectation entity appearing within the answer time, and an alert for a load that does not follow a command, for one that recovers within the alert time, and measured from when the readings first show it is not drawing. Scope: extend the walk with these cases; no new behaviour. A defect a case exposes is filed in the maintenance lane.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C6
+    type: targets
+  - target: JRN-SET-POLICY-001.C8
+    type: targets
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C5
+    type: targets
+  - target: JRN-OUTAGE-001.C2
+    type: targets
+  - target: SOL-HA-JOURNEY-WALK
+    type: depends-on
