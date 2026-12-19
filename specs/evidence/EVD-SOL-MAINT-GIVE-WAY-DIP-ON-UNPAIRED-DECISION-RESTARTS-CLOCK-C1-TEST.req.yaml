@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-GIVE-WAY-DIP-ON-UNPAIRED-DECISION-RESTARTS-CLOCK-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-GIVE-WAY-DIP-ON-UNPAIRED-DECISION-RESTARTS-CLOCK.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T23:43:03.43664Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/allocate/allocate_test.go::TestGiveWayTimeRestartsOnADipSeenOnlyOnAnUnpairedDecision,TestGiveWayTimeAfterAnUnpairedDipCountsFromTheNextPairedDecision,TestGiveWayTimeAtTheFloorOnAnUnpairedDecision,TestAnUnpairedDecisionNeverStartsTheGiveWayTime
+    - internal/reqscenario/req_priority_order_test.go::TestADipSeenOnAnUnpairedDecisionRestartsTheGiveWayTime,TestGiveWayHappensWhenSomeDecisionsHaveNoPairedMeasurement
+  artifact_version: a0d37e1efbb616d05937b78738caaad09bf70cb5
+attested_by: crun-49ce5e8a118df6b6
+links:
+  - target: SOL-MAINT-GIVE-WAY-DIP-ON-UNPAIRED-DECISION-RESTARTS-CLOCK.C1
+    type: satisfies
