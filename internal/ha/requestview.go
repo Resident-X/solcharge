@@ -85,7 +85,7 @@ func (p *Publisher) requestEntities(l loop.LoadView, slug, node string, dev map[
 	}))
 	// Published on every round, empty when the run has no answer yet, so what
 	// the broker kept from before a restart is replaced and never shown as
-	// current (REQ-HA-SITE-VIEW-001.C1), as the site's answers entity is. The
+	// current (REQ-HA-REQUEST-ANSWER-001.C4), as the site's answers entity is. The
 	// document goes first, so the entity never shows a new answer beside the
 	// previous attributes.
 	answer, short := "", "none"

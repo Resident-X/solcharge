@@ -247,7 +247,7 @@ func TestAnAnswerFromBeforeARestartIsNotShownAsCurrent(t *testing.T) {
 	second.w.expect(t, answersState, "none")
 }
 
-// REQ-HA-SITE-VIEW-001.C1: a load's latest-request answer from before a
+// REQ-HA-REQUEST-ANSWER-001.C4: a load's latest-request answer from before a
 // restart is not shown as current: the restarted system publishes the load's
 // entity empty, which replaces what the broker kept, and a new answer then
 // replaces the empty one.
