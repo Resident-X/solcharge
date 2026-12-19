@@ -280,7 +280,10 @@ func TestALoadsAnswerFromBeforeARestartIsNotShownAsCurrent(t *testing.T) {
 	// Near-miss: another load's answer after the restart does not fill this
 	// load's entity.
 	second.w.publish(t, "solcharge/load/heater/command", `{"id":"h1","command":"stop"}`, false)
-	eventually(t, "the other load's answer is shown", func() bool { return second.w.get("solcharge/load/heater/request_answer") != "" })
+	eventually(t, "the other load's answer is shown", func() bool {
+		h := second.w.get("solcharge/load/heater/request_answer")
+		return h != "" && h != "none"
+	})
 	if got := second.w.get(state); got != "none" {
 		t.Errorf("the load's answer reads %q after another load was answered, want none", got)
 	}
