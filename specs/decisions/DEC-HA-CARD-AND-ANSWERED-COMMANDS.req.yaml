@@ -14,6 +14,8 @@ text: |-
   A standing-policy change replaces the whole policy as one document, checked by the same checker as the installation configuration's standing-policy section, so a policy that the file would refuse is refused over the broker too. An accepted policy is kept in the state file and used in place of the file's section from then on, and is published back whole so it can be read in one place.
 
   A command may ask for a preview instead: it is checked and answered as if it were applied, with what the system expects it to do (expected completion, whether grid import is needed, what the policy would do today), and changes nothing.
+
+  A session target set from the card names a deadline as a time of day, meaning the next time the clock shows it: the household member asks for the car or the water by a time (PER-HOUSEHOLD-001), and anything recurring is the owner's standing demand, which carries its own deadline. The command itself accepts any future deadline; a day choice for multi-day targets waits for a requirement that asks for it. The card names the owner's whole-site setting "standing policy" everywhere, the graph's own term (DEF-STANDING-POLICY), never "policy" alone.
 rationale: |
   ## Context
   The view built so far is read-only. TSK-HOME-AUTOMATION adds the household's one-off requests, the owner's standing-policy changes, and their answers and previews. Slicing it (plan PLAN-TSK-HOME-AUTOMATION-R1) left five slices waiting on how people act from the home-automation system, which nothing in the graph settled. The predecessor shipped a vanilla-JS card, acknowledged each command in its state, and clamped out-of-range values towards the safe side.
