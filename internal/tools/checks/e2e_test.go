@@ -725,6 +725,9 @@ func TestChecksStopOnInterrupt(t *testing.T) {
 			if ran := strings.Contains(got, "== go test -json"); ran != c.testsRun {
 				t.Errorf("%s %s: tests started = %v, want %v\n%s", task[0], c.name, ran, c.testsRun, got)
 			}
+			if c.sub == "vet" && strings.Contains(got, "== go test") {
+				t.Errorf("%s %s: a test pass started after the interrupt\n%s", task[0], c.name, got)
+			}
 			if c.sub == "vet" && strings.Contains(got, "== CGO_ENABLED") {
 				t.Errorf("%s %s: the build started after the interrupt\n%s", task[0], c.name, got)
 			}
