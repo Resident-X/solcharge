@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: The owner's saved order inside a share group is kept
 status: active
-version: 1
-text: |
-  Restores the owner's saved order of demands inside a share group. The owner saves a policy with the members of a group in an order of their choosing; the policy is read back with the members in a rebuilt order that was never stored, so the editor does not reopen as saved. The owner decided (2026-12-19) that the saved order is kept; the priority decision is amended to say so and that the listed order inside a group does not change a member's rank or share (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS). Scope: storing and reading back the order inside a group; no change to allocation, ranks or shares.
+version: 2
+text: |-
+  Restores the owner's saved order of demands inside a share group. The owner saves a policy with the members of a group in an order of their choosing; the policy is read back with the members in a rebuilt order that was never stored, so the editor does not reopen as saved. The owner decided (2026-12-19) that the saved order is kept; the priority decision is amended to say so and that the listed order inside a group does not change a member's rank or share (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS). Scope: storing and reading back the order inside a group; no change to allocation, ranks or shares. Placement (extend the existing seam): the priority-list reader in internal/config/standing.go (group) records each member's position inside its group, which it now discards; the config-side policy keeps that position, and Policy.Document in internal/config/policy.go orders members by rank and then that position. The position stays out of the allocator's inputs, so which off member starts first does not follow the listed order. One document carries the order to the published policy, the persisted record and the restart read-back, so the card needs no change. Rejected: publishing the raw received text (it skips normalisation, and a policy started from the config file has none); feeding the position to the allocator (it would change which off member starts first). Not in scope: the plan entity's order of demands (it sorts by rank only); a group of fewer than two members stays refused. Records already persisted keep the order they hold; nothing migrates.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +15,7 @@ links:
     type: justified-by
   - target: JRN-SET-POLICY-001.C8
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 809f0aafead1071663cc9099bee5d91e50de8453489c16c7f5742e61af3fe0c8
+  gating_profile: ""

@@ -113,15 +113,11 @@ func (p Policy) Document() map[string]any {
 		loads = append(loads, l)
 	}
 	sort.Strings(loads)
-	type placed struct {
-		load string
-		e    demand.Entry
-	}
-	var all []placed
+	var all []placedEntry
 	demands, runs := []any{}, []any{}
 	for _, l := range loads {
 		for _, e := range p.Demands[l] {
-			all = append(all, placed{l, e})
+			all = append(all, placedEntry{l, e})
 			if e.Kind == demand.KindRun {
 				runs = append(runs, runDoc(l, e))
 			} else {
@@ -135,52 +131,7 @@ func (p Policy) Document() map[string]any {
 	if len(runs) > 0 {
 		doc["forced_runs"] = runs
 	}
-	// The priority list: one place for each demand, run and the battery, in
-	// order, a share group's members together.
-	type item struct {
-		rank  int
-		group string
-		body  map[string]any
-	}
-	var items []item
-	for _, a := range all {
-		body := map[string]any{"load": a.load, "demand": a.e.Name}
-		if a.e.Weight > 0 {
-			body["weight"] = a.e.Weight
-		}
-		items = append(items, item{a.e.Rank, a.e.Group, body})
-	}
-	if b := p.Battery; b.Listed {
-		body := map[string]any{}
-		if b.Weight > 0 {
-			body["weight"] = b.Weight
-		}
-		if b.ThresholdSet {
-			body["threshold"] = []any{map[string]any{"state_of_charge": b.ThresholdPct}}
-		}
-		items = append(items, item{b.Rank, b.Group, map[string]any{"battery": body}})
-	}
-	sort.SliceStable(items, func(i, j int) bool { return items[i].rank < items[j].rank })
-	list := []any{}
-	for i := 0; i < len(items); {
-		j := i + 1
-		if items[i].group != "" {
-			for j < len(items) && items[j].rank == items[i].rank && items[j].group == items[i].group {
-				j++
-			}
-		}
-		if items[i].group == "" {
-			list = append(list, items[i].body)
-		} else {
-			members := []any{}
-			for _, m := range items[i:j] {
-				members = append(members, m.body)
-			}
-			list = append(list, map[string]any{"group": members})
-		}
-		i = j
-	}
-	if len(list) > 0 {
+	if list := priorityDocument(all, p.Battery); len(list) > 0 {
 		doc["priority"] = list
 	}
 	var oneOff []any
@@ -202,6 +153,67 @@ func (p Policy) Document() map[string]any {
 		doc["one_off_requests"] = oneOff
 	}
 	return doc
+}
+
+type placedEntry struct {
+	load string
+	e    demand.Entry
+}
+
+type priorityItem struct {
+	rank  int
+	seat  int
+	group string
+	body  map[string]any
+}
+
+// priorityDocument is the priority list: one place for each demand, run and the battery, in
+// order, a share group's members together.
+func priorityDocument(all []placedEntry, battery BatteryEntry) []any {
+	var items []priorityItem
+	for _, a := range all {
+		body := map[string]any{"load": a.load, "demand": a.e.Name}
+		if a.e.Weight > 0 {
+			body["weight"] = a.e.Weight
+		}
+		items = append(items, priorityItem{a.e.Rank, a.e.Seat, a.e.Group, body})
+	}
+	if b := battery; b.Listed {
+		body := map[string]any{}
+		if b.Weight > 0 {
+			body["weight"] = b.Weight
+		}
+		if b.ThresholdSet {
+			body["threshold"] = []any{map[string]any{"state_of_charge": b.ThresholdPct}}
+		}
+		items = append(items, priorityItem{b.Rank, b.Seat, b.Group, map[string]any{"battery": body}})
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].rank != items[j].rank {
+			return items[i].rank < items[j].rank
+		}
+		return items[i].seat < items[j].seat
+	})
+	list := []any{}
+	for i := 0; i < len(items); {
+		j := i + 1
+		if items[i].group != "" {
+			for j < len(items) && items[j].rank == items[i].rank && items[j].group == items[i].group {
+				j++
+			}
+		}
+		if items[i].group == "" {
+			list = append(list, items[i].body)
+		} else {
+			members := []any{}
+			for _, m := range items[i:j] {
+				members = append(members, m.body)
+			}
+			list = append(list, map[string]any{"group": members})
+		}
+		i = j
+	}
+	return list
 }
 
 func entryDoc(load string, e demand.Entry) map[string]any {

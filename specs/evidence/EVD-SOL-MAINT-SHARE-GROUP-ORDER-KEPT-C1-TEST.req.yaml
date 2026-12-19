@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-SHARE-GROUP-ORDER-KEPT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SHARE-GROUP-ORDER-KEPT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T13:37:21.150728Z"
+artifact:
+  kind: external
+  references:
+    - internal/config/policy_test.go::TestPolicyShareGroupOrderReadsBackAsSaved
+    - cmd/solcharge/policy_order_restart_test.go::TestAShareGroupSavedInAnOrderIsPublishedInThatOrderAfterARestart
+  artifact_version: 057024907ca06d1ca0ddd88c5936c6bc1bd669c8
+attested_by: crun-933aa65c02767293
+links:
+  - target: SOL-MAINT-SHARE-GROUP-ORDER-KEPT.C1
+    type: satisfies
