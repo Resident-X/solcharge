@@ -1343,3 +1343,47 @@ func TestGiveWayTimeRestartsOnAStaleDecision(t *testing.T) {
 		t.Errorf("after a stale decision the car may draw %v W at the original give-way time, want 3700, not lowered", g.Grants[1].CeilW)
 	}
 }
+
+// REQ-GIVE-WAY-001.C2, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY:
+// near-miss. A dip shown only by a decision with no paired measurement, paired
+// decisions either side at steady surplus, restarts the give-way time: the car
+// is not lowered at the original time.
+func TestGiveWayTimeRestartsOnADipSeenOnlyOnAnUnpairedDecision(t *testing.T) {
+	paired := allocate.Pool{W: 3700, OK: true}
+	dip := allocate.Pool{W: 2000, Unpaired: true}
+	s := 10 * time.Second
+	g := giveWayAcrossUnpaired([]gwStep{{0, paired}, {s, dip}, {2 * s, paired}, {3 * s, paired}})
+	if g.Grants[1].CeilW != 3700 {
+		t.Errorf("after a dip on an unpaired decision the car may draw %v W at the original give-way time, want 3700, not lowered", g.Grants[1].CeilW)
+	}
+}
+
+// REQ-GIVE-WAY-001.C2: boundary. The time counts from the first paired decision
+// after the dip: the car is held one decision before the give-way time after it
+// and lowered at exactly that time.
+func TestGiveWayTimeAfterAnUnpairedDipCountsFromTheNextPairedDecision(t *testing.T) {
+	paired := allocate.Pool{W: 3700, OK: true}
+	dip := allocate.Pool{W: 2000, Unpaired: true}
+	steady := allocate.Pool{W: 3700, Unpaired: true}
+	s := 10 * time.Second
+	run := func(n time.Duration) allocate.Result {
+		return giveWayAcrossUnpaired([]gwStep{{0, paired}, {s, dip}, {2 * s, steady}, {3 * s, paired}, {(3 + n) * s, paired}})
+	}
+	if g := run(2); g.Grants[1].CeilW != 3700 {
+		t.Errorf("one decision before the give-way time after the dip the car may draw %v W, want 3700", g.Grants[1].CeilW)
+	}
+	if g := run(3); g.Grants[1].CeilW != 1600 {
+		t.Errorf("at the give-way time after the dip the car may draw %v W, want 1600 giving way", g.Grants[1].CeilW)
+	}
+}
+
+// REQ-GIVE-WAY-001.C2: an unpaired decision only clears the time, never starts
+// it: unpaired decisions before the first paired one do not count towards it.
+func TestAnUnpairedDecisionNeverStartsTheGiveWayTime(t *testing.T) {
+	steady := allocate.Pool{W: 3700, Unpaired: true}
+	s := 10 * time.Second
+	g := giveWayAcrossUnpaired([]gwStep{{0, steady}, {s, steady}, {2 * s, steady}, {3 * s, steady}, {4 * s, allocate.Pool{W: 3700, OK: true}}})
+	if g.Grants[1].CeilW != 3700 {
+		t.Errorf("a paired decision after unpaired ones alone lowered the car to %v W, want 3700: the time starts at the paired decision", g.Grants[1].CeilW)
+	}
+}

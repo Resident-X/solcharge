@@ -449,3 +449,31 @@ func TestAWithdrawnSurplusGivesNoWayWhenSomeDecisionsHaveNoPairedMeasurement(t *
 		t.Errorf("the first is commanded %v W after a transient surplus, want it off", r.LevelW())
 	}
 }
+
+// REQ-GIVE-WAY-001.C2: near-miss on the unequal cadences. A surplus that dips
+// below the waiting higher-ranked load's need for one site reading restarts the
+// give-way time wherever the dip falls against the load meters, including on a
+// decision with no paired measurement: the second is not lowered before the
+// give-way time has passed since the dip ended. Boundary: it is lowered once
+// the surplus has then lasted the give-way time.
+func TestADipSeenOnAnUnpairedDecisionRestartsTheGiveWayTime(t *testing.T) {
+	for off := time.Duration(0); off < 2*every; off += time.Second {
+		r, p, q := settledBesideNeedUnpaired(t)
+		giveWay := giveWayTime(p, q)
+		high := startNeedW(p) + q.FloorW + 3*q.StepW
+		r.SetSurplus(high)
+		r.Run(giveWay/2 + off)
+		r.SetSurplus(startNeedW(p) - 1)
+		r.Run(every)
+		dipEnd := r.Elapsed()
+		r.SetSurplus(high)
+		r.Run(giveWay - every)
+		if at, ok := loweredBetween(r, dipEnd, 0); ok {
+			t.Fatalf("dip offset %v: the second was lowered at %v, before the give-way time %v had passed since the dip ended at %v", off, at, giveWay, dipEnd)
+		}
+		r.Run(giveWay + 3*every)
+		if _, ok := loweredBetween(r, dipEnd, 0); !ok {
+			t.Fatalf("dip offset %v: the second was never lowered after the surplus lasted the give-way time %v from the dip's end", off, giveWay)
+		}
+	}
+}
