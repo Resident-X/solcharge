@@ -2,10 +2,15 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/allocate"
+	"github.com/Resident-X/solcharge/internal/core/demand"
 )
 
 const policyDoc = `{
@@ -194,10 +199,38 @@ func TestMQTTContractStatesThePolicyTopicsAndEveryRefusalReason(t *testing.T) {
 	}
 }
 
+// shareGroupOrder is the policy document's priority list read as one flat
+// order of names, a group's members in the order listed, the battery as
+// "battery".
+func shareGroupOrder(t *testing.T, doc map[string]any) []string {
+	t.Helper()
+	var out []string
+	name := func(m map[string]any) string {
+		if _, ok := m["battery"]; ok {
+			return "battery"
+		}
+		return m["demand"].(string)
+	}
+	for _, it := range doc["priority"].([]any) {
+		m := it.(map[string]any)
+		if g, ok := m["group"]; ok {
+			for _, x := range g.([]any) {
+				out = append(out, name(x.(map[string]any)))
+			}
+			continue
+		}
+		out = append(out, name(m))
+	}
+	return out
+}
+
 // JRN-SET-POLICY-001.C8, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS: a
 // share group's members read back in the order they were saved, before and
 // after a restart (the read-back document read again), and the order changes
-// no member's rank, group or weight.
+// no member's rank, group or weight and so no allocation. Each pair is one
+// layout of groups saved with its members in either order; the pairs
+// are compared with each other member for member, with surplus below, at and
+// above the members' minimums.
 func TestPolicyShareGroupOrderReadsBackAsSaved(t *testing.T) {
 	in := batteryInstallation(t)
 	const head = `{"demands":[` +
@@ -206,60 +239,87 @@ func TestPolicyShareGroupOrderReadsBackAsSaved(t *testing.T) {
 		`{"name":"c","load":"car","days":["mon"],"from":"00:00","until":"00:00","from_battery":false},` +
 		`{"name":"d","load":"car","days":["mon"],"from":"00:00","until":"00:00","from_battery":false}],"priority":[`
 	a, b := `{"load":"car","demand":"a","weight":2}`, `{"load":"car","demand":"b"}`
-	c, d := `{"load":"car","demand":"c"}`, `{"load":"car","demand":"d"}`
-	type saved struct{ name, list string }
-	cases := []saved{
-		{"two members, saved b then a", `{"group":[` + b + `,` + a + `]},` + c + `,{"group":[` + d + `,` + `{"battery":{"weight":1}}` + `]}`},
-		{"two members, saved a then b", `{"group":[` + a + `,` + b + `]},` + c + `,{"group":[` + `{"battery":{"weight":1}}` + `,` + d + `]}`},
-		{"groups listed the other way over", `{"group":[` + d + `,` + `{"battery":{"weight":1}}` + `]},` + c + `,{"group":[` + b + `,` + a + `]}`},
+	c, d, bat := `{"load":"car","demand":"c"}`, `{"load":"car","demand":"d"}`, `{"battery":{"weight":1}}`
+	grp := func(x, y string) string { return `{"group":[` + x + `,` + y + `]}` }
+	cases := []struct {
+		name, list string
+		want       []string
+		pair       int
+	}{
+		{"b then a, d then battery", grp(b, a) + `,` + c + `,` + grp(d, bat), []string{"b", "a", "c", "d", "battery"}, 0},
+		{"a then b, battery then d", grp(a, b) + `,` + c + `,` + grp(bat, d), []string{"a", "b", "c", "battery", "d"}, 0},
+		{"groups the other way over, d then battery, b then a", grp(d, bat) + `,` + c + `,` + grp(b, a), []string{"d", "battery", "c", "b", "a"}, 1},
+		{"groups the other way over, battery then d, a then b", grp(bat, d) + `,` + c + `,` + grp(a, b), []string{"battery", "d", "c", "a", "b"}, 1},
 	}
-	read := func(raw string) (Policy, string) {
+	monday := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	// shape is every member's rank, group and weight as the allocator takes them
+	// from demand resolution, and the allocation at each surplus.
+	shape := func(p Policy, pool float64) (string, string) {
+		var loads []allocate.Load
+		for _, e := range p.DemandsOf("car") {
+			o := demand.Resolve(time.UTC, []demand.Entry{e}, nil, monday)
+			if o.Entry != e.Name {
+				t.Fatalf("%s does not govern on a Monday noon: %+v", e.Name, o)
+			}
+			loads = append(loads, allocate.Load{Name: e.Name, Rank: o.Rank, Group: o.Group, Weight: o.Weight,
+				TakesSpare: true, FloorW: 1000, MaxW: 3000, StepW: 100, StartNeedW: 1000})
+		}
+		bt := p.Battery
+		loads = append(loads, allocate.Load{Name: "battery", Rank: bt.Rank, Group: bt.Group, Weight: bt.Weight,
+			TakesSpare: true, FloorW: 1000, MaxW: 3000, StepW: 100, StartNeedW: 1000})
+		slices.SortFunc(loads, func(x, y allocate.Load) int { return strings.Compare(x.Name, y.Name) })
+		res, _ := allocate.Allocate(allocate.Config{}, allocate.State{}, monday, allocate.Pool{W: pool, OK: true}, loads)
+		var ranks []string
+		for _, l := range loads {
+			ranks = append(ranks, fmt.Sprintf("%s:%s:%d:%g", l.Name, l.Group, l.Rank, l.Weight))
+		}
+		grants, _ := json.Marshal(res)
+		return strings.Join(ranks, ","), string(grants)
+	}
+	// below every member's minimum, short of two of them, and above all
+	pools := []float64{900, 1500, 2400, 12000}
+	read := func(raw string) Policy {
 		p, probs := in.CheckPolicy([]byte(raw))
 		if len(probs) > 0 {
 			t.Fatal(probs)
 		}
-		j, _ := json.Marshal(p.Document()["priority"])
-		return p, string(j)
+		return p
 	}
-	shape := func(p Policy) string {
-		var out []string
-		for _, e := range p.DemandsOf("car") {
-			out = append(out, e.Name+":"+e.Group+":"+string(rune('0'+e.Rank))+":"+string(rune('0'+int(e.Weight))))
-		}
-		slices.Sort(out)
-		return strings.Join(out, ",")
+	type outcome struct {
+		ranks  string
+		grants map[float64]string
 	}
-	var shapes []string
+	var first [2]*outcome
 	for _, cs := range cases {
-		name := cs.name
-		p, got := read(head + cs.list + `]}`)
-		// the member order inside each group is the saved one
-		ia, ib := strings.Index(got, `"demand":"a"`), strings.Index(got, `"demand":"b"`)
-		id, ibat := strings.Index(got, `"demand":"d"`), strings.Index(got, `"battery"`)
-		switch name {
-		case "two members, saved b then a", "groups listed the other way over":
-			if !(ib < ia) {
-				t.Errorf("%s: b should precede a: %s", name, got)
-			}
-		default:
-			if !(ia < ib) {
-				t.Errorf("%s: a should precede b: %s", name, got)
-			}
-		}
-		if (name == "two members, saved b then a" && !(id < ibat)) ||
-			(name == "two members, saved a then b" && !(ibat < id)) ||
-			(name == "groups listed the other way over" && !(id < ibat)) {
-			t.Errorf("%s: battery/d order wrong: %s", name, got)
+		p := read(head + cs.list + `]}`)
+		if got := shareGroupOrder(t, p.Document()); !slices.Equal(got, cs.want) {
+			t.Errorf("%s: reads back as %v, want %v", cs.name, got, cs.want)
 		}
 		// restart: the read-back document is read again and reads back the same
 		raw, _ := json.Marshal(p.Document())
-		if _, again := read(string(raw)); again != got {
-			t.Errorf("%s: after restart %s, before %s", name, again, got)
+		again := read(string(raw))
+		if got := shareGroupOrder(t, again.Document()); !slices.Equal(got, cs.want) {
+			t.Errorf("%s: after a restart %v, want %v", cs.name, got, cs.want)
 		}
-		shapes = append(shapes, shape(p))
-	}
-	// ranks, groups and weights are the same whatever order members were saved in
-	if shapes[0] != shapes[1] {
-		t.Errorf("order changed a rank, group or weight: %v", shapes)
+		o := &outcome{grants: map[float64]string{}}
+		for _, pool := range pools {
+			r, g := shape(p, pool)
+			o.ranks, o.grants[pool] = r, g
+			if r2, g2 := shape(again, pool); r2 != r || g2 != g {
+				t.Errorf("%s at %g W: after a restart the allocation differs", cs.name, pool)
+			}
+		}
+		if first[cs.pair] == nil {
+			first[cs.pair] = o
+			continue
+		}
+		if o.ranks != first[cs.pair].ranks {
+			t.Errorf("%s: member order changed a rank, group or weight: %s vs %s", cs.name, o.ranks, first[cs.pair].ranks)
+		}
+		for _, pool := range pools {
+			if o.grants[pool] != first[cs.pair].grants[pool] {
+				t.Errorf("%s at %g W: member order changed the allocation:\n%s\n%s", cs.name, pool, o.grants[pool], first[cs.pair].grants[pool])
+			}
+		}
 	}
 }
