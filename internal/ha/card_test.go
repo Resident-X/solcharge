@@ -290,7 +290,7 @@ func cardResolves(rule func(node, entity, want string) bool, node string, names 
 	return out
 }
 
-// SOL-HA-CARD.C1, .C5 (DEC-HA-CARD-AND-ANSWERED-COMMANDS): every name the card
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS: every name the card
 // reads resolves to exactly the one entity announced with that name on each
 // device that announces it, and to none, shown as missing, where it is not
 // announced. A load without a target announces no Target sensor but still its

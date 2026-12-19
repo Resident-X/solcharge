@@ -74,8 +74,8 @@ func TestEveryCompiledDeviceTypeHasAnExampleInTheRelease(t *testing.T) {
 // REQ-SELF-CONTAINED-ARTEFACT-001.C2: the release carries the home-automation
 // card beside the artefact, and the release fails when the card in it is
 // missing or differs from the repository's copy: the release task copies the
-// card, then compares the release's copy with the repository's before it
-// writes the checksum file. The setup documentation gives the card's
+// card and, once the release is built, runs the release check on it (whose
+// behaviour internal/tools/checks tests). The setup documentation gives the card's
 // installation steps, with the card's settings and their defaults.
 func TestTheReleaseCarriesTheCardAndItsInstallationSteps(t *testing.T) {
 	if _, err := os.Stat("../../ha-card/solcharge-card.js"); err != nil {
@@ -99,15 +99,15 @@ func TestTheReleaseCarriesTheCardAndItsInstallationSteps(t *testing.T) {
 			at[s] = i + 1
 		}
 	}
-	cp, check := at["cp ha-card/solcharge-card.js dist/release/"], at["cmp ha-card/solcharge-card.js dist/release/solcharge-card.js"]
+	cp, check := at["cp ha-card/solcharge-card.js dist/release/"], at["go run ./internal/tools/checks release-card -release dist/release -card ha-card/solcharge-card.js"]
 	sums := 0
 	for s, i := range at {
 		if strings.Contains(s, "SHA256SUMS") {
 			sums = i
 		}
 	}
-	if cp == 0 || check == 0 || sums == 0 || !(cp < check && check < sums) {
-		t.Errorf("the release task does not copy the card, compare it with the repository's copy, then write the checksums (at %d, %d, %d)", cp, check, sums)
+	if cp == 0 || check == 0 || sums == 0 || !(cp < sums && sums < check) {
+		t.Errorf("the release task does not copy the card, build the release, then run the release check on it (at %d, %d, %d)", cp, sums, check)
 	}
 
 	b, err := os.ReadFile("../../docs/SETUP.md")

@@ -223,9 +223,9 @@ tasks:
       - cp docs/SETUP.md docs/STATE.md docs/MQTT.md dist/release/
       - cp LICENSE dist/release/
       - cp ha-card/solcharge-card.js dist/release/
-      # The release check: the card in the release is the repository's copy (REQ-SELF-CONTAINED-ARTEFACT-001.C2).
-      - cmp ha-card/solcharge-card.js dist/release/solcharge-card.js
       - cd dist/release && shasum -a 256 $(find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort) > SHA256SUMS
+      # The release check on the built release: its card is the repository's copy (REQ-SELF-CONTAINED-ARTEFACT-001.C2).
+      - go run ./internal/tools/checks release-card -release dist/release -card ha-card/solcharge-card.js
 
   release:clean-host:
     desc: Demonstrate the release on a clean host — a container holding only a minimal operating system validates the example and runs the simulation mode against its simulated charger in real time, and lists its open sockets (needs docker)

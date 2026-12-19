@@ -54,7 +54,7 @@ class SolchargeCard extends HTMLElement {
     this._cfg = { base_topic: "solcharge", node_id: "solcharge", ...(config || {}) };
     this._open = null; // the slug of the load whose actions are open
     this._form = {}; // what has been typed, by field
-    this._acts = {}; // the action under way, by place: {step, kind, payload, id, answer, at}
+    this._acts = {}; // the action under way, by place ("site", or "load:<slug>"): {step, kind, slug, fields, id, answer, at}
     this._dialog = null; // the policy editor: {items, joins}
     this._history = false;
     this._plan = false;
@@ -117,13 +117,15 @@ class SolchargeCard extends HTMLElement {
 
   // ---- acting ----
 
-  _send(place, kind, fields, preview) {
-    const topic = this._cfg.base_topic + (kind === "policy" ? TOPICS.policy : TOPICS.load.replace("{load}", place));
+  // _send publishes a command for the load with the slug (none for the policy) and tracks it at its place.
+  _send(slug, kind, fields, preview) {
+    const place = kind === "policy" ? "site" : loadPlace(slug);
+    const topic = this._cfg.base_topic + (kind === "policy" ? TOPICS.policy : TOPICS.load.replace("{load}", slug));
     const body = { id: "card-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7), ...fields };
     if (preview) body.preview = true;
     for (const k of Object.keys(body)) if (!FIELDS.includes(k)) throw new Error("not a command field: " + k);
     if (body.command && !COMMANDS.includes(body.command)) throw new Error("not a command: " + body.command);
-    this._acts[place] = { step: preview ? "preview" : "sent", kind, fields, id: body.id, at: Date.now() };
+    this._acts[place] = { step: preview ? "preview" : "sent", kind, slug, fields, id: body.id, at: Date.now() };
     this._hass.callService("mqtt", "publish", { topic, payload: JSON.stringify(body) });
     setTimeout(() => this._render(), WAIT_MS + 100);
     this._render();
@@ -142,7 +144,7 @@ class SolchargeCard extends HTMLElement {
 
   _confirm(place) {
     const a = this._acts[place];
-    if (a) this._send(place, a.kind, a.fields, false);
+    if (a) this._send(a.slug, a.kind, a.fields, false);
   }
 
   _cancel(place) {
@@ -267,7 +269,7 @@ class SolchargeCard extends HTMLElement {
           </div>
         </div>` : ""}
       </div>
-      ${this._actHtml(l.slug, false)}
+      ${this._actHtml(loadPlace(l.slug), false)}
     </div>`;
   }
 
@@ -336,7 +338,16 @@ class SolchargeCard extends HTMLElement {
         if (m.battery) delete m.battery.weight;
         else delete m.weight;
         out.push(m);
-      } else out.push({ group: items.slice(i, j + 1) });
+      } else {
+        // A member is sent with the weight its field shows: 1 when never set, which is what a missing weight means.
+        const group = items.slice(i, j + 1).map((x) => {
+          const m = JSON.parse(JSON.stringify(x));
+          if (m.battery) m.battery.weight = m.battery.weight ?? 1;
+          else m.weight = m.weight ?? 1;
+          return m;
+        });
+        out.push({ group });
+      }
       i = j + 1;
     }
     return out;
@@ -430,7 +441,7 @@ class SolchargeCard extends HTMLElement {
         break;
       case "save": {
         const doc = { ...this._policyDoc(), priority: this._priority() };
-        return this._send("site", "policy", { policy: doc }, true);
+        return this._send(null, "policy", { policy: doc }, true);
       }
       case "target": {
         const f = { command: "target", kwh: num("kwh") };
@@ -462,6 +473,11 @@ class SolchargeCard extends HTMLElement {
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
+// loadPlace keys a load's action under way, prefixed so no load's name can collide with the site's place.
+function loadPlace(slug) {
+  return "load:" + slug;
+}
+
 function slug(s) {
   return String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 }
