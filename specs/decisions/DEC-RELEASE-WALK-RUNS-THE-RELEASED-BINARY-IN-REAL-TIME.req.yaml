@@ -1,0 +1,30 @@
+id: DEC-RELEASE-WALK-RUNS-THE-RELEASED-BINARY-IN-REAL-TIME
+type: decision
+category: tactical
+title: The release acceptance walk runs the released program in real time on configured timings, with no clock seam
+status: active
+version: 1
+text: |
+  The release acceptance walk runs the unpacked released program as its own process, in real time, on the timings an installer's configuration states (the fail-safe time, report interval, response time and meter interval), the way the clean-host demonstration already does. The released program has no clock seam, flag or test mode, and none is added for the walk. A stretch the length of a day is not walked on the released artefact: whole-day behaviour stays proven in virtual time on the in-tree rig, and the released-artefact walk shows that each journey reaches its success outcome in a short real-time run against simulated devices.
+rationale: |
+  ## Context
+  The released program is a static binary whose clock is the real clock. The in-tree walks run the program's code in-process under a virtual clock; they do not run the released archive.
+  ## Trade-offs
+  Real time costs wall-clock minutes per walk, bounded by configuring short device timings, and cannot reach a day-length stretch. It keeps the artefact identical to what an owner runs.
+  ## Reversibility
+  A clock seam can be added later by a decision of its own; the walk's timings then shorten without changing which journeys it walks.
+  ## Consequences
+  Release acceptance is a slow, on-demand walk. Day-length behaviour keeps its virtual-time proof.
+options_considered:
+  - option: Run the released program in real time on configured timings
+    reason_rejected: ""
+  - option: Add a clock seam to the released program for a virtual-time walk
+    reason_rejected: adds a test-only seam to the shipped artefact
+  - option: Walk only the in-process rig
+    reason_rejected: it is not the released artefact
+chosen: Run the released program in real time on configured timings
+links:
+  - target: RM-FIRST-RELEASE.C5
+    type: addresses
+  - target: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
+    type: addresses
