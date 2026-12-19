@@ -1,0 +1,12 @@
+id: SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES.C1
+type: criterion
+title: Every preview, refusal, alert and plan sentence is a short fact ending in a full stop
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each preview, refusal, alert and plan sentence is made of short sentences that each state one fact, end with a full stop and contain no semicolon, and write no year or ISO date. Boundary: a preview of a target that is met reads as one outcome sentence and one expectation sentence; a preview that misses the deadline adds only what the person must act on. Verified for every distinct sentence the program can write, through the contract's own examples. Out of scope: commands, fields, and installer-facing configuration errors.
+links:
+  - target: SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES
+    type: criterion-of
