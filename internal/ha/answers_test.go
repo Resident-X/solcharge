@@ -249,6 +249,64 @@ func TestAnAnswerFromBeforeARestartIsNotShownAsCurrent(t *testing.T) {
 	second.w.expect(t, answersState, "none")
 }
 
+// REQ-HA-REQUEST-ANSWER-001.C4: a load's latest-request answer from before a
+// restart is not shown as current: the restarted system publishes the load's
+// entity empty, which replaces what the broker kept, and a new answer then
+// replaces the empty one.
+func TestALoadsAnswerFromBeforeARestartIsNotShownAsCurrent(t *testing.T) {
+	const state, attrs = "solcharge/load/car/request_answer", "solcharge/load/car/request_answer/attributes"
+	b := brokertest.Start(t)
+	first := newAnswerRig(t, b, false)
+	first.observe(up("car"), up("heater"))
+	first.w.expect(t, state, "none")
+	first.w.publish(t, "solcharge/load/car/command", `{"id":"a1","command":"stop"}`, false)
+	eventually(t, "the answer is shown", func() bool { return first.w.get(state) != "" && first.w.get(state) != "none" })
+	kept := first.w.get(state)
+	first.in.Close()
+	first.pub.Close()
+	first.link.Close()
+	first.w.c.Disconnect(100) // the next view takes the same client id
+
+	second := newAnswerRig(t, b, false)
+	eventually(t, "the kept answer is delivered as retained", func() bool {
+		for _, m := range second.w.seen() {
+			if m.topic == state && m.retained && m.payload == kept {
+				return true
+			}
+		}
+		return false
+	})
+	second.observe(up("car"), up("heater"))
+	second.w.expect(t, attrs, `{"answer":""}`)
+	second.w.expect(t, state, "none")
+	// Near-miss: another load's answer after the restart does not fill this
+	// load's entity.
+	second.w.publish(t, "solcharge/load/heater/command", `{"id":"h1","command":"stop"}`, false)
+	eventually(t, "the other load's answer is shown", func() bool {
+		h := second.w.get("solcharge/load/heater/request_answer")
+		return h != "" && h != "none"
+	})
+	// A whole round after the other load's answer, shown by a reading only
+	// that round carries, has read this load's panel too.
+	in := site.Inputs{Grid: site.Reading{Value: 4242, Received: second.clk.Now()}, PV: site.Reading{Received: second.clk.Now()}}
+	second.pub.Observe(loop.Observation{At: second.clk.Now(), Cfg: siteCfg, Real: in, Control: in, Loads: []loop.LoadView{up("car"), up("heater")}})
+	second.w.expect(t, "solcharge/site/real_grid_w", "4242.0")
+	if got := second.w.get(state); got != "none" {
+		t.Errorf("the load's answer reads %q after another load was answered, want none", got)
+	}
+	// Boundary: this load's own answer after the restart is shown, not held empty.
+	second.w.publish(t, "solcharge/load/car/command", `{"id":"b1","command":"stop"}`, false)
+	eventually(t, "the new answer replaces the empty one", func() bool { return second.w.get(state) == kept })
+	// The near-miss over everything the entity carried: a round reads each
+	// load's panel in turn, so the other load's answer may reach this entity a
+	// round after it was given, and the log holds it whenever it did.
+	for _, m := range second.w.seen() {
+		if m.topic == state && strings.HasPrefix(m.payload, "Accepted") {
+			t.Errorf("the load's entity carried %q, another load's answer", m.payload)
+		}
+	}
+}
+
 // answerConn is a broker connection on virtual time that records when each
 // message was published. Like a real broker that is slow to take a message, it
 // holds an answer on the answer topic for the whole wait it is given
