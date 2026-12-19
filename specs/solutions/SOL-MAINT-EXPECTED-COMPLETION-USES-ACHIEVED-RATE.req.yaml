@@ -5,15 +5,16 @@ title: A running load's expected completion uses the rate it is achieving
 status: active
 version: 2
 text: |
-  Delivers the owner's decision of 2026-12-19 (DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING) and the owner's answer the same day that the words saying a running load is expected by its deadline or will miss it follow the shown time.
+  Delivers the owner's decision of 2026-12-19 (DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING) and the owner's answer the same day that the words saying a running load is expected by its deadline or will miss it, and the alert that a deadline will be missed, follow the shown time (owner's answer on the alert, 2026-12-20).
 
   A load that is already running at a good rate showed an expected completion from the cautious default, because it had not yet completed enough runs, so the time looked far too late. The expected completion shown now follows the rate the load is achieving once it is drawing and making progress, and the learned time before that.
 
   Settled behaviour:
   - The achieved rate is the rate of progress: energy delivered while drawing over the time spent drawing, not the instantaneous draw. A load drawing with no progress yet shows the learned time.
   - Drawing means a fresh, non-zero draw reading; progress means the delivered energy has gone up since drawing began in this stretch. A stale or missing reading, a restart, or no draw shows the learned time until progress resumes. Nothing is persisted.
+  - A stretch of drawing and progress belongs to one served demand: when the served demand or occurrence changes (a window rolling over, a one-off request replacing a standing demand), the stretch restarts and the learned time is shown until progress resumes.
   - It applies to one-off requests and to demands without a deadline alike.
-  - The expected-by-deadline / will-miss words follow the shown time. The latest start, the grid-import-needed signal, today's plan, the preview of a request not yet running and the recorded deadline outcome stay on the learned time, so the card may show a different time from the plan.
+  - The expected-by-deadline / will-miss words and the will-miss-its-deadline alert follow the shown time, so the alert is raised and cleared as the shown time crosses the deadline. The latest start, the grid-import-needed signal, today's plan, the preview of a request not yet running and the recorded deadline outcome stay on the learned time, so the card may show a different time from the plan.
 
   Placement: extend the progress view's time-to-target choice in the loop with a small pure helper beside the learner in the deadline package; the learner's pace and effective time are not reused, and the home-automation layer does no calculation of its own. The home-automation contract document changes to say where the shown time and its words come from.
 
