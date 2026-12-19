@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: The contract document and examples describe how a deadline is judged and how many loads run
 status: active
-version: 1
-text: |
-  Restores the contract document and the examples to what the program does. The contract document says a deadline demand "is judged at the most its load can draw", but the program judges it at the load's cautious rate until the load has completed the configured number of runs and at the learned rate after (never above the most it can draw), as the requirement and its decision state. The charger example says "This version controls exactly one" load, though a site of several loads runs, and the generic-device example keeps a comment about the charger listener with no such section under it. Scope: those sentences in docs/MQTT.md and the two examples; no change to the program.
+version: 2
+text: |-
+  Restores the contract document and the examples to what the program does, for the site owner who reads the plan entity's met or expected-to-miss verdict and needs to trust it. The contract document says a deadline demand "is judged at the most its load can draw", but the program judges it at the load's cautious rate until the load has completed the configured number of runs, at the learned rate after, or at the pace of the run in progress when that is slower, and never above the most it can draw, as the requirement and its decision state; so the document also says why a verdict can change as the load is learned or runs slowly. The charger example says "This version controls exactly one" load, though a site of several loads runs, and the generic-device example keeps a comment about the charger listener with no such section under it. Scope: those sentences in docs/MQTT.md and the two examples; no change to the program.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
