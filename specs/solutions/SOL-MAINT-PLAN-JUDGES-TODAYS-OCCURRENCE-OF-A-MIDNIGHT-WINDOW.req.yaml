@@ -1,0 +1,17 @@
+id: SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW
+type: deliverable
+category: solution
+title: Today's plan judges today's occurrence of a demand whose window ends at midnight
+status: active
+version: 1
+text: |
+  Restores today's plan for a demand whose window ends at midnight. A deadline demand that runs every day until midnight reads "Ended at 00:00." all morning with no verdict, and a weekend-only whole-day demand reads "Ended at 00:00." on a Monday, because the plan takes yesterday's occurrence when it ends at today's 00:00. The fix has the plan judge the occurrence that applies today, so the first demand shows its window and verdict and the second shows it does not apply today. Scope: which occurrence the plan judges for a window ending at midnight; no change to other windows.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C6
+    type: targets

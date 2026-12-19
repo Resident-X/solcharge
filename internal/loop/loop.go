@@ -238,6 +238,8 @@ type Loop struct {
 	// progress is each load's latest demand and its progress, worked out by
 	// the decision for the view.
 	progress map[string]Progress
+	// stretches is each load's run of drawing and progress, for the expected completion shown.
+	stretches map[string]*deadline.Stretch
 	// today is each load's standing demands' plan for today, worked out by the
 	// decision.
 	today map[string][]TodayDemand
@@ -283,6 +285,7 @@ func New(o Options) *Loop {
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
 	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
 	l.progress = map[string]Progress{}
+	l.stretches = map[string]*deadline.Stretch{}
 	l.today = map[string][]TodayDemand{}
 	for _, n := range o.Loads.Names() {
 		es := o.Loads.StandingDemands(n)
@@ -979,6 +982,7 @@ func (l *Loop) restoreWindows() {
 // holds mu.
 func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override) core.Inputs {
 	entries := l.standing[name]
+	l.stretchOf(name).Begin()     // ends the stretch unless the last decision served a target and observed it
 	l.progress[name] = Progress{} // this tick's demand only, none until one is served
 	l.today[name] = nil
 	r, _ := snap.Report(name)
@@ -1001,7 +1005,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 	served := demand.ServedDemands(zone, entries, tr.Occ, now, ov)
 	plans := l.planDeadlines(name, r, in, prev, cfg, drawFresh, served, zone, now)
 	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, ov, plans)
-	l.progress[name] = l.progressOf(name, in.Standing, served, plans, cfg, in, zone, now)
+	l.progress[name] = l.progressOf(name, in.Standing, served, plans, cfg, in, zone, now, drawFresh && r.Draw.Value > 0)
 	l.today[name] = l.todayFor(name, entries, ov, todaySnap{now: now, cfg: cfg, in: in, prev: prev})
 	in.AllowanceW = in.Standing.AllowanceW
 	if in.Standing.Urgent {

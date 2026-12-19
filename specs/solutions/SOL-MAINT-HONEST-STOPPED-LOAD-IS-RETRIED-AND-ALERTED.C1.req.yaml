@@ -1,0 +1,12 @@
+id: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED.C1
+type: criterion
+title: A load that reports itself stopped while it should be drawing is retried within the bounds and then alerted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load that is entitled and not satisfied, and reports itself stopped while it should be drawing, is commanded again no more often than the configured interval and no more than the configured number of times, and is alerted as not responding when that fails, for a load told to start from off and for a running load that stops by itself; one commanded again that then follows its command is not alerted, no alert is raised one step before the configured interval and count have run, and the alert is raised within the configured alert time after.
+links:
+  - target: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED
+    type: criterion-of

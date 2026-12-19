@@ -1,0 +1,12 @@
+id: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE.C2
+type: criterion
+title: Every site-role journey active at release reaches its success outcome on the release
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For each of the installer journey (JRN-CONFIGURE-SITE-001), the owner journeys (JRN-SET-POLICY-001, JRN-REVIEW-ENERGY-001, JRN-OUTAGE-001, JRN-UNATTENDED-DAY-001 in its short real-time form, which is a surplus start, the surplus moving to the next demand at its target, and a deadline that cannot be met reported before it passes (JRN-UNATTENDED-DAY-001.C1, .C3 and .C4 as far as a few minutes show them); the whole-day outcome and the attribution of every unit of import rest on the virtual-time proof) and the household-member journeys (JRN-SESSION-TARGET-001, JRN-OVERRIDE-001), the walk acts as the role the journey names, only through the program's documented surfaces (the configuration file, the validate and commissioning commands, and the commands and readings on the documented broker topics), and observes the journey's stated success outcome from the program's reports and the simulated devices' own draw and received commands, never from the program's internals. The whole set of site-role journeys active at release is walked, none skipped, and a journey with no walk fails the walk itself. Each journey's walk includes its refusal or near-miss case where it has one (an invalid configuration refused with every problem named; a standing policy at exactly the configured limit accepted and just over it refused; a forced run at the standing policy's bound accepted and just outside it refused). Out of scope: the maintainer journeys, and any proof of behaviour that needs a day-length stretch.
+links:
+  - target: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE
+    type: criterion-of
