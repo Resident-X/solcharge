@@ -20,3 +20,7 @@ links:
     type: justified-by
   - target: PER-MAINTAINER-001.C5
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: c97a8931e70ad7b14de5ebf8426026429eff87230c65aee6f3acb0153a6fba05
+  gating_profile: ""
