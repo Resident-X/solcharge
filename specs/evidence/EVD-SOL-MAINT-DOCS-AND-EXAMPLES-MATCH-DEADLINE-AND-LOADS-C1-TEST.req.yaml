@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-DOCS-AND-EXAMPLES-MATCH-DEADLINE-AND-LOADS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-DOCS-AND-EXAMPLES-MATCH-DEADLINE-AND-LOADS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T10:13:50.259418Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/release_docs_test.go::TestEveryCompiledDeviceTypeHasAnExampleInTheRelease
+    - cmd/solcharge/profile_simulation_test.go::TestTheExampleProfileShipsValidatedAndDocumented
+    - internal/config/example_test.go::TestExampleValidates
+  artifact_version: a8e2b77708a446ff86547a1b699486fb13b7bff2
+attested_by: crun-ee0bc952fb32874d
+links:
+  - target: SOL-MAINT-DOCS-AND-EXAMPLES-MATCH-DEADLINE-AND-LOADS.C1
+    type: satisfies
