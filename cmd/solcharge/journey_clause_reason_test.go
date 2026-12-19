@@ -53,6 +53,11 @@ func TestEachLoadShowsItsStateDrawAndReasonInWords(t *testing.T) {
 				fail("%s: the card shows %v (the device draws %.0f W), want %s at %.0f W", what, v, device, state, drawW)
 			}
 		}
+		// A shared rank names the other load and its rank, and is not the
+		// higher-ranked-demand reason, which also contains "rank".
+		rankShared := func(other string) func(string) bool {
+			return func(s string) bool { return says(s, "rank") && says(s, other) && !says(s, "higher-ranked") }
+		}
 		words := func(want string) func(string) bool { return func(s string) bool { return s == want } }
 		names := func(parts ...string) func(string) bool {
 			return func(s string) bool {
@@ -116,9 +121,9 @@ func TestEachLoadShowsItsStateDrawAndReasonInWords(t *testing.T) {
 		// --- Equal shares: the stopped member is held by the rank it shares.
 		policy("equal shares", policyJSON(equalGroup, ""))
 		ch, h = c.settledAt(2500)
-		is("the charger sharing the heater's rank", ch, cp(), "held", 0, names("rank", "heater"))
+		is("the charger sharing the heater's rank", ch, cp(), "held", 0, rankShared("heater"))
 		ch, h = c.settledAt(4499)
-		is("the heater sharing the charger's rank", h, heater(), "held", 0, names("rank", "charger"))
+		is("the heater sharing the charger's rank", h, heater(), "held", 0, rankShared("charger"))
 
 		// --- A forced run sets the charger; the peak-import cap holds it down.
 		w.idle()

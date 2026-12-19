@@ -26,7 +26,7 @@ func TestTargetPreviewSaysWhetherItWillBeMet(t *testing.T) {
 	w := newPolicyWalk(t, filePolicy)
 	// The margin and the answer time are set in the configuration the program
 	// runs on, and read back from that text below.
-	writeTuning(t, w.r.path, "  deadline_margin: 15m\n  answer_time: 5s\n")
+	writeTuning(t, w.r.path, "  deadline_margin: 20m\n  answer_time: 3s\n")
 	margin := configuredDuration(t, w.r.path, "deadline_margin")
 	answerTime := configuredDuration(t, w.r.path, "answer_time")
 	var failures []string
