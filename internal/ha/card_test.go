@@ -168,13 +168,17 @@ func TestCardNamesOnlyDocumentedCommandsAndAnnouncedEntities(t *testing.T) {
 
 // oneName is each thing a person reads of, by the one name every surface uses
 // for it (from DEF-DEMAND, DEF-FORCED-RUN, DEF-SESSION, DEF-SURPLUS and the
-// alerts of REQ-HA-ALERTS-001), with the names it is never called instead.
+// alerts of REQ-HA-ALERTS-001, the share group of
+// DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS and DEF-STANDING-POLICY),
+// with the names it is never called instead: among them the wordings the card
+// once showed in their place.
 var oneName = []struct {
 	term string
 	not  []string
 }{
 	{"demand", []string{"standing request", "energy request", "charging need"}},
-	{"share group", []string{"sharing group", "share-group", "priority group", "split group"}},
+	{"share group", []string{"sharing group", "share-group", "priority group", "split group", "share surplus", "sharing surplus", "shares surplus"}},
+	{"standing policy", []string{"priorities", "site policy", "house policy", "household policy"}},
 	{"forced run", []string{"boost", "manual run", "forced charge", "force charge", "override run"}},
 	{"session", []string{"charging session", "plug-in session"}},
 	{"target", []string{"goal"}},
@@ -220,7 +224,8 @@ func goStrings(t *testing.T, dir string) map[string]string {
 // OBL-USABILITY-001.C2: the card, the discovered entities' names, the MQTT
 // contract document, the setup documentation, the README, and the program's
 // own words (its refusal reasons and the reasons a load shows) use one name
-// for each thing and never another. The card itself uses each name.
+// for each thing and never another. The card itself shows each name in its
+// visible text.
 func TestEveryUserFacingStringUsesOneNameForEachThing(t *testing.T) {
 	surfaces := map[string]string{}
 	for _, f := range []string{cardPath, "../../docs/MQTT.md", "../../docs/SETUP.md", "../../README.md"} {
@@ -233,6 +238,8 @@ func TestEveryUserFacingStringUsesOneNameForEachThing(t *testing.T) {
 	// The card's styles name the home-automation theme's own variables, which
 	// no person reads.
 	surfaces[cardPath] = surfaces[cardPath][:strings.Index(surfaces[cardPath], "const STYLE")]
+	// The card must show each name in its visible text, not merely in a comment.
+	visible := cardVisible(t, surfaces[cardPath]+"const STYLE")
 	var names strings.Builder
 	for _, ns := range announced(t) {
 		for n := range ns {
@@ -257,7 +264,7 @@ func TestEveryUserFacingStringUsesOneNameForEachThing(t *testing.T) {
 				}
 			}
 		}
-		if !regexp.MustCompile(`(?i)\b` + n.term).MatchString(surfaces[cardPath]) {
+		if !regexp.MustCompile(`(?i)\b` + n.term).MatchString(visible) {
 			t.Errorf("the card never names a %s", n.term)
 		}
 	}

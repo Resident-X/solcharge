@@ -1,0 +1,391 @@
+package ha_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"reflect"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// cardVisible is the text the card can show a person: its string literals and
+// template text from the card's class onward (the entity names it reads, above
+// the class, are not shown) up to its styles, with markup tags removed. Code
+// comments and identifiers are not in it, so a name only a comment uses does
+// not count as one the card shows.
+func cardVisible(t *testing.T, card string) string {
+	t.Helper()
+	from, to := strings.Index(card, "class SolchargeCard"), strings.Index(card, "const STYLE")
+	if from < 0 || to < from {
+		t.Fatal("the card has no class before its styles")
+	}
+	var texts []string
+	if _, err := jsScan(card[from:to], 0, false, &texts); err != nil {
+		t.Fatalf("reading the card's strings: %v", err)
+	}
+	tag := regexp.MustCompile(`<[^>]*>`)
+	for i, s := range texts {
+		texts[i] = tag.ReplaceAllString(s, " ")
+	}
+	return strings.Join(texts, "\n")
+}
+
+// jsScan walks JavaScript source from i, skipping comments and regular
+// expression literals, and adds every string literal and every template
+// literal (its text parts joined by a NUL where an expression stands) to out.
+// With inExpr it stops at the brace that closes a template's expression.
+func jsScan(src string, i int, inExpr bool, out *[]string) (int, error) {
+	depth := 0
+	prev := byte('(') // the last significant character: a slash after one of "(,=:[!&|?{};+-*%<>~^" opens a regular expression
+	for i < len(src) {
+		c := src[i]
+		switch {
+		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			continue
+		case c == '/' && i+1 < len(src) && src[i+1] == '*':
+			end := strings.Index(src[i+2:], "*/")
+			if end < 0 {
+				return i, fmt.Errorf("unclosed comment at %d", i)
+			}
+			i += end + 4
+			continue
+		case c == '/' && strings.IndexByte("(,=:[!&|?{};+-*%<>~^", prev) >= 0:
+			inClass := false
+			for i++; i < len(src) && (src[i] != '/' || inClass); i++ {
+				switch src[i] {
+				case '\\':
+					i++
+				case '[':
+					inClass = true
+				case ']':
+					inClass = false
+				}
+			}
+			i++
+			prev = 'x'
+			continue
+		case c == '"' || c == '\'':
+			var sb strings.Builder
+			for i++; i < len(src) && src[i] != c; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+				sb.WriteByte(src[i])
+			}
+			*out = append(*out, sb.String())
+			i++
+			prev = 'x'
+			continue
+		case c == '`':
+			var sb strings.Builder
+			for i++; i < len(src) && src[i] != '`'; i++ {
+				switch {
+				case src[i] == '\\':
+					i++
+					sb.WriteByte(src[i])
+				case src[i] == '$' && i+1 < len(src) && src[i+1] == '{':
+					sb.WriteByte(0)
+					j, err := jsScan(src, i+2, true, out)
+					if err != nil {
+						return j, err
+					}
+					i = j
+				default:
+					sb.WriteByte(src[i])
+				}
+			}
+			*out = append(*out, sb.String())
+			i++
+			prev = 'x'
+			continue
+		case c == '{':
+			depth++
+		case c == '}':
+			if inExpr && depth == 0 {
+				return i, nil
+			}
+			depth--
+		}
+		if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
+			prev = c
+			if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c == ')' || c == ']' {
+				prev = 'x'
+			}
+		}
+		i++
+	}
+	if inExpr {
+		return i, fmt.Errorf("unclosed template expression")
+	}
+	return i, nil
+}
+
+// OBL-USABILITY-001.C2: the reader of the card's visible text keeps what is
+// shown and drops what is not, so the one-name test cannot be satisfied by a
+// comment.
+func TestCardVisibleTextIsWhatTheCardShows(t *testing.T) {
+	src := "class SolchargeCard {\n" +
+		"  // a share group in a comment\n" +
+		"  /* standing policy in a block comment */\n" +
+		"  f(d) { const r = /[\"'`]/g; const n = a / b / c;\n" +
+		"    return `<div class=\"x ${d ? \"on\" : \"\"}\">Seen ${d ? `nested ${\"inner\"}` : 'single'}</div>`; }\n" +
+		"}\nconst STYLE = `hidden`;"
+	got := cardVisible(t, src)
+	for _, want := range []string{"Seen", "nested", "inner", "single"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the visible text %q lacks %q", got, want)
+		}
+	}
+	for _, not := range []string{"share group", "standing policy", "hidden", "class=", "div"} {
+		if strings.Contains(got, not) {
+			t.Errorf("the visible text %q has %q, which the card does not show", got, not)
+		}
+	}
+}
+
+// apportionSpec is the card's apportion as this test states it: total split in
+// whole numbers in proportion to ws by largest remainder (a tie to the earlier),
+// summing to exactly total, with no member below 1 (one that would takes it from
+// the biggest).
+func apportionSpec(ws []float64, total int) []int {
+	sum := 0.0
+	for _, w := range ws {
+		sum += w
+	}
+	raw := make([]float64, len(ws))
+	out := make([]int, len(ws))
+	left := total
+	for i, w := range ws {
+		raw[i] = float64(total) / float64(len(ws))
+		if sum > 0 {
+			raw[i] = float64(total) * w / sum
+		}
+		out[i] = int(math.Floor(raw[i]))
+		left -= out[i]
+	}
+	idx := make([]int, len(ws))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool {
+		return raw[idx[a]]-float64(out[idx[a]]) > raw[idx[b]]-float64(out[idx[b]])
+	})
+	for _, i := range idx[:max(0, min(left, len(idx)))] {
+		out[i]++
+	}
+	for i := range out {
+		if out[i] < 1 {
+			big := 0
+			for k := range out {
+				if out[k] > out[big] {
+					big = k
+				}
+			}
+			out[big] -= 1 - out[i]
+			out[i] = 1
+		}
+	}
+	return out
+}
+
+// nextAtSpec is the card's nextAt as this test states it: the next time the
+// local clock shows hh:mm strictly after now, written with its offset.
+func nextAtSpec(hhmm string, now time.Time) string {
+	h, _ := strconv.Atoi(hhmm[:2])
+	m, _ := strconv.Atoi(hhmm[3:])
+	d := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, now.Location())
+	if !d.After(now) {
+		d = d.AddDate(0, 0, 1)
+	}
+	return fmt.Sprintf("%04d-%02d-%02dT%02d:%02d:00%s", d.Year(), d.Month(), d.Day(), h, m, d.Format("-07:00"))
+}
+
+var apportionCases = []struct {
+	ws   []float64
+	want []int
+}{
+	{[]float64{1, 1, 1}, []int{34, 33, 33}},
+	{[]float64{1, 2}, []int{33, 67}},
+	{[]float64{1, 1000}, []int{1, 99}},
+	{[]float64{25, 25, 50}, []int{25, 25, 50}},
+	{[]float64{1, 1, 1, 1, 1, 1, 1}, []int{15, 15, 14, 14, 14, 14, 14}},
+	{[]float64{1, 1000, 1000}, []int{1, 49, 50}},
+}
+
+// nextAtCases are ready-by times against a clock at 10:00:30 on 19 December,
+// and against 23:59:59: how many days on the answer falls, at the typed time.
+var nextAtCases = []struct {
+	now  [6]int // y, mo, d, h, mi, s
+	hhmm string
+	days int
+}{
+	{[6]int{2026, 12, 19, 10, 0, 0}, "10:00", 1},   // exactly now: tomorrow
+	{[6]int{2026, 12, 19, 10, 0, 30}, "10:00", 1},  // the same minute as now: tomorrow
+	{[6]int{2026, 12, 19, 10, 0, 30}, "10:01", 0},  // a minute later: today
+	{[6]int{2026, 12, 19, 10, 0, 30}, "09:59", 1},  // a minute earlier: tomorrow
+	{[6]int{2026, 12, 31, 23, 59, 59}, "00:00", 1}, // the clock rolls over the year
+	{[6]int{2026, 12, 19, 23, 59, 59}, "23:59", 1},
+}
+
+// nextAtWant is the deadline a ready-by case should give.
+func nextAtWant(c struct {
+	now  [6]int
+	hhmm string
+	days int
+}) string {
+	h, _ := strconv.Atoi(c.hhmm[:2])
+	m, _ := strconv.Atoi(c.hhmm[3:])
+	d := time.Date(c.now[0], time.Month(c.now[1]), c.now[2]+c.days, h, m, 0, 0, time.Local)
+	return d.Format("2006-01-02T15:04:05-07:00")
+}
+
+// OBL-USABILITY-001.C2: a share group shows each member's share of the surplus
+// in whole percent that sum to 100 with no member at 0, and a ready-by time is
+// the next time the clock shows it, never the minute already under way.
+func TestCardPercentAndReadyByArithmetic(t *testing.T) {
+	for _, c := range apportionCases {
+		got := apportionSpec(c.ws, 100)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("apportion %v = %v, want %v", c.ws, got, c.want)
+		}
+	}
+	for n := 2; n <= 50; n++ {
+		for _, big := range []float64{1, 7, 1000, 1e6} {
+			ws := make([]float64, n)
+			for i := range ws {
+				ws[i] = 1
+			}
+			ws[n-1] = big
+			sum := 0
+			for i, p := range apportionSpec(ws, 100) {
+				if p < 1 {
+					t.Errorf("apportion %v gives member %d nothing", ws, i)
+				}
+				sum += p
+			}
+			if sum != 100 {
+				t.Errorf("apportion of %d members, the last %v, sums to %d", n, big, sum)
+			}
+		}
+	}
+	for _, c := range nextAtCases {
+		now := time.Date(c.now[0], time.Month(c.now[1]), c.now[2], c.now[3], c.now[4], c.now[5], 0, time.Local)
+		if got := nextAtSpec(c.hhmm, now); got != nextAtWant(c) {
+			t.Errorf("ready by %s at %v = %s, want %s", c.hhmm, now, got, nextAtWant(c))
+		}
+	}
+}
+
+// cardFuncs is the source of the card's named top-level functions.
+func cardFuncs(t *testing.T, card string, names ...string) string {
+	t.Helper()
+	var sb strings.Builder
+	for _, n := range names {
+		m := regexp.MustCompile(`(?s)\nfunction ` + n + `\(.*?\n}\n`).FindString(card)
+		if m == "" {
+			t.Fatalf("the card has no function %s", n)
+		}
+		sb.WriteString(m)
+	}
+	return sb.String()
+}
+
+// TestCardFunctionsRunAsStated runs the card's own functions, where the
+// machine has a JavaScript runtime with no install (macOS's osascript), against
+// the cases above, and the policy editor's round trip: a share group left as it
+// was goes out exactly as it was, and one edited or reshaped goes out in
+// percent. Elsewhere it is skipped; the stated arithmetic above still runs.
+func TestCardFunctionsRunAsStated(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := cardFuncs(t, string(b), "apportion", "nextAt", "shareOf", "setShare", "runs", "editorOf", "priorityOf")
+	type nowCase struct {
+		Now  [6]int `json:"now"`
+		HHMM string `json:"hhmm"`
+	}
+	var ws [][]float64
+	for _, c := range apportionCases {
+		ws = append(ws, c.ws)
+	}
+	var nows []nowCase
+	for _, c := range nextAtCases {
+		nows = append(nows, nowCase{c.now, c.hhmm})
+	}
+	in, _ := json.Marshal(map[string]any{"ws": ws, "nows": nows})
+	script := src + `
+const IN = ` + string(in) + `;
+const a = (x) => ({ load: "l" + x, demand: "d" });
+const w = (x, n) => ({ ...a(x), weight: n });
+const trip = (p, edit) => { const e = editorOf(p); if (edit) edit(e); return priorityOf(e.items, e.joins, e.opened); };
+JSON.stringify({
+  apportion: IN.ws.map((x) => apportion(x, 100)),
+  nextAt: IN.nows.map((c) => nextAt(c.hhmm, new Date(c.now[0], c.now[1] - 1, c.now[2], c.now[3], c.now[4], c.now[5]))),
+  untouched: trip([{ group: [w(1, 1), w(2, 1), w(3, 1)] }, a(4)]),
+  unweighted: trip([{ group: [a(1), a(2)] }, w(3, 5)]),
+  reordered: trip([a(0), { group: [w(1, 1), w(2, 1), w(3, 1)] }, a(4)], (e) => { [e.items[0], e.items[4]] = [e.items[4], e.items[0]]; }),
+  edited: trip([{ group: [w(1, 1), w(2, 1), w(3, 1)] }], (e) => { setShare(e.items[0], 50); setShare(e.items[1], 25); setShare(e.items[2], 25); }),
+  left: trip([{ group: [w(1, 1), w(2, 1), w(3, 1)] }], (e) => { e.joins[1] = false; }),
+  joined: trip([{ group: [w(1, 1), w(2, 2)] }, a(3)], (e) => { e.joins[1] = true; for (const [i, p] of [[0, 34], [1, 33], [2, 33]]) setShare(e.items[i], p); }),
+});`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card's functions: %v\n%s", err, out)
+	}
+	var got struct {
+		Apportion  [][]int         `json:"apportion"`
+		NextAt     []string        `json:"nextAt"`
+		Untouched  json.RawMessage `json:"untouched"`
+		Unweighted json.RawMessage `json:"unweighted"`
+		Reordered  json.RawMessage `json:"reordered"`
+		Edited     json.RawMessage `json:"edited"`
+		Left       json.RawMessage `json:"left"`
+		Joined     json.RawMessage `json:"joined"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	for i, c := range apportionCases {
+		if !reflect.DeepEqual(got.Apportion[i], c.want) {
+			t.Errorf("the card apportions %v as %v, want %v", c.ws, got.Apportion[i], c.want)
+		}
+	}
+	for i, c := range nextAtCases {
+		if got.NextAt[i] != nextAtWant(c) {
+			t.Errorf("the card's ready by %s at %v is %s, want %s", c.hhmm, c.now, got.NextAt[i], nextAtWant(c))
+		}
+	}
+	for name, c := range map[string]struct{ got, want string }{
+		// Left as it was: sent as it was, 1:1:1 and no weights alike, never normalised to percent.
+		"untouched":  {string(got.Untouched), `[{"group":[{"load":"l1","demand":"d","weight":1},{"load":"l2","demand":"d","weight":1},{"load":"l3","demand":"d","weight":1}]},{"load":"l4","demand":"d"}]`},
+		"unweighted": {string(got.Unweighted), `[{"group":[{"load":"l1","demand":"d"},{"load":"l2","demand":"d"}]},{"load":"l3","demand":"d"}]`},
+		// Moving other entries around a group leaves the group as it was.
+		"reordered": {string(got.Reordered), `[{"load":"l4","demand":"d"},{"group":[{"load":"l1","demand":"d","weight":1},{"load":"l2","demand":"d","weight":1},{"load":"l3","demand":"d","weight":1}]},{"load":"l0","demand":"d"}]`},
+		// Edited percents, a member leaving, a member joining: sent as the percents shown.
+		"edited": {string(got.Edited), `[{"group":[{"load":"l1","demand":"d","weight":50},{"load":"l2","demand":"d","weight":25},{"load":"l3","demand":"d","weight":25}]}]`},
+		"left":   {string(got.Left), `[{"group":[{"load":"l1","demand":"d","weight":34},{"load":"l2","demand":"d","weight":33}]},{"load":"l3","demand":"d"}]`},
+		"joined": {string(got.Joined), `[{"group":[{"load":"l1","demand":"d","weight":34},{"load":"l2","demand":"d","weight":33},{"load":"l3","demand":"d","weight":33}]}]`},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: the editor sends %s, want %s", name, c.got, c.want)
+		}
+	}
+}

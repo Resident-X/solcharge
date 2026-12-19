@@ -193,9 +193,9 @@ class SolchargeCard extends HTMLElement {
       ${active.map((a) => `<div class="alert">${esc(a.words)}</div>`).join("")}
       <div class="row">
         ${planLink(plan, demands)}
-        <button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Priorities</button>
+        <button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Standing policy</button>
       </div>
-      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">shares surplus${planShare(demands, d)}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${esc(d.today || "")}</span></div>`).join("") || `<div class="muted">Nothing planned today</div>`}</div>` : ""}
+      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">share group${planShare(demands, d)}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${esc(d.today || "")}</span></div>`).join("") || `<div class="muted">Nothing planned today</div>`}</div>` : ""}
       ${this._actHtml("site", false)}
       ${past.length ? `<button class="link small" data-act="history">${this._history ? "Hide alert history" : `Alert history (${past.length})`}</button>` : ""}
       ${this._history ? past.map((a) => `<div class="past"><span>${esc(a.load && !String(a.words).startsWith(a.load) ? a.load + ": " : "")}${esc(a.words)}</span><span class="muted">cleared ${esc(when(a.cleared))}</span></div>`).join("") : ""}
@@ -315,61 +315,19 @@ class SolchargeCard extends HTMLElement {
   _openEditor() {
     const doc = this._policyDoc();
     if (!doc) return;
-    const items = [];
-    const joins = [];
-    for (const e of doc.priority || []) {
-      const members = e.group ? e.group : [e];
-      members.forEach((m, i) => {
-        items.push(JSON.parse(JSON.stringify(m)));
-        joins.push(!!e.group && i < members.length - 1);
-      });
-    }
-    this._dialog = { items, joins };
-    // Each share group shows its members' shares of the surplus in whole percent: the weights, normalised.
-    for (const g of this._groups()) {
-      const ps = apportion(g.map((i) => shareOf(items[i]) ?? 1), 100);
-      g.forEach((i, k) => setShare(items[i], ps[k]));
-    }
+    this._dialog = editorOf(doc.priority || []);
     delete this._acts.site;
     this._render();
   }
 
   _priority() {
-    const { items, joins } = this._dialog;
-    const out = [];
-    for (let i = 0; i < items.length; ) {
-      let j = i;
-      while (j < items.length - 1 && joins[j]) j++;
-      if (j === i) {
-        const m = JSON.parse(JSON.stringify(items[i]));
-        if (m.battery) delete m.battery.weight;
-        else delete m.weight;
-        out.push(m);
-      } else {
-        // A member is sent with the percent its field shows as its weight: only the weights' ratio counts.
-        const group = items.slice(i, j + 1).map((x) => {
-          const m = JSON.parse(JSON.stringify(x));
-          setShare(m, shareOf(x) ?? 1);
-          return m;
-        });
-        out.push({ group });
-      }
-      i = j + 1;
-    }
-    return out;
+    const { items, joins, opened } = this._dialog;
+    return priorityOf(items, joins, opened);
   }
 
   // _groups is each share group of the dialog, as the indices of its members.
   _groups() {
-    const { items, joins } = this._dialog;
-    const out = [];
-    for (let i = 0; i < items.length; ) {
-      let j = i;
-      while (j < items.length - 1 && joins[j]) j++;
-      if (j > i) out.push(Array.from({ length: j - i + 1 }, (_, k) => i + k));
-      i = j + 1;
-    }
-    return out;
+    return runs(this._dialog.joins).filter((g) => g.length > 1);
   }
 
   // _regroup gives each share group that is new or changed since before equal shares; an unchanged group keeps its own.
@@ -397,7 +355,7 @@ class SolchargeCard extends HTMLElement {
             <button class="icon" data-act="up" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
             <button class="icon" data-act="down" data-i="${i}" ${i === items.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
           </span></div>`;
-    const join = (i) => `<button class="join ${joins[i] ? "on" : ""}" data-act="join" data-i="${i}" aria-pressed="${joins[i]}">${joins[i] ? "sharing surplus" : "share surplus"}</button>`;
+    const join = (i) => `<button class="join ${joins[i] ? "on" : ""}" data-act="join" data-i="${i}" aria-pressed="${joins[i]}">${joins[i] ? "in share group" : "join share group"}</button>`;
     let list = "";
     items.forEach((m, i) => {
       if (i === 0 || !joins[i - 1]) list += `<li class="blk ${groupOf(i) ? "grp" : ""}">`;
@@ -407,9 +365,9 @@ class SolchargeCard extends HTMLElement {
       else list += `</li><li class="gap">${join(i)}</li>`;
     });
     return `<div class="scrim" data-act="close-dialog"></div>
-    <div class="dialog" role="dialog" aria-label="Priorities">
-      <div class="head"><span class="title">Priorities</span><button class="icon" data-act="close-dialog" aria-label="Close">✕</button></div>
-      <div class="sub muted">Top goes first</div>
+    <div class="dialog" role="dialog" aria-label="Standing policy">
+      <div class="head"><span class="title">Standing policy</span><button class="icon" data-act="close-dialog" aria-label="Close">✕</button></div>
+      <div class="sub muted">Priority list: top goes first. A share group splits the surplus by its percents.</div>
       <ol class="prio">${list}</ol>
       ${this._actHtml("site", true)}
       ${this._acts.site ? "" : `<div class="row end"><button class="pill quiet" data-act="close-dialog">Cancel</button><button class="pill" data-act="save">Save</button></div>`}
@@ -553,6 +511,62 @@ function kwh(wh) {
 function val(e, fmt) {
   return e && !GONE.has(e.state) ? esc(fmt(e.state)) : `<span class="muted">${shown(e)}</span>`;
 }
+// editorOf is the policy editor's state for a priority list: one row per entry, each joined to the next while they
+// share a group. Each share group shows its members' shares of the surplus in whole percent: the weights,
+// normalised. What each entry was as the editor opened is kept, so a share group left as it was goes out as it was.
+function editorOf(priority) {
+  const items = [];
+  const joins = [];
+  for (const e of priority) {
+    const members = e.group ? e.group : [e];
+    members.forEach((m, i) => {
+      items.push(JSON.parse(JSON.stringify(m)));
+      joins.push(!!e.group && i < members.length - 1);
+    });
+  }
+  const opened = new Map();
+  runs(joins).forEach((g, block) => g.forEach((i) => opened.set(items[i], { entry: JSON.parse(JSON.stringify(items[i])), at: i, block, size: g.length })));
+  for (const g of runs(joins).filter((g) => g.length > 1)) {
+    const ps = apportion(g.map((i) => shareOf(items[i]) ?? 1), 100);
+    g.forEach((i, k) => setShare(items[i], ps[k]));
+  }
+  items.forEach((m) => (opened.get(m).share = shareOf(m)));
+  return { items, joins, opened };
+}
+// runs is the dialog's entries in their blocks, as lists of indices: an entry joined to the next shares its block,
+// so a block of two or more is a share group and a block of one stands alone.
+function runs(joins) {
+  const out = [];
+  for (let i = 0; i < joins.length; ) {
+    let j = i;
+    while (j < joins.length - 1 && joins[j]) j++;
+    out.push(Array.from({ length: j - i + 1 }, (_, k) => i + k));
+    i = j + 1;
+  }
+  return out;
+}
+// priorityOf is the priority list the dialog sends. An entry standing alone carries no weight. A share group whose
+// members, order and percents are as they were when the editor opened goes out exactly as it was (its own weights,
+// or none); any other share group is sent with the percents its fields show as its weights.
+function priorityOf(items, joins, opened) {
+  const copy = (m) => JSON.parse(JSON.stringify(m));
+  const out = [];
+  for (const g of runs(joins)) {
+    const ms = g.map((i) => items[i]);
+    if (ms.length === 1) {
+      const m = copy(ms[0]);
+      if (m.battery) delete m.battery.weight;
+      else delete m.weight;
+      out.push(m);
+      continue;
+    }
+    const was = ms.map((m) => opened && opened.get(m));
+    // As opened: the same members of one block, all of it, in their order, each at the percent it opened with.
+    const asOpened = was.every((w, k) => w && w.block === was[0].block && w.at === was[0].at + k && w.share === shareOf(ms[k])) && was[0].size === ms.length;
+    out.push({ group: asOpened ? was.map((w) => copy(w.entry)) : ms.map((m) => { const c = copy(m); setShare(c, shareOf(m) ?? 1); return c; }) });
+  }
+  return out;
+}
 // apportion splits total into whole numbers in proportion to ws, each at least 1, summing to exactly total
 // (largest remainder; a tie goes to the earlier).
 function apportion(ws, total) {
@@ -659,7 +673,7 @@ function batteryLabel(b) {
 }
 // done is what an accepted action did, in the card's own words for the button that sent it.
 function done(a) {
-  if (a.kind === "policy") return "Priorities saved.";
+  if (a.kind === "policy") return "Standing policy saved.";
   const f = a.fields;
   if (f.command === "withdraw") return { target: "Target cleared.", forced_run: "Forced run cancelled.", stop: "Resumed." }[f.request] || "Done.";
   return { target: "Target set.", forced_run: "Forced run started.", stop: "Stopped." }[f.command] || "Done.";
