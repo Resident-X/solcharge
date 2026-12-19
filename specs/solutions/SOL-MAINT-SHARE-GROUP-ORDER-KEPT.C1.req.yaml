@@ -2,11 +2,11 @@ id: SOL-MAINT-SHARE-GROUP-ORDER-KEPT.C1
 type: criterion
 title: A share group's saved order reads back as saved and changes no allocation
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |
-  A standing policy saved with the demands of a share group in a given order reads back with them in that order, after a restart as well as before it, and the order changes no member's rank or share of spare surplus. Positive: a group saved as B then A reads back B then A. Near-miss: the same group saved as A then B reads back A then B and allocates identically to the first. Boundary: a group of one member, and a policy whose groups are listed in different order from each other, read back as saved. Proven through the configuration given, what is read back, and a restart. Out of scope: the order between entries of the priority list, which is already kept.
+text: |-
+  A standing policy saved with the demands of a share group in a given order reads back with them in that order, after a restart as well as before it, and the order changes no member's rank or share of spare surplus. Positive: a group saved as B then A reads back B then A. Near-miss: the same group saved as A then B reads back A then B and allocates identically to the first. Boundary: the smallest group, of two members, saved in each order, beside a demand that is in no group; and a policy whose groups are listed in a different order from each other, read back as saved. Proven through the configuration given, what is read back, and a restart. Out of scope: the order between entries of the priority list, which is already kept; a group of fewer than two members, which is refused.
 links:
   - target: SOL-MAINT-SHARE-GROUP-ORDER-KEPT
     type: criterion-of
