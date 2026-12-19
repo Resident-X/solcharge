@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: The latest-answers entity carries each answer within the configured answer time
 status: active
-version: 1
+version: 2
 text: |
   Proves, and where it falls short makes true, that a household member reads the answer to a request or policy change in the site's latest-answers entity within the configured answer time of the request reaching the program. The entity is refreshed as each answer is made, but no test holds that refresh to the configured time the way the answer on the broker topic is held (REQ-HA-REQUEST-ANSWER-001.C3); the earlier event-entity design had such tests and was dropped. Scope: the latest-answers entity's publication after an answer, in virtual time, with the configured answer time varied. Out of scope: the entity's content and lifecycle, which the card slice proves, and the answers on the broker topic.
+
+  Placement (settled): the shipped path already refreshes the entity at once after each answer (the answer is recorded, then the view refresh is signalled with no batching or rate limit), so the work is tests in the home-automation package, reusing the fake-connection rig that records virtual publish time which the broker-topic answer-time tests use. The rig runs the publisher and the request intake on one such connection, with the intake's change hook wired as the program wires it, no periodic publish interval (so a timer round cannot hide a missing refresh), and one observation fed first. Cases: a request and a policy change, each at the default answer time and a shorter configured one; positive (handled at once), boundary (the worker held until exactly the answer time, the entity carries the answer at exactly that time) and near-miss (a refresh one millisecond later is reported late by the same check). The assertion is the first publish of the answers list with the answer's id at its head and the newest-answer topic equal to it, at or before arrival plus the answer time. Rejected: a real-broker rig (delivery runs on the wall clock, so it cannot pin the instant); asserting the broker wait the round is given (proves nothing about timeliness); going through configuration load or main (a one-line pass-through). Code changes only if a test finds a real deferral.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
