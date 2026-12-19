@@ -79,7 +79,13 @@ func (c *card) paired() (charger, heater loadView) {
 	}
 }
 
-func isInterim(v loadView) bool { return strings.Contains(strings.ToLower(v.Reason), interim) }
+// isInterim reports whether the reading says the system is still waiting, for
+// the loads' own measurements or for a site measurement no load was mid-change
+// at, rather than giving a decision's own reason.
+func isInterim(v loadView) bool {
+	r := strings.ToLower(v.Reason)
+	return strings.Contains(r, interim) || strings.Contains(r, "waiting for a site measurement")
+}
 
 // says reports whether a reason says the words, whatever the case of its first
 // letter.

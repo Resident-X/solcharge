@@ -90,9 +90,7 @@ func TestEachLoadShowsItsStateDrawAndReasonInWords(t *testing.T) {
 		is("the charger before its surplus has lasted", ch, cp(), "held", 0, words(notLastedWords))
 		w.r.advance(4 * time.Minute)
 		ch, h = c.paired()
-		is("the charger at its start", ch, cp(), "running", 1380, func(s string) bool {
-			return s != "" && s != notLastedWords && !says(s, "stays off") && !says(s, "out of date")
-		})
+		is("the charger at its start", ch, cp(), "running", 1380, words(notEnoughWords))
 		is("the heater below the charger's demand", h, heater(), "held", 0, names("higher-ranked demand", "charger"))
 
 		// --- Heater first, sent from the card: the heater is held until its
