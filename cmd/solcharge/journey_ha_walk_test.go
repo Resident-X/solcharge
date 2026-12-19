@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -166,9 +168,16 @@ func atWatts(got, want float64) bool { return within(got, want, 150) }
 // home-automation contract alone.
 func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 	if testing.Short() {
-		t.Skip("slow: a whole run of the program over a test broker in virtual time, restarted once; runs in the daily full run and on demand")
+		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow. Measured at 3.5 s
+		// (go test -run TestHomeAutomationJourneys -v, not -short), over the fast-test
+		// target of 1 s (Taskfile TEST_TARGET), so it is marked slow: it runs on
+		// demand for its area and in full once a day against main.
+		t.Skip("slow: a whole run of the program over a test broker in virtual time, restarted once")
 	}
 	w := newPolicyWalk(t, filePolicy)
+	// The alert time is set in the configuration the program is run on, and
+	// read back from that text below.
+	writeTuning(t, w.r.path, "  alert_time: 20s\n")
 	r := w.r
 	var failures []string
 	fail := func(f string, a ...any) { failures = append(failures, fmt.Sprintf(f, a...)) }
@@ -294,7 +303,7 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 			if second["verdict"] != "met" || !strings.Contains(fmt.Sprint(second["today"]), "Grid from") {
 				fail("the deadline demand is not judged met with its latest grid start: %v", second)
 			}
-			if sum := c.view.get("solcharge/site/plan/summary"); sum != attrs.Summary || !strings.Contains(sum, "none of 1 expected to miss") && !strings.Contains(sum, "of") {
+			if sum := c.view.get("solcharge/site/plan/summary"); sum != attrs.Summary || !strings.Contains(sum, "none of 1 expected to miss") {
 				fail("the plan's summary state is %q, its attributes' %q", sum, attrs.Summary)
 			}
 		}
@@ -336,7 +345,14 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		if st, _ := c.is("solcharge/load/charger/forced_run", func(s string) bool { return s == "ON" }); st != "ON" {
 			fail("the forced run is not shown held")
 		}
-		w.r.advance(8 * time.Minute)
+		// Just before its 10 minutes end it still draws; at them it has stopped.
+		w.r.advance(7*time.Minute - r.step)
+		if ch, _ := w.drawsAfter(0); !atWatts(ch, 4600) {
+			fail("a forced run of 10 min has the charger at %.0f W one step before its minutes end", ch)
+		}
+		if ch, _ := w.drawsAfter(r.step); atWatts(ch, 4600) {
+			fail("at its minutes' end the forced run still holds the charger at %.0f W", ch)
+		}
 		if ch, _ := w.drawsAfter(time.Minute); ch > 100 {
 			fail("after its minutes the forced run left the charger at %.0f W, want it back on its demands", ch)
 		}
@@ -445,8 +461,8 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		if o := outcomeAt(by); o["met"] != false || o["shortfall_wh"] == nil || o["shortfall_wh"].(float64) <= 0 || o["cause"] == "" || o["words"] == "" {
 			fail("the missed deadline is recorded as %v", o)
 		}
-		if got := c.view.get("solcharge/load/charger/deadline_outcomes"); got == "none" || got == "" {
-			fail("the latest deadline outcome is %q after a deadline was missed", got)
+		if got := c.view.get("solcharge/load/charger/deadline_outcomes"); got != "missed" {
+			fail("the latest deadline outcome is %q after a deadline was missed, want missed", got)
 		}
 
 		// A second session: a target the session meets is reached, and the
@@ -474,6 +490,9 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		until(t, "the met deadline's outcome", func() bool { return outcomeAt(byB) != nil })
 		if o := outcomeAt(byB); o["met"] != true {
 			fail("the met deadline is recorded as %v", o)
+		}
+		if got := c.view.get("solcharge/load/charger/deadline_outcomes"); got != "met" {
+			fail("the latest deadline outcome is %q after a deadline was met, want met", got)
 		}
 
 		// --- The owner reviews the energy: today and in total, by class.
@@ -507,15 +526,25 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		heater.SetSlowResponse(time.Hour)
 		heater.FlipRunState(true) // it still reports running
 		heater.ChangeByItself(false)
-		for i := 0; i < 40 && c.view.get("solcharge/load/heater/state") != "not responding"; i++ {
-			w.r.advance(30 * time.Second)
+		// Stepped at the control step: no alert is shown while the heater still
+		// reads as following, and the alert is shown no later than the configured
+		// alert time (an upper bound on its presentation) after it reads not responding.
+		alertTime := configuredAlertTime(t, r.path)
+		for i := 0; i < 400 && c.view.get("solcharge/load/heater/state") != "not responding"; i++ {
+			w.r.advance(r.step)
+			if c.view.get("solcharge/load/heater/state") != "not responding" && c.view.get("solcharge/load/heater/alerts") != "0" {
+				fail("the heater's alert is shown while it still reads %q", c.view.get("solcharge/load/heater/state"))
+				break
+			}
 		}
 		if got, _ := c.is("solcharge/load/heater/state", func(s string) bool { return s == "not responding" }); got != "not responding" {
 			fail("the heater's state is %q after it stopped following its commands", got)
 		}
-		w.r.advance(configuredAlertTime(t, r.path))
-		if got, _ := c.is("solcharge/load/heater/alerts", func(s string) bool { return s == "1" }); got != "1" {
-			fail("the heater's active alerts number %q within the alert time", got)
+		for waited := time.Duration(0); waited < alertTime && c.view.get("solcharge/load/heater/alerts") != "1"; waited += r.step {
+			w.r.advance(r.step)
+		}
+		if got := c.view.get("solcharge/load/heater/alerts"); got != "1" {
+			fail("the heater's active alerts number %q within the alert time (%v) of its not responding", got, alertTime)
 		}
 		if got := c.view.get("solcharge/load/heater/alerts/attributes"); !strings.Contains(got, "not-responding") || !strings.Contains(got, "not responding to its commands") {
 			fail("the heater's alert is %s", got)
@@ -567,13 +596,38 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 	}
 }
 
-// configuredAlertTime is the alert time the configuration file gives.
+// writeTuning adds lines to the tuning section of the configuration file.
+func writeTuning(t *testing.T, path, lines string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(b), "\ntuning:\n", "\ntuning:\n"+lines, 1)
+	if text == string(b) {
+		t.Fatal("the configuration has no tuning section")
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var alertTimeLine = regexp.MustCompile(`(?m)^  alert_time: (\S+)$`)
+
+// configuredAlertTime is the alert time the configuration text gives.
 func configuredAlertTime(t *testing.T, path string) time.Duration {
 	t.Helper()
-	var sink safeBuf
-	inst, code := read(path, &sink, &sink)
-	if inst == nil {
-		t.Fatalf("the file is refused: %d\n%s", code, sink.String())
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return inst.Tuning().AlertTime
+	m := alertTimeLine.FindSubmatch(b)
+	if m == nil {
+		t.Fatal("the configuration gives no alert time")
+	}
+	d, err := time.ParseDuration(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
