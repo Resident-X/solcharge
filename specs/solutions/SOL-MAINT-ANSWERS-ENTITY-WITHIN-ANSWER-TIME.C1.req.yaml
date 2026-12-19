@@ -1,0 +1,12 @@
+id: SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME.C1
+type: criterion
+title: The latest-answers entity carries each answer within the configured answer time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The latest-answers entity carries the answer to a request or a policy change by the configured answer time after the request reached the program, for the default time and a shorter configured one. Boundary: the entity carries it at exactly that time; near-miss: a view refresh that lands one millisecond later fails the check. Out of scope: the entity's content, its newest-ten rule and its restart behaviour, and the broker answer topic.
+links:
+  - target: SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME
+    type: criterion-of

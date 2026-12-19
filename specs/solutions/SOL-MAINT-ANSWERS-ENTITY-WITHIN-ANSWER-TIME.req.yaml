@@ -1,0 +1,17 @@
+id: SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME
+type: deliverable
+category: solution
+title: The latest-answers entity carries each answer within the configured answer time
+status: active
+version: 1
+text: |
+  Proves, and where it falls short makes true, that a household member reads the answer to a request or policy change in the site's latest-answers entity within the configured answer time of the request reaching the program. The entity is refreshed as each answer is made, but no test holds that refresh to the configured time the way the answer on the broker topic is held (REQ-HA-REQUEST-ANSWER-001.C3); the earlier event-entity design had such tests and was dropped. Scope: the latest-answers entity's publication after an answer, in virtual time, with the configured answer time varied. Out of scope: the entity's content and lifecycle, which the card slice proves, and the answers on the broker topic.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-HA-REQUEST-ANSWER-001.C3
+    type: targets
