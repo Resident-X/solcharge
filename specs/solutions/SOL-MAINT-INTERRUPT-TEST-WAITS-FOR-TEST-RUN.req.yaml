@@ -1,0 +1,22 @@
+id: SOL-MAINT-INTERRUPT-TEST-WAITS-FOR-TEST-RUN
+type: deliverable
+category: solution
+title: An interrupt during the tests is judged at the test run, not at the compile pass that precedes it
+status: active
+version: 1
+text: |
+  Restores the interrupt proof of the checks tool as a test that holds on a slow runner. The test that interrupts the full run during the tests waited for the first output line starting "== go test" and signalled 300 ms later. Since the compile-only pass of the test binaries was added (go test -exec true), that pass prints a line with the same start, and on the darwin/arm64 daily run (2026-12-19) its real compile took longer than the 300 ms, so the signal landed in the compile pass and the stop was named "(go test -exec true ./... interrupted)" instead of "(go test interrupted)". The test is slow and runs in the daily full run only, and locally the compile pass is faster than the settle, so the pull-request runs and local runs stay green.
+
+  The fix makes the test wait for the line of the test run itself (the go test -json invocation) before it signals, and judge "tests started" by that same line, so the compile pass cannot be mistaken for the tests. Scope: the interrupt test in internal/tools/checks/e2e_test.go; no change to the checks tool or to any requirement.
+rationale: |
+  ## Why
+  The interrupt must be judged at the phase it is sent in, however long an earlier phase takes. A test that depends on a compile pass finishing within a fixed settle time breaks the daily verdict on a correct tool (DEC-MAINTENANCE-CONTINUOUS-LANE).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: PER-MAINTAINER-001.C5
+    type: targets
