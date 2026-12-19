@@ -1267,3 +1267,79 @@ func TestGroupMemberStartingKeepsTheExportMarginOnce(t *testing.T) {
 		ceil(t, r, 1, c.want)
 	}
 }
+
+// giveWayAcrossUnpaired runs the decisions of a lower-ranked running car and a
+// higher-ranked off water load: each decision is the given offset from t0 with
+// the given pool, and the car's ceiling at the last one is returned.
+func giveWayAcrossUnpaired(steps []struct {
+	at   time.Duration
+	pool allocate.Pool
+}) allocate.Result {
+	cfg := allocate.Config{GiveWay: giveWay}
+	loads := []allocate.Load{starter(1), runningEv(2)}
+	var st allocate.State
+	var r allocate.Result
+	for _, s := range steps {
+		r, st = allocate.Allocate(cfg, st, t0.Add(s.at), s.pool, loads)
+	}
+	return r
+}
+
+type gwStep = struct {
+	at   time.Duration
+	pool allocate.Pool
+}
+
+// REQ-GIVE-WAY-001.C2, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY:
+// a decision with a fresh but unpaired site reading judges nothing and neither
+// advances nor resets the give-way time. Boundary: the car gives way at exactly
+// the give-way time and not one decision (10 s) before, whatever unpaired
+// decisions lie between.
+func TestGiveWayTimeSurvivesUnpairedDecisions(t *testing.T) {
+	paired := allocate.Pool{W: 3700, OK: true}
+	unpaired := allocate.Pool{W: 3700, Unpaired: true}
+	s := 10 * time.Second
+	before := giveWayAcrossUnpaired([]gwStep{{0, paired}, {s, unpaired}, {2 * s, paired}})
+	if before.Grants[1].CeilW != 3700 {
+		t.Errorf("one decision before the give-way time the car may draw %v W, want it taking the transient rise, 3700", before.Grants[1].CeilW)
+	}
+	at := giveWayAcrossUnpaired([]gwStep{{0, paired}, {s, unpaired}, {2 * s, paired}, {3 * s, paired}})
+	if at.Grants[1].CeilW != 1600 || at.Grants[0].Wait != allocate.WaitGiveWay {
+		t.Errorf("at the give-way time the car may draw %v W (%v), want 1600 W giving way", at.Grants[1].CeilW, at.Grants[0].Wait)
+	}
+	// Unpaired decisions on both sides of the boundary change nothing.
+	atTwice := giveWayAcrossUnpaired([]gwStep{{0, unpaired}, {s, paired}, {2 * s, unpaired}, {3 * s, unpaired}, {4 * s, paired}})
+	if atTwice.Grants[1].CeilW != 1600 {
+		t.Errorf("the clock begun at the first paired decision has not matured by the give-way time after it: the car may draw %v W, want 1600", atTwice.Grants[1].CeilW)
+	}
+	// The unpaired decision at the give-way time itself judges nothing.
+	held := giveWayAcrossUnpaired([]gwStep{{0, paired}, {s, paired}, {3 * s, unpaired}})
+	if held.Grants[1].CeilW != 3000 {
+		t.Errorf("an unpaired decision at the give-way time lowered the car to %v W, want it held at its command 3000", held.Grants[1].CeilW)
+	}
+}
+
+// REQ-GIVE-WAY-001.C2: near-miss. Surplus that dips below the waiting demand's
+// need between paired decisions restarts the time, unpaired decisions or not.
+func TestGiveWayTimeRestartsOnADipAcrossUnpairedDecisions(t *testing.T) {
+	paired := allocate.Pool{W: 3700, OK: true}
+	unpaired := allocate.Pool{W: 3700, Unpaired: true}
+	dip := allocate.Pool{W: 2000, OK: true}
+	s := 10 * time.Second
+	g := giveWayAcrossUnpaired([]gwStep{{0, paired}, {s, unpaired}, {2 * s, dip}, {3 * s, paired}})
+	if g.Grants[1].CeilW != 3700 {
+		t.Errorf("after a dip the car may draw %v W at what would have been the give-way time, want 3700, not lowered", g.Grants[1].CeilW)
+	}
+}
+
+// OBL-SAFETY-001.C1, REQ-SUSTAINED-SURPLUS-001.C1: a stale site reading (not
+// merely unpaired) still breaks the run, so the time starts again.
+func TestGiveWayTimeRestartsOnAStaleDecision(t *testing.T) {
+	paired := allocate.Pool{W: 3700, OK: true}
+	stale := allocate.Pool{W: 3700}
+	s := 10 * time.Second
+	g := giveWayAcrossUnpaired([]gwStep{{0, paired}, {s, stale}, {2 * s, paired}, {3 * s, paired}})
+	if g.Grants[1].CeilW != 3700 {
+		t.Errorf("after a stale decision the car may draw %v W at the original give-way time, want 3700, not lowered", g.Grants[1].CeilW)
+	}
+}
