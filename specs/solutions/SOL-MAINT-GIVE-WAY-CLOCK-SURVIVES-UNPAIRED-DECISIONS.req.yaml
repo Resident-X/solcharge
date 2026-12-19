@@ -1,0 +1,17 @@
+id: SOL-MAINT-GIVE-WAY-CLOCK-SURVIVES-UNPAIRED-DECISIONS
+type: deliverable
+category: solution
+title: Surplus that lasts the configured time makes a lower-ranked load give way when some decisions have no paired measurement
+status: active
+version: 1
+text: |
+  Restores the give-way rule so surplus that has lasted the configured time makes a lower-ranked load give way even when the site's measurements are unpaired on alternate decisions. A decision made without a paired site and load measurement now neither advances nor resets the give-way clock; today it erases it, so with steady surplus and a measurement cadence that alternates paired and unpaired decisions the clock restarts every time and a waiting higher-ranked demand never gets its turn. Found by the home-automation journey walk (a heater held "surplus has not lasted long enough" for 30 minutes of steady surplus after a stop was withdrawn). Reproduced at the decision boundary by alternating unpaired and paired readings under steady surplus: the lower-ranked load is reduced after the configured time of paired surplus, and a dip below the floor still restarts the clock (near-miss) and exactly the configured time gives way (boundary). Scope: the give-way clock only; no change to the start rule, the stop request or any command. When delivered, the journey walk resumes the heater under steady surplus after a stop is withdrawn instead of on a fresh surplus.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-GIVE-WAY-001.C2
+    type: targets

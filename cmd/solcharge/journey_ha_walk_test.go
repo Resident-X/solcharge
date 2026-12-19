@@ -408,6 +408,10 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		if got, _ := c.is("solcharge/load/heater/reason", func(s string) bool { return !strings.Contains(s, "Stopped at the household's request") }); strings.Contains(got, "Stopped at the household's request") {
 			fail("a withdrawn stop is still named in the reason: %q", got)
 		}
+		// The resume is made on a fresh surplus on purpose: under the steady surplus the
+		// charger is not asked to give way while measurements pair on alternate decisions
+		// (REQ-GIVE-WAY-001.C2 holds that the surplus's lasting makes it give way). Once
+		// that is restored, resume under steady surplus here instead.
 		w.idle()
 		w.solarOf(4000)
 		if _, h := w.drawsAfter(10 * time.Minute); h < 1900 {
