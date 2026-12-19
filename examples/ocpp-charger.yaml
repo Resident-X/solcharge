@@ -163,7 +163,7 @@ ocpp:
 # docs/STATE.md. Required, no default.
 state_dir: /var/lib/solcharge
 
-# The controlled loads. A site may list several; this example has one.
+# The controlled loads. This version controls exactly one.
 loads:
   - # A name for the load, used in reports.
     name: charger
