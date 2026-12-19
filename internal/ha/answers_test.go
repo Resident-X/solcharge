@@ -26,6 +26,13 @@ const (
 // policy checker refuses {"bad": true}.
 func newAnswerRig(t *testing.T, b *brokertest.Broker, sim bool) *requestRig {
 	t.Helper()
+	return newAnswerRigSolar(t, b, sim, true)
+}
+
+// newAnswerRigSolar is newAnswerRig for a site that reads solar generation or
+// one that does not.
+func newAnswerRigSolar(t *testing.T, b *brokertest.Broker, sim, hasSolar bool) *requestRig {
+	t.Helper()
 	clk := simsite.NewVirtual(t0)
 	r := &requestRig{b: b, clk: clk, w: watch(t, b), loop: newBookLoop(clk, "car", "heater")}
 	po := &ha.PolicyOptions{Start: config.Policy{}, Source: ha.SourceFile,
@@ -43,7 +50,7 @@ func newAnswerRig(t *testing.T, b *brokertest.Broker, sim bool) *requestRig {
 			{Name: "heater", FloorW: 2000, CeilingW: 2000},
 		}, Changed: func() { r.pub.Refresh() }, Policy: po})
 	o := ha.Options{Clock: clk, Names: names, Interval: interval, Wait: 2 * time.Second,
-		Solar: site.Bounds{MaxAge: 50 * time.Second, Max: 20000}, HasSolar: true, Requests: r.in, Policy: r.in}
+		Solar: site.Bounds{MaxAge: 50 * time.Second, Max: 20000}, HasSolar: hasSolar, Requests: r.in, Policy: r.in}
 	if sim {
 		o.Simulation = &ha.Simulation{}
 	}

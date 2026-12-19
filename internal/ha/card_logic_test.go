@@ -544,3 +544,135 @@ JSON.stringify(r);`
 		}
 	}
 }
+
+// proseCases are sentences the program writes, from docs/MQTT.md and the live
+// walk, with the short lines the card shows each as: broken at sentence ends,
+// and a sentence longer than 60 characters also at each "; " and at each ": "
+// after three words or more, each line capitalised and ending in a full stop,
+// every word and figure as written.
+var proseCases = []struct {
+	in   string
+	want []string
+}{
+	{"Expected to miss its deadline of 07:00 on Sun 20 Dec: the target of 40 kWh is expected at 19:20 on Sun 20 Dec; needs grid import now; if it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends",
+		[]string{"Expected to miss its deadline of 07:00 on Sun 20 Dec.", "The target of 40 kWh is expected at 19:20 on Sun 20 Dec.", "Needs grid import now.",
+			"If it is still short of its target at its deadline it keeps drawing, from the grid if needed, until its target is reached or its window or session ends."}},
+	{"charger will miss its deadline of 2026-12-19 18:00: its target is not expected by then",
+		[]string{"Charger will miss its deadline of 2026-12-19 18:00.", "Its target is not expected by then."}},
+	{`priority[2]: "overnight" of "Charger" is listed twice; each is listed once`,
+		[]string{`Priority[2]: "overnight" of "Charger" is listed twice.`, "Each is listed once."}},
+	{`load "car" is being checked for commissioning, which alone commands it until the check ends, so the request is refused; ask again once the check has ended`,
+		[]string{`Load "car" is being checked for commissioning, which alone commands it until the check ends, so the request is refused.`, "Ask again once the check has ended."}},
+	{"Expected to reach 12 kWh by 07:00; no grid needed now, and from 03:40 if still short.",
+		[]string{"Expected to reach 12 kWh by 07:00.", "No grid needed now, and from 03:40 if still short."}},
+	{"Runs on surplus 09:00 to 16:00. Whether it is met depends on surplus.",
+		[]string{"Runs on surplus 09:00 to 16:00.", "Whether it is met depends on surplus."}},
+	// Short: a label's colon and a short sentence keep their line.
+	{"Held off: the daily heat demand's window starts at 11:00.", []string{"Held off: the daily heat demand's window starts at 11:00."}},
+	{"The grid reading is stale: no fresh reading for 52 s.", []string{"The grid reading is stale: no fresh reading for 52 s."}},
+	// Boundary: 60 characters keep their line, 61 break.
+	{strings.Repeat("x", 27) + "; " + strings.Repeat("y", 31), []string{"X" + strings.Repeat("x", 26) + "; " + strings.Repeat("y", 31) + "."}},
+	{strings.Repeat("x", 27) + "; " + strings.Repeat("y", 32), []string{"X" + strings.Repeat("x", 26) + ".", strings.Repeat("Y", 1) + strings.Repeat("y", 31) + "."}},
+	{"", []string{}},
+}
+
+// OBL-USABILITY-001.C6: the card shows the program's own words
+// (previews, refusals' reasons, alerts, load reasons, today's plan) only
+// through its one prose function, never escaped straight into the page; run
+// (on macOS's osascript; skipped elsewhere), that function turns each example
+// sentence into the short lines above and changes nothing else.
+func TestCardBreaksProgramProseIntoShortLines(t *testing.T) {
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := string(b)
+	for _, re := range []string{`esc\([^)]*\.words`, `esc\([^)]*\.reason\b`, `esc\([^)]*\.today`, `reasons \|\| \[\]\)\.map\(\(x\) => ` + "`" + `<li>\$\{esc`} {
+		if m := regexp.MustCompile(re).FindString(card); m != "" {
+			t.Errorf("the card shows the program's words without its prose function: %s", m)
+		}
+	}
+	if n := strings.Count(card, "${prose("); n < 7 {
+		t.Errorf("the card shows the program's words through its prose function in %d places, want every one of its 7", n)
+	}
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	src := "const LONG = 60;\n" + cardFuncs(t, card, "esc", "sentences", "clauses", "prose")
+	var ins []string
+	for _, c := range proseCases {
+		ins = append(ins, c.in)
+	}
+	in, _ := json.Marshal(ins)
+	script := src + `JSON.stringify({ lines: ` + string(in) + `.map(sentences), html: prose('a <b> & c; ` + strings.Repeat("d", 60) + `') });`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card's prose function: %v\n%s", err, out)
+	}
+	var got struct {
+		Lines [][]string `json:"lines"`
+		HTML  string     `json:"html"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	for i, c := range proseCases {
+		if !reflect.DeepEqual(got.Lines[i], c.want) {
+			t.Errorf("the card shows %q as %q, want %q", c.in, got.Lines[i], c.want)
+		}
+	}
+	if want := `<span class="ln">A &lt;b&gt; &amp; c.</span><span class="ln">` + strings.Repeat("D", 1) + strings.Repeat("d", 59) + `.</span>`; got.HTML != want {
+		t.Errorf("the card's prose is %s, want each line escaped in its own line: %s", got.HTML, want)
+	}
+}
+
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS, OBL-USABILITY-001.C2: run as a home-automation system would
+// run it (on macOS's osascript; skipped elsewhere), the card shows no Solar
+// tile for a site that announces no solar generation, shows one reading
+// unavailable for a site whose solar reading is unavailable, and shows the
+// reading when it is current.
+func TestCardShowsSolarOnlyForASiteThatReadsIt(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+function solar(state) {
+  const c = scene(true, "unknown", 255);
+  const h = c._hass;
+  if (state !== null) {
+    h.entities["sensor.solar"] = { entity_id: "sensor.solar", device_id: "s", name: "Solar generation" };
+    h.states["sensor.solar"] = { entity_id: "sensor.solar", state, attributes: {} };
+  }
+  c.hass = h;
+  return c.shadowRoot.innerHTML.slice(0, c.shadowRoot.innerHTML.indexOf('class="loads"'));
+}
+JSON.stringify({ none: solar(null), unavailable: solar("unavailable"), current: solar("5230") });`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	var got struct{ None, Unavailable, Current string }
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	tile := regexp.MustCompile(`<span class="k">Solar</span><span class="v">(.*?)</span></div>`)
+	if tile.MatchString(got.None) || strings.Contains(got.None, ">Solar<") {
+		t.Errorf("a site with no solar generation shows a Solar tile: %s", got.None)
+	}
+	if m := tile.FindStringSubmatch(got.Unavailable); m == nil || !strings.Contains(m[1], "unavailable") {
+		t.Errorf("a site whose solar reading is unavailable does not show it as unavailable: %s", got.Unavailable)
+	}
+	if m := tile.FindStringSubmatch(got.Current); m == nil || m[1] != "5.2 kW" {
+		t.Errorf("a site with a current solar reading does not show it: %s", got.Current)
+	}
+}

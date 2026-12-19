@@ -22,6 +22,9 @@ const SITE = {
   answers: "Latest answers",
   mode: "Run mode",
 };
+// The site entities a site may not announce, by key: a site with no solar measurement has no "Solar generation",
+// and only a simulated run has a "Run mode". A missing one is left out of the card, never shown as missing.
+const OPTIONAL = ["solar", "mode"];
 const LOAD = {
   state: "State",
   reason: "Reason",
@@ -216,21 +219,21 @@ class SolchargeCard extends HTMLElement {
     return `<div class="site">
       <div class="head"><span class="title">Home</span>${mode && !GONE.has(mode.state) ? `<span class="chip sim">Simulated</span>` : ""}</div>
       <div class="stats">
-        ${stat("Solar", v(SITE.solar), kw)}
+        ${v(SITE.solar) === null ? "" : stat("Solar", v(SITE.solar), kw)}
         ${gridStat(v(SITE.grid))}
         ${stat("Surplus", v(SITE.surplus), kw, true)}
       </div>
       ${alerts === null || GONE.has(alerts.state) ? `<div class="row muted">Alerts ${shown(alerts)}</div>` : ""}
-      ${active.map((a) => `<div class="alert">${esc(a.words)}</div>`).join("")}
+      ${active.map((a) => `<div class="alert">${prose(a.words)}</div>`).join("")}
       <div class="row">
         ${planLink(plan, demands)}
         ${this._admin() ? `<button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Standing policy</button>` : ""}
       </div>
-      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">share group${planShare(demands, d)}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${esc(d.today || "")}</span></div>`).join("") || `<div class="muted">Nothing planned today</div>`}</div>` : ""}
+      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">share group${planShare(demands, d)}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${prose(d.today)}</span></div>`).join("") || `<div class="muted">Nothing planned today</div>`}</div>` : ""}
       ${this._admin() ? "" : `<div class="row muted">Only a Home Assistant administrator can change the standing policy.</div>`}
       ${this._actHtml("site", false)}
       ${past.length ? `<button class="link small" data-act="history">${this._history ? "Hide alert history" : `Alert history (${past.length})`}</button>` : ""}
-      ${this._history ? past.map((a) => `<div class="past"><span>${esc(a.load && !String(a.words).startsWith(a.load) ? a.load + ": " : "")}${esc(a.words)}</span><span class="muted">cleared ${esc(when(a.cleared))}</span></div>`).join("") : ""}
+      ${this._history ? past.map((a) => `<div class="past"><span>${prose((a.load && !String(a.words).startsWith(a.load) ? a.load + ": " : "") + (a.words ?? ""))}</span><span class="muted">cleared ${esc(when(a.cleared))}</span></div>`).join("") : ""}
     </div>`;
   }
 
@@ -252,9 +255,9 @@ class SolchargeCard extends HTMLElement {
         <span class="chip st-${slug(state)}">${esc(state)}</span>
         <span class="draw">${has(v(LOAD.draw)) ? esc(kw(v(LOAD.draw).state)) : `<span class="muted">–</span>`}</span>
       </button>
-      ${has(reason) ? `<div class="reason">${esc(reason.attributes.reason || reason.state)}</div>` : lost ? "" : `<div class="reason muted">Reason ${shown(reason)}</div>`}
+      ${has(reason) ? `<div class="reason">${prose(reason.attributes.reason || reason.state)}</div>` : lost ? "" : `<div class="reason muted">Reason ${shown(reason)}</div>`}
       ${line ? `<div class="bar"><div style="width:${pct}%"></div></div><div class="sub ${line.bad ? "bad" : ""}">${line.text}</div>` : ""}
-      ${active.map((a) => `<div class="alert">${esc(a.words)}</div>`).join("")}
+      ${active.map((a) => `<div class="alert">${prose(a.words)}</div>`).join("")}
       ${open ? this._detailHtml(l, v) : ""}
     </div>`;
   }
@@ -324,11 +327,11 @@ class SolchargeCard extends HTMLElement {
     }
     const r = a.answer;
     if (!r.accepted) {
-      return `<div class="answer bad"><b>Refused:</b><ul>${(r.reasons || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      return `<div class="answer bad"><b>Refused:</b><ul>${(r.reasons || []).map((x) => `<li>${prose(x)}</li>`).join("")}</ul>
         <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button></div>`;
     }
     if (r.preview) {
-      return `<div class="answer"><div>${esc(r.words || "")}</div>
+      return `<div class="answer"><div>${prose(r.words)}</div>
         <div class="row end"><button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Cancel</button>
         <button class="pill" data-act="confirm" data-place="${esc(place)}">Confirm</button></div></div>`;
     }
@@ -525,6 +528,44 @@ class SolchargeCard extends HTMLElement {
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+// LONG is the length, in characters, past which a sentence of the program's is also broken at each "; " and at
+// each ": " that follows a clause of three words or more (a short label such as "Held off:" keeps its line).
+const LONG = 60;
+// sentences is text from the program as short lines: one per sentence, and a long sentence broken at its clauses,
+// each starting with a capital and ending with a full stop. Only line breaks, the first letter and the final
+// stop change; every word and figure stays as the program wrote it. Times ("07:00") never break.
+function sentences(text) {
+  const out = [];
+  for (const s of String(text ?? "").replace(/([.!?…])\s+/g, "$1\n").split("\n")) {
+    const t = s.trim();
+    if (!t) continue;
+    for (const p of t.length > LONG ? t.split(/;\s+/).flatMap(clauses) : [t]) {
+      let l = p.trim().replace(/[,;:]$/, "");
+      if (!l) continue;
+      if (/^[a-z]/.test(l)) l = l[0].toUpperCase() + l.slice(1);
+      out.push(/[.!?…]$/.test(l) ? l : l + ".");
+    }
+  }
+  return out;
+}
+// clauses breaks a long sentence at each ": " that follows three words or more.
+function clauses(s) {
+  const out = [];
+  let cur = "";
+  for (const piece of s.split(/:\s+/)) {
+    if (cur && cur.trim().split(/\s+/).length >= 3) {
+      out.push(cur);
+      cur = piece;
+    } else cur = cur ? cur + ": " + piece : piece;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+// prose is text from the program, escaped, one short line per sentence or clause: every place the card shows the
+// program's own words (previews, refusals' reasons, alerts, load reasons, today's plan) shows them through it.
+function prose(text) {
+  return sentences(text).map((l) => `<span class="ln">${esc(l)}</span>`).join("");
 }
 // loadPlace keys a load's action under way, prefixed so no load's name can collide with the site's place.
 function loadPlace(slug) {
@@ -727,12 +768,13 @@ function done(a) {
 }
 
 const STYLE = `<style>
-  :host { display: block; }
+  :host { display: block; max-width: 640px; }
   ha-card { padding: 16px; color: var(--primary-text-color); }
   .title { font-size: 1.1em; font-weight: 500; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .muted { color: var(--secondary-text-color); }
-  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .ln { display: block; overflow-wrap: anywhere; }
+  .stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
   .stat { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 10px; background: var(--secondary-background-color, rgba(127,127,127,.08)); min-width: 0; }
   .stat .v { font-size: 1.25em; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stat.main .v { color: var(--success-color, #2e7d32); }

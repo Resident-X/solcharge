@@ -56,11 +56,19 @@ func cardList(t *testing.T, card, name string) []string {
 // its device, for a simulated run with requests and the standing policy.
 func announced(t *testing.T) map[string]map[string]bool {
 	t.Helper()
-	r := newAnswerRig(t, brokertest.Start(t), true)
+	return announcedBy(t, true, true)
+}
+
+// announcedBy is announced for a simulated run or a live one, on a site that
+// reads solar generation or one that does not.
+func announcedBy(t *testing.T, sim, solar bool) map[string]map[string]bool {
+	t.Helper()
+	r := newAnswerRigSolar(t, brokertest.Start(t), sim, solar)
 	r.observe(up("car"), up("heater"))
 	r.w.expect(t, answersState, "none")
 	eventually(t, "the loads' controls are announced", func() bool {
-		return r.w.get("homeassistant/switch/solcharge_heater/stop/config") != "" && r.w.get("homeassistant/sensor/solcharge/run_mode/config") != ""
+		return r.w.get("homeassistant/switch/solcharge_heater/stop/config") != "" &&
+			(!sim || r.w.get("homeassistant/sensor/solcharge/run_mode/config") != "")
 	})
 	out := map[string]map[string]bool{}
 	for _, m := range r.w.seen() {
@@ -165,6 +173,26 @@ func TestCardNamesOnlyDocumentedCommandsAndAnnouncedEntities(t *testing.T) {
 		if !seen["solcharge"][name] {
 			t.Errorf("the card reads the site entity %s, %q, which the site device does not announce", k, name)
 		}
+	}
+	// A site entity some sites do not announce (a site with no solar
+	// measurement, a live run) is one the card lists as optional, and leaves
+	// out when it is missing; every optional one is a site entity the card reads.
+	site := cardMap(t, card, "SITE")
+	optional := map[string]bool{}
+	for _, k := range cardList(t, card, "OPTIONAL") {
+		if site[k] == "" {
+			t.Errorf("the card's optional entity %q is not one of its site entities", k)
+		}
+		optional[k] = true
+	}
+	bare := announcedBy(t, false, false)["solcharge"]
+	for k, name := range site {
+		if !bare[name] && !optional[k] {
+			t.Errorf("a live site with no solar measurement does not announce %s, %q, and the card does not list it as optional", k, name)
+		}
+	}
+	if bare[site["solar"]] {
+		t.Error("a site with no solar measurement announces solar generation")
 	}
 	loads := map[string]bool{}
 	for node, ns := range seen {
