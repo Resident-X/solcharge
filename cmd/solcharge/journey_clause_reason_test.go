@@ -87,6 +87,7 @@ func TestEachLoadShowsItsStateDrawAndReasonInWords(t *testing.T) {
 		w.solarOf(1972)
 		w.r.advance(w.r.step)
 		ch, h := c.paired()
+		_ = h // the heater is judged once the charger has started
 		is("the charger before its surplus has lasted", ch, cp(), "held", 0, words(notLastedWords))
 		w.r.advance(4 * time.Minute)
 		ch, h = c.paired()
@@ -118,9 +119,9 @@ func TestEachLoadShowsItsStateDrawAndReasonInWords(t *testing.T) {
 
 		// --- Equal shares: the stopped member is held by the rank it shares.
 		policy("equal shares", policyJSON(equalGroup, ""))
-		ch, h = c.settledAt(2500)
+		ch, _ = c.settledAt(2500)
 		is("the charger sharing the heater's rank", ch, cp(), "held", 0, rankShared("heater"))
-		ch, h = c.settledAt(4499)
+		_, h = c.settledAt(4499)
 		is("the heater sharing the charger's rank", h, heater(), "held", 0, rankShared("charger"))
 
 		// --- A forced run sets the charger; the peak-import cap holds it down.
