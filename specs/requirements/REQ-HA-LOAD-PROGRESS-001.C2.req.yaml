@@ -2,11 +2,11 @@ id: REQ-HA-LOAD-PROGRESS-001.C2
 type: criterion
 title: Expected completion is shown
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  For a demand with a target, the predicted time it will be reached is shown, or that it is not expected by its deadline.
+text: |
+  For a demand with a target, the predicted time it will be reached is shown, taken from the rate the load is actually achieving once it is drawing and making progress and from the load's learned time to target before then, or that it is not expected by its deadline.
 links:
   - target: REQ-HA-LOAD-PROGRESS-001
     type: criterion-of

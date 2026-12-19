@@ -1,0 +1,19 @@
+id: SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE
+type: deliverable
+category: solution
+title: A load the household stops is recorded as stopped, and a passed deadline's alert reads that it was missed
+status: active
+version: 1
+text: |
+  Restores the truth of what the owner reads when a deadline does not end in a reached target. A load the household stopped before its deadline was recorded as missed, with the cause "the load is at its full draw", the shortfall as an unrounded number and words that say it ended at its deadline; none of that is true. The owner decided on 2026-12-19 (DEC-STOPPED-OCCURRENCE-IS-NOT-A-MISS) that such an occurrence reads Stopped: ended early by the household's stop, with the shortfall at that moment rounded in the units the view uses, naming the stop. The deadline-outcome requirement is amended to name the third outcome, and this solution delivers it in the record and in the deadline records the home-automation view shows. Second, once a deadline has passed with the target still short, the alert said the load "will miss its deadline today"; it now reads that the deadline was missed. Scope: the outcome record and its words, the deadline records shown, and the missed-deadline alert text; no change to when a demand turns urgent, to the stop request or to any command. Delivery-chain nodes that list the outcomes as met or missed (the deadline and scenario solutions and the progress view's outcome criterion) are already delivered; this solution carries the third outcome through them rather than reopening them.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-DEADLINE-OUTCOME-001.C1
+    type: targets
+  - target: OBL-USABILITY-001.C1
+    type: targets

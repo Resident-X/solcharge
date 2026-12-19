@@ -1,0 +1,19 @@
+id: SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE
+type: deliverable
+category: solution
+title: A refused standing-policy change names every true problem, including a forced-run limit above a hard limit
+status: active
+version: 1
+text: |
+  Restores two things about a refused standing-policy change. First, a policy whose forced-run power limit for a load is above that load's hard limit is refused with the problem named and the previous policy kept; today it is accepted and only the later request-time clamp keeps the load safe, so the policy the owner reads back promises more than the load may draw. Second, when a demand is rejected, a priority entry naming that same demand gives no second reason claiming the demand does not exist, so the owner reads one true problem per fault. Found by the home-automation journey walk. Scope: validation of the standing policy and the problems it names; no change to the request-time limits, the allocation or any command. When delivered, the owner who sets a forced run above the load's hard limit is told so and the old policy stays; a rejected demand is named once.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C2
+    type: targets
+  - target: JRN-SET-POLICY-001.C3
+    type: targets

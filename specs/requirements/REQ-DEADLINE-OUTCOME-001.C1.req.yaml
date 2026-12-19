@@ -1,12 +1,12 @@
 id: REQ-DEADLINE-OUTCOME-001.C1
 type: criterion
-title: Each occurrence is recorded as met or missed
+title: Each occurrence is recorded as met, missed or stopped
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Every occurrence that ends has a record of met or missed, with when the target was reached or how far short it fell.
+text: |
+  Every occurrence that ends has a record of met, missed or stopped, with when the target was reached or how far short it fell. An occurrence the household stopped before its deadline is recorded as stopped, with the shortfall at the stop and the stop named, and is not recorded as missed.
 links:
   - target: REQ-DEADLINE-OUTCOME-001
     type: criterion-of

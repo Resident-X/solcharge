@@ -1,0 +1,17 @@
+id: SOL-MAINT-SHARE-GROUP-ORDER-KEPT
+type: deliverable
+category: solution
+title: The owner's saved order inside a share group is kept
+status: active
+version: 1
+text: |
+  Restores the owner's saved order of demands inside a share group. The owner saves a policy with the members of a group in an order of their choosing; the policy is read back with the members in a rebuilt order that was never stored, so the editor does not reopen as saved. The owner decided (2026-12-19) that the saved order is kept; the priority decision is amended to say so and that the listed order inside a group does not change a member's rank or share (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS). Scope: storing and reading back the order inside a group; no change to allocation, ranks or shares.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C8
+    type: targets
