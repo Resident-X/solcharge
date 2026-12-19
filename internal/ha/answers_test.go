@@ -246,3 +246,38 @@ func TestAnAnswerFromBeforeARestartIsNotShownAsCurrent(t *testing.T) {
 	second.w.expect(t, answersAttrs, `{"answers":[]}`)
 	second.w.expect(t, answersState, "none")
 }
+
+// REQ-HA-SITE-VIEW-001.C1: a load's latest-request answer from before a
+// restart is not shown as current: the restarted system publishes the load's
+// entity empty, which replaces what the broker kept, and a new answer then
+// replaces the empty one.
+func TestALoadsAnswerFromBeforeARestartIsNotShownAsCurrent(t *testing.T) {
+	const state, attrs = "solcharge/load/car/request_answer", "solcharge/load/car/request_answer/attributes"
+	b := brokertest.Start(t)
+	first := newAnswerRig(t, b, false)
+	first.observe(up("car"), up("heater"))
+	first.w.expect(t, state, "none")
+	first.w.publish(t, "solcharge/load/car/command", `{"id":"a1","command":"stop"}`, false)
+	eventually(t, "the answer is shown", func() bool { return first.w.get(state) != "" && first.w.get(state) != "none" })
+	kept := first.w.get(state)
+	first.in.Close()
+	first.pub.Close()
+	first.link.Close()
+	first.w.c.Disconnect(100) // the next view takes the same client id
+
+	second := newAnswerRig(t, b, false)
+	eventually(t, "the kept answer is delivered as retained", func() bool {
+		for _, m := range second.w.seen() {
+			if m.topic == state && m.retained && m.payload == kept {
+				return true
+			}
+		}
+		return false
+	})
+	second.observe(up("car"), up("heater"))
+	second.w.expect(t, attrs, `{"answer":""}`)
+	second.w.expect(t, state, "none")
+	// Near-miss: a new answer after the restart is shown, not held empty.
+	second.w.publish(t, "solcharge/load/car/command", `{"id":"b1","command":"stop"}`, false)
+	eventually(t, "the new answer replaces the empty one", func() bool { return second.w.get(state) == kept })
+}

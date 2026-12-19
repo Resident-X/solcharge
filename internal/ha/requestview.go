@@ -83,10 +83,17 @@ func (p *Publisher) requestEntities(l loop.LoadView, slug, node string, dev map[
 		"json_attributes_topic": p.loadTopic(slug, keyAnswer+"/attributes"),
 		"availability":          []map[string]string{status}, "payload_available": Online, "payload_not_available": Offline, "device": dev,
 	}))
+	// Published on every round, empty when the run has no answer yet, so what
+	// the broker kept from before a restart is replaced and never shown as
+	// current (REQ-HA-SITE-VIEW-001.C1), as the site's answers entity is. The
+	// document goes first, so the entity never shows a new answer beside the
+	// previous attributes.
+	answer, short := "", "none"
 	if st.HaveAnswer {
-		full, _ := json.Marshal(map[string]string{"answer": st.AnswerFull})
-		state = append(state, msg{p.loadTopic(slug, keyAnswer+"/attributes"), string(full)}, msg{p.loadTopic(slug, keyAnswer), st.Answer})
+		answer, short = st.AnswerFull, st.Answer
 	}
+	full, _ := json.Marshal(map[string]string{"answer": answer})
+	state = append(state, msg{p.loadTopic(slug, keyAnswer+"/attributes"), string(full)}, msg{p.loadTopic(slug, keyAnswer), short})
 	return announce, state
 }
 
