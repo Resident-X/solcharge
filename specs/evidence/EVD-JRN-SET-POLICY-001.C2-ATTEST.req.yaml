@@ -1,0 +1,20 @@
+id: EVD-JRN-SET-POLICY-001.C2-ATTEST
+type: evidence
+title: Attestation of JRN-SET-POLICY-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-19T14:03:24Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SET-POLICY-001.C2","synthesised_at":"2026-12-19T14:03:24.532236Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-HA-LOAD-STATE-AND-REASON","kind":"solution","state":"satisfied","status":"active","artifact_version":"f5bfaf93086522fcf1609e0e84067ab003ffd3f9"},{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-HA-REQUEST-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"e4bd0bf392439064aadfbd202933f1899a72d900"},{"input_id":"SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"5aa7ebbe5e421f89fc64bb15fba31dc225fa2d16"},{"input_id":"SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART","kind":"solution","state":"satisfied","status":"active","artifact_version":"c04c886d0b0456a41f689b120c447e1bceb3c7b8"},{"input_id":"SOL-MAINT-ONOFF-LOAD-MINIMUM-POWER-ALLOWANCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"8a1812423cb0db32991f34e2fc7a6b03e598ab49"},{"input_id":"SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE","kind":"solution","state":"satisfied","status":"active","artifact_version":"2e8a9c50719e95671f816629428db41d3f83c81c"},{"input_id":"SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"SOL-MAINT-SCENARIOS-BATTERY","kind":"solution","state":"satisfied","status":"active","artifact_version":"07a4fe2d16d19ae40be0bbfb53dabd27001c15fa"},{"input_id":"SOL-MAINT-SCENARIOS-BATTERY-FORCED-AND-URGENT-THRESHOLD","kind":"solution","state":"satisfied","status":"active","artifact_version":"2351f6e048aad2883c9a968c5dbd319ed263e8a4"},{"input_id":"SOL-MAINT-SCENARIOS-BATTERY-ONE-OFF-FORCED-RUN","kind":"solution","state":"satisfied","status":"active","artifact_version":"34c061d364e2a6987801439ba404aeb9b94db2d9"},{"input_id":"SOL-MULTI-LOAD-BATTERY-RANK","kind":"solution","state":"satisfied","status":"active","artifact_version":"94dfec74ef070e559dc6d097861495fae223d6e8"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Every clause of the criterion is proven through the running program: the policy-change command is driven over the policy topic and judged on what is accepted, refused and named, with a positive, near-miss and boundary case (valid change accepted and published whole; corrected resend accepted; weight 1e-9 accepted and zero refused; several problems named in one refusal; refused change leaves the policy and the loads' draws unchanged), and the journey walk refuses a negative cap with exactly one reason and a minimum power one watt over the limit. The delivered refusal fixes add a forced-run limit one watt over the hard limit (refused, previous policy kept) and a rejected demand named once, at positive, near-miss and boundary cases. The unrelated ordering test that fails on main belongs to JRN-SET-POLICY-001.C8, not this criterion.
+links:
+  - target: JRN-SET-POLICY-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

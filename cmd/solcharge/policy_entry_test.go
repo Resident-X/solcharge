@@ -341,7 +341,7 @@ func (w *policyWalk) deliveredWhOnceHolds(load string, ok func(float64) bool) fl
 	return f
 }
 
-// JRN-SET-POLICY-001.C2, REQ-BATTERY-DRAW-001.C5, REQ-HA-REQUEST-ANSWER-001.C2, OBL-SAFETY-001.C14,
+// JRN-SET-POLICY-001.C2, JRN-SET-POLICY-001.C3, REQ-BATTERY-DRAW-001.C5, REQ-HA-REQUEST-ANSWER-001.C2, OBL-SAFETY-001.C14,
 // DEC-HA-CARD-AND-ANSWERED-COMMANDS:
 // a change is checked by the installation configuration's checker and a
 // refused one names every problem, changes nothing and consumes its id; the
@@ -393,6 +393,10 @@ func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
 		a = w.send("c-4", `"policy":{"demands":[{"name":"x","load":"charger","days":["mon"],"from":"00:00","until":"23:00","minimum_power_w":99999}],"priority":[{"load":"charger","demand":"x"}]}`)
 		if a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "99999") {
 			fail("a minimum beyond the load's hard limit was answered %+v", a)
+		}
+		a = w.send("c-4b", `"policy":`+policyJSON(chargerFirst, oneOff(true, 99999, true)))
+		if a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "hard limit") {
+			fail("a forced-run limit beyond the load's hard limit was answered %+v", a)
 		}
 		if doc := w.view.get("solcharge/site/policy"); !strings.Contains(doc, `"priority":[{"demand":"charge","load":"charger"},{"demand":"hot","load":"heater"}]`) {
 			fail("a refused change altered the policy in force: %s", doc)

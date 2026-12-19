@@ -2,11 +2,11 @@ id: SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE.C1
 type: criterion
 title: A forced-run power limit above the load's hard limit is refused and the previous policy kept
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A standing policy change that gives a forced run a power limit above the hard limit of the load it runs is refused, naming the forced run, the limit and the hard limit, and the previous policy stays in force. Positive: a forced-run limit one watt over the load's hard limit is refused with the previous policy kept. Near-miss: a limit below the hard limit is accepted. Boundary: a limit equal to the hard limit is accepted. Proven through the configuration given and what is reported or refused. Out of scope: the request-time clamp and any other validation rule.
+  A standing policy change that gives a load's one-off forced-run power limit a value above the load's hard limit is refused, naming the load, the limit and the hard limit, and the previous policy stays in force. The hard limit is the most the load may be commanded to, at its nominal voltage, the same number a one-off request of that load is judged against; for a load that is only on or off it is its on draw. Positive: a forced-run limit one watt over the load's hard limit is refused with the previous policy kept. Near-miss: a limit below the hard limit is accepted. Boundary: a limit equal to the hard limit is accepted. Proven through the configuration given and what is reported or refused. Out of scope: the request-time clamp and any other validation rule.
 links:
   - target: SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE
     type: criterion-of
