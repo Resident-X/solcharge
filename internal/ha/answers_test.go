@@ -290,4 +290,12 @@ func TestALoadsAnswerFromBeforeARestartIsNotShownAsCurrent(t *testing.T) {
 	// Boundary: this load's own answer after the restart is shown, not held empty.
 	second.w.publish(t, "solcharge/load/car/command", `{"id":"b1","command":"stop"}`, false)
 	eventually(t, "the new answer replaces the empty one", func() bool { return second.w.get(state) == kept })
+	// The near-miss over everything the entity carried: a round reads each
+	// load's panel in turn, so the other load's answer may reach this entity a
+	// round after it was given, and the log holds it whenever it did.
+	for _, m := range second.w.seen() {
+		if m.topic == state && strings.HasPrefix(m.payload, "Accepted") {
+			t.Errorf("the load's entity carried %q, another load's answer", m.payload)
+		}
+	}
 }
