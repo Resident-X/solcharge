@@ -1,0 +1,12 @@
+id: SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW.C1
+type: criterion
+title: A window ending at midnight is judged for today
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A demand whose window ends at midnight reads, in today's plan, the window that applies today and its verdict when it applies, and reads that it does not apply today on a day it is not set to run; a window one minute short of midnight reads the same.
+links:
+  - target: SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW
+    type: criterion-of

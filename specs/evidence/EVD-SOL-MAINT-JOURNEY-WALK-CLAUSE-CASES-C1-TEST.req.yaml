@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T14:24:48.206604Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/journey_clause_plan_test.go::TestTodaysPlanSaysWhenEachDemandRunsAndWhetherItIsMet
+    - cmd/solcharge/journey_clause_share_test.go::TestOrderAndSharesDecideWhereTheHeaterStarts
+    - cmd/solcharge/journey_clause_reason_test.go::TestEachLoadShowsItsStateDrawAndReasonInWords
+    - cmd/solcharge/journey_clause_target_test.go::TestTargetPreviewSaysWhetherItWillBeMet
+  artifact_version: c4f07effac5a8887eb8985b5e306d95cea6e9a56
+attested_by: crun-98d43203de230d78
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES.C1
+    type: satisfies

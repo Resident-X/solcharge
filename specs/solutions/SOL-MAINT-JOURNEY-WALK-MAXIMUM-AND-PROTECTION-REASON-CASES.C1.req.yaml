@@ -1,0 +1,12 @@
+id: SOL-MAINT-JOURNEY-WALK-MAXIMUM-AND-PROTECTION-REASON-CASES.C1
+type: criterion
+title: The walk covers the maximum and protection reasons' positive, near-miss and boundary cases
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The walk judges, through the announced entities and answers only and at a decision paired with the loads' own measurements: the charger at its maximum reading that it is at its full draw and just under it reading it is not, with its draw read from its entity; and a heater held by a device protection tightened on its installation entry to outlast the sustained-surplus and response-time waits, reading the protection just under the time it ends and not reading it at that time. Out of scope: any new behaviour.
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-MAXIMUM-AND-PROTECTION-REASON-CASES
+    type: criterion-of

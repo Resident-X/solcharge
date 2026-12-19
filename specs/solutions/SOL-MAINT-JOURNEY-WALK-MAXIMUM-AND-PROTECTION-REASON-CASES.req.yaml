@@ -1,0 +1,21 @@
+id: SOL-MAINT-JOURNEY-WALK-MAXIMUM-AND-PROTECTION-REASON-CASES
+type: deliverable
+category: solution
+title: The journey walk judges the maximum and device-protection reasons at their cases
+status: active
+version: 1
+text: |
+  Closes the load-maximum and device-protection reason cases of the home-automation journey walk, so the owner's and household member's journey criterion for what each load is doing and why can attest. The walk shows these reasons only once the system names them truthfully, which a separate maintenance item restores. Scope: extend the walk in a new file that reuses its rig, with the charger running at its maximum and just under it, and the heater held by a device protection, its protection tightened on its installation entry to outlast the walk's waits, just under the time the protection ends and at it; no new behaviour.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: targets
+  - target: SOL-HA-JOURNEY-WALK
+    type: depends-on
+  - target: SOL-MAINT-LOAD-REASON-NAMES-MAXIMUM-AND-PROTECTION
+    type: depends-on
