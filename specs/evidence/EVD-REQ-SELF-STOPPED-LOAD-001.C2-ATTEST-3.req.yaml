@@ -1,0 +1,20 @@
+id: EVD-REQ-SELF-STOPPED-LOAD-001.C2-ATTEST-3
+type: evidence
+title: Attestation of REQ-SELF-STOPPED-LOAD-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-20T15:02:24Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-STOPPED-LOAD-001.C2","synthesised_at":"2026-12-20T15:02:23.992574Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED","kind":"solution","state":"satisfied","status":"active","artifact_version":"f1106c9550f260518d6e767696172ec47aa1e92c"},{"input_id":"SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1afbbdd34575a972409fbceb110ff68bac145d9b"},{"input_id":"SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"452e85a0d1ef87bf107030807291811756c469b8"},{"input_id":"SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"911c5b846ca8f6fbd8ac9e8f98a96449b0e4687b"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Every clause (leaving its commanded state, not satisfied, demand still entitling it, interval, count, alert, count restart per session and for loadless sessions) is proven through the decision boundary in virtual time for both load kinds with a positive, a near-miss and a boundary case; the satisfied and entitlement conditions of the alert and the resume are now held at the decision before and at the decision due, mutation-checked. A fresh refute pass found no missing clause.
+links:
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

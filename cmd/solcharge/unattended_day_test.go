@@ -186,6 +186,9 @@ var (
 // later test, in any order, reads the same values.
 func sharedUnattendedDay(t *testing.T) *unattendedPlay {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("slow: a whole day of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
 	dayOnce.Do(func() { dayPlay = playUnattendedDay(t, fastDay) })
 	if dayPlay == nil {
 		t.Fatal("the day was not played")

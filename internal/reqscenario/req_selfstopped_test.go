@@ -215,28 +215,164 @@ func TestALoadThatNeverStartedButFollowsTheRetryIsNotAlerted(t *testing.T) {
 	}
 }
 
-// REQ-SELF-STOPPED-LOAD-001.C2: a load that leaves its state while its demand no
-// longer entitles it (the near-miss of the clause's condition) is neither
-// commanded again nor alerted: a stop is requested as it leaves, so the
-// system is stopping it anyway.
+// REQ-SELF-STOPPED-LOAD-001.C2: where the demand is withdrawn is the boundary
+// of the clause's condition, for each kind: a stop is asked for through the
+// loop's request path after the decision before the resume is due, no resume is
+// sent and nothing is alerted (the system is stopping the load anyway); asked
+// for after the decision the resume is due at, that one resume stands. The
+// decision the resume is due at is found with a probe that is never asked.
 func TestALoadThatLeftWithoutEntitlementIsNotResumed(t *testing.T) {
 	for _, k := range loadKinds {
-		t.Run(k.name, func(t *testing.T) {
-			r := runningOnSurplus(t, k.setup)
-			p := r.Params()
-			r.Run(p.MinOn) // past the minimum on time, so the stop takes effect
-			r.RequestStop()
-			at := leaves(r)
-			// Long enough to cover the decision an entitled load is resumed at,
-			// the on/off kind's after its declared minimum off time.
-			r.Run(3*p.RetryInterval + time.Minute)
-			if sent := r.Resumes(); len(sent) != 0 {
-				t.Errorf("a load whose demand was withdrawn was sent resumes at %v", since(r, sent))
-			}
-			if got, ok := shownAt(r, at, "not-responding"); ok {
-				t.Errorf("a load whose demand was withdrawn was reported not responding at %v", got)
-			}
-		})
+		probe := runningOnSurplus(t, k.setup)
+		pp := probe.Params()
+		pat := leaves(probe)
+		probe.Run(2 * pp.RetryInterval)
+		first := since(probe, probe.Resumes())
+		if len(first) == 0 {
+			t.Fatalf("%s: the probe was never resumed", k.name)
+		}
+		due := first[0] - pat
+		for _, c := range []struct {
+			name  string
+			after time.Duration
+			want  int
+		}{
+			{"as it leaves", 0, 0},
+			{"the decision before the resume is due", due - decisionEvery, 0},
+			{"the decision the resume is due", due, 1},
+		} {
+			t.Run(k.name+"/"+c.name, func(t *testing.T) {
+				r := runningOnSurplus(t, k.setup)
+				p := r.Params()
+				r.Run(p.MinOn) // past the minimum on time, so the stop takes effect
+				at := leaves(r)
+				r.Run(c.after)
+				if err := r.AskStop(); err != nil {
+					t.Fatalf("the stop request was refused: %v", err)
+				}
+				r.Run(3*p.RetryInterval + time.Minute)
+				if got := len(r.Resumes()); got != c.want {
+					t.Errorf("%d resumes (%v), want %d for a stop asked %v after the load left (resume due at %v)", got, since(r, r.Resumes()), c.want, c.after, due)
+				}
+				if got, ok := shownAt(r, at, "not-responding"); ok && c.want == 0 {
+					t.Errorf("reported not responding at %v though its demand was withdrawn", got)
+				}
+			})
+		}
+	}
+}
+
+// alertDue finds, with a probe, when the not-responding alert falls due for a
+// load of the setup that runs on a standing minimum-power demand with no
+// surplus and then leaves: the elapsed time at which the alert is shown.
+func alertDue(t *testing.T, s rs.Setup) time.Duration {
+	t.Helper()
+	r := rs.New(t, s)
+	r.Run(5 * time.Minute)
+	if r.DrawW() == 0 {
+		t.Fatal("the probe load is not running on its standing demand")
+	}
+	at := leaves(r)
+	r.Run(4 * r.Params().RetryInterval)
+	alert, ok := shownAt(r, at, "not-responding")
+	if !ok {
+		t.Fatal("the probe was never alerted")
+	}
+	return alert
+}
+
+// demandEndingAt is the setup of a load on a standing minimum-power demand
+// that ends, read through the installation file, at the 12:00 the rig's clock
+// reaches at the elapsed time end plus shift.
+func demandEndingAt(s rs.Setup, end, shift time.Duration) rs.Setup {
+	noon := time.Date(2027, 6, 14, 12, 0, 0, 0, time.UTC)
+	s.Zone = "UTC"
+	s.Start = noon.Add(-end - shift)
+	w := 1380.0 // the continuous load's floor; the on/off load's on draw is its one level
+	if s.OnOff {
+		w = 2000
+	}
+	s.StandingDemands = []rs.Window{{Days: allDaysList, From: "00:00", Until: "12:00", PowerW: w}}
+	return s
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: the alert holds the clause's entitlement
+// condition at its boundary, for each kind: with the standing demand that
+// entitles the load ending at the decision the alert falls due at, there is no
+// alert from that decision on; ending one decision later it is alerted there
+// (the positive and the near-miss), and never a decision earlier.
+func TestTheAlertNeedsTheDemandToStillEntitleTheLoad(t *testing.T) {
+	for _, k := range loadKinds {
+		due := alertDue(t, demandEndingAt(k.setup, time.Hour, 0))
+		for _, c := range []struct {
+			name  string
+			shift time.Duration // the demand ends at the due decision plus this
+			alert bool
+		}{
+			{"the demand ends one decision after the alert is due", decisionEvery, true},
+			{"the demand ends at the decision the alert is due", 0, false},
+			{"the demand ends one decision before the alert is due", -decisionEvery, false},
+		} {
+			t.Run(k.name+"/"+c.name, func(t *testing.T) {
+				// the rig's clock puts the demand's end at elapsed due + the shift
+				r := rs.New(t, demandEndingAt(k.setup, due, c.shift))
+				r.Run(5 * time.Minute)
+				if r.DrawW() == 0 {
+					t.Fatal("the load is not running on its standing demand")
+				}
+				at := leaves(r)
+				r.Run(due + 4*r.Params().RetryInterval - r.Elapsed())
+				got, ok := shownAt(r, at, "not-responding")
+				if ok != c.alert {
+					t.Errorf("alert shown %v at %v, want %v (alert due at %v, demand ending at %v)", ok, got, c.alert, due, due+c.shift)
+				}
+				if c.alert && got != due {
+					t.Errorf("alerted at %v, want the decision it falls due at, %v", got, due)
+				}
+			})
+		}
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: the alert holds the clause's satisfied
+// condition at its boundary, for each kind: a load that reports itself
+// satisfied before the decision the alert falls due at (as it leaves, and the
+// decision before the due one) is not alerted; one that reports itself
+// satisfied only after that decision has been alerted there.
+func TestTheAlertIsNotShownToALoadThatReportsItselfSatisfied(t *testing.T) {
+	for _, k := range loadKinds {
+		probe := runningOnSurplus(t, k.setup)
+		pp := probe.Params()
+		pat := leaves(probe)
+		probe.Run(4 * pp.RetryInterval)
+		alert, ok := shownAt(probe, pat, "not-responding")
+		if !ok {
+			t.Fatalf("%s: the probe was never alerted", k.name)
+		}
+		due := alert - pat
+		for _, c := range []struct {
+			name  string
+			after time.Duration
+			alert bool
+		}{
+			{"the decision before the alert is due", due - decisionEvery, false},
+			{"the decision the alert is due", due, true},
+		} {
+			t.Run(k.name+"/"+c.name, func(t *testing.T) {
+				r := runningOnSurplus(t, k.setup)
+				at := leaves(r)
+				r.Run(c.after)
+				r.Satisfy(true)
+				r.Run(2 * r.Params().RetryInterval)
+				got, ok := shownAt(r, at, "not-responding")
+				if c.alert && (!ok || got != at+due) {
+					t.Errorf("alert shown %v at %v, want it at the decision it falls due at, %v", ok, got, at+due)
+				}
+				if !c.alert && ok {
+					t.Errorf("alerted at %v though the load reported itself satisfied %v after it left (alert due at %v)", got, c.after, due)
+				}
+			})
+		}
 	}
 }
 

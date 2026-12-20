@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T14:59:54.167294Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_selfstopped_test.go::TestALoadThatLeftWithoutEntitlementIsNotResumed,TestTheAlertNeedsTheDemandToStillEntitleTheLoad,TestTheAlertIsNotShownToALoadThatReportsItselfSatisfied
+  artifact_version: 911c5b846ca8f6fbd8ac9e8f98a96449b0e4687b
+attested_by: crun-9d8d721a798b2418
+links:
+  - target: SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES.C1
+    type: satisfies
