@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -701,5 +702,66 @@ func TestCheckEndsNotReadyWhenTheProtectionNeverAllowsTheStart(t *testing.T) {
 	}
 	if got := r.cp.LimitA(); got >= floorA {
 		t.Errorf("the charge point is left with a limit of %v A, want below the floor", got)
+	}
+}
+
+// tooOld is a driver that, once set, refuses every command as past its
+// deadline, so the one gate holds each command back as too late and delivers
+// none.
+type tooOld struct {
+	load.Driver
+	mu sync.Mutex
+	on bool
+}
+
+func (d *tooOld) set(on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.on = on
+}
+
+func (d *tooOld) Send(p load.Passed) error {
+	d.mu.Lock()
+	on := d.on
+	d.mu.Unlock()
+	if on {
+		return load.ErrExpired
+	}
+	return d.Driver.Send(p)
+}
+
+// REQ-COMMISSIONING-CHECK-001.C4, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE:
+// a start the gate genuinely refuses (the command to start is held back, not
+// given) ends the check as interrupted at once, whatever protection is
+// declared: the wait for a protection does not clear it. An incomplete check
+// carries no proposal and no fault, and it ends rather than hangs.
+func TestCheckEndsInterruptedWhenTheGateRefusesAStart(t *testing.T) {
+	var d *tooOld
+	r := newRigWrapping(t, "S-1", func(x load.Driver) load.Driver { d = &tooOld{Driver: x}; return d },
+		pauseLine, pauseLine+"    protections:\n      min_off: 1m\n")
+	r.settle()
+	d.set(true)
+	done := make(chan commission.Record, 1)
+	go func() { done <- r.check(context.Background(), nil) }()
+	var rec commission.Record
+	select {
+	case rec = <-done:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the check did not end")
+	}
+	r.settle()
+	if rec.Passed || len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindInterrupted {
+		t.Fatalf("want one %s finding, got passed=%v %v", commission.KindInterrupted, rec.Passed, rec.Findings)
+	}
+	if !strings.Contains(rec.Findings[0].Message, "was not commanded") {
+		t.Errorf("the finding %q does not say the step was not commanded", rec.Findings[0].Message)
+	}
+	if rec.Proposal != nil || len(rec.Faults) != 0 {
+		t.Errorf("an incomplete check carries a proposal %+v or faults %+v", rec.Proposal, rec.Faults)
+	}
+	for _, x := range commandsAt(t, r.cp) {
+		if x.a >= floorA {
+			t.Errorf("a command of %v A reached the charger though the gate refused every start", x.a)
+		}
 	}
 }
