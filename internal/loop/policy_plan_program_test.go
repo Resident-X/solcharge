@@ -211,6 +211,13 @@ func TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame(t 
 	if exp["outcome"] != "met" || exp["met"] != true || exp["grid_needed_now"] != false || exp["grid_from"] == nil || exp["expected_at"] == nil {
 		t.Errorf("the expected detail is %v", exp)
 	}
+	// JRN-SESSION-TARGET-001.C5: a met target says it needs no grid now and
+	// from when it would, at the time the detail gives as grid_from.
+	if gf, err := time.Parse(time.RFC3339, fmt.Sprint(exp["grid_from"])); err != nil {
+		t.Errorf("grid_from %v: %v", exp["grid_from"], err)
+	} else if w, want := fmt.Sprint(first["words"]), fmt.Sprintf(" No grid needed now. Grid from %s if still short.", gf.Format("15:04")); !strings.HasSuffix(w, want) {
+		t.Errorf("the sentence %q, want it to end %q", w, want)
+	}
 	// A repeat under the same id is answered again: a preview records no id.
 	if again := p.send(carTopic+"command", "pv-1", body); again["preview"] != true {
 		t.Errorf("the same preview sent again was answered %v", again)

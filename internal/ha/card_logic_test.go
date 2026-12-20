@@ -726,6 +726,7 @@ JSON.stringify({
   totalMissing: detail({ "Other load-caused import total": null }),
   shortNear: detail({}, 49),
   shortAt: detail({}, 50),
+  stopped: detail({ "Latest deadline outcome": "stopped" }, 1200),
 });`
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -733,7 +734,7 @@ JSON.stringify({
 	if err != nil {
 		t.Fatalf("running the card: %v\n%s", err, out)
 	}
-	var got struct{ Missed, Met, None, OutcomeGone, TotalGone, TotalMissing, ShortNear, ShortAt string }
+	var got struct{ Missed, Met, None, OutcomeGone, TotalGone, TotalMissing, ShortNear, ShortAt, Stopped string }
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("reading %s: %v", out, err)
 	}
@@ -757,6 +758,8 @@ JSON.stringify({
 		// A shortfall under 0.05 kWh would print as "0.0 kWh short": the line says only Missed.
 		"shortNear": {got.ShortNear, today, total, "Missed"},
 		"shortAt":   {got.ShortAt, today, total, "Missed, 0.1 kWh short"},
+		// REQ-DEADLINE-OUTCOME-001.C1: a household stop reads Stopped, with its shortfall, never Missed.
+		"stopped": {got.Stopped, today, total, "Stopped, 1.2 kWh short"},
 	} {
 		if v, ok := fact(c.html, "Used today"); !ok || v != c.today {
 			t.Errorf("%s: today's energy shows %q, want %q in %s", name, v, c.today, c.html)
@@ -772,7 +775,63 @@ JSON.stringify({
 			t.Errorf("%s: the latest deadline outcome shows %q, want %q in %s", name, v, c.outcome, c.html)
 		}
 	}
-	if !strings.Contains(got.Missed, `<span class="bad">Missed`) || strings.Contains(got.Met, `class="bad"`) {
+	if !strings.Contains(got.Missed, `<span class="bad">Missed`) || strings.Contains(got.Met, `class="bad"`) || strings.Contains(got.Stopped, `class="bad"`) {
 		t.Error("a missed deadline is not marked as bad, or a met one is")
+	}
+}
+
+// JRN-SESSION-TARGET-001.C5, OBL-USABILITY-001.C1: run as a home-automation
+// system would run it (on macOS's osascript; skipped elsewhere), a load's
+// progress line says "grid now" while its Grid import needed entity is on, on
+// time, late or overdue alike. Near-miss: the entity off, unavailable or not
+// announced says nothing of grid.
+func TestCardProgressLineSaysWhenGridIsNeededNow(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+function line(over) {
+  const states = { "Target": "8000", "Expectation": "expected by its deadline", "Overdue": "off", ...over };
+  const v = (name) => (name in states && states[name] !== null ? { state: states[name], attributes: {} } : undefined);
+  return progressLine(v, 50).text;
+}
+JSON.stringify({
+  onTime: line({ "Grid import needed": "on" }),
+  late: line({ "Grid import needed": "on", "Expectation": "will miss its deadline" }),
+  overdue: line({ "Grid import needed": "on", "Overdue": "on" }),
+  off: line({ "Grid import needed": "off" }),
+  gone: line({ "Grid import needed": "unavailable" }),
+  missing: line({}),
+  notExpectedGrid: line({ "Expectation": "not expected", "Grid import needed": "on" }),
+  notExpected: line({ "Expectation": "not expected", "Grid import needed": "off" }),
+});`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	for name, want := range map[string]string{
+		"onTime":          "50% of 8.0 kWh · on time, grid now",
+		"late":            "50% of 8.0 kWh · late, grid now",
+		"overdue":         "50% of 8.0 kWh · overdue, grid now",
+		"off":             "50% of 8.0 kWh · on time",
+		"gone":            "50% of 8.0 kWh · on time",
+		"missing":         "50% of 8.0 kWh · on time",
+		"notExpectedGrid": "50% of 8.0 kWh · not expected to finish, grid now",
+		"notExpected":     "50% of 8.0 kWh · not expected to finish",
+	} {
+		if got[name] != want {
+			t.Errorf("%s: the progress line reads %q, want %q", name, got[name], want)
+		}
 	}
 }

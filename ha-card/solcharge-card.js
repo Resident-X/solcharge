@@ -35,6 +35,7 @@ const LOAD = {
   deadline: "Deadline",
   expected: "Expected completion",
   expectation: "Expectation",
+  grid: "Grid import needed",
   overdue: "Overdue",
   alerts: "Alerts",
   sessions: "Recent sessions",
@@ -702,7 +703,7 @@ function used(label, split) {
   const solarShare = energy ? Math.round((100 * Number(split[0].state)) / energy) : null;
   return `<div><span class="k">${label}</span><span>${energy === null ? `<span class="muted">unavailable</span>` : kwh(energy) + (solarShare !== null ? `, ${solarShare}% from solar` : "")}</span></div>`;
 }
-// outcomeFact is the load's latest deadline outcome: met, or missed with how far short it fell. A load with no
+// outcomeFact is the load's latest deadline outcome: met, stopped or missed, with how far short it fell. A load with no
 // deadline outcome yet shows nothing; an unavailable one shows as unavailable.
 function outcomeFact(e) {
   if (e && e.state === "none") return "";
@@ -710,7 +711,7 @@ function outcomeFact(e) {
   const list = (e.attributes && e.attributes.outcomes) || [];
   const last = list[list.length - 1];
   const short = last && Number(last.shortfall_wh) >= 50 ? `, ${kwh(last.shortfall_wh)} short` : "";
-  const text = e.state === "met" ? "Met" : e.state === "missed" ? "Missed" + short : e.state;
+  const text = e.state === "met" ? "Met" : e.state === "stopped" ? "Stopped" + short : e.state === "missed" ? "Missed" + short : e.state;
   return `<div><span class="k">Last deadline</span><span class="${e.state === "missed" ? "bad" : ""}">${esc(text)}</span></div>`;
 }
 function when(t) {
@@ -758,21 +759,24 @@ function planLink(plan, demands) {
   const words = !judged.length ? "" : miss ? `<span class="bad">${miss} off track</span>` : "on track";
   return `<button class="link" data-act="plan">Today's plan${words ? ": " + words : ""}</button>`;
 }
-// progressLine is how far a load is toward its target and whether it will get there in time.
+// progressLine is how far a load is toward its target, whether it will get there in time, and whether that needs
+// grid import now.
 function progressLine(v, pct) {
   const dl = v(LOAD.deadline);
   const ex = v(LOAD.expectation);
   const exp = v(LOAD.expected);
   const od = v(LOAD.overdue);
+  const gr = v(LOAD.grid);
   let text = `${pct.toFixed(0)}% of ${val(v(LOAD.target), kwh)}` + (has(dl) ? ` by ${esc(when(dl.state))}` : "");
   const about = has(exp) ? `done about ${esc(when(exp.state))}` : "";
+  const grid = gr && gr.state === "on" ? "grid now" : "";
   const e = has(ex) ? ex.state : "";
-  let how = about;
+  let how = [grid, about].filter(Boolean).join(", ");
   let bad = false;
-  if (od && od.state === "on") [how, bad] = [["overdue", about].filter(Boolean).join(", "), true];
-  else if (e === "will miss its deadline") [how, bad] = [["late", about].filter(Boolean).join(", "), true];
-  else if (e === "expected by its deadline") how = ["on time", about].filter(Boolean).join(", ");
-  else if (e === "not expected") [how, bad] = ["not expected to finish", has(dl)];
+  if (od && od.state === "on") [how, bad] = [["overdue", grid, about].filter(Boolean).join(", "), true];
+  else if (e === "will miss its deadline") [how, bad] = [["late", grid, about].filter(Boolean).join(", "), true];
+  else if (e === "expected by its deadline") how = ["on time", grid, about].filter(Boolean).join(", ");
+  else if (e === "not expected") [how, bad] = [["not expected to finish", grid].filter(Boolean).join(", "), has(dl)];
   return { text: text + (how ? " · " + how : ""), bad };
 }
 // batteryLabel names the site battery's priority entry, with the charge it is kept to when that is one level.
