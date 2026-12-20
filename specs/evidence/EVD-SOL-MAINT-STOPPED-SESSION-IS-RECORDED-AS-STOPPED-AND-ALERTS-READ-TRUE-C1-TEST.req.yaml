@@ -1,0 +1,21 @@
+id: EVD-SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T14:45:55.92117Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/deadline/stopped_test.go::TestAStoppedOccurrenceIsRecordedAsStoppedWithTheShortfallAtTheStop,TestAStopWithdrawnBeforeTheDeadlineIsAnOrdinaryMissAndOtherBoundaries,TestAStoppedOccurrencePastItsDeadlineStaysStoppedWhileTheStopHolds,TestRecordsKeptBeforeTheStoppedOutcomeStillReadAndAStoppedOneSurvives,TestAStopWithdrawnWithTheTargetReachedPastTheDeadlineIsNotRecordedAsStopped
+    - internal/loop/stopped_deadline_test.go::TestAStoppedLoadPastItsDeadlineIsNotOverdueAndNotAlerted
+    - internal/reqscenario/req_deadline_outcome_test.go::TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed
+    - internal/ha/progress_test.go::TestAStoppedOccurrenceIsPublishedAsStopped
+    - internal/ha/card_logic_test.go::TestCardShowsEachLoadsEnergyTotalAndLatestDeadlineOutcome
+  artifact_version: 633f8a02dd5cb305ab38778d408c27b3f1a2a477
+attested_by: crun-4c5a9cd1ba5be23e
+links:
+  - target: SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE.C1
+    type: satisfies
