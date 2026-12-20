@@ -327,9 +327,16 @@ func previewWords(p loop.RequestPreview) (string, any) {
 	}
 	deadline := deadlineAt("the", p.Deadline, now)
 	if p.Met {
-		// A met target: one outcome sentence and one expectation sentence.
+		// A met target says whether meeting it needs grid import, in the words
+		// today's plan uses: none now and from when while the latest start is
+		// ahead, needed now once it has passed (JRN-SESSION-TARGET-001.C5,
+		// OBL-USABILITY-001.C1).
 		d.Outcome = "met"
-		return fmt.Sprintf("Will meet %s. %s expected by %s.", deadline, kwh(p.TargetWh), at(p.Expected, now)), d
+		grid := "Needs grid import now."
+		if !p.NeedsGrid {
+			grid = fmt.Sprintf("No grid needed now. Grid from %s if still short.", at(p.GridFrom, now))
+		}
+		return fmt.Sprintf("Will meet %s. %s expected by %s. %s", deadline, kwh(p.TargetWh), at(p.Expected, now), grid), d
 	}
 	d.Outcome = "expected to miss"
 	expect := fmt.Sprintf("%s not expected.", kwh(p.TargetWh))

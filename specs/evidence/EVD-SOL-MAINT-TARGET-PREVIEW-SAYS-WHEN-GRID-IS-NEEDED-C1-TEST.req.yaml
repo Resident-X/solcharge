@@ -1,0 +1,21 @@
+id: EVD-SOL-MAINT-TARGET-PREVIEW-SAYS-WHEN-GRID-IS-NEEDED-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-TARGET-PREVIEW-SAYS-WHEN-GRID-IS-NEEDED.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T14:27:14.843273Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/journey_clause_target_grid_test.go::TestTargetPreviewSaysWhenGridIsNeeded
+    - internal/ha/card_logic_test.go::TestCardProgressLineSaysWhenGridIsNeededNow
+    - internal/ha/preview_intake_test.go::TestAPreviewSaysEachOutcomeInAPlainSentence
+    - internal/loop/policy_plan_program_test.go::TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame
+    - internal/ha/sentences_test.go::TestEveryProgramSentenceIsShortAndPlain
+  artifact_version: 6dfc9037a8b4f8ce3181ecf79a6867d52324d6e1
+attested_by: crun-bf6174a2f6bd15bd
+links:
+  - target: SOL-MAINT-TARGET-PREVIEW-SAYS-WHEN-GRID-IS-NEEDED.C1
+    type: satisfies

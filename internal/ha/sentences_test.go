@@ -73,6 +73,7 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 		"target, nothing":      {Kind: request.Goal, TargetWh: 3000, CannotDeliver: true},
 		"target, no deadline":  {Kind: request.Goal, TargetWh: 12000, Expected: at(19, 14, 20)},
 		"deadline met":         {Kind: request.Goal, TargetWh: 8000, Deadline: at(20, 7, 0), Expected: at(20, 5, 30), Met: true, GridFrom: at(20, 5, 10)},
+		"deadline met, now":    {Kind: request.Goal, TargetWh: 8000, Deadline: at(20, 7, 0), Expected: at(20, 5, 30), Met: true, NeedsGrid: true},
 		"deadline missed, now": {Kind: request.Goal, TargetWh: 40000, Deadline: at(20, 7, 0), Expected: at(20, 19, 20), NeedsGrid: true},
 		"deadline missed, later": {Kind: request.Goal, TargetWh: 40000, Deadline: at(20, 7, 0), Expected: at(20, 19, 20),
 			GridFrom: at(19, 22, 0)},

@@ -1,12 +1,12 @@
 id: SOL-MAINT-TARGET-PREVIEW-SAYS-WHEN-GRID-IS-NEEDED.C1
 type: criterion
-title: A target met but needing grid import is shown as needing it
+title: A target met is shown with whether it needs grid import, in the preview and the progress line
 status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |-
-  A household member who sets a target that will be met only with grid import is told so in the preview, with the time grid import is needed from, and one whose target needs none is not; a target just under the time grid becomes needed reads as needing none, one at it reads as needing grid, and the expectation entity carries the same within the answer time.
+text: |
+  A household member who sets a target that will be met is told in the preview whether meeting it needs grid import: with the time grid import is needed from while that time is ahead, and that it is needed now once that time has passed. After the target is accepted, the card's progress line shows the same need within the answer time. A target just under the time grid becomes needed reads as needing none now, one at it reads as needing grid, in the preview and in the progress line. Out of scope: what the system decides or draws, the expectation entity's states, and a missed target's preview wording.
 links:
   - target: SOL-MAINT-TARGET-PREVIEW-SAYS-WHEN-GRID-IS-NEEDED
     type: criterion-of
