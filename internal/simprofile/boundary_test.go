@@ -184,7 +184,7 @@ func TestEveryGuardedDeviationOfAnOnOffLoadIsReported(t *testing.T) {
 	}{
 		{"a load that stays on when commanded off", func(d *simprofile.Device) { d.ChangeByItself(true); d.RefuseCommands(true) },
 			[]string{commission.KindNotStopped}, "commanded off but still drew"},
-		{"refused commands", func(d *simprofile.Device) { d.RefuseCommands(true) }, []string{commission.KindInterrupted, commission.KindNoReading, commission.KindSlowResponse}, ""},
+		{"refused commands", func(d *simprofile.Device) { d.RefuseCommands(true) }, []string{commission.KindProgressStuck, commission.KindCoarseResolution}, ""},
 		{"an ignored fail-safe", func(d *simprofile.Device) { d.IgnoreFailSafe(true) }, []string{commission.KindFailSafe}, ""},
 		{"a slow response", func(d *simprofile.Device) { d.SetSlowResponse(20 * time.Second) }, []string{commission.KindSlowResponse}, ""},
 		{"a draw the site does not see", func(d *simprofile.Device) { d.SetDrawAtSite(0.2) }, []string{commission.KindSiteDisagrees}, ""},
@@ -197,6 +197,14 @@ func TestEveryGuardedDeviationOfAnOnOffLoadIsReported(t *testing.T) {
 			rec := r.check("sw")
 			if rec.Passed {
 				t.Fatalf("the deviation was not reported: the check passed\n%s", commission.Report("sw", rec, "site.yaml"))
+			}
+			if c.name == "refused commands" {
+				// REQ-COMMISSIONING-CHECK-001.C1, .C4: a device that ignores a
+				// command is named as not following, a fault, with no proposal.
+				text := commission.Report("sw", rec, "site.yaml")
+				if len(rec.Faults) == 0 || rec.Proposal != nil || !strings.Contains(text, "did not follow") {
+					t.Errorf("a refusing device: faults %+v proposal %+v, want a fault, no proposal and steps reading did not follow\n%s", rec.Faults, rec.Proposal, text)
+				}
 			}
 			for _, w := range c.want {
 				if has(rec, w) {

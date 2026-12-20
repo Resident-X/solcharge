@@ -1,6 +1,7 @@
 package simprofile_test
 
 import (
+	"context"
 	"math"
 	"strconv"
 	"strings"
@@ -182,22 +183,37 @@ func TestDeviceWithinItsDeclarationGetsNoProposal(t *testing.T) {
 // control shapes.
 func TestAnIncompleteCheckCarriesNeitherAProposalNorAFault(t *testing.T) {
 	cases := []struct {
-		name string
-		set  func(d *simprofile.Device)
-		load string
+		name     string
+		set      func(d *simprofile.Device)
+		load     string
+		cutAfter int // where above 0, the load's link is lost at this many sleeps into the check
 	}{
-		{"a silent continuous device", func(d *simprofile.Device) { d.Silence(true) }, "wa"},
-		{"an unavailable on/off device", func(d *simprofile.Device) { d.SetUnavailable(true) }, "sw"},
-		{"an on/off device the check's gate interrupted", func(d *simprofile.Device) { d.SetSlowResponse(20 * time.Second) }, "sw"},
+		{"a silent continuous device", func(d *simprofile.Device) { d.Silence(true) }, "wa", 0},
+		{"an unavailable on/off device", func(d *simprofile.Device) { d.SetUnavailable(true) }, "sw", 0},
+		{"an on/off device whose link is lost mid-check", func(d *simprofile.Device) {}, "sw", 6},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t)
 			c.set(r.fleet.Device(c.load))
 			r.sleep(12 * time.Second) // a report interval, so the device's next report carries it
-			rec := r.check(c.load)
+			var rec commission.Record
+			if c.cutAfter == 0 {
+				rec = r.check(c.load)
+			} else {
+				n := 0
+				rec = commission.Run(context.Background(), commission.Env{Path: r.paths.Commissioning, Load: c.load, Sleep: func(d time.Duration) {
+					if n++; n == c.cutAfter {
+						r.fleet.Cut()
+					}
+					r.sleep(d)
+				}})
+			}
 			if !has(rec, commission.KindNotReady) && !has(rec, commission.KindInterrupted) {
 				t.Fatalf("the check was not incomplete: %v", kinds(rec))
+			}
+			if c.cutAfter > 0 && !has(rec, commission.KindInterrupted) {
+				t.Errorf("a link lost mid-check did not interrupt it: %v", kinds(rec))
 			}
 			if rec.Proposal != nil || len(rec.Faults) != 0 {
 				t.Errorf("an incomplete check carries proposal %+v faults %+v", rec.Proposal, rec.Faults)
