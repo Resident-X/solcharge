@@ -229,8 +229,9 @@ func (w *policyWalk) solarOf(watts float64) { w.r.solar = func(time.Time) float6
 // share the spare surplus equally, and after a weight of 2 on one, by weight.
 // Near-miss: at a surplus covering both loads' maximums, a reorder changes no
 // command (REQ-GUARANTEED-DRAW-FIRST-001.C2); where they compete, the first
-// listed is served first once the give-way time has passed
-// (REQ-GIVE-WAY-001.C2). Boundary: surplus exactly covering both members'
+// listed is served first once the give-way time has passed (read well after
+// it; that the time itself is honoured is proven where the core is judged in
+// virtual time, not here). Boundary: surplus exactly covering both members'
 // minimums is shared exactly.
 func TestPolicyOrderGroupsAndWeightsReachTheAllocator(t *testing.T) {
 	if testing.Short() {
