@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,13 +107,7 @@ func outageRun(t *testing.T, mode outageMode, interval time.Duration) outageSeen
 		t.Fatal("the readings watcher cannot connect")
 	}
 	t.Cleanup(func() { c.Disconnect(100) })
-	if tok := c.Subscribe("home/heater/power", 1, func(_ mqtt.Client, _ mqtt.Message) {
-		mu.Lock()
-		readings = append(readings, r.vclk.Now())
-		mu.Unlock()
-	}); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
-		t.Fatal("the readings watcher cannot subscribe")
-	}
+	var advance func(time.Duration)
 	// firstReadingAfter is the first reading of the heater's draw after t.
 	firstReadingAfter := func(after time.Time) time.Time {
 		mu.Lock()
@@ -127,19 +122,50 @@ func outageRun(t *testing.T, mode outageMode, interval time.Duration) outageSeen
 	var s outageSeen
 	s.timing = tm
 	w.run(func() {
+		// A reading is stamped by the watcher when it is delivered to it, which can
+		// be after the virtual clock has moved on. The rig counts what its devices
+		// put on the broker, so after every move of the clock the walk waits until
+		// the watcher has been delivered all that the devices sent since it
+		// subscribed; every reading is then stamped with the time it was taken.
+		var delivered atomic.Int64
+		for topic := range r.bridge.fromDevice {
+			isPower := topic == "home/heater/power"
+			if tok := c.Subscribe(topic, 1, func(_ mqtt.Client, _ mqtt.Message) {
+				if isPower {
+					mu.Lock()
+					readings = append(readings, r.vclk.Now())
+					mu.Unlock()
+				}
+				delivered.Add(1)
+			}); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
+				t.Fatalf("the readings watcher cannot subscribe to %s", topic)
+			}
+		}
+		r.settle()
+		sentBefore := r.bridge.sent.Load()
+		advance = func(d time.Duration) {
+			r.advance(d)
+			for end := time.Now().Add(10 * time.Second); delivered.Load() < r.bridge.sent.Load()-sentBefore; {
+				if time.Now().After(end) {
+					t.Fatalf("the readings watcher was delivered %d of the %d device messages", delivered.Load(), r.bridge.sent.Load()-sentBefore)
+				}
+				time.Sleep(100 * time.Microsecond)
+			}
+		}
 		r.pubOn = true
 		card := newCard(w)
 		heater := r.bridge.fleet.Device("heater")
 		// the charger is not plugged in, so the heater has the surplus
 		r.cp.Plug(false)
-		w.idle()
+		w.solarOf(0)
+		advance(5 * time.Minute)
 		before := len(heater.Commands())
 		switch mode {
 		case outageNeverDraws:
 			heater.RefuseCommands(true)
 			w.solarOf(4000)
 			for i := 0; i < 100 && len(heater.Commands()) == before; i++ {
-				r.advance(r.step)
+				advance(r.step)
 			}
 			if len(heater.Commands()) == before {
 				t.Fatalf("the heater was never told to start")
@@ -149,7 +175,7 @@ func outageRun(t *testing.T, mode outageMode, interval time.Duration) outageSeen
 			s.first = firstReadingAfter(s.anchor.Add(-r.step).Add(tm.response))
 		default:
 			w.solarOf(4000)
-			r.advance(5 * time.Minute)
+			advance(5 * time.Minute)
 			if got, ok := card.is(outageState, func(v string) bool { return v == "running" }); !ok || r.heaterDrawW(r.vclk.Now()) < 1900 {
 				t.Fatalf("the heater is %q and draws %.0f W before it stops by itself", got, r.heaterDrawW(r.vclk.Now()))
 			}
@@ -166,7 +192,7 @@ func outageRun(t *testing.T, mode outageMode, interval time.Duration) outageSeen
 		}
 		// a reading is seen once it has been taken: step on to it
 		for s.first.IsZero() {
-			r.advance(r.step)
+			advance(r.step)
 			if mode == outageNeverDraws {
 				s.first = firstReadingAfter(s.anchor.Add(-r.step).Add(tm.response))
 			} else {
@@ -191,7 +217,7 @@ func outageRun(t *testing.T, mode outageMode, interval time.Duration) outageSeen
 		perRestart := tm.startTime + tm.report
 		s.last = latestJudge.Add(time.Duration(tm.count)*(tm.interval+perRestart) + tm.meter + r.step)
 		for r.vclk.Now().Before(s.last.Add(2 * time.Minute)) {
-			r.advance(r.step)
+			advance(r.step)
 			time.Sleep(3 * time.Millisecond)
 			now := r.vclk.Now()
 			st, al := card.view.get(outageState), card.view.get(outageAlerts)
@@ -278,12 +304,14 @@ func outageAlerted(t *testing.T, mode outageMode) {
 		return
 	}
 	// boundary: the configured interval, not a constant, sets when the alert
-	// comes: changed by whole reading intervals, it moves the alert by the
-	// configured count times the change, and the load's first judgeable reading
-	// is where it was
-	if seen[0].first.Sub(seen[0].anchor) != seen[1].first.Sub(seen[1].anchor) {
-		t.Errorf("the first judgeable reading moved with the retry interval: %v then %v", seen[0].first.Sub(seen[0].anchor), seen[1].first.Sub(seen[1].anchor))
-	}
+	// comes: changed by whole reading intervals, it moves the alert, from the
+	// moment the load stopped, by the configured count times the change. The
+	// alert is placed from the stop, which the walk makes itself, and not from
+	// the load's first reading: that reading falls on the simulated device's
+	// report grid, whose phase against the rig's control step differs by a step
+	// from run to run (the device starts reporting when the program connects),
+	// while the program counts its retries on its own decision grid, so the
+	// alert does not follow that phase.
 	got := seen[1].alert.Sub(seen[1].anchor) - seen[0].alert.Sub(seen[0].anchor)
 	if want := time.Duration(outageRetryCount) * outageShift; got != want {
 		t.Errorf("the retry interval changed by %v moved the alert by %v, want %v (the count times the change)", outageShift, got, want)
