@@ -1,0 +1,11 @@
+id: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-ENDED-FORCED-RUN-SURPLUS-TARGET-AND-REACHED-EDGE.C1
+type: criterion
+title: The walk covers today's plan for an ended forced run, a surplus-only demand with a target and the exact reached-target edge
+status: active
+version: 1
+measurement_type: binary
+text: |
+  Each case is read through the plan entity and the preview answers with a positive, a near-miss and, where it turns on a threshold, a boundary.
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-ENDED-FORCED-RUN-SURPLUS-TARGET-AND-REACHED-EDGE
+    type: criterion-of
