@@ -342,12 +342,22 @@ func TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed(t *testing.T)
 		if got := r.Outcomes(); len(got) != 0 {
 			t.Fatalf("before the stop: outcomes %+v, want none", got)
 		}
+		asked := r.Epoch().Add(6 * time.Minute)
 		if err := r.AskStop(); err != nil {
 			t.Fatal(err)
 		}
 		r.Run(time.Minute)
-		if o := one(t, r); !o.Stopped || o.Met || o.Cause != "" || o.StoppedAt.IsZero() || !strings.HasPrefix(o.Words, "Stopped.") {
+		o := one(t, r)
+		if !o.Stopped || o.Met || o.Cause != "" || !strings.HasPrefix(o.Words, "Stopped.") {
 			t.Fatalf("outcome %+v, want stopped when the stop ended the target", o)
+		}
+		// A stopped load draws nothing, so the energy it holds at the stop is
+		// what the register reads after the stop.
+		if want := math.Round((100000-r.RegisterWh())/100) * 100; !wi(o.ShortfallWh, want, 1e-6) {
+			t.Errorf("shortfall %v Wh, want %v Wh (at the stop, to 0.1 kWh)", o.ShortfallWh, want)
+		}
+		if o.StoppedAt.Before(asked) || o.StoppedAt.After(asked.Add(step)) || o.EndedBy != "the household's stop" || !o.EndedAt.Equal(o.StoppedAt) {
+			t.Errorf("outcome %+v, want the stop taken within a decision of the request at %v and the occurrence ended by it", o, asked)
 		}
 	})
 }
