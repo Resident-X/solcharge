@@ -27,3 +27,7 @@ links:
     type: targets
   - target: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 09ecf0aff1471155d6385114df8e6ce76dac5c2f04381dbd92b5a4c47f6c539c
+  gating_profile: ""
