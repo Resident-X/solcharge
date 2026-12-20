@@ -114,13 +114,10 @@ func TestTargetPreviewSaysWhenGridIsNeeded(t *testing.T) {
 			}
 			c.caughtUp()
 			got := c.view.get(grid)
-			for got != want && now().Sub(sent) < answerTime {
-				w.r.advance(w.r.step)
-				c.caughtUp()
-				got = c.view.get(grid)
-			}
+			// Read at the instant the target is accepted, before any further
+			// advance: an entity that switched a step late does not pass.
 			if got != want || now().Sub(sent) > answerTime {
-				fail("%v after the target by %s was sent at %s the load's grid import needed reads %q, want %s within the answer time of %v", now().Sub(sent), by, sent, got, want, answerTime)
+				fail("%v after the target by %s was sent at %s the load's grid import needed reads %q, want %s at that instant, within the answer time of %v", now().Sub(sent), by, sent, got, want, answerTime)
 			}
 		}
 		by = now().Add(10*step + ttt + margin)

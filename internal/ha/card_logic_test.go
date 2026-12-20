@@ -804,6 +804,8 @@ JSON.stringify({
   off: line({ "Grid import needed": "off" }),
   gone: line({ "Grid import needed": "unavailable" }),
   missing: line({}),
+  notExpectedGrid: line({ "Expectation": "not expected", "Grid import needed": "on" }),
+  notExpected: line({ "Expectation": "not expected", "Grid import needed": "off" }),
 });`
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -816,12 +818,14 @@ JSON.stringify({
 		t.Fatalf("reading %s: %v", out, err)
 	}
 	for name, want := range map[string]string{
-		"onTime":  "50% of 8.0 kWh · on time, grid now",
-		"late":    "50% of 8.0 kWh · late, grid now",
-		"overdue": "50% of 8.0 kWh · overdue, grid now",
-		"off":     "50% of 8.0 kWh · on time",
-		"gone":    "50% of 8.0 kWh · on time",
-		"missing": "50% of 8.0 kWh · on time",
+		"onTime":          "50% of 8.0 kWh · on time, grid now",
+		"late":            "50% of 8.0 kWh · late, grid now",
+		"overdue":         "50% of 8.0 kWh · overdue, grid now",
+		"off":             "50% of 8.0 kWh · on time",
+		"gone":            "50% of 8.0 kWh · on time",
+		"missing":         "50% of 8.0 kWh · on time",
+		"notExpectedGrid": "50% of 8.0 kWh · not expected to finish, grid now",
+		"notExpected":     "50% of 8.0 kWh · not expected to finish",
 	} {
 		if got[name] != want {
 			t.Errorf("%s: the progress line reads %q, want %q", name, got[name], want)
