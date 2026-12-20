@@ -29,6 +29,6 @@ links:
   - target: SOL-MAINT-LOAD-REASON-NAMES-MAXIMUM-AND-PROTECTION
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 5a02cc7672c1425e0b268267aa9a23f23674dd754c9a5e53fc41f4a79d81b380
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: c07981382e8b564e5e3ba0d80e0ab26bf5e046beee75113c796b60f6dfe5b192
   gating_profile: ""
