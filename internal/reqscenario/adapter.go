@@ -1494,7 +1494,8 @@ func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
 			var outs []Outcome
 			for _, x := range l.Outcomes {
 				outs = append(outs, Outcome{Name: x.Name, Deadline: x.Deadline, Met: x.Met, Stopped: x.Stopped, ReachedAt: x.ReachedAt,
-					ShortfallWh: x.ShortfallWh, Cause: x.Cause, EndedAt: x.EndedAt, Words: x.Words})
+					ShortfallWh: x.ShortfallWh, Cause: x.Cause, EndedAt: x.EndedAt, Words: x.Words,
+					StoppedAt: x.StoppedAt, EndedBy: x.EndedBy})
 			}
 			r.mu.Lock()
 			r.progress = append(r.progress, Progress{At: o.At, Demand: p.Demand, HasTarget: p.HasTarget, TargetWh: p.TargetWh,
@@ -1524,6 +1525,8 @@ type Progress struct {
 // Outcome is the record of one ended deadline occurrence: met or missed, when
 // the target was reached (zero when it never was), how far short it fell at the
 // deadline, the binding constraint that held a miss, and when the record closed.
+// A stopped record also says when the stop took hold (StoppedAt, zero otherwise)
+// and what ended the occurrence (EndedBy).
 type Outcome struct {
 	Name        string
 	Deadline    time.Time
@@ -1534,6 +1537,8 @@ type Outcome struct {
 	Cause       string
 	EndedAt     time.Time
 	Words       string
+	StoppedAt   time.Time
+	EndedBy     string
 }
 
 // Progress is the load's demand progress as of the latest decision, the zero

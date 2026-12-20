@@ -3,9 +3,18 @@ type: deliverable
 category: solution
 title: The journey walk judges the order saved inside a share group, live and after a restart
 status: active
-version: 1
+version: 2
 text: |
   Closes the one clause of the owner's set-policy journey that the home-automation walk does not judge through the running program: the order the owner saved inside a share group reads back as saved. The solution that keeps that order proves it through the configuration reader and the state file, not through the program a household member or the card reaches. Scope: extend the walk in a new file that reuses its rig; no new behaviour. The walk saves a share group of two demands on different loads with its members in an order other than the default, reads the published standing policy and finds the members in the saved order, restarts the program and finds the same order, and saves the group in the opposite order and finds that order, each time with the allocation unchanged by the order (the draws are the same either way). A defect a case exposes is filed in the maintenance lane.
+
+
+  Placement: a new file cmd/solcharge/journey_share_group_order_test.go in package main, a slow test skipped under -short like its sibling walks. It reuses the policy walk rig unchanged (the walk rig constructor, the card helper that asks the policy command and reads the answer by its id, and the draw helpers), and restarts the program by a second run of the rig on the same state directory with the virtual clock advanced between runs.
+
+  Two demands: charge on the charger and hot on the heater. Each of the two member orders is saved through the card's policy command, the retained published standing policy is read by parsing its document and listing the group's members in document order (never by substring matching), then the program is restarted and the order is read again. Each order is walked across its own restart, so a single restart cannot prove only one order.
+
+  The retained published policy survives a restart on the broker, so a fresh reader would get the previous run's message whatever the restarted program does. Between runs the walk clears that retained topic with an empty retained publish (what a broker restart does, touching no program internals) and waits for a non-empty document from the restarted program before reading the order.
+
+  "The allocation unchanged by the order" means the draws the simulated devices receive after the same history (idle, the same solar, the same wait), at a solar level where both members draw a non-zero amount and their shares bind (for example 6000 W), compared between the two orders within the walk's usual tolerance. The group of two is the smallest allowed and its refusal below two is already walked, so no further boundary case is added.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -19,3 +28,7 @@ links:
     type: depends-on
   - target: SOL-MAINT-SHARE-GROUP-ORDER-KEPT
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 8d5c4dd2c25969c394f166ea30126d7c1a95339306c14c365e6c7ad41539bcff
+  gating_profile: ""

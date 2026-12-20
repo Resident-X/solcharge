@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T22:57:15.352106Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_deadline_outcome_test.go::TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed
+  artifact_version: 7e17103ce77a426a3c10d7cb5325a7ac8988cea6
+attested_by: crun-4f046a8a326e514a
+links:
+  - target: SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP.C1
+    type: satisfies
