@@ -337,35 +337,64 @@ func TestAFlappingLoadThatFollowsTheStandingCommandIsNeverAlerted(t *testing.T) 
 	}
 }
 
+// restartCase is a load kind, with sessions or without, at the default retry
+// count and at a count of two (the exact boundary: exactly two resumes, no
+// third).
+type restartCase struct {
+	name  string
+	setup rs.Setup
+}
+
+func restartCases(sessionless bool) []restartCase {
+	var out []restartCase
+	for _, k := range loadKinds {
+		for _, count := range []string{"", "2"} {
+			s := k.setup
+			s.Sessionless = sessionless
+			name := k.name + "/default-count"
+			if count != "" {
+				s.Tuning = map[string]string{"retry_count": count}
+				name = k.name + "/count-" + count
+			}
+			out = append(out, restartCase{name, s})
+		}
+	}
+	return out
+}
+
 // REQ-SELF-STOPPED-LOAD-001.C2: the count starts again with each session: a
 // load that was resumed and alerted, then unplugged and plugged in again
-// (a new session), is resumed once more when it leaves again, and alerted a
-// retry interval after.
+// (a new session), is resumed the full count again when it leaves again (no
+// fewer, no more), and alerted a retry interval after the last.
 func TestTheResumeCountStartsAgainWithEachSession(t *testing.T) {
-	r := runningOnSurplus(t, rs.Setup{})
-	p := r.Params()
-	leaves(r)
-	r.Run(p.RetryInterval + 2*time.Minute)
-	if len(r.Resumes()) != p.RetryCount {
-		t.Fatalf("resumes %v before the new session, want %d", since(r, r.Resumes()), p.RetryCount)
-	}
-	r.Refuse(false)
-	r.Plug(false)
-	r.Run(time.Minute)
-	r.Plug(true)
-	r.Run(10 * time.Minute)
-	if r.DrawW() == 0 {
-		t.Fatal("the load did not start again in its new session")
-	}
-	before := len(r.Resumes())
-	again := leaves(r)
-	r.Run(2*p.RetryInterval + time.Minute)
-	resumes := since(r, r.Resumes())
-	if len(resumes) != before+p.RetryCount || resumes[len(resumes)-1] < again {
-		t.Errorf("resumes %v, want %d more after leaving again at %v in a new session", resumes, p.RetryCount, again)
-	}
-	if alert, ok := shownAt(r, again, "not-responding"); !ok || alert != resumes[len(resumes)-1]+p.RetryInterval {
-		t.Errorf("alerted at %v (%v), want a retry interval after the new session's resume %v", alert, ok, resumes[len(resumes)-1]+p.RetryInterval)
+	for _, c := range restartCases(false) {
+		t.Run(c.name, func(t *testing.T) {
+			r := runningOnSurplus(t, c.setup)
+			p := r.Params()
+			leaves(r)
+			r.Run(time.Duration(p.RetryCount+1)*p.RetryInterval + 2*time.Minute)
+			if len(r.Resumes()) != p.RetryCount {
+				t.Fatalf("resumes %v before the new session, want %d", since(r, r.Resumes()), p.RetryCount)
+			}
+			r.Refuse(false)
+			r.Plug(false)
+			r.Run(time.Minute)
+			r.Plug(true)
+			r.Run(10 * time.Minute)
+			if r.DrawW() == 0 {
+				t.Fatal("the load did not start again in its new session")
+			}
+			before := len(r.Resumes())
+			again := leaves(r)
+			r.Run(time.Duration(p.RetryCount+2)*p.RetryInterval + time.Minute)
+			resumes := since(r, r.Resumes())
+			if len(resumes) != before+p.RetryCount || resumes[len(resumes)-1] < again {
+				t.Errorf("resumes %v, want %d more after leaving again at %v in a new session", resumes, p.RetryCount, again)
+			}
+			if alert, ok := shownAt(r, again, "not-responding"); !ok || alert != resumes[len(resumes)-1]+p.RetryInterval {
+				t.Errorf("alerted at %v (%v), want a retry interval after the new session's last resume %v", alert, ok, resumes[len(resumes)-1]+p.RetryInterval)
+			}
+		})
 	}
 }
 
@@ -373,44 +402,59 @@ func TestTheResumeCountStartsAgainWithEachSession(t *testing.T) {
 // a command again does not get its count back (the near-miss of the above): it
 // leaves again, is sent no further resume and is alerted at once.
 func TestFollowingAgainWithinASessionDoesNotRestartTheCount(t *testing.T) {
-	r := runningOnSurplus(t, rs.Setup{})
-	p := r.Params()
-	leaves(r)
-	r.Run(p.RetryInterval + time.Minute)
-	r.Refuse(false)
-	r.Run(time.Minute)
-	if r.DrawW() == 0 {
-		t.Fatal("the load did not follow again")
-	}
-	before := len(r.Resumes())
-	again := leaves(r)
-	r.Run(2*p.RetryInterval + time.Minute)
-	if got := len(r.Resumes()); got != before {
-		t.Errorf("%d resumes after leaving again in the same session, want the %d it had", got, before)
-	}
-	if _, ok := shownAt(r, again, "not-responding"); !ok {
-		t.Errorf("a load that left again with its resumes spent was not alerted")
+	for _, c := range restartCases(false) {
+		t.Run(c.name, func(t *testing.T) {
+			r := runningOnSurplus(t, c.setup)
+			p := r.Params()
+			leaves(r)
+			r.Run(time.Duration(p.RetryCount)*p.RetryInterval + time.Minute)
+			r.Refuse(false)
+			r.Run(time.Minute)
+			if r.DrawW() == 0 {
+				t.Fatal("the load did not follow again")
+			}
+			before := len(r.Resumes())
+			again := leaves(r)
+			r.Run(2*p.RetryInterval + time.Minute)
+			if got := len(r.Resumes()); got != before {
+				t.Errorf("%d resumes after leaving again in the same session, want the %d it had", got, before)
+			}
+			if _, ok := shownAt(r, again, "not-responding"); !ok {
+				t.Errorf("a load that left again with its resumes spent was not alerted")
+			}
+		})
 	}
 }
 
 // REQ-SELF-STOPPED-LOAD-001.C2: a load without sessions (a synthetic device
 // type declaring none) gets its count back once it is seen following a command
-// again: it leaves again and is resumed again.
+// again: it leaves again and is resumed the full count again, no more, and
+// alerted a retry interval after the last.
 func TestALoadWithoutSessionsGetsItsCountBackOnceFollowing(t *testing.T) {
-	r := runningOnSurplus(t, rs.Setup{Sessionless: true})
-	p := r.Params()
-	leaves(r)
-	r.Run(p.RetryInterval + time.Minute)
-	r.Refuse(false)
-	r.Run(time.Minute)
-	if r.DrawW() == 0 {
-		t.Fatal("the load did not follow again")
-	}
-	before := len(r.Resumes())
-	again := leaves(r)
-	r.Run(2*p.RetryInterval + time.Minute)
-	resumes := since(r, r.Resumes())
-	if len(resumes) != before+p.RetryCount || resumes[len(resumes)-1] < again {
-		t.Errorf("resumes %v, want %d more after the load followed again and left at %v", resumes, p.RetryCount, again)
+	for _, c := range restartCases(true) {
+		t.Run(c.name, func(t *testing.T) {
+			r := runningOnSurplus(t, c.setup)
+			p := r.Params()
+			leaves(r)
+			r.Run(time.Duration(p.RetryCount)*p.RetryInterval + time.Minute)
+			if len(r.Resumes()) != p.RetryCount {
+				t.Fatalf("resumes %v before following again, want %d", since(r, r.Resumes()), p.RetryCount)
+			}
+			r.Refuse(false)
+			r.Run(time.Minute)
+			if r.DrawW() == 0 {
+				t.Fatal("the load did not follow again")
+			}
+			before := len(r.Resumes())
+			again := leaves(r)
+			r.Run(time.Duration(p.RetryCount+2)*p.RetryInterval + time.Minute)
+			resumes := since(r, r.Resumes())
+			if len(resumes) != before+p.RetryCount || resumes[len(resumes)-1] < again {
+				t.Errorf("resumes %v, want %d more after the load followed again and left at %v", resumes, p.RetryCount, again)
+			}
+			if alert, ok := shownAt(r, again, "not-responding"); !ok || alert != resumes[len(resumes)-1]+p.RetryInterval {
+				t.Errorf("alerted at %v (%v), want a retry interval after the last resume %v", alert, ok, resumes[len(resumes)-1]+p.RetryInterval)
+			}
+		})
 	}
 }

@@ -80,7 +80,7 @@
 //	Setup.ImportLimitW       the site's import limit, a hard limit from the installation
 //	Setup.Protections        the installation's tightening of the load's declared device protections
 //	Setup.Alternative        the load's device type declares an alternative means of reducing its draw
-//	Setup.Sessionless        the load's device type declares no sessions
+//	Setup.Sessionless        the load's device type declares no sessions (with OnOff, an always-available on/off load)
 //	Setup.OnOff              the load is an on/off load of a synthetic discrete device type; Load.ActualOnW what it really draws
 //	Rig.Reason()             the plain-words reason of the latest decision
 //	SequenceWithRestarts     a seeded input sequence that also restarts the system and requests stops and forced runs
@@ -127,7 +127,8 @@ type Setup struct {
 	LoadHardLimitA string
 	// Alternative makes the load's device type declare an alternative means
 	// of reducing its draw, which draws Load.AlternativeW once engaged;
-	// Sessionless that it declares no sessions. Either is a synthetic device
+	// Sessionless that it declares no sessions (alone or with OnOff, which
+	// then declares itself always available). Either is a synthetic device
 	// type registered for the scenarios and read through the installation's
 	// real parse.
 	Alternative, Sessionless bool
