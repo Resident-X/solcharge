@@ -14,8 +14,8 @@ import (
 // configured answer time. Boundary: a deadline at the second the target is
 // expected, as the preview gives it, reads met. Near-miss: a deadline one second
 // before it, the finest the deadline is stated in, reads expected to miss. At
-// those two only met or miss is judged: whether grid is needed at the edge is
-// the grid-preview item's.
+// those two only met or miss is judged: whether grid is needed at its edge is
+// judged in TestTargetPreviewSaysWhenGridIsNeeded.
 func TestTargetPreviewSaysWhetherItWillBeMet(t *testing.T) {
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
