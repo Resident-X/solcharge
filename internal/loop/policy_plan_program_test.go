@@ -508,3 +508,49 @@ func TestAnEndedDemandKeepsItsOutcomeOnlyWhenItHasADeadline(t *testing.T) {
 		t.Errorf("the demand with no deadline %v, want it ended at 10:30 with no outcome or verdict", top)
 	}
 }
+
+// JRN-SET-POLICY-001.C6, REQ-DEMAND-WINDOWS-001.C1: a demand whose window ends
+// at midnight reads, in the published plan, the window of today's own
+// occurrence with its verdict (not yesterday's span ended at today's 00:00),
+// and reads that it does not apply today on a day it is not set to run; a
+// window one minute short of midnight reads the same.
+func TestAWindowEndingAtMidnightIsJudgedForToday(t *testing.T) {
+	const every = "[mon, tue, wed, thu, fri, sat, sun]"
+	policy := func(days, until string) string {
+		return fmt.Sprintf(`  demands:
+    - name: nightly
+      load: car
+      days: %s
+      from: "09:00"
+      until: %q
+      target_kwh: 8
+      deadline: "22:00"
+`, days, until)
+	}
+	for _, c := range []struct {
+		name, days, until string
+		applies           bool
+	}{
+		{"every day until midnight, positive", every, "00:00", true},
+		{"every day until one minute short, near-miss", every, "23:59", true},
+		{"another day until midnight, boundary", "[sun]", "00:00", false},
+		{"another day until one minute short, near-miss", "[sun]", "23:59", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := startProgram(t, t0.Add(-3*time.Hour), policy(c.days, c.until), true) // Monday 08:00 local, before the window opens
+			p.open()
+			a, _ := p.plan(func(a planAttrs) bool { return len(a.Demands) == 1 })
+			d := a.Demands[0]
+			words := fmt.Sprint(d["today"])
+			if !c.applies {
+				if words != "Does not apply today." || d["verdict"] != nil {
+					t.Errorf("a window set for another day reads %v, want it not to apply today", d)
+				}
+				return
+			}
+			if strings.HasPrefix(words, "Ended") || words == "Does not apply today." || d["verdict"] == nil {
+				t.Errorf("today's window reads %v, want its window and its verdict", d)
+			}
+		})
+	}
+}
