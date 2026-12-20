@@ -1,0 +1,20 @@
+id: EVD-REQ-DEADLINE-OUTCOME-001.C1-ATTEST2
+type: evidence
+title: Attestation of REQ-DEADLINE-OUTCOME-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-20T23:53:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEADLINE-OUTCOME-001.C1","synthesised_at":"2026-12-20T23:53:02.197887Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"3fd46a44e1c43e97ddaa836019d400402aee99aa"},{"input_id":"SOL-MAINT-SCENARIOS-ONE-OFF-OUTCOME-THROUGH-THE-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"0a0f11319b62367bdd7ec7ab6bec07aa0473a294"},{"input_id":"SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"7e17103ce77a426a3c10d7cb5325a7ac8988cea6"},{"input_id":"SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE","kind":"solution","state":"satisfied","status":"active","artifact_version":"633f8a02dd5cb305ab38778d408c27b3f1a2a477"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Whole-loop scenarios in internal/reqscenario/req_deadline_outcome_test.go now prove met, missed and stopped records for standing windows and one-offs, each with positive, near-miss and boundary cases: the one-off met at, before and one step after the deadline; a one-off withdrawn before, at and after the deadline; a one-off stopped one decision before, at and one step after the deadline; and one already at its target when the stop arrives. A blind refute pass found no missing clause or case.
+links:
+  - target: REQ-DEADLINE-OUTCOME-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

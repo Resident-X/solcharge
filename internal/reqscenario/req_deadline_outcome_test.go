@@ -361,3 +361,194 @@ func TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed(t *testing.T)
 		}
 	})
 }
+
+// REQ-DEADLINE-OUTCOME-001.C1: a one-off target's occurrence is recorded met,
+// missed or stopped in the closed loop, judged at the decision the program
+// counts the deadline in. A one-off is not closed by its deadline: it stays
+// live until it is reached, withdrawn, stopped or its session ends, and the
+// household's stop ends it at the stop's own decision.
+//   - Positive: a target reached before its deadline is met with when it was
+//     reached; a target still short several steps after its deadline and then
+//     withdrawn is missed with the shortfall at the deadline; a stop several
+//     steps before the deadline is stopped, naming the stop and ended by it.
+//   - Near-miss: a target reached one step after the deadline is missed with the
+//     shortfall at the deadline and when it was then reached; a target withdrawn
+//     a step before the deadline is missed with the shortfall at that step; a
+//     stop at the deadline's instant or a step after it is an ordinary miss; a
+//     target one step beyond what the stop holds is stopped.
+//   - Boundary: a target reached at the deadline's own decision is met, and one
+//     reached a step before is met at that step; a stop one decision before the
+//     deadline is stopped with the shortfall at the stop; a target withdrawn at
+//     the deadline's own decision is missed with the shortfall there; a target
+//     reached at the decision the stop is asked at is met.
+func TestAOneOffTargetsRecordIsJudgedThroughTheLoopAtItsMetMissedAndStopCases(t *testing.T) {
+	const target = 100000.0
+	// newRig is a rig whose load has begun, and is then asked for wh by the
+	// deadline, half an hour after the rig's epoch.
+	deadlineOf := func(r *rs.Rig) time.Time { return r.Epoch().Add(30 * time.Minute) }
+	newRig := func(t *testing.T, wh float64) *rs.Rig {
+		t.Helper()
+		r := rs.New(t, rs.Setup{Load: rs.LoadModel{EnergyMeter: true}})
+		r.Cap(dlCapW)
+		r.Run(5 * time.Minute)
+		if err := r.RequestTarget(wh, deadlineOf(r)); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	probe := newRig(t, target)
+	step := decisionStep(t, probe)
+	dl := deadlineOf(probe)
+	runTo(probe, step, dl.Add(4*step))
+	// deliveredAt is the energy the program counts delivered at the decision at t
+	// while the load draws without a break.
+	deliveredAt := func(at time.Time) float64 {
+		p, ok := progressAt(probe, at)
+		if !ok {
+			t.Fatalf("the probe took no decision at %v", at)
+		}
+		return p.DeliveredWh
+	}
+	stepWh := dlCapW * step.Hours()
+	if d := deliveredAt(dl) - deliveredAt(dl.Add(-step)); !wi(d, stepWh, 1e-6) {
+		t.Fatalf("the load delivers %v Wh a step, want %v Wh", d, stepWh)
+	}
+	atDl := deliveredAt(dl)
+	one := func(t *testing.T, r *rs.Rig) rs.Outcome {
+		t.Helper()
+		got := r.Outcomes()
+		if len(got) != 1 {
+			t.Fatalf("outcomes %+v, want one", got)
+		}
+		return got[0]
+	}
+	wantMet := func(t *testing.T, o rs.Outcome, reached time.Time) {
+		t.Helper()
+		if !o.Met || o.Stopped || o.ShortfallWh != 0 || !o.ReachedAt.Equal(reached) || !strings.HasPrefix(o.Words, "Met.") {
+			t.Fatalf("outcome %+v, want met, reached at %v", o, reached)
+		}
+	}
+	wantMissed := func(t *testing.T, o rs.Outcome, short float64) {
+		t.Helper()
+		if o.Met || o.Stopped || !o.StoppedAt.IsZero() || !strings.HasPrefix(o.Words, "Missed.") || !wi(o.ShortfallWh, short, 1e-6) {
+			t.Fatalf("outcome %+v, want missed, not stopped, short %v Wh", o, short)
+		}
+	}
+	wantStopped := func(t *testing.T, o rs.Outcome, wh float64, at time.Time) {
+		t.Helper()
+		want := math.Round((wh-deliveredAt(at))/100) * 100
+		if o.Met || !o.Stopped || o.Cause != "" || !strings.HasPrefix(o.Words, "Stopped.") || strings.Contains(o.Words, "Missed") ||
+			!wi(o.ShortfallWh, want, 1e-6) || !o.ReachedAt.IsZero() ||
+			!o.StoppedAt.Equal(at) || !o.EndedAt.Equal(o.StoppedAt) || o.EndedBy != "the household's stop" {
+			t.Fatalf("outcome %+v, want stopped at %v, ended there by the household's stop, short %v Wh at the stop (0.1 kWh)", o, at, want)
+		}
+	}
+	// withdrawnAt runs a rig asked for wh to the time at, withdraws its target
+	// and lets the decisions after it pass.
+	withdrawnAt := func(t *testing.T, wh float64, at time.Time) *rs.Rig {
+		t.Helper()
+		r := newRig(t, wh)
+		runTo(r, step, at)
+		if err := r.WithdrawTarget(); err != nil {
+			t.Fatal(err)
+		}
+		runTo(r, step, at.Add(3*step))
+		return r
+	}
+	// stoppedAt runs a rig asked for wh to the time at and asks the stop, held on.
+	stoppedAt := func(t *testing.T, wh float64, at time.Time) *rs.Rig {
+		t.Helper()
+		r := newRig(t, wh)
+		runTo(r, step, at)
+		if err := r.AskStop(); err != nil {
+			t.Fatal(err)
+		}
+		runTo(r, step, at.Add(3*step))
+		return r
+	}
+	// reached runs a rig asked for wh to the deadline's decision and past it.
+	reached := func(t *testing.T, wh float64) *rs.Rig {
+		t.Helper()
+		r := newRig(t, wh)
+		runTo(r, step, dl.Add(3*step))
+		return r
+	}
+
+	t.Run("positive: reached before the deadline is met, with when", func(t *testing.T) {
+		at := dl.Add(-5 * step)
+		wantMet(t, one(t, reached(t, deliveredAt(at)-stepWh/2)), at)
+	})
+	t.Run("boundary: reached at the deadline's own decision is met", func(t *testing.T) {
+		wantMet(t, one(t, reached(t, atDl-stepWh/2)), dl)
+	})
+	t.Run("boundary: reached a step before the deadline is met at that step", func(t *testing.T) {
+		wantMet(t, one(t, reached(t, atDl-stepWh-stepWh/2)), dl.Add(-step))
+	})
+	t.Run("near-miss: reached one step after the deadline is missed, with the shortfall and when", func(t *testing.T) {
+		wh := atDl + stepWh/2
+		o := one(t, reached(t, wh))
+		wantMissed(t, o, wh-atDl)
+		if !o.ReachedAt.Equal(dl.Add(step)) {
+			t.Errorf("outcome %+v, want the target reached a step after the deadline at %v", o, dl.Add(step))
+		}
+	})
+	t.Run("positive: short several steps after the deadline and then withdrawn is missed, with the shortfall at the deadline", func(t *testing.T) {
+		r := withdrawnAt(t, target, dl.Add(3*step))
+		o := one(t, r)
+		wantMissed(t, o, target-atDl)
+		if !o.ReachedAt.IsZero() {
+			t.Errorf("outcome %+v, want the target never reached", o)
+		}
+	})
+	t.Run("boundary: withdrawn at the deadline's own decision is missed, with the shortfall there", func(t *testing.T) {
+		o := one(t, withdrawnAt(t, target, dl))
+		wantMissed(t, o, target-atDl)
+	})
+	t.Run("near-miss: withdrawn a step before the deadline is missed, with the shortfall at that step", func(t *testing.T) {
+		o := one(t, withdrawnAt(t, target, dl.Add(-step)))
+		wantMissed(t, o, target-deliveredAt(dl.Add(-step)))
+	})
+	t.Run("near-miss: short with the deadline not yet passed leaves no record", func(t *testing.T) {
+		r := newRig(t, target)
+		runTo(r, step, dl.Add(-step))
+		if got := r.Outcomes(); len(got) != 0 {
+			t.Fatalf("outcomes %+v a step before the deadline, want none", got)
+		}
+		runTo(r, step, dl.Add(3*step))
+		if got := r.Outcomes(); len(got) != 0 {
+			t.Fatalf("outcomes %+v after the deadline with the target live, want none: a one-off is not closed by its deadline", got)
+		}
+	})
+	t.Run("positive: a stop several steps before the deadline is stopped, naming the stop", func(t *testing.T) {
+		at := dl.Add(-5 * step)
+		wantStopped(t, one(t, stoppedAt(t, target, at)), target, at)
+	})
+	t.Run("boundary: a stop one decision before the deadline is stopped, with the shortfall at the stop", func(t *testing.T) {
+		at := dl.Add(-step)
+		wantStopped(t, one(t, stoppedAt(t, target, at)), target, at)
+	})
+	t.Run("near-miss: a stop at the deadline's instant or a step after it is an ordinary miss", func(t *testing.T) {
+		for _, at := range []time.Time{dl, dl.Add(step)} {
+			wantMissed(t, one(t, stoppedAt(t, target, at)), target-atDl)
+		}
+	})
+	t.Run("boundary: a target reached at the decision the stop is asked at is met", func(t *testing.T) {
+		at := dl.Add(-5 * step)
+		wantMet(t, one(t, stoppedAt(t, deliveredAt(at)-stepWh/2, at)), at)
+	})
+	t.Run("near-miss: a target one step beyond what the stop holds is stopped", func(t *testing.T) {
+		at := dl.Add(-5 * step)
+		wh := deliveredAt(at) + stepWh/2
+		wantStopped(t, one(t, stoppedAt(t, wh, at)), wh, at)
+	})
+	t.Run("positive: a target reached before the stop arrives stays met", func(t *testing.T) {
+		reachedAt := dl.Add(-8 * step)
+		r := newRig(t, deliveredAt(reachedAt)-stepWh/2)
+		runTo(r, step, dl.Add(-3*step))
+		if err := r.AskStop(); err != nil {
+			t.Fatal(err)
+		}
+		runTo(r, step, dl.Add(3*step))
+		wantMet(t, one(t, r), reachedAt)
+	})
+}
