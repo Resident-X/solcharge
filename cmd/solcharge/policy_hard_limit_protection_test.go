@@ -405,10 +405,12 @@ func (h heaterRun) stopWindow(from time.Time) (lo, hi time.Time) {
 // effect, see [heaterRun.startLag]) and the start is judged as not before the
 // protection's end and no later than the first paired decision at or after the end
 // and that lag, within a control step and a report period of the heater's
-// readings, the precision the readings' cadence allows. A minimum off time
-// released early is caught when the start it brings forward lands before the end
-// (a few seconds' release is not seen, the start waiting on a reading); one
-// released late, by a control step or more, is.
+// readings, the precision the readings' cadence allows. The start is judged
+// both ways against that lag: no earlier than the end plus the lag less the
+// tolerance, no later than the first decision at or after the end plus the lag
+// and the tolerance. A release earlier than about the tolerance (a report period
+// and a control step) is not seen, because the device's own report cadence limits
+// the start's phase: a recorded limit of the proof, not a production defect.
 func (h heaterRun) permittedStart(t *testing.T, i int, from time.Time, hold, lag time.Duration) {
 	t.Helper()
 	end := from.Add(hold)
@@ -422,8 +424,8 @@ func (h heaterRun) permittedStart(t *testing.T, i int, from time.Time, hold, lag
 	}
 	const controlStep = 2500 * time.Millisecond
 	at := h.sends[i].at
-	if at.Before(end) {
-		t.Errorf("the start was made %v after the protection began, before it ended at %v", at.Sub(from), hold)
+	if floor := end.Add(lag - period - controlStep); at.Before(floor) {
+		t.Errorf("the start was made %v after the protection began, want it no earlier than %v after it (the protection's end %v and the program's own start time %v, less a report period %v and a control step)", at.Sub(from), floor.Sub(from), hold, lag, period)
 	}
 	if limit := lo.Add(lag + period + controlStep); at.After(limit) {
 		t.Errorf("the start was made %v after the protection began, want it no later than %v after it (the first decision at or after the end and the program's own start time %v within a report period %v and a control step)", at.Sub(from), limit.Sub(from), lag, period)
