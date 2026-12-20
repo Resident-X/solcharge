@@ -1,0 +1,12 @@
+id: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED.C2
+type: criterion
+title: A repeat of a command to run still holding at a load is not a start its protection bars
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A command to run that repeats one of the system's own commands to run still holding at a load is not a start the load's protection against starts bars, so a load that never followed its command to start, or stopped by itself, is commanded again and not left off. Positive: an on/off load told to start from off that never draws, and one that stops by itself, are each passed the command again at the retry, and the retry is counted. Near-miss: a genuine start of a load stopped by the system, or a command to run after the link was lost, is still refused by the protection. Boundary: a command above the command in force is refused as a raise, and one at the command in force is passed. Proven through the decision boundary with a simulated on/off load and a declared protection against starts. Out of scope: the not-responding alert's wording and delivery.
+links:
+  - target: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED
+    type: criterion-of

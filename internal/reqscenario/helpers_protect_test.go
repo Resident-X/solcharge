@@ -120,3 +120,14 @@ func sameCommands(a, b *rs.Rig) bool {
 	}
 	return true
 }
+
+// loadKinds are the control shapes a load that leaves its commanded state is
+// proven for: the on/off kind declares a protection against starts.
+var loadKinds = []struct {
+	name          string
+	setup         rs.Setup
+	holdsStanding bool
+}{
+	{"continuous", rs.Setup{}, false},
+	{"on-off", rs.Setup{OnOff: true}, true},
+}

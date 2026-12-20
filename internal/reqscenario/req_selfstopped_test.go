@@ -87,17 +87,116 @@ func TestSatisfiedAsItLeavesIsNotResumed(t *testing.T) {
 // default count of one, one resume is sent and, a retry interval after it, the
 // alert is shown, not before.
 func TestALoadThatLeftIsResumedBoundedAndThenAlerted(t *testing.T) {
-	r := runningOnSurplus(t, rs.Setup{})
-	p := r.Params()
-	at := leaves(r)
-	r.Run(4 * p.RetryInterval)
-	resumes := since(r, r.Resumes())
-	if len(resumes) != p.RetryCount || resumes[0] < at {
-		t.Fatalf("resumes at %v after leaving at %v, want exactly %d", resumes, at, p.RetryCount)
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			r := runningOnSurplus(t, k.setup)
+			p := r.Params()
+			at := leaves(r)
+			r.Run(4 * p.RetryInterval)
+			resumes := since(r, r.Resumes())
+			if len(resumes) != p.RetryCount || resumes[0] < at {
+				t.Fatalf("resumes at %v after leaving at %v, want exactly %d", resumes, at, p.RetryCount)
+			}
+			alert, ok := shownAt(r, at, "not-responding")
+			if want := resumes[0] + p.RetryInterval; !ok || alert != want {
+				t.Errorf("alerted at %v (%v), want exactly the retry interval after the last resume, %v", alert, ok, want)
+			}
+			notShownBefore(t, r, at, alert)
+		})
 	}
-	alert, ok := shownAt(r, at, "not-responding")
-	if want := resumes[0] + p.RetryInterval; !ok || alert != want {
-		t.Errorf("alerted at %v (%v), want exactly the retry interval after the last resume, %v", alert, ok, want)
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load told to start from off that never draws
+// is the other way to leave its commanded state: it is commanded again, no
+// more than the configured number of times, and alerted a retry interval after
+// the last, not before; the command it stands under is held, never sent off, while it waits.
+func TestALoadThatNeverStartsIsResumedBoundedAndThenAlerted(t *testing.T) {
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			r := rs.New(t, k.setup)
+			p := r.Params()
+			r.Refuse(true)
+			r.SetSurplus(3000)
+			r.Run(6 * p.RetryInterval)
+			resumes := since(r, r.Resumes())
+			if len(resumes) != p.RetryCount {
+				t.Fatalf("resumes at %v, want exactly %d", resumes, p.RetryCount)
+			}
+			alert, ok := shownAt(r, 0, "not-responding")
+			if want := resumes[len(resumes)-1] + p.RetryInterval; !ok || alert != want {
+				t.Errorf("alerted at %v (%v), want a retry interval after the last resume, %v", alert, ok, want)
+			}
+			notShownBefore(t, r, 0, alert)
+			// No retry beyond the configured count, however long it stays away.
+			r.Run(4 * p.RetryInterval)
+			if got := since(r, r.Resumes()); len(got) != p.RetryCount {
+				t.Errorf("resumes at %v, want no more than the %d configured", got, p.RetryCount)
+			}
+			// The command it stands under is held, never sent off and started
+			// again: no change below the floor between the first and the alert.
+			for _, c := range r.Changes() {
+				if at := c.At.Sub(r.Epoch()); at > 0 && at < alert && c.W < p.FloorW {
+					t.Fatalf("sent %v W at %v, below the floor %v W, before the alert at %v", c.W, at, p.FloorW, alert)
+				}
+			}
+		})
+	}
+}
+
+// notShownBefore fails if a decision from from up to, but not including, the
+// time showed not-responding: no alert earlier than the one expected, the
+// decision one step before it included.
+func notShownBefore(t *testing.T, r *rs.Rig, from, until time.Duration) {
+	t.Helper()
+	var last time.Duration = -1
+	for _, d := range r.Decisions() {
+		at := d.At.Sub(r.Epoch())
+		if at < from || at >= until {
+			continue
+		}
+		last = at
+		for _, c := range d.Shown {
+			if c == "not-responding" {
+				t.Errorf("not-responding shown at %v, before the expected %v", at, until)
+			}
+		}
+	}
+	if last < until-decisionEvery {
+		t.Errorf("no decision at %v, one step before %v, so the boundary is not checked (last %v)", until-decisionEvery, until, last)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load told to start from off that follows the
+// retry itself (it refuses the first command, then follows the resume) is
+// resumed once and never alerted.
+func TestALoadThatNeverStartedButFollowsTheRetryIsNotAlerted(t *testing.T) {
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			probe := rs.New(t, k.setup)
+			p := probe.Params()
+			probe.Refuse(true)
+			probe.SetSurplus(3000)
+			probe.Run(2 * p.RetryInterval)
+			first := since(probe, probe.Resumes())
+			if len(first) == 0 {
+				t.Fatal("the probe was never resumed")
+			}
+			r := rs.New(t, k.setup)
+			r.Refuse(true)
+			r.SetSurplus(3000)
+			r.Run(first[0] - decisionEvery)
+			r.Refuse(false) // follows from the retry on
+			r.Run(3 * p.RetryInterval)
+			if r.DrawW() == 0 {
+				t.Fatalf("the load does not draw after the retry at %v", first[0])
+			}
+			if got := len(r.Resumes()); got != 1 {
+				t.Errorf("%d resumes (%v), want the one the load followed", got, since(r, r.Resumes()))
+			}
+			if alert, ok := shownAt(r, 0, "not-responding"); ok {
+				t.Errorf("alerted not responding at %v for a load that followed the retry", alert)
+			}
+		})
 	}
 }
 
@@ -125,20 +224,53 @@ func TestALoadThatLeftWithoutEntitlementIsNotResumed(t *testing.T) {
 // interval after the first, no sooner, and the alert a retry interval after
 // the second.
 func TestResumesAreSpacedByTheConfiguredInterval(t *testing.T) {
-	setup := rs.Setup{Tuning: map[string]string{"retry_count": "2"}}
-	r := runningOnSurplus(t, setup)
-	p := r.Params()
-	at := leaves(r)
-	r.Run(4 * p.RetryInterval)
-	resumes := since(r, r.Resumes())
-	if p.RetryCount != 2 || len(resumes) != 2 {
-		t.Fatalf("count %d, resumes at %v, want two", p.RetryCount, resumes)
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			setup := k.setup
+			setup.Tuning = map[string]string{"retry_count": "2"}
+			r := runningOnSurplus(t, setup)
+			p := r.Params()
+			at := leaves(r)
+			r.Run(4 * p.RetryInterval)
+			resumes := since(r, r.Resumes())
+			if p.RetryCount != 2 || len(resumes) != 2 {
+				t.Fatalf("count %d, resumes at %v, want two", p.RetryCount, resumes)
+			}
+			if resumes[1]-resumes[0] != p.RetryInterval {
+				t.Errorf("resumes at %v and %v, %v apart, want exactly the retry interval %v", resumes[0], resumes[1], resumes[1]-resumes[0], p.RetryInterval)
+			}
+			if alert, ok := shownAt(r, at, "not-responding"); !ok || alert != resumes[1]+p.RetryInterval {
+				t.Errorf("alerted at %v (%v), want a retry interval after the second resume, %v", alert, ok, resumes[1]+p.RetryInterval)
+			}
+		})
 	}
-	if resumes[1]-resumes[0] != p.RetryInterval {
-		t.Errorf("resumes at %v and %v, %v apart, want exactly the retry interval %v", resumes[0], resumes[1], resumes[1]-resumes[0], p.RetryInterval)
-	}
-	if alert, ok := shownAt(r, at, "not-responding"); !ok || alert != resumes[1]+p.RetryInterval {
-		t.Errorf("alerted at %v (%v), want a retry interval after the second resume, %v", alert, ok, resumes[1]+p.RetryInterval)
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: with a count of two, a load told to start from
+// off that never draws is resumed the second time exactly one configured
+// interval after the first, and the first no sooner than the interval after
+// the start; the alert follows a retry interval after the second.
+func TestANeverDrawingLoadIsResumedTwiceAtTheConfiguredInterval(t *testing.T) {
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			setup := k.setup
+			setup.Tuning = map[string]string{"retry_count": "2"}
+			r := rs.New(t, setup)
+			p := r.Params()
+			r.Refuse(true)
+			r.SetSurplus(3000)
+			r.Run(8 * p.RetryInterval)
+			resumes := since(r, r.Resumes())
+			if p.RetryCount != 2 || len(resumes) != 2 {
+				t.Fatalf("count %d, resumes at %v, want two", p.RetryCount, resumes)
+			}
+			if resumes[0] < p.RetryInterval {
+				t.Errorf("first resume at %v, sooner than the retry interval %v after the start", resumes[0], p.RetryInterval)
+			}
+			if resumes[1]-resumes[0] != p.RetryInterval {
+				t.Errorf("resumes at %v and %v, %v apart, want exactly the retry interval %v", resumes[0], resumes[1], resumes[1]-resumes[0], p.RetryInterval)
+			}
+		})
 	}
 }
 
@@ -146,16 +278,62 @@ func TestResumesAreSpacedByTheConfiguredInterval(t *testing.T) {
 // alerted (the near-miss: the retry succeeds): one resume, the load drawing
 // again, and no alert however long it runs.
 func TestALoadThatFollowsTheResumeIsNotAlerted(t *testing.T) {
-	r := runningOnSurplus(t, rs.Setup{})
-	p := r.Params()
-	at := r.Elapsed()
-	r.StopByItself()
-	r.Run(3 * p.RetryInterval)
-	if r.DrawW() == 0 || len(r.Resumes()) == 0 {
-		t.Fatalf("the load draws %v W after %d resumes, want it back", r.DrawW(), len(r.Resumes()))
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			r := runningOnSurplus(t, k.setup)
+			p := r.Params()
+			at := r.Elapsed()
+			r.StopByItself()
+			r.Run(3 * p.RetryInterval)
+			if r.DrawW() == 0 {
+				t.Fatalf("the load draws %v W after %d resumes, want it back", r.DrawW(), len(r.Resumes()))
+			}
+			if k.holdsStanding {
+				// An on/off load returns by the standing command, not a retry:
+				// no resume is counted.
+				if got := len(r.Resumes()); got != 0 {
+					t.Errorf("%d resumes (%v) for a load that returned by the standing command, want none", got, since(r, r.Resumes()))
+				}
+			} else if len(r.Resumes()) == 0 {
+				t.Errorf("no resume for a load that came back when resumed")
+			}
+			if alert, ok := shownAt(r, at, "not-responding"); ok {
+				t.Errorf("alerted not responding at %v for a load that came back", alert)
+			}
+		})
 	}
-	if alert, ok := shownAt(r, at, "not-responding"); ok {
-		t.Errorf("alerted not responding at %v for a load that came back", alert)
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load that stops by itself three times in a
+// row and follows the standing command each time is never alerted and spends
+// no retry. This pins the ruled scope boundary: a command the system keeps
+// giving a load is routine control, not a load commanded again, so the retry
+// count and the alert bind only a load that does not follow its command. It
+// holds for the kind that returns by the standing command (on/off); a
+// continuous load returns by a counted resume, so it is not this boundary.
+func TestAFlappingLoadThatFollowsTheStandingCommandIsNeverAlerted(t *testing.T) {
+	for _, k := range loadKinds {
+		if !k.holdsStanding {
+			continue
+		}
+		t.Run(k.name, func(t *testing.T) {
+			r := runningOnSurplus(t, k.setup)
+			p := r.Params()
+			at := r.Elapsed()
+			for i := 1; i <= 3; i++ {
+				r.StopByItself()
+				r.Run(2 * p.RetryInterval)
+				if r.DrawW() == 0 {
+					t.Fatalf("the load did not draw again after stopping by itself the %d time", i)
+				}
+			}
+			if got := len(r.Resumes()); got != 0 {
+				t.Errorf("%d resumes (%v) for a load that follows the standing command, want none", got, since(r, r.Resumes()))
+			}
+			if alert, ok := shownAt(r, at, "not-responding"); ok {
+				t.Errorf("alerted not responding at %v for a load that followed the standing command each time", alert)
+			}
+		})
 	}
 }
 

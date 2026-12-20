@@ -61,6 +61,13 @@ func newRig(t *testing.T, edits ...string) *rig {
 // given serial number, so a different physical device can answer the check.
 func newRigWithSerial(t *testing.T, serial string, edits ...string) *rig {
 	t.Helper()
+	return newRigWrapping(t, serial, nil, edits...)
+}
+
+// newRigWrapping is newRigWithSerial with the load's driver passed through
+// wrap, where given, before the load interface binds it.
+func newRigWrapping(t *testing.T, serial string, wrap func(load.Driver) load.Driver, edits ...string) *rig {
+	t.Helper()
 	b, err := os.ReadFile(example)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +93,13 @@ func newRigWithSerial(t *testing.T, serial string, edits ...string) *rig {
 		r.c.Close()
 		srv.Close()
 	})
-	r.paths, err = load.New(inst, r.clk, r.site, r.c.Drivers())
+	ds := r.c.Drivers()
+	if wrap != nil {
+		for n, d := range ds {
+			ds[n] = wrap(d)
+		}
+	}
+	r.paths, err = load.New(inst, r.clk, r.site, ds)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T03:13:46.064785Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_selfstopped_test.go::TestALoadThatLeftIsResumedBoundedAndThenAlerted,TestALoadThatNeverStartsIsResumedBoundedAndThenAlerted,TestResumesAreSpacedByTheConfiguredInterval,TestALoadThatFollowsTheResumeIsNotAlerted
+  artifact_version: f1106c9550f260518d6e767696172ec47aa1e92c
+attested_by: crun-1586c24d55c2c053
+links:
+  - target: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED.C1
+    type: satisfies
