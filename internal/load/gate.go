@@ -446,6 +446,15 @@ func (p *pass) holdAtFloor(i int, pd *Passed, running bool) {
 	p.count(i, floorW)
 }
 
+// holds reports whether the command is one of the system's own commands to
+// run, still holding at the load, at no less than w: a repeat of it is not a
+// start the load's protection against starts bars, so a load that never
+// followed it, or stopped by itself, is commanded again and not left off
+// (REQ-SELF-STOPPED-LOAD-001.C2, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+// The gate resets its command in force to off on a lost link and on a stop of
+// its own, so a command that no longer holds is never one.
+func (c Command) holds(w float64) bool { return c.runs() && w <= c.W }
+
 // refuse is the reason a raise of load i to w is refused, empty where it may
 // go ahead.
 func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
@@ -456,7 +465,7 @@ func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
 		return ReasonHardLimit
 	case p.siteBreach(i, w):
 		return ReasonSiteHardLimit
-	case !running && !cfg.Load.Protections.MayStart(st.rec.Protect, p.now): // OBL-SAFETY-001.C6
+	case !running && !st.inForce.holds(w) && !cfg.Load.Protections.MayStart(st.rec.Protect, p.now): // OBL-SAFETY-001.C6
 		return ReasonProtection
 	case !p.siteFresh: // REQ-RAISE-UNDER-CAP-001.C3
 		return ReasonSiteStale
@@ -539,7 +548,9 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 	pr := &st.rec.Protect
 	switch {
 	case cmd.Kind == None, cmd.Kind == Keep:
-	case cmd.runs() && !running:
+	case cmd.runs() && !running && !st.inForce.holds(cmd.W):
+		// A repeat of a command still holding is no start: the record keeps
+		// what the load reports (REQ-SELF-STOPPED-LOAD-001.C2).
 		*pr = pr.Started(decl, now)
 	case !cmd.runs() && (running || !pr.Known) && pr.MayRun():
 		*pr = pr.Stopped(now)

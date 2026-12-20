@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T08:34:01.335631Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_selfstopped_test.go::TestSatisfiedAsItLeavesIsNotResumed,TestALoadThatLeftWithoutEntitlementIsNotResumed,TestResumesAreSpacedByTheConfiguredInterval
+  artifact_version: 1afbbdd34575a972409fbceb110ff68bac145d9b
+attested_by: crun-d370ade043044f1f
+links:
+  - target: SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES.C1
+    type: satisfies

@@ -12,6 +12,7 @@
 package allocate
 
 import (
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"math"
 	"sort"
 	"strings"
@@ -86,6 +87,18 @@ func (l Load) starting() bool {
 	return !l.running() && l.StartNeedW > 0 && l.GuaranteedW < l.FloorW
 }
 
+// wouldStart is whether the surplus left, rem, would start the load were no
+// protection holding it: its own start need, which holds the export margin
+// already, else its floor less the guaranteed draw, which the margin is left
+// out of (JRN-REVIEW-ENERGY-001.C1).
+func (l Load) wouldStart(rem, marginW float64) bool {
+	if l.StartNeedW > 0 {
+		return rem >= l.StartNeedW
+	}
+	need := math.Max(l.FloorW-l.GuaranteedW, 0)
+	return need == 0 || rem-marginW >= need
+}
+
 // running is whether the load runs or is commanded to.
 func (l Load) running() bool { return l.CmdW > 0 || l.DrawW > 0 }
 
@@ -114,6 +127,11 @@ const (
 	WaitShared
 	// WaitGiveWay: a lower-ranked load has to give way first.
 	WaitGiveWay
+	// WaitProtection: a device protection holds an off load from starting, on
+	// surplus that would otherwise start it. It marks the hold and changes no
+	// ceiling: the grant is what it was, and the decision names the protection
+	// (DEF-BINDING-CONSTRAINT, JRN-REVIEW-ENERGY-001.C1).
+	WaitProtection
 )
 
 // Grant is what the allocator lets one load do.
@@ -305,7 +323,12 @@ func grantSpare(marginW float64, loads []Load, order []int, covered []float64, r
 				continue
 			}
 			if !l.running() && l.HeldBy != "" {
-				continue // a protection holds it off: its share passes on
+				// A protection holds it off: its share passes on. Where the
+				// surplus left would otherwise start it, the grant says so.
+				if l.wouldStart(*rem, marginW) {
+					grants[i].Wait = WaitProtection
+				}
+				continue
 			}
 			members = append(members, i)
 		}
@@ -403,7 +426,7 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 		}
 		why := "waiting for " + l.Name + " to give way"
 		if now.Sub(since) < cfg.GiveWay {
-			why += " once the surplus has lasted " + cfg.GiveWay.String()
+			why += " once the surplus has lasted " + plain.Duration(cfg.GiveWay)
 		} else if l.HeldBy != "" && g.CeilW < l.FloorW {
 			why += ". " + l.Name + " " + l.HeldBy
 		}
@@ -505,6 +528,14 @@ func pendingCeilings(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 	return ag
 }
 
+// plural is one when n is one, else many.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // waitFor names what holds load i below its maximum: another load's
 // guaranteed draw that surplus serves, a higher rank's spare draw, or the
 // members of its own rank.
@@ -517,9 +548,9 @@ func waitFor(loads []Load, i int, covered []float64, spareHolders, members []str
 	}
 	switch {
 	case len(spareHolders) > 0:
-		return WaitPriority, "surplus serves the higher-ranked demand of " + strings.Join(spareHolders, ", ")
+		return WaitPriority, "surplus serves the higher-ranked " + plural(len(spareHolders), "demand", "demands") + " of " + strings.Join(spareHolders, ", ")
 	case len(gh) > 0:
-		return WaitGuaranteed, "surplus serves the guaranteed draw of " + strings.Join(gh, ", ")
+		return WaitGuaranteed, "surplus serves the guaranteed " + plural(len(gh), "draw", "draws") + " of " + strings.Join(gh, ", ")
 	}
 	var others []string
 	for _, m := range members {
@@ -528,7 +559,11 @@ func waitFor(loads []Load, i int, covered []float64, spareHolders, members []str
 		}
 	}
 	if len(others) > 0 {
-		return WaitShared, "surplus is in use by " + strings.Join(others, ", ") + ", which hold its rank"
+		verb := "shares"
+		if len(others) > 1 {
+			verb = "share"
+		}
+		return WaitShared, "surplus is in use by " + strings.Join(others, ", ") + ", which " + verb + " its rank"
 	}
 	return WaitNone, ""
 }

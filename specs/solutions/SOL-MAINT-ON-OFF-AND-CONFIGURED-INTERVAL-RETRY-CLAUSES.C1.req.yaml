@@ -1,0 +1,12 @@
+id: SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES.C1
+type: criterion
+title: The stopped-load retry clauses hold for the on/off kind and for a configured interval
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |-
+  The entitlement near-miss (a load whose demand no longer entitles it is not resumed and not alerted) and the satisfied-as-it-leaves boundary (reported satisfied up to the decision before its resume is due gives no resume; reported satisfied after the resume gives exactly the one resume, with no further resume and no alert) are proven for a load that switches only on and off, whose resume waits out its declared minimum off time, as well as for one that varies its draw, and a scenario configures a retry interval other than the default, above the on/off kind's minimum off time, and sees the resume spacing and the alert follow it, at the exact interval and one step short of it.
+links:
+  - target: SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES
+    type: criterion-of

@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T04:32:03.655312Z"
+artifact:
+  kind: external
+  reference: internal/loop/policy_plan_program_test.go::TestAWindowEndingAtMidnightIsJudgedForToday,TestAWindowEndingAtASkippedMidnightIsJudgedForToday
+  artifact_version: ad7d0c0c0bb799c92c87d4f766951b8233387a4a
+attested_by: crun-aa08a874dcc57b01
+links:
+  - target: SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW.C1
+    type: satisfies

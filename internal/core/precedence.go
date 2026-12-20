@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/allocate"
@@ -68,6 +69,7 @@ const (
 	ruleScheduledRun
 	ruleNoDemand
 	ruleAllocated
+	ruleAllocProtected
 	ruleAllocAwaiting
 	ruleAllocGuaranteed
 	ruleAllocHigher
@@ -239,6 +241,10 @@ func init() {
 		{rule: ruleAllocHigher, binding: BindingHigherRank, phase: phasePropose, lower: allocCeiling(allocate.WaitPriority)},
 		{rule: ruleAllocShared, binding: BindingSharedRank, phase: phasePropose, lower: allocCeiling(allocate.WaitShared)},
 		{rule: ruleAllocGiveWay, binding: BindingGiveWay, phase: phasePropose, lower: allocCeiling(allocate.WaitGiveWay)},
+		// An off load a device protection holds, with surplus that would start
+		// it: the ceiling is the allocator's as ever, and the protection is named
+		// (JRN-REVIEW-ENERGY-001.C1).
+		{rule: ruleAllocProtected, binding: BindingProtection, phase: phasePropose, lower: allocCeiling(allocate.WaitProtection)},
 		{rule: ruleAllocated, binding: BindingLatest, phase: phasePropose, lower: allocCeiling(allocate.WaitNone)},
 		// A raise or start the loop holds back for the one change a step allows
 		// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
@@ -259,7 +265,7 @@ func init() {
 		{rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: continuousLimit(continuous.NotSustained)},
 		{rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: continuousLimit(continuous.Latest)},
 		{rule: ruleController, binding: BindingHysteresis, phase: phasePropose, limit: continuousLimit(continuous.Hysteresis)},
-		{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: continuousLimit(continuous.Maximum)},
+		{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: continuousLimit(continuous.Maximum), overTie: []ruleID{ruleAllocated}},
 		{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: continuousLimit(continuous.Unconfirmed)},
 		{rule: ruleController, binding: BindingHeadroom, phase: phasePropose, limit: continuousLimit(continuous.Headroom)},
 		{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: continuousLimit(continuous.Awaiting)},
@@ -271,7 +277,7 @@ func init() {
 		{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: onOffLimit(onoff.Unconfirmed)},
 		{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: onOffLimit(onoff.Awaiting)},
 		{rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: onOffLimit(onoff.ImportCap)},
-		{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: onOffLimit(onoff.Running)},
+		{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: onOffLimit(onoff.Running), overTie: []ruleID{ruleAllocated}},
 	}
 }
 
@@ -298,6 +304,19 @@ func limitBinding(l limitKey) Binding {
 		}
 	}
 	panic(fmt.Sprintf("core: controller limit %d of kind %d has no binding", l.n, l.kind))
+}
+
+// controllerNamedOver reports whether the binding b the kind's controller gave
+// the base command is named over rule id, the first that lowers to the same
+// command, by the controller's entry in the table: a load at its own maximum
+// is named so over the allocator's plain ceiling at that same level.
+func controllerNamedOver(b Binding, id ruleID) bool {
+	for _, e := range precedence {
+		if e.rule == ruleController && e.binding == b && slices.Contains(e.overTie, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // namedOverTie reports whether rule id is named over the binding b on an equal

@@ -3,9 +3,16 @@ type: deliverable
 category: solution
 title: The policy order, groups and weights test passes on main
 status: active
-version: 1
+version: 2
 text: |
-  Restores a slow test that fails on main. The policy order, groups and weights test, which reorders two demands and judges that the draws do not move when the demands never compete, fails with the draws moving from 6325 W and 2000 W to 7360 W and 0 W. Either the test's premise is wrong (at 9000 W of solar the two demands want 7360 W and 2000 W against 8600 W of surplus, so they do compete) or the allocation changed with the order of two demands that do not compete; the item is to find which, and to fix the test or the allocation so that the order, group and weight behaviour the journey promises is proven again. Scope: that test and, if it exposes one, the allocation it judges; the order kept inside a share group is another item.
+  Restores a test that fails on main. The policy order, groups and weights test reorders two demands and judges that the draws do not move when the demands never compete. It fails with the draws moving from 6325 W and 2000 W to 7360 W and 0 W. The allocation is right and the test's premise is wrong: at 9000 W of solar the two demands want 7360 W and 2000 W against 8600 W of surplus, so they compete, and the demand first in the list takes its full 7360 W while the 1240 W left is under the other's minimum. The test passed before only because the lower-ranked load's give-way time restarted on decisions with no paired measurement, so it never gave way inside the window. The standing policy before the reorder is the weighted share group, so the change is also not a plain reorder of a strict order.
+
+  Settled fix, in the test only (the allocation is not changed):
+  - The non-competing case uses a surplus that covers both demands' maximums plus the export margin (about 11000 W of solar), with the standing policy before the reorder being the opposite strict order, so it is a true reorder. The draws before and after the reorder are equal within the test's existing tolerances.
+  - The competing case stays at 9000 W: after the reorder to the charger first and the configured give-way time, the charger draws about its maximum and the heater is off.
+  - Rejected: changing the allocation to keep the heater running (breaks the guaranteed-draw-first rule and the give-way rule); loosening the tolerances (hides the case instead of proving it).
+
+  Scope: that test (cmd/solcharge, the policy entry walk through the program over the test broker). The order kept inside a share group is another item.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +22,7 @@ links:
     type: justified-by
   - target: JRN-SET-POLICY-001.C8
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 7b6c4c4e4afc688d193b347684da84720a80a614c3d82e98a0b5995af91357b4
+  gating_profile: ""

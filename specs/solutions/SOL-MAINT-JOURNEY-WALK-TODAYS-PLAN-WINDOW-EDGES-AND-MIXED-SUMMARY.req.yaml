@@ -1,0 +1,23 @@
+id: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY
+type: deliverable
+category: solution
+title: The journey walk judges today's plan at a window's own open and end minutes, after it has ended, and for a mixed set of demands
+status: active
+version: 1
+text: |
+  A blind refute pass on the owner's journey criterion for seeing what the standing policy will do today, run after the midnight-window walk, found these walk cases missing before it can attest. The walk moves only from 09:00 to about 09:06, so it never sits exactly at a window's open or end minute and never asserts the ended wording; the grid-from threshold is asserted at one value only; the summary count is exercised only at none of one and one of one demand.
+
+  Scope: extend the walk in a new file that reuses its rig, reading the policy-and-today's-plan entity. No new behaviour. The grid sentence of a session-target preview stays with the existing target-preview solution.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C6
+    type: targets
+  - target: SOL-HA-JOURNEY-WALK
+    type: depends-on
+  - target: SOL-MAINT-JOURNEY-WALK-MIDNIGHT-WINDOW-CASES
+    type: depends-on

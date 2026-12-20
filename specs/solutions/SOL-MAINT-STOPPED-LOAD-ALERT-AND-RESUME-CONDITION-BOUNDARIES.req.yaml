@@ -1,0 +1,17 @@
+id: SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES
+type: deliverable
+category: solution
+title: The stopped-load alert and resume hold their satisfied and entitlement conditions at the boundary for both load kinds
+status: active
+version: 1
+text: |-
+  Closes the clauses the attestation refute pass of the on/off and configured-interval retry proof left unproven for the stopped-load retry rule: satisfied after the last resume and demand withdrawn after the last resume are never exercised against the not-responding alert, so a mutant that dropped either condition from the alert would pass; and no case withdraws demand at the decision before a resume is due versus at it. Proof is at the decision boundary in virtual time through the installation file: extend the existing stopped-load scenarios over both load kinds, finding the resume and alert decisions with a probe rig, and judging each condition at the decision before and at the decision due. Prove each by mutation: drop the entitlement condition from the alert, drop the satisfied condition from the alert, see the matching case fail, and restore. Test comments cite the requirement criterion, never this solution. A failing case on the shipped path is a defect to report, never to route around.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: targets

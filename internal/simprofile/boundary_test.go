@@ -184,7 +184,7 @@ func TestEveryGuardedDeviationOfAnOnOffLoadIsReported(t *testing.T) {
 	}{
 		{"a load that stays on when commanded off", func(d *simprofile.Device) { d.ChangeByItself(true); d.RefuseCommands(true) },
 			[]string{commission.KindNotStopped}, "commanded off but still drew"},
-		{"refused commands", func(d *simprofile.Device) { d.RefuseCommands(true) }, []string{commission.KindInterrupted, commission.KindNoReading, commission.KindSlowResponse}, ""},
+		{"refused commands", func(d *simprofile.Device) { d.RefuseCommands(true) }, []string{commission.KindProgressStuck, commission.KindCoarseResolution}, ""},
 		{"an ignored fail-safe", func(d *simprofile.Device) { d.IgnoreFailSafe(true) }, []string{commission.KindFailSafe}, ""},
 		{"a slow response", func(d *simprofile.Device) { d.SetSlowResponse(20 * time.Second) }, []string{commission.KindSlowResponse}, ""},
 		{"a draw the site does not see", func(d *simprofile.Device) { d.SetDrawAtSite(0.2) }, []string{commission.KindSiteDisagrees}, ""},
@@ -197,6 +197,14 @@ func TestEveryGuardedDeviationOfAnOnOffLoadIsReported(t *testing.T) {
 			rec := r.check("sw")
 			if rec.Passed {
 				t.Fatalf("the deviation was not reported: the check passed\n%s", commission.Report("sw", rec, "site.yaml"))
+			}
+			if c.name == "refused commands" {
+				// REQ-COMMISSIONING-CHECK-001.C1, .C4: a device that ignores a
+				// command is named as not following, a fault, with no proposal.
+				text := commission.Report("sw", rec, "site.yaml")
+				if len(rec.Faults) == 0 || rec.Proposal != nil || !strings.Contains(text, "did not follow") {
+					t.Errorf("a refusing device: faults %+v proposal %+v, want a fault, no proposal and steps reading did not follow\n%s", rec.Faults, rec.Proposal, text)
+				}
 			}
 			for _, w := range c.want {
 				if has(rec, w) {
@@ -402,5 +410,60 @@ func TestALimitHeldSweepRecordsTheRangeNotReachedAndMakesNoProgressFinding(t *te
 	free.fleet.Device("wa").SetProgressRate(0)
 	if rec := free.check("wa"); !has(rec, commission.KindProgressStuck) || rec.Unreached != nil {
 		t.Errorf("the same load with no limit holding it was not reported stuck: %v, unreached %+v", kinds(rec), rec.Unreached)
+	}
+}
+
+// tooOld is a driver that, once set, refuses every command as past its
+// deadline, so the one gate holds each command back as too late and delivers
+// none.
+type tooOld struct {
+	load.Driver
+	mu sync.Mutex
+	on bool
+}
+
+func (d *tooOld) set(on bool) { d.mu.Lock(); d.on = on; d.mu.Unlock() }
+
+func (d *tooOld) Send(p load.Passed) error {
+	d.mu.Lock()
+	on := d.on
+	d.mu.Unlock()
+	if on {
+		return load.ErrExpired
+	}
+	return d.Driver.Send(p)
+}
+
+// REQ-COMMISSIONING-CHECK-001.C4, DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE:
+// the gate holding back the command to stop an on/off load ends the check as
+// interrupted at once: it carries no proposal and no fault, and it ends rather
+// than hangs.
+func TestCheckEndsInterruptedWhenTheGateRefusesTheStop(t *testing.T) {
+	var d *tooOld
+	r := newRigWrapping(t, func(n string, x load.Driver) load.Driver {
+		if n != "sw" {
+			return x
+		}
+		d = &tooOld{Driver: x}
+		return d
+	})
+	r.sleep(12 * time.Second)
+	d.set(true)
+	done := make(chan commission.Record, 1)
+	go func() { done <- r.check("sw") }()
+	var rec commission.Record
+	select {
+	case rec = <-done:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the check did not end")
+	}
+	if rec.Passed || len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindInterrupted {
+		t.Fatalf("want one %s finding, got passed=%v %v", commission.KindInterrupted, rec.Passed, rec.Findings)
+	}
+	if !strings.Contains(rec.Findings[0].Message, "command to stop the load was not given") {
+		t.Errorf("the finding %q does not say the stop was not given", rec.Findings[0].Message)
+	}
+	if rec.Proposal != nil || len(rec.Faults) != 0 {
+		t.Errorf("an incomplete check carries a proposal %+v or faults %+v", rec.Proposal, rec.Faults)
 	}
 }

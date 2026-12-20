@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T04:48:22.090921Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_selfstopped_test.go::TestTheResumeCountStartsAgainWithEachSession,TestFollowingAgainWithinASessionDoesNotRestartTheCount,TestALoadWithoutSessionsGetsItsCountBackOnceFollowing
+  artifact_version: 452e85a0d1ef87bf107030807291811756c469b8
+attested_by: crun-a12bc6dceda0364a
+links:
+  - target: SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS.C1
+    type: satisfies
