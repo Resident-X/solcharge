@@ -86,6 +86,18 @@ func (l Load) starting() bool {
 	return !l.running() && l.StartNeedW > 0 && l.GuaranteedW < l.FloorW
 }
 
+// wouldStart is whether the surplus left, rem, would start the load were no
+// protection holding it: its own start need, which holds the export margin
+// already, else its floor less the guaranteed draw, which the margin is left
+// out of (JRN-REVIEW-ENERGY-001.C1).
+func (l Load) wouldStart(rem, marginW float64) bool {
+	if l.StartNeedW > 0 {
+		return rem >= l.StartNeedW
+	}
+	need := math.Max(l.FloorW-l.GuaranteedW, 0)
+	return need == 0 || rem-marginW >= need
+}
+
 // running is whether the load runs or is commanded to.
 func (l Load) running() bool { return l.CmdW > 0 || l.DrawW > 0 }
 
@@ -114,6 +126,11 @@ const (
 	WaitShared
 	// WaitGiveWay: a lower-ranked load has to give way first.
 	WaitGiveWay
+	// WaitProtection: a device protection holds an off load from starting, on
+	// surplus that would otherwise start it. It marks the hold and changes no
+	// ceiling: the grant is what it was, and the decision names the protection
+	// (DEF-BINDING-CONSTRAINT, JRN-REVIEW-ENERGY-001.C1).
+	WaitProtection
 )
 
 // Grant is what the allocator lets one load do.
@@ -305,7 +322,12 @@ func grantSpare(marginW float64, loads []Load, order []int, covered []float64, r
 				continue
 			}
 			if !l.running() && l.HeldBy != "" {
-				continue // a protection holds it off: its share passes on
+				// A protection holds it off: its share passes on. Where the
+				// surplus left would otherwise start it, the grant says so.
+				if l.wouldStart(*rem, marginW) {
+					grants[i].Wait = WaitProtection
+				}
+				continue
 			}
 			members = append(members, i)
 		}

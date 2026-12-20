@@ -265,6 +265,7 @@ package core
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/allocate"
@@ -1683,8 +1684,27 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 		}
 		if !named {
 			d.Binding, named = l.e.binding, true
+			if controllerNamedOver(base.binding, l.e.rule) && base.w == w {
+				// The load's own limit at the level the allocator's plain
+				// ceiling also gives: a load at its maximum says so
+				// (JRN-REVIEW-ENERGY-001.C1).
+				d.Binding = base.binding
+			}
 		}
 		safety = safety || l.e.safety
+	}
+	// An off load a device protection holds, with surplus that would start it,
+	// says which protection and when it ends: as the one binding, or beside
+	// stale data, which keeps precedence (JRN-REVIEW-ENERGY-001.C1,
+	// OBL-SAFETY-001.C15).
+	if slices.ContainsFunc(inForce, func(l lowered) bool { return l.e.rule == ruleAllocProtected }) {
+		if h, ok := cfg.Load.Protections.StartHold(next.Protect, now); ok {
+			if d.Binding == BindingProtection || d.Binding == BindingStale {
+				d.Hold = &h
+			}
+		} else if d.Binding == BindingProtection {
+			d.Binding = bindingOfRule(ruleAllocated)
+		}
 	}
 	// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: a cut is recorded, and counted towards
 	// recognising a cycling house load, only where it set the command; a cap
