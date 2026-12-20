@@ -211,26 +211,39 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 	res.RaiseOrder = raiseOrder(loads, order)
 	reduceOrder(loads, order, res.Grants)
 	if !pool.OK {
-		holdUnpaired(loads, res.Grants)
 		if pool.Unpaired {
-			// The decision judges nothing, so it neither advances nor resets
-			// the give-way clock (REQ-GIVE-WAY-001.C2).
+			// The decision starts no give-way clock and advances none, but a
+			// dip it shows ends one, judged as a paired decision would judge
+			// it: the clock is kept only where that judgement keeps it
+			// (REQ-GIVE-WAY-001.C2, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+			scratch := State{Since: map[string]time.Time{}}
+			judged := append([]Grant(nil), res.Grants...)
+			allocatePaired(cfg, st, now, Pool{W: pool.W, OK: true, MidChange: pool.MidChange}, loads, order, judged, scratch)
 			for k, v := range st.Since {
-				next.Since[k] = v
+				if _, kept := scratch.Since[k]; kept {
+					next.Since[k] = v
+				}
 			}
 		}
+		holdUnpaired(loads, res.Grants)
 		return res, next
 	}
+	allocatePaired(cfg, st, now, pool, loads, order, res.Grants, next)
+	return res, next
+}
+
+// allocatePaired is the allocation of a pool whose site and load measurements
+// pair: grants are filled in and next carries the give-way times.
+func allocatePaired(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, next State) {
 	rem := unclaimedSurplus(loads, pool)
 	covered := claimGuaranteed(loads, order, &rem)
-	grantSpare(cfg.ExportMarginW, loads, order, covered, &rem, res.Grants)
+	grantSpare(cfg.ExportMarginW, loads, order, covered, &rem, grants)
 	for i, l := range loads {
 		if l.holdsFloor() {
-			res.Grants[i].CeilW, res.Grants[i].Wait, res.Grants[i].Why = l.FloorW, WaitNone, ""
+			grants[i].CeilW, grants[i].Wait, grants[i].Why = l.FloorW, WaitNone, ""
 		}
 	}
-	giveWay(cfg, st, now, pool, loads, order, res.Grants, next)
-	return res, next
+	giveWay(cfg, st, now, pool, loads, order, grants, next)
 }
 
 // urgentRankBase lifts an urgent demand's rank above any listed one.

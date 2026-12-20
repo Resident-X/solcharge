@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: A surplus dip seen on a decision with no paired measurement restarts the give-way time
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   Closes the gap the re-attestation of the transient clause found: a fresh site reading that shows surplus below a waiting higher-ranked demand's floor, on a decision whose load measurements are not paired, keeps the give-way clock as it stood, so with alternating paired and unpaired decisions a dip that lies wholly on an unpaired decision still lets the load give way at the original time. The dip is real evidence of a transient; only the lack of pairing keeps the figure from justifying a raise or a start. Proof is at the decision boundary with the site and load meters on different cadences, with a positive, a near-miss (the dip on an unpaired decision) and the exact boundary. Found by the attestation refute pass on the transient clause after the clock-survives-unpaired-decisions solution merged.
+
+  Settled for the build: a decision with no paired load measurement can only clear the give-way time, never start or advance it; the time restarts from the first paired decision after the dip, at which the floor is again sustained. The unpaired decision judges the dip exactly as a paired decision does (the figure it already carries, with each unpaired load counted at its earlier measurement), by running the paired allocation on that figure and keeping the stored time only for the demands that run keeps waiting, so the reset rule has one home. A pending load's transient rise must not read as a dip: the existing give-way and unattended-day scenarios stay green unchanged.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -17,3 +19,7 @@ links:
     type: justified-by
   - target: REQ-GIVE-WAY-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 50235b955cc403b5b73fc0ac8ca2e6334b4905ceb31f933c8d7e784145ceda5d
+  gating_profile: ""
