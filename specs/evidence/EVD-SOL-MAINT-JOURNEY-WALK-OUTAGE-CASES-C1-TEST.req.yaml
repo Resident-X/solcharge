@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-JOURNEY-WALK-OUTAGE-CASES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-JOURNEY-WALK-OUTAGE-CASES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T12:47:24.588357Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/journey_outage_cases_test.go::TestWalkALoadToldToStartThatNeverDrawsIsAlertedAtTheConfiguredTimes,TestWalkARunningLoadThatStopsAndIgnoresItsRestartIsAlertedAtTheConfiguredTimes,TestWalkARunningLoadThatStopsAndFollowsItsRestartIsNotAlerted
+  artifact_version: 3a9322f05603ae8c62e8ea7a5873302a57415e57
+attested_by: crun-af6d097dab26405d
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-OUTAGE-CASES.C1
+    type: satisfies
