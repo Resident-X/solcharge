@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: The journey walk judges the not-responding alert at its positive, near-miss and boundary cases
 status: active
-version: 1
+version: 2
 text: |
   Closes the outage clause of the home-automation journey walk, so the owner's journey criterion for an alert on a load that does not respond can attest. The walk shows today only a load that wrongly reports running while drawing nothing; it does not show a load that reports itself honestly as stopped, which the system fails to alert today and a separate maintenance item restores. Scope: extend the walk in a new file that reuses its rig, with an alert for a load told to start from off that never draws and for a running load that stops by itself and ignores its restart, none for one that follows it, and none one step before the load can first be judged not responding and the alert within the configured alert time after, counted from the first reading taken after the load's declared response time following its command that shows it is not drawing and including the configured retry interval and count; no new behaviour.
+
+  Placement: one new slow test file in the program's own package that reuses the walk's rig and card helpers unchanged, names its own helpers after the file so sibling walk items cannot clash, and leaves the existing walk and policy tests untouched. The alert is read where the household reads it (the load's state and its alert count and kind), and the configured alert time, retry interval and retry count are written to the configuration given and read back from it, with a retry count above one so the near-miss also shows the count matters. Each restart's time is taken from the commands the simulated load received, not computed from the first command, because a device protection can delay a restart; the boundary is the last restart plus the configured retry interval, one control step before it shows no alert, and the alert appears no later than the configured alert time after it. The load is the on/off kind; it is driven to refuse commands (never draws) or to stop by itself and then refuse (ignores restart), and a load that stops by itself but follows its restart gives no alert through the last restart, the interval and the alert time.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
