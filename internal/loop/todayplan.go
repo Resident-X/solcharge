@@ -196,7 +196,10 @@ func (f todayFacts) pending(name string, start time.Time) *deadline.Occurrence {
 func spanToday(zone *time.Location, w calendar.Weekly, now time.Time) (start, end time.Time, ok bool) {
 	l := now.In(zone)
 	yday := l.AddDate(0, 0, -1)
-	dayStart, _ := calendar.Day(zone, now)
+	ty, tm, td := l.Date()
+	// The midnight a window's end reads as, so a zone that skips local midnight
+	// ends yesterday's span at the same instant as the window's own end.
+	midnight := calendar.Clock{}.At(zone, ty, tm, td, calendar.EndEdge)
 	var ys, ye, ts, te time.Time
 	yOK, tOK := slices.Contains(w.Days, yday.Weekday()), slices.Contains(w.Days, l.Weekday())
 	if yOK {
@@ -210,7 +213,7 @@ func spanToday(zone *time.Location, w calendar.Weekly, now time.Time) (start, en
 	switch {
 	case tOK && !now.Before(ts):
 		return ts, te, true
-	case yOK && ye.After(dayStart):
+	case yOK && ye.After(midnight):
 		return ys, ye, true
 	case tOK:
 		return ts, te, true
