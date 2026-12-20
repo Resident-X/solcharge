@@ -113,8 +113,13 @@ func TestAWindowIsActiveFromItsOpenMinuteAndEndedFromItsEndMinute(t *testing.T) 
 			t.Errorf("one step before it ends, the demand reads %q with verdict %q, want it still judged", words, verdict)
 		}
 		// Boundary: at the minute it ends, and after, it is ended with no verdict.
-		for label, x := range map[string]time.Time{"at the minute it ends": end, "a step after it ends": end.Add(2 * time.Second), "a minute after it ends": end.Add(time.Minute)} {
-			at(x)
+		// Ascending order: the clock never moves back, so the exact end minute must be read first.
+		for _, r := range []struct {
+			label string
+			x     time.Time
+		}{{"at the minute it ends", end}, {"a step after it ends", end.Add(2 * time.Second)}, {"a minute after it ends", end.Add(time.Minute)}} {
+			label := r.label
+			at(r.x)
 			words, verdict = edgeRead(t, c, "charge", prefix("Ended"))
 			if want := "Ended at " + hhmm(end) + "."; words != want || verdict != "" {
 				t.Errorf("%s the demand reads %q with verdict %q, want %q and no verdict", label, words, verdict, want)
