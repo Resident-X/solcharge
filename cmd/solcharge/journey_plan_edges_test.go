@@ -16,13 +16,32 @@ import (
 
 const edgeAllDays = `,"days":["mon","tue","wed","thu","fri","sat","sun"]`
 
-// edgeRead is the named demand's plan entry in the plan entity once its words
-// satisfy ok, or the last the entity gave.
+var edgeFences int
+
+// edgeFence returns once the card's view has everything the broker accepted
+// before the call. The program's publisher waits for the broker to take each
+// changed entity before the decision that made it ends, and the view hears the
+// broker's messages in the order it took them, so a marker the view publishes
+// and hears back has every earlier message behind it. A step's read made after
+// it is of the plan that step decided, however slow the delivery, with no
+// pause to guess at; a plan that did not change is not announced again, and the
+// plan seen is then the step's own.
+func edgeFence(t *testing.T, c *card) {
+	t.Helper()
+	edgeFences++
+	marker := fmt.Sprintf("%d", edgeFences)
+	c.w.r.b.Publish(t, "solcharge/site/fence", []byte(marker), false)
+	if _, ok := c.is("solcharge/site/fence", func(s string) bool { return s == marker }); !ok {
+		t.Fatal("the card's view never heard its own marker back from the broker")
+	}
+}
+
+// edgeRead is the named demand's plan entry in the plan entity, once the card
+// has everything the step's decision announced and its words satisfy ok, or the
+// last the entity gave.
 func edgeRead(t *testing.T, c *card, name string, ok func(words string) bool) (words, verdict string) {
 	t.Helper()
-	// The card's view lags the program by the broker's delivery of the plan the
-	// last decision announced; a read of a step's plan waits for it.
-	time.Sleep(250 * time.Millisecond)
+	edgeFence(t, c)
 	var d map[string]any
 	c.is("solcharge/site/plan", func(s string) bool {
 		var p planView
