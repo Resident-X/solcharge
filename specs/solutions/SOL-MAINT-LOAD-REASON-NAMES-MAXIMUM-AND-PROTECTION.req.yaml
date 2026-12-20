@@ -21,3 +21,7 @@ links:
     type: justified-by
   - target: JRN-REVIEW-ENERGY-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5, independent brief reviewer
+  fingerprint: 8ce38a5b83dd3255a34c8b5301b525bb02f89e2cede9bfb46b752c7a818fd777
+  gating_profile: ""
