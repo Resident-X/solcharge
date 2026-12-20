@@ -131,3 +131,77 @@ func TestRaiseHeldForTheOneChangeAStepKeepsTheCommandInForce(t *testing.T) {
 		t.Errorf("held before ever being commanded: %+v, want off", d)
 	}
 }
+
+// JRN-REVIEW-ENERGY-001.C1: a real allocator wait reason, taken through the
+// decision, reads as a capitalised sentence in the load's final reason.
+func TestAllocatorWaitReasonsReadAsSentencesInTheDecision(t *testing.T) {
+	cfg := allocate.Config{GiveWay: 30 * time.Second}
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	run := func(pool allocate.Pool, at time.Time, st allocate.State, i int, loads ...allocate.Load) (allocate.Grant, allocate.State) {
+		r, next := allocate.Allocate(cfg, st, at, pool, loads)
+		return r.Grants[i], next
+	}
+	ev := func(name string, rank int) allocate.Load {
+		return allocate.Load{Name: name, Rank: rank, FloorW: 1400, MaxW: 7000, StepW: 100, TakesSpare: true}
+	}
+	hi, hi2, lo := ev("hi", 1), ev("hi2", 1), ev("lo", 2)
+	hi.CmdW, hi.DrawW, hi2.CmdW, hi2.DrawW = 3000, 3000, 3000, 3000
+	water := allocate.Load{Name: "water", Rank: 2, FloorW: 2000, MaxW: 2000, StepW: 2000, GuaranteedW: 2000}
+	car := ev("car", 1)
+	ok := allocate.Pool{OK: true}
+	at := func(w float64) allocate.Pool { p := ok; p.W = w; return p }
+
+	// the give-way wait: the load held above its ceiling, at its first decision
+	// (the time not yet lasted) and exactly at the give-way time.
+	gh, gl := ev("hi", 1), ev("lo", 2)
+	gl.CmdW, gl.DrawW = 1400, 1400
+	first, st := run(at(2000), t0, allocate.State{}, 0, gh, gl)
+	due, _ := run(at(2000), t0.Add(cfg.GiveWay), st, 0, gh, gl)
+
+	// a measurement wait: an unpaired pool.
+	unpaired := ok
+	unpaired.Unpaired, unpaired.OK = true, false
+	meas, _ := run(unpaired, t0, allocate.State{}, 0, gh, gl)
+
+	car1, van, boat := ev("car", 1), ev("van", 1), ev("boat", 1)
+	car1.Weight, van.Weight, boat.Weight = 3, 1, 1
+	car1.CmdW, car1.DrawW = 3000, 3000
+	van.StartNeedW, boat.StartNeedW = 1500, 1500
+	shared1, _ := run(at(3500), t0, allocate.State{}, 1, car1, van)
+	boat.CmdW, boat.DrawW, boat.Weight, van.StartNeedW = 3000, 3000, 3, 3000
+	shared2, _ := run(at(6500), t0, allocate.State{}, 1, car1, van, boat)
+	prio1, _ := run(at(6000), t0, allocate.State{}, 1, hi, lo)
+	prio2, _ := run(at(6000), t0, allocate.State{}, 2, hi, hi2, lo)
+	guar, _ := run(at(3399), t0, allocate.State{}, 0, car, water)
+
+	cases := []struct {
+		name string
+		g    allocate.Grant
+		want string
+	}{
+		{"shared rank with one other load", shared1, "Surplus is in use by car, which shares its rank."},
+		{"shared rank with two other loads", shared2, "Surplus is in use by car, boat, which share its rank."},
+		{"one higher-ranked demand", prio1, "Surplus serves the higher-ranked demand of hi."},
+		{"two higher-ranked demands", prio2, "Surplus serves the higher-ranked demands of hi, hi2."},
+		{"guaranteed draw", guar, "Surplus serves the guaranteed draw of water."},
+		{"give-way time not yet lasted", first, "Waiting for lo to give way once the surplus has lasted 30 seconds."},
+		{"give-way time reached", due, "Waiting for lo to give way."},
+		{"measurement wait", meas, "Waiting for every load's own measurement first."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.g.Why == "" {
+				t.Fatalf("the allocator gave no reason: %+v", c.g)
+			}
+			l := coretest.Steady(t, coretest.Cfg)
+			g := c.g
+			g.CeilW, g.Reduce = 2000, true
+			l.In.Alloc = core.Allocation{Set: true, Grant: g}
+			l.SurplusW = 6000
+			l.Run(3 * time.Minute)
+			if !strings.Contains(l.D.Reason, c.want) {
+				t.Errorf("reason %q, want it to contain %q", l.D.Reason, c.want)
+			}
+		})
+	}
+}
