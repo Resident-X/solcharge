@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T23:06:40.147844Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/journey_plan_edges_test.go::TestAWindowIsActiveFromItsOpenMinuteAndEndedFromItsEndMinute,TestTodaysPlanSaysGridIsNeededFromTheLatestStartExactly,TestTodaysPlanSummaryCountsAMetAndAMissedDemandOnly
+  artifact_version: 623d488e588ea6ceadadde23efd7182b0290f272
+attested_by: crun-e5d6f61e4cfc43c4
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY.C1
+    type: satisfies

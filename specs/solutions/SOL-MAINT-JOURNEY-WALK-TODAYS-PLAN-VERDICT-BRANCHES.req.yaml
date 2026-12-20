@@ -1,0 +1,21 @@
+id: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-VERDICT-BRANCHES
+type: deliverable
+category: solution
+title: The journey walk judges today's plan for each wording branch of a demand's expected outcome and for an empty summary
+status: active
+version: 1
+text: |
+  A blind refute pass on the owner's journey criterion for seeing what the standing policy will do today, run after the window-edge walk, found today's plan wording branches that no walk reads through the home-automation contract: a target already reached today, a demand with a minimum power and neither a target nor a deadline, a target with no deadline judged against the end of its window (met and missed), a target never expected to be reached, a demand whose run is over with its met, stopped or missed outcome shown in today's plan, and the summary when no demand is left to judge. They are covered only by program-level and unit tests below the contract, so the journey criterion cannot attest the "whether it is expected to be met" clause across its branches.
+
+  Scope: extend the walk in a new file that reuses its rig, reading the policy-and-today's-plan entity and the preview answers. No new behaviour. The meaning of an ended or stopped occurrence's outcome stays with the deadline-outcome requirement; this walk only shows the owner reading it in today's plan. Each wording branch gets a positive case, a near-miss where it must not apply, and, where it turns on a threshold, a boundary case.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C6
+    type: targets
+  - target: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY
+    type: depends-on

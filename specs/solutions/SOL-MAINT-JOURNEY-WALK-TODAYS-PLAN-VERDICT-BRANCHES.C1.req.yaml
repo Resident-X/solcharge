@@ -1,0 +1,12 @@
+id: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-VERDICT-BRANCHES.C1
+type: criterion
+title: The walk covers today's plan for a reached target, a minimum-power-only demand, a target without a deadline, an unreachable target, an ended demand's outcome and an empty summary
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The walk judges, through the announced plan entity and the preview answers only, each wording branch of a demand's expected outcome: a target already reached today, a demand with a minimum power and no target or deadline (no target to judge), a target with no deadline judged against the end of its window (met and expected to miss, with the threshold one step each side), a target not expected to be reached, a demand whose run is over showing its met, stopped or missed outcome, and a summary when no demand is left to judge. Each branch has a positive and a near-miss case. Out of scope: any new behaviour.
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-VERDICT-BRANCHES
+    type: criterion-of
