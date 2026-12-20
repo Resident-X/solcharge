@@ -28,7 +28,14 @@ import (
 // simulated charge point up.
 func twoLoads(t *testing.T, heater func(string) string, sim func(*simcp.ChargePoint)) *relRig {
 	t.Helper()
-	r := newRelRig(t, shortDay().tuning, time.Time{}, relOpt{profiles: true, sim: sim,
+	return twoLoadsAt(t, time.Time{}, heater, sim)
+}
+
+// twoLoadsAt is the same starting the virtual clock at start, the rig's usual
+// Monday 09:00 when it is zero.
+func twoLoadsAt(t *testing.T, start time.Time, heater func(string) string, sim func(*simcp.ChargePoint)) *relRig {
+	t.Helper()
+	r := newRelRig(t, shortDay().tuning, start, relOpt{profiles: true, sim: sim,
 		files: map[string]string{"heater.yaml": dayHeaterProfile},
 		cfg: func(cfg string) string {
 			entry := dayHeaterLoad
