@@ -19,3 +19,7 @@ links:
     type: justified-by
   - target: REQ-SELF-STOPPED-LOAD-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 9594ee9687c6ab0ec30132921878f6fea2e05c5c15512f0c4a3f0a4bd5154d82
+  gating_profile: ""
