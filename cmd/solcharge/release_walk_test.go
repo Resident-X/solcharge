@@ -98,6 +98,7 @@ var journeyLanes = []struct {
 	{"JRN-CONFIGURE-SITE-001-shortest-timings", walkShortestTimings},
 	{"JRN-OUTAGE-001-heater-follows", walkHeaterFollows},
 	{"JRN-UNATTENDED-DAY-001-meetable-deadline", walkMeetableDeadline},
+	{"JRN-OVERRIDE-001-requests-not-allowed", walkRequestsNotAllowed},
 }
 
 // beginFrom starts the released program on a site that has been commissioned.
@@ -626,4 +627,48 @@ func walkForcedRun(t *testing.T, rel walkedRelease, seed *walkSeed) {
 		return !strings.Contains(w.val("solcharge/load/charger/reason"), "one-off request")
 	})
 	w.until("the load, with no demand, stops drawing", 150*time.Second, func() bool { return w.chargerW() < 100 })
+}
+
+// ---- JRN-OVERRIDE-001.C4, JRN-SESSION-TARGET-001.C4: requests the policy forbids
+
+// walkForbidsRequests is a standing policy that serves the charger from surplus
+// and allows it neither a forced run nor a stop.
+const walkForbidsRequests = walkKeepDemandCharger +
+	"  one_off_requests:\n    - load: charger\n      forced_runs_allowed: false\n      stops_allowed: false\n"
+
+const walkKeepDemandCharger = "standing_policy:\n  demands:\n" +
+	"    - name: keep\n      load: charger\n" + walkDays + "      from: \"00:00\"\n      until: \"00:00\"\n" +
+	"  priority:\n    - {load: charger, demand: keep}\n"
+
+// JRN-OVERRIDE-001.C4, JRN-SESSION-TARGET-001.C4 (near-miss): where the standing
+// policy allows a load neither forced runs nor stops, a forced run well within
+// the load's limits and a stop are each refused with the reason shown, the
+// refused forced run draws nothing, and the refused stop does not hold the
+// load off.
+func walkRequestsNotAllowed(t *testing.T, rel walkedRelease, seed *walkSeed) {
+	w := walkBegin(t, rel, seed, walkForbidsRequests)
+	w.newSession()
+	// No surplus: the load sits at its floor, well below the forced run's power.
+	var a rwAnswer
+	w.until("a forced run is refused where the policy forbids it", 120*time.Second, func() bool {
+		a = w.ask("charger", map[string]any{"command": "forced_run", "power_w": 3000, "minutes": 5})
+		return !a.Accepted && !strings.Contains(a.reasonsText(), "No session")
+	})
+	if !strings.Contains(a.reasonsText(), "Forced runs are not allowed for") {
+		t.Fatalf("the refusal does not say forced runs are not allowed: %s", a.raw)
+	}
+	w.holds("a refused forced run draws nothing", 25*time.Second, func() bool {
+		return w.chargerW() < 2700 && !strings.Contains(w.val("solcharge/load/charger/reason"), "one-off request")
+	})
+
+	// Surplus is plentiful and the load draws; the refused stop must not hold it off.
+	w.setSolar(4400)
+	w.until("the session is served from surplus", 120*time.Second, func() bool { return w.chargerW() >= 1300 })
+	s := w.ask("charger", map[string]any{"command": "stop"})
+	if s.Accepted || !strings.Contains(s.reasonsText(), "Stop requests are not allowed for") {
+		t.Fatalf("a stop was not refused for the reason that stops are not allowed: %s", s.raw)
+	}
+	w.holds("a refused stop does not hold the load off", 40*time.Second, func() bool {
+		return w.chargerW() >= 1300 && !strings.Contains(w.val("solcharge/load/charger/reason"), "Stopped at the household's request")
+	})
 }
