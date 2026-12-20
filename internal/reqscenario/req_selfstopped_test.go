@@ -343,6 +343,7 @@ func TestAFlappingLoadThatFollowsTheStandingCommandIsNeverAlerted(t *testing.T) 
 type restartCase struct {
 	name  string
 	setup rs.Setup
+	count int // the retry count the case configures; 0 is the default
 }
 
 func restartCases(sessionless bool) []restartCase {
@@ -356,7 +357,11 @@ func restartCases(sessionless bool) []restartCase {
 				s.Tuning = map[string]string{"retry_count": count}
 				name = k.name + "/count-" + count
 			}
-			out = append(out, restartCase{name, s})
+			n := 0
+			if count != "" {
+				n = 2
+			}
+			out = append(out, restartCase{name, s, n})
 		}
 	}
 	return out
@@ -371,6 +376,9 @@ func TestTheResumeCountStartsAgainWithEachSession(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := runningOnSurplus(t, c.setup)
 			p := r.Params()
+			if c.count != 0 && p.RetryCount != c.count {
+				t.Fatalf("retry count %d, the case configures %d", p.RetryCount, c.count)
+			}
 			leaves(r)
 			r.Run(time.Duration(p.RetryCount+1)*p.RetryInterval + 2*time.Minute)
 			if len(r.Resumes()) != p.RetryCount {
@@ -406,6 +414,9 @@ func TestFollowingAgainWithinASessionDoesNotRestartTheCount(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := runningOnSurplus(t, c.setup)
 			p := r.Params()
+			if c.count != 0 && p.RetryCount != c.count {
+				t.Fatalf("retry count %d, the case configures %d", p.RetryCount, c.count)
+			}
 			leaves(r)
 			r.Run(time.Duration(p.RetryCount)*p.RetryInterval + time.Minute)
 			r.Refuse(false)
@@ -435,6 +446,9 @@ func TestALoadWithoutSessionsGetsItsCountBackOnceFollowing(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := runningOnSurplus(t, c.setup)
 			p := r.Params()
+			if c.count != 0 && p.RetryCount != c.count {
+				t.Fatalf("retry count %d, the case configures %d", p.RetryCount, c.count)
+			}
 			leaves(r)
 			r.Run(time.Duration(p.RetryCount)*p.RetryInterval + time.Minute)
 			if len(r.Resumes()) != p.RetryCount {
