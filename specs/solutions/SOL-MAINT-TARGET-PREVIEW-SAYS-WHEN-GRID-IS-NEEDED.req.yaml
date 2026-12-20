@@ -3,9 +3,15 @@ type: deliverable
 category: solution
 title: A session-target preview says when meeting the target needs grid import
 status: active
-version: 1
+version: 2
 text: |
-  Restores what the session-target preview tells the household member. A household member who sets a target and deadline is told whether the target will be met, and the preview never says whether meeting it will need grid import: a target met only with grid import reads the same as one met from sunshine alone ("Will meet..."), and the card shows nothing else for it, since the card carries the preview's words and a member who is not an administrator cannot open the device page. The fix has the preview say, in a short plain sentence, when meeting the target needs grid import, as today's plan already does for a demand ("No grid needed now. Grid from ..."). Which sentence to show a member whose target is met from sunshine but could need grid later is the owner's choice, brought to them with a recommendation before this is built. The case that proves it is a target met but needing grid, with a near-miss just under the time at which grid becomes needed and a boundary at it, walked through the card's preview and the expectation entity. Scope: the target preview's words; no change to what is decided or drawn.
+  Restores what the session-target preview tells the household member. A member who sets a target and deadline is told whether the target will be met, and the preview never says whether meeting it will need grid import: a target met only with grid import reads the same as one met from sunshine alone ("Will meet..."), and the card shows nothing else for it, since the card carries the preview's words and a member who is not an administrator cannot open the device page.
+
+  The owner settled the wording (2026-12-21). A met target's preview always says whether grid is needed, in the same words today's plan uses. When the time grid becomes needed (the latest start) is still ahead, it ends "No grid needed now. Grid from <time> if still short."; once that time has passed it says "Needs grid import now." For example, 8 kWh by 18:00 set at 09:00 with a latest start of 15:30 reads "Will meet the 18:00 deadline. 8 kWh expected by 16:00. No grid needed now. Grid from 15:30 if still short."; set at 15:45 it ends "Needs grid import now." No sun forecast is added: the expected-by time comes from the load's learned rate, so saying when grid could be needed is the honest answer.
+
+  After the target is accepted, the card's progress line also shows that grid import is needed (for example "on time, grid now"), read from the load's existing grid-import-needed fact, which the card must list; the expectation entity's states and the engine's decisions do not change.
+
+  This knowingly lengthens a met target's preview beyond the two-sentence boundary of the delivered short-plain-sentences work; every sentence stays short, one fact and ending in a full stop. The build updates that sentence check, the contract's examples and the tests that pin the old met preview. The case that proves it is a target met but needing grid, with a near-miss one step under the time grid becomes needed (reads no grid now) and a boundary at it (reads needs grid), walked through the answers entity and the load's entities in virtual time. Scope: the target preview's words and the card's progress line; no change to what is decided or drawn.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
