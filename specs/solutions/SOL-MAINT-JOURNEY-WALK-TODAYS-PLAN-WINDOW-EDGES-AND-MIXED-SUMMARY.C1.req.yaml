@@ -1,0 +1,13 @@
+id: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY.C1
+type: criterion
+title: The walk covers today's plan at a window's open and end minutes, after it ended, at the grid-from edge and for a mixed summary
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The walk covers today's plan at the minute a window opens and the minute it ends, after the window has ended (reading its ended wording), the grid-from threshold at its edge, and a summary over several judged demands with both a met and an expected-miss.
+  Scope: a new walk test file reusing the walk's rig; no production code and no session-target preview wording changes.
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY
+    type: criterion-of
