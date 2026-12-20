@@ -30,3 +30,7 @@ links:
     type: targets
   - target: SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 67ec84ebde2ae0b4430b95898010b7e609a47b5a62962c5a8276454f8789f8b2
+  gating_profile: ""
