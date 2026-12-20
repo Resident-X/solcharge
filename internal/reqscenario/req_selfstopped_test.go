@@ -101,9 +101,7 @@ func TestALoadThatLeftIsResumedBoundedAndThenAlerted(t *testing.T) {
 			if want := resumes[0] + p.RetryInterval; !ok || alert != want {
 				t.Errorf("alerted at %v (%v), want exactly the retry interval after the last resume, %v", alert, ok, want)
 			}
-			if _, early := shownAt(r, at, "not-responding"); early && alert < resumes[0]+p.RetryInterval {
-				t.Errorf("alerted at %v, before the last resume %v plus the retry interval", alert, resumes[0])
-			}
+			notShownBefore(t, r, at, alert)
 		})
 	}
 }
@@ -128,12 +126,75 @@ func TestALoadThatNeverStartsIsResumedBoundedAndThenAlerted(t *testing.T) {
 			if want := resumes[len(resumes)-1] + p.RetryInterval; !ok || alert != want {
 				t.Errorf("alerted at %v (%v), want a retry interval after the last resume, %v", alert, ok, want)
 			}
+			notShownBefore(t, r, 0, alert)
+			// No retry beyond the configured count, however long it stays away.
+			r.Run(4 * p.RetryInterval)
+			if got := since(r, r.Resumes()); len(got) != p.RetryCount {
+				t.Errorf("resumes at %v, want no more than the %d configured", got, p.RetryCount)
+			}
 			// The command it stands under is held, never sent off and started
 			// again: no change below the floor between the first and the alert.
 			for _, c := range r.Changes() {
 				if at := c.At.Sub(r.Epoch()); at > 0 && at < alert && c.W < p.FloorW {
 					t.Fatalf("sent %v W at %v, below the floor %v W, before the alert at %v", c.W, at, p.FloorW, alert)
 				}
+			}
+		})
+	}
+}
+
+// notShownBefore fails if a decision from from up to, but not including, the
+// time showed not-responding: no alert earlier than the one expected, the
+// decision one step before it included.
+func notShownBefore(t *testing.T, r *rs.Rig, from, until time.Duration) {
+	t.Helper()
+	var last time.Duration = -1
+	for _, d := range r.Decisions() {
+		at := d.At.Sub(r.Epoch())
+		if at < from || at >= until {
+			continue
+		}
+		last = at
+		for _, c := range d.Shown {
+			if c == "not-responding" {
+				t.Errorf("not-responding shown at %v, before the expected %v", at, until)
+			}
+		}
+	}
+	if last < until-decisionEvery {
+		t.Errorf("no decision at %v, one step before %v, so the boundary is not checked (last %v)", until-decisionEvery, until, last)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load told to start from off that follows the
+// retry itself (it refuses the first command, then follows the resume) is
+// resumed once and never alerted.
+func TestALoadThatNeverStartedButFollowsTheRetryIsNotAlerted(t *testing.T) {
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			probe := rs.New(t, k.setup)
+			p := probe.Params()
+			probe.Refuse(true)
+			probe.SetSurplus(3000)
+			probe.Run(2 * p.RetryInterval)
+			first := since(probe, probe.Resumes())
+			if len(first) == 0 {
+				t.Fatal("the probe was never resumed")
+			}
+			r := rs.New(t, k.setup)
+			r.Refuse(true)
+			r.SetSurplus(3000)
+			r.Run(first[0] - decisionEvery)
+			r.Refuse(false) // follows from the retry on
+			r.Run(3 * p.RetryInterval)
+			if r.DrawW() == 0 {
+				t.Fatalf("the load does not draw after the retry at %v", first[0])
+			}
+			if got := len(r.Resumes()); got != 1 {
+				t.Errorf("%d resumes (%v), want the one the load followed", got, since(r, r.Resumes()))
+			}
+			if alert, ok := shownAt(r, 0, "not-responding"); ok {
+				t.Errorf("alerted not responding at %v for a load that followed the retry", alert)
 			}
 		})
 	}
