@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-JOURNEY-WALK-MAXIMUM-AND-PROTECTION-REASON-CASES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-JOURNEY-WALK-MAXIMUM-AND-PROTECTION-REASON-CASES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T10:29:12.614621Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/journey_clause_reason_limits_test.go::TestChargerAtItsMaximumReadsFullDrawInTheWalk,TestHeaterHeldByItsProtectionReadsItUntilItEnds
+  artifact_version: 567bfecd16ba2bab42528e1162cc95bf3987ab24
+attested_by: crun-d27c0049498306a9
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-MAXIMUM-AND-PROTECTION-REASON-CASES.C1
+    type: satisfies
