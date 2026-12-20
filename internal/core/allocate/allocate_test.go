@@ -1409,3 +1409,33 @@ func TestAnUnpairedDecisionNeverStartsTheGiveWayTime(t *testing.T) {
 		t.Errorf("a paired decision after unpaired ones alone lowered the car to %v W, want 3700: the time starts at the paired decision", g.Grants[1].CeilW)
 	}
 }
+
+// JRN-REVIEW-ENERGY-001.C1: the shared-rank reason's verb agrees with the
+// number of other loads in the rank: one other shares, two or more share.
+func TestSharedRankReasonAgreesInNumber(t *testing.T) {
+	car, van, boat := ev("car", 1), ev("van", 1), ev("boat", 1)
+	car.Weight, van.Weight, boat.Weight = 3, 1, 1
+	car.CmdW, car.DrawW = 3000, 3000
+	van.StartNeedW, boat.StartNeedW = 1500, 1500
+	one := alloc(3500, car, van).Grants[1]
+	if one.Wait != allocate.WaitShared || one.Why != "surplus is in use by car, which shares its rank" {
+		t.Errorf("one other load: %v %q, want it to say the car shares its rank", one.Wait, one.Why)
+	}
+	boat.CmdW, boat.DrawW = 3000, 3000
+	boat.Weight, van.StartNeedW = 3, 3000
+	two := alloc(6500, car, van, boat).Grants[1]
+	if two.Wait != allocate.WaitShared || two.Why != "surplus is in use by car, boat, which share its rank" {
+		t.Errorf("two other loads: %v %q, want car and boat to share its rank", two.Wait, two.Why)
+	}
+}
+
+// JRN-REVIEW-ENERGY-001.C1: a load waiting to give way reads its time in
+// plain words, never a Go duration.
+func TestGiveWayReasonReadsItsTimeInPlainWords(t *testing.T) {
+	hi, lo := hw("hi", 1), ev("lo", 2)
+	lo.CmdW, lo.DrawW = 3000, 3000
+	g := at(giveWay/3, allocate.Pool{W: 3000, OK: true}, hi, lo).Grants[0]
+	if g.Wait != allocate.WaitGiveWay || !strings.Contains(g.Why, "to give way once the surplus has lasted ") || strings.Contains(g.Why, "m0s") {
+		t.Errorf("waiting demand says %v %q, want its time in plain words", g.Wait, g.Why)
+	}
+}

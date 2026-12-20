@@ -36,7 +36,7 @@ func TestAllocatorCeilingHoldsARaiseAndNamesWhatHoldsTheSurplus(t *testing.T) {
 			l.In.Alloc = grant(2000, c.wait, "surplus serves the water", true)
 			l.SurplusW = 6000 // the surplus alone would raise the load
 			l.Run(3 * time.Minute)
-			if l.D.Command.W() != 2000 || l.D.Binding != c.binding || !strings.Contains(l.D.Reason, "surplus serves the water") {
+			if l.D.Command.W() != 2000 || l.D.Binding != c.binding || !strings.Contains(l.D.Reason, "Surplus serves the water.") {
 				t.Errorf("held at the ceiling: %+v, want 2000 W naming %s and what holds the surplus", l.D, c.binding)
 			}
 		})
