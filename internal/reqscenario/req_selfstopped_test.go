@@ -246,6 +246,34 @@ func TestResumesAreSpacedByTheConfiguredInterval(t *testing.T) {
 	}
 }
 
+// REQ-SELF-STOPPED-LOAD-001.C2: with a count of two, a load told to start from
+// off that never draws is resumed the second time exactly one configured
+// interval after the first, and the first no sooner than the interval after
+// the start; the alert follows a retry interval after the second.
+func TestANeverDrawingLoadIsResumedTwiceAtTheConfiguredInterval(t *testing.T) {
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			setup := k.setup
+			setup.Tuning = map[string]string{"retry_count": "2"}
+			r := rs.New(t, setup)
+			p := r.Params()
+			r.Refuse(true)
+			r.SetSurplus(3000)
+			r.Run(8 * p.RetryInterval)
+			resumes := since(r, r.Resumes())
+			if p.RetryCount != 2 || len(resumes) != 2 {
+				t.Fatalf("count %d, resumes at %v, want two", p.RetryCount, resumes)
+			}
+			if resumes[0] < p.RetryInterval {
+				t.Errorf("first resume at %v, sooner than the retry interval %v after the start", resumes[0], p.RetryInterval)
+			}
+			if resumes[1]-resumes[0] != p.RetryInterval {
+				t.Errorf("resumes at %v and %v, %v apart, want exactly the retry interval %v", resumes[0], resumes[1], resumes[1]-resumes[0], p.RetryInterval)
+			}
+		})
+	}
+}
+
 // REQ-SELF-STOPPED-LOAD-001.C2: a load that comes back when resumed is not
 // alerted (the near-miss: the retry succeeds): one resume, the load drawing
 // again, and no alert however long it runs.
@@ -257,13 +285,53 @@ func TestALoadThatFollowsTheResumeIsNotAlerted(t *testing.T) {
 			at := r.Elapsed()
 			r.StopByItself()
 			r.Run(3 * p.RetryInterval)
-			// An on/off load's standing command, held back as a resume by the
-			// start rules, brings it back with no resume counted.
-			if r.DrawW() == 0 || (len(r.Resumes()) == 0 && !k.holdsStanding) {
+			if r.DrawW() == 0 {
 				t.Fatalf("the load draws %v W after %d resumes, want it back", r.DrawW(), len(r.Resumes()))
+			}
+			if k.holdsStanding {
+				// An on/off load returns by the standing command, not a retry:
+				// no resume is counted.
+				if got := len(r.Resumes()); got != 0 {
+					t.Errorf("%d resumes (%v) for a load that returned by the standing command, want none", got, since(r, r.Resumes()))
+				}
+			} else if len(r.Resumes()) == 0 {
+				t.Errorf("no resume for a load that came back when resumed")
 			}
 			if alert, ok := shownAt(r, at, "not-responding"); ok {
 				t.Errorf("alerted not responding at %v for a load that came back", alert)
+			}
+		})
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load that stops by itself three times in a
+// row and follows the standing command each time is never alerted and spends
+// no retry. This pins the ruled scope boundary: a command the system keeps
+// giving a load is routine control, not a load commanded again, so the retry
+// count and the alert bind only a load that does not follow its command. It
+// holds for the kind that returns by the standing command (on/off); a
+// continuous load returns by a counted resume, so it is not this boundary.
+func TestAFlappingLoadThatFollowsTheStandingCommandIsNeverAlerted(t *testing.T) {
+	for _, k := range loadKinds {
+		if !k.holdsStanding {
+			continue
+		}
+		t.Run(k.name, func(t *testing.T) {
+			r := runningOnSurplus(t, k.setup)
+			p := r.Params()
+			at := r.Elapsed()
+			for i := 1; i <= 3; i++ {
+				r.StopByItself()
+				r.Run(2 * p.RetryInterval)
+				if r.DrawW() == 0 {
+					t.Fatalf("the load did not draw again after stopping by itself the %d time", i)
+				}
+			}
+			if got := len(r.Resumes()); got != 0 {
+				t.Errorf("%d resumes (%v) for a load that follows the standing command, want none", got, since(r, r.Resumes()))
+			}
+			if alert, ok := shownAt(r, at, "not-responding"); ok {
+				t.Errorf("alerted not responding at %v for a load that followed the standing command each time", alert)
 			}
 		})
 	}
