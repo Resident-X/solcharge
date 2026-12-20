@@ -3,9 +3,18 @@ type: deliverable
 category: solution
 title: The journey walk judges today's plan for a window ending at midnight at its positive, near-miss and boundary cases
 status: active
-version: 1
+version: 2
 text: |
-  Closes the "applies today" boundary of the home-automation journey walk, so the owner's journey criterion for seeing what the standing policy will do today can attest. Today's plan judges a window ending at midnight for today in program tests only; the walk shows no demand whose window reaches the day edge with a near-miss and a boundary. Scope: extend the walk in a new file that reuses its rig, reading the policy-and-today's-plan entity and the preview answers; no new behaviour.
+  Closes the "applies today" boundary of the home-automation journey walk, so the owner's journey criterion for seeing what the standing policy will do today can attest. Today's plan judges a window ending at midnight for today in program tests only; the walk shows no demand whose window reaches the day edge with a near-miss and a boundary.
+
+  Scope: a new test file that reuses the walk's rig and its plan helpers, reading the policy-and-today's-plan entity and the preview answers. Production code is unchanged; no new behaviour. The rig starts at a fixed Monday 09:00; the walk gains a start parameter on a variant of the two-load walk so a second walk can start at Monday 00:00. Existing callers stay as they are.
+
+  Cases, each judged by the window text, whether it applies today, and the verdict (a verdict exists only for a demand with a target and a deadline):
+  - Positive: a demand set for every day, from shortly after the read time until midnight, read before the window opens and again while it runs, shows the window ending at midnight, applies today, and has a verdict.
+  - Near-miss: the same demand ending at 23:59 reads the same way (not treated as ending the next day, not shown as ended).
+  - Boundary: a demand set only for the weekend, ending at midnight, reads "Does not apply today." with no verdict on Monday at 09:00 and again on a second walk started at Monday 00:00 (the instant the window's end falls on the day edge); a demand set for Sunday only reads the same. A window past midnight belongs to the day it began, and its end is excluded.
+  - Both the committed policy's entity and a preview answer (no commit) are read for the cases, since both go through the same today judgement.
+  The test is slow (a whole program run) and skips under the short flag. Comments cite the journey criterion and the window requirement, not this solution.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -19,3 +28,7 @@ links:
     type: depends-on
   - target: SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 333c6385dbb4054a44315510a1f1c6dc2b272a0aad393f472d7b99363009a5f2
+  gating_profile: ""

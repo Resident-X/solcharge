@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: The release acceptance walk runs the released program in real time on configured timings, with no clock seam
 status: active
-version: 1
+version: 2
 text: |-
   The release acceptance walk runs the unpacked released program as its own process, in real time, on the timings an installer's configuration states (the fail-safe time, report interval, response time and meter interval), the way the clean-host demonstration already does. The released program has no clock seam, flag or test mode, and none is added for the walk. A stretch the length of a day is not walked on the released artefact: whole-day behaviour stays proven in virtual time on the in-tree rig, and the released-artefact walk shows that each journey reaches its success outcome in a short real-time run against simulated devices. For the unattended-day journey the released-artefact walk shows only the short form (a surplus start, surplus moving to the next demand at its target, a deadline that cannot be met reported before it passes); its whole-day outcome and the attribution of import rest on the virtual-time proof, an explicit carve-out. The walk consumes the release the on-demand release task builds.
 rationale: |
@@ -15,6 +15,10 @@ rationale: |
   A clock seam can be added later by a decision of its own; the walk's timings then shorten without changing which journeys it walks.
   ## Consequences
   Release acceptance is a slow, on-demand walk. Day-length behaviour keeps its virtual-time proof.
+
+
+  ## Coverage
+  The walk judges every clause with a condition or threshold in the journey criteria it targets, each with a positive, a near-miss and a boundary case, through the released program's documented surfaces, except a clause that needs a day-length stretch (virtual-time proof) or that another criterion owns (for example a device-protection limit). The cases are listed once, as a clause-by-clause matrix, and a later review judges the walk against that list rather than finding a further clause each time. Cases that need no session of their own ride inside an existing lane's session, and a case that would lengthen a lane goes in a parallel lane, so the walk's wall time stays set by its longest lane. A not-responding alert is judged on the program's own rule (resumes spent, load still not following), so its near-miss and boundary are a follower inside and outside that rule, not the device's response time.
 options_considered:
   - option: Run the released program in real time on configured timings
     reason_rejected: ""

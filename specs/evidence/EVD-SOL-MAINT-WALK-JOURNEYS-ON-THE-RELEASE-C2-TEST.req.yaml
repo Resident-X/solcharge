@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T09:15:53.861584Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/release_walk_check_test.go::TestReleaseWalkEverySiteRoleJourneyActiveAtReleaseHasAWalk
+  artifact_version: 10194caf0eaaeec8dbe71baee1483944c55d6ba8
+attested_by: crun-1ba8a926327e9415
+links:
+  - target: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE.C2
+    type: satisfies

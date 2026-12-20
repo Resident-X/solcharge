@@ -1,0 +1,12 @@
+id: SOL-MAINT-JOURNEY-WALK-SHARE-GROUP-ORDER.C1
+type: criterion
+title: A share group saved in either member order is published in that order, live and after a restart, and the order changes no draw
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A share group the owner saves with its members in one order, and then in the opposite order, is read back from the published standing policy with the members in the saved order, both live and after the program restarts, and the draws are the same in either order; a walk of the running program proves each.
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-SHARE-GROUP-ORDER
+    type: criterion-of

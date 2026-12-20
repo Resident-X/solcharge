@@ -3,13 +3,16 @@ package main
 import (
 	"fmt"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 
 	"github.com/Resident-X/solcharge/internal/broker"
+	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/profiledev"
 	"github.com/Resident-X/solcharge/internal/simprofile"
+	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
 // relBridge carries the simulated devices of the loads that select a device
@@ -21,9 +24,11 @@ import (
 // (DEC-MULTI-LOAD-DAY-RUNS-IN-CONTROL-MODE-ON-THE-RELEASE-RIG,
 // DEC-PROFILE-SIMULATOR-REACHED-IN-PROCESS).
 type relBridge struct {
-	r     *relRig
-	fleet *simprofile.Fleet
-	c     mqtt.Client
+	r *relRig
+	// publish puts what a device published on the broker.
+	publish func(topic string, payload []byte)
+	fleet   *simprofile.Fleet
+	c       mqtt.Client
 	// fromDevice and toDevice are the topics the devices publish and take.
 	fromDevice, toDevice map[string]bool
 	// on is set while the program runs: a message a device publishes while it
@@ -36,11 +41,19 @@ type relBridge struct {
 }
 
 func newRelBridge(r *relRig) *relBridge {
-	b := &relBridge{r: r, fromDevice: map[string]bool{}, toDevice: map[string]bool{}}
+	return startBridge(r.t, r.path, r.vclk, r.site, r.b.URL, func(topic string, payload []byte) { r.b.Publish(r.t, topic, payload, false) }, r)
+}
+
+// startBridge carries the simulated devices of the file's profile loads, on
+// clk, onto the broker at url; publish puts a device's message on it. The
+// release rig passes itself as r; a walk of the released program in real time
+// has none (DEC-RELEASE-WALK-RUNS-THE-RELEASED-BINARY-IN-REAL-TIME).
+func startBridge(t testing.TB, path string, clk clock.Clock, s *simsite.Site, url string, publish func(string, []byte), r *relRig) *relBridge {
+	b := &relBridge{r: r, publish: publish, fromDevice: map[string]bool{}, toDevice: map[string]bool{}}
 	var refused safeBuf
-	inst, code := read(r.path, &refused, &refused)
+	inst, code := read(path, &refused, &refused)
 	if inst == nil {
-		r.t.Fatalf("the rig's file is refused: %d\n%s", code, refused.String())
+		t.Fatalf("the rig's file is refused: %d\n%s", code, refused.String())
 	}
 	for _, l := range inst.Loads() {
 		if l.Profile == "" {
@@ -54,19 +67,19 @@ func newRelBridge(r *relRig) *relBridge {
 			}
 		}
 	}
-	b.fleet = simprofile.Start(inst, r.vclk, r.site, b)
-	c := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(r.b.URL).SetClientID("device-bridge").SetCleanSession(true))
+	b.fleet = simprofile.Start(inst, clk, s, b)
+	c := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(url).SetClientID("device-bridge").SetCleanSession(true))
 	if tok := c.Connect(); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
-		r.t.Fatal("the device bridge cannot connect")
+		t.Fatal("the device bridge cannot connect")
 	}
-	r.t.Cleanup(func() { c.Disconnect(100); b.fleet.Close() })
+	t.Cleanup(func() { c.Disconnect(100); b.fleet.Close() })
 	for topic := range b.toDevice {
 		tok := c.Subscribe(topic, 1, func(_ mqtt.Client, m mqtt.Message) {
 			_ = b.fleet.Publish(m.Topic(), m.Payload(), false, 0)
 			b.cmdIn.Add(1)
 		})
 		if !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
-			r.t.Fatalf("the device bridge cannot subscribe to %s", topic)
+			t.Fatalf("the device bridge cannot subscribe to %s", topic)
 		}
 	}
 	b.c = c
@@ -79,7 +92,7 @@ func (b *relBridge) Receive(m broker.Message) {
 		return
 	}
 	b.sent.Add(1)
-	b.r.b.Publish(b.r.t, m.Topic, m.Payload, false)
+	b.publish(m.Topic, m.Payload)
 }
 
 // Connected is the adapter's seam; the program's own broker link is the one
