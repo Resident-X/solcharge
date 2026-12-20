@@ -1410,6 +1410,54 @@ func TestAnUnpairedDecisionNeverStartsTheGiveWayTime(t *testing.T) {
 	}
 }
 
+// JRN-REVIEW-ENERGY-001.C1, DEF-BINDING-CONSTRAINT: an off load a protection
+// holds is marked when the surplus left would otherwise start it, and the
+// grants are what they are without the mark: its own start need, which holds
+// the export margin, is judged on the raw surplus (boundary and near-miss); a
+// load with no start rule of its own is judged on its floor with the margin
+// out of the surplus; one whose guaranteed draw covers its floor is marked at
+// any surplus. Allocated ceilings are the same marked or not.
+func TestHeldOffLoadIsMarkedOnlyWhereTheSurplusWouldStartIt(t *testing.T) {
+	cfg := allocate.Config{GiveWay: giveWay, ExportMarginW: 100}
+	run := func(poolW float64, held allocate.Load) allocate.Result {
+		held.HeldBy = "is held by its minimum off time"
+		r, _ := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: poolW, OK: true}, []allocate.Load{held, ev("lo", 2)})
+		return r
+	}
+	water := hw("water", 1)
+	water.StartNeedW = 2100
+	for _, c := range []struct {
+		name  string
+		poolW float64
+		load  allocate.Load
+		want  allocate.Wait
+	}{
+		{"start need met exactly", 2100, water, allocate.WaitProtection},
+		{"one watt under the start need", 2099, water, allocate.WaitNone},
+		{"floor met with the margin", 2100, hw("water", 1), allocate.WaitProtection},
+		{"one watt under the floor with the margin", 2099, hw("water", 1), allocate.WaitNone},
+		{"guaranteed draw covers the floor", 0, func() allocate.Load { l := hw("water", 1); l.GuaranteedW = 2000; return l }(), allocate.WaitProtection},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := run(c.poolW, c.load)
+			if got := r.Grants[0].Wait; got != c.want {
+				t.Errorf("held load marked %v, want %v", got, c.want)
+			}
+			// The mark changes no ceiling: the held load keeps what it was
+			// guaranteed and its share passes on.
+			if got := r.Grants[0].CeilW; got != c.load.GuaranteedW {
+				t.Errorf("held load may draw %v W, want its guaranteed %v W", got, c.load.GuaranteedW)
+			}
+		})
+	}
+	// Not held (or the hold ended), the same load is never marked.
+	water.HeldBy = ""
+	r, _ := allocate.Allocate(cfg, allocate.State{}, t0, allocate.Pool{W: 3000, OK: true}, []allocate.Load{water, ev("lo", 2)})
+	if r.Grants[0].Wait == allocate.WaitProtection {
+		t.Errorf("a load no protection holds is marked as held: %+v", r.Grants[0])
+	}
+}
+
 // JRN-REVIEW-ENERGY-001.C1: the shared-rank reason's verb agrees with the
 // number of other loads in the rank: one other shares, two or more share.
 func TestSharedRankReasonAgreesInNumber(t *testing.T) {

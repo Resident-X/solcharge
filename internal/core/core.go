@@ -265,6 +265,7 @@ package core
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/allocate"
@@ -1635,10 +1636,6 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 		capRule: rule{on: capOn, w: capW}, reductions: kp.reductions, cmdW: cmdW,
 		noDemand: in.Standing.None() && req.Kind == RequestNone, drawFresh: drawFresh, allowanceW: allowanceW,
 		guaranteedFn: k.requestLevel, now: now, alloc: in.Alloc}
-	type lowered struct {
-		e entry
-		r rule
-	}
 	var inForce []lowered
 	w := base.w
 	for _, e := range precedence {
@@ -1676,15 +1673,10 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	// The first entry of the table that gives the command names it. Stale
 	// data, a hard limit, and the safety holds at the floor are named over a
 	// request: a forced run is held there too.
-	named, safety := false, false
-	for _, l := range inForce {
-		if l.r.w != w {
-			continue
-		}
-		if !named {
-			d.Binding, named = l.e.binding, true
-		}
-		safety = safety || l.e.safety
+	binding, safety := bindingAndSafetyNamed(inForce, base, w, d.Binding)
+	d.Binding = binding
+	if slices.ContainsFunc(inForce, func(l lowered) bool { return l.e.rule == ruleAllocProtected }) {
+		d.Binding, d.Hold = protectionNaming(cfg, next, d.Binding, d.Hold, now)
 	}
 	// DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD: a cut is recorded, and counted towards
 	// recognising a cycling house load, only where it set the command; a cap
@@ -1707,6 +1699,52 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 		d.Command, d.Binding = commandAt(k, 0, noCeiling), bindingOfRule(ruleMinOffHold)
 	}
 	return d
+}
+
+// lowered is a table entry in force and the rule it lowered with.
+type lowered struct {
+	e entry
+	r rule
+}
+
+// bindingAndSafetyNamed is the binding the first entry of the table that gives
+// the command w names it by (the given binding when none does), and whether any
+// entry giving it is a safety hold. An entry names it as its own binding,
+// except that the load's own limit at the level the allocator's plain ceiling
+// also gives keeps the controller's binding, so a load at its maximum says so
+// (JRN-REVIEW-ENERGY-001.C1, DEF-BINDING-CONSTRAINT).
+func bindingAndSafetyNamed(inForce []lowered, base rule, w float64, b Binding) (Binding, bool) {
+	named, safety := false, false
+	for _, l := range inForce {
+		if l.r.w != w {
+			continue
+		}
+		if !named {
+			named = true
+			b = l.e.binding
+			if controllerNamedOver(base.binding, l.e.rule) && base.w == w {
+				b = base.binding
+			}
+		}
+		safety = safety || l.e.safety
+	}
+	return b, safety
+}
+
+// protectionNaming is the binding and hold an off load a device protection
+// holds, with surplus that would start it, is named by: which protection and
+// when it ends, as the one binding or beside stale data, which keeps
+// precedence; a protection already over falls back to the allocator's grant
+// (JRN-REVIEW-ENERGY-001.C1, OBL-SAFETY-001.C15).
+func protectionNaming(cfg Config, next *State, b Binding, hold *ProtectionHold, now time.Time) (Binding, *ProtectionHold) {
+	h, ok := cfg.Load.Protections.StartHold(next.Protect, now)
+	switch {
+	case ok && (b == BindingProtection || b == BindingStale):
+		return b, &h
+	case !ok && b == BindingProtection:
+		return bindingOfRule(ruleAllocated), hold
+	}
+	return b, hold
 }
 
 // batteryHeld reports whether the command is held below what its demand
