@@ -3,11 +3,16 @@ type: deliverable
 category: solution
 title: The journey walk judges today's plan at a window's own open and end minutes, after it has ended, and for a mixed set of demands
 status: active
-version: 1
+version: 2
 text: |
   A blind refute pass on the owner's journey criterion for seeing what the standing policy will do today, run after the midnight-window walk, found these walk cases missing before it can attest. The walk moves only from 09:00 to about 09:06, so it never sits exactly at a window's open or end minute and never asserts the ended wording; the grid-from threshold is asserted at one value only; the summary count is exercised only at none of one and one of one demand.
 
-  Scope: extend the walk in a new file that reuses its rig, reading the policy-and-today's-plan entity. No new behaviour. The grid sentence of a session-target preview stays with the existing target-preview solution.
+  Scope: extend the walk in a new file that reuses its rig (the policy walk rig that can start the clock at a chosen time, the card actions and the plan helpers of the earlier plan walks), reading the policy-and-today's-plan entity and the preview answers. No new behaviour. The grid sentence of a session-target preview stays with the existing target-preview solution.
+
+  Settled cases:
+  - Window edges: a demand is active from the minute its window opens and ended from the minute it ends. Read one step before the open (upcoming), at the open, one step before the end (still active) and at the end ("Ended at HH:MM." with no verdict). Use a charger demand with a minimum power and a target and no deadline, since a deadline demand that ended keeps its met or missed outcome instead of the ended wording. After the end it still reads ended.
+  - Grid-from edge: the demand turns urgent exactly at its latest start (the deadline less the learned time to target). With a window from 10:00 and 1.38 kWh, a deadline one minute later than the threshold reads "No grid needed now. Grid from 10:01 if still short.", the threshold itself reads "Needs grid from 10:00.", and one minute earlier reads the same urgent wording. Pin the latest-start offset as the earlier walk pins its 21:45.
+  - Mixed summary: a met charger demand plus a heater demand with a target and a deadline it cannot meet reads "1 of 2 expected to miss", in the entity and in the preview answer ("With this standing policy, 1 of 2 expected to miss today."). A surplus-only demand and a demand that does not apply today are left out of the count.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from

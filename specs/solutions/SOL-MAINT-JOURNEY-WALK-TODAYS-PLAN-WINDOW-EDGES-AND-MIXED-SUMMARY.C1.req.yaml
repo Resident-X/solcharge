@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  The walk judges, through the announced plan entity and the preview answers only: a demand read at the minute its window opens, the minute it ends and after it has ended (the ended wording shown), the "grid from" wording one step each side of its threshold, and a summary over several judged demands that holds both a met and an expected-miss. Out of scope: any new behaviour and the session-target preview's wording.
+  The walk judges, through the announced plan entity and the preview answers only: a demand read one step before its window opens, at the minute it opens, one step before it ends, at the minute it ends and after it has ended (the ended wording shown, for a demand with no deadline), the "grid from" wording one step each side of its threshold and at it, and a summary over several judged demands that holds both a met and an expected-miss and leaves out a surplus-only demand and one that does not apply today. Out of scope: any new behaviour and the session-target preview's wording.
 links:
   - target: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY
     type: criterion-of
