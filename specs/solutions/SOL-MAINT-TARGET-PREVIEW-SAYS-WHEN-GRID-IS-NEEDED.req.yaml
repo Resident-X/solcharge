@@ -21,3 +21,7 @@ links:
     type: justified-by
   - target: JRN-SESSION-TARGET-001.C5
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 (independent brief reviewer)
+  fingerprint: 242f67a08a1a30be02bc6bac0add3d123b3ea9b9112d7dc2170fb28c95ee780b
+  gating_profile: ""
