@@ -26,3 +26,7 @@ links:
     type: depends-on
   - target: SOL-MAINT-JOURNEY-WALK-MIDNIGHT-WINDOW-CASES
     type: depends-on
+brief_confirmation:
+  confirmer: reviewer-sonnet
+  fingerprint: 191ee0fd27698b7183b664fdc521fda6afdd7e40472af651c974e686a9532469
+  gating_profile: ""
