@@ -3,9 +3,12 @@ type: deliverable
 category: solution
 title: An accepted standing policy never leads a command beyond a hard limit or outside a device protection, proven through the running program
 status: active
-version: 1
+version: 2
 text: |
   Closes the clause cases of JRN-SET-POLICY-001.C3 that the unit-level checks leave open, so the criterion can attest. The standing policy is refused when it promises more than a load may draw, but only unit tests on the configuration checker prove the hard-limit boundary, and nothing proves through the running program that no accepted policy, at any accepted value, leads a command beyond a hard limit or outside a device protection. Scope: add through-the-program cases (a policy change in, the commands out) for a variable-power load and an on/off load, a forced-run limit at, just under and one watt over the hard limit, and a policy that would otherwise push a command outside a device protection; no new behaviour. A defect a case exposes is filed in the maintenance lane.
+
+
+  Settled for the build. Placement: one new slow whole-program test file in cmd/solcharge (skipped under the short flag), reusing the policy walk rig, the two-load rig and the installation-entry tightening pattern; no production code changes. The hard limit of a load is the most it may be commanded to; for an on/off load that is its on draw, so the cases are the on draw accepted, one watt over refused, and one watt under accepted. A limit below an on/off load's floor withdraws its forced run, so for that load the near-miss shows the load cannot be forced at all, not a forced run below the floor. Judge the commands themselves (on or off for the on/off load, the commanded level for the variable-power load), never the measured draw within its tolerance. Protection case: tighten a protection on the installation entry, accept a policy that drops the demand, and judge the protection's end at the decision just under it and the first decision at or after it, in virtual time; the same change after the protection has ended is followed at the next decision.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
