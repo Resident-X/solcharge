@@ -22,6 +22,6 @@ links:
   - target: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED
     type: depends-on
 brief_confirmation:
-  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-1e48463fd743c6b0)
-  fingerprint: eba575dc9237e30c9946868926475a628d19c1135da1a47009316499d88c2255
+  confirmer: claude-opus-5-5 (independent brief reviewer, run crun-5a98705d5f384365)
+  fingerprint: 70eceda0084063dd551427de3fd1a87af3e15233dd09ee7ad5f282634dcdf2e6
   gating_profile: ""
