@@ -59,9 +59,12 @@ type TodayDemand struct {
 	AtLeast          bool
 	// HasOutcome says the occurrence ended today with a deadline judged;
 	// OutcomeMet is whether it was met, and OutcomeWords says so in plain words.
-	HasOutcome   bool
-	OutcomeMet   bool
-	OutcomeWords string
+	HasOutcome bool
+	OutcomeMet bool
+	// OutcomeStopped says the household's stop ended it early, which is
+	// neither met nor missed.
+	OutcomeStopped bool
+	OutcomeWords   string
 }
 
 // todayFacts are what a look at today needs of one load, all of it read, none
@@ -130,7 +133,7 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 		if f.book != nil {
 			for _, r := range f.book.Records {
 				if r.Name == e.Name && r.Start.Equal(s) {
-					td.HasOutcome, td.OutcomeMet, td.OutcomeWords = true, r.Met, r.Words
+					td.HasOutcome, td.OutcomeMet, td.OutcomeStopped, td.OutcomeWords = true, r.Met, r.Stopped, r.Words
 				}
 			}
 		}

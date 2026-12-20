@@ -70,7 +70,7 @@
 //	ReportedBindings()       the binding names the program reports
 //	Rig.RestartWithValues(i, e)  a restart with the import and export values changed
 //	Rig.Progress()/Progresses()  the demand the load serves as a decision showed it (target, delivered, deadline, latest start, urgent, overdue)
-//	Rig.Outcomes()           the load's ended deadline occurrences, met or missed
+//	Rig.Outcomes()           the load's ended deadline occurrences, met, missed or stopped
 //	Rig.RequestTarget(wh, by) a one-off target with a deadline, through the loop's request path
 //	Load.RequestTarget(wh, by) the second load's one-off target, through the loop's request path
 //	Rig.RequestForcedFor(w, d) a one-off forced run at w for d, through the loop's request path

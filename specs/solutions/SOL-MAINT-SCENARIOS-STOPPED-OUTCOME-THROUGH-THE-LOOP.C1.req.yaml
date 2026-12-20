@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP.C1
+type: criterion
+title: A stopped occurrence's record is judged through the whole loop at its stop, deadline and withdrawal cases
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the stop and withdraw requests in virtual time: a stop held at the deadline's own decision and past it is recorded stopped with the shortfall at the stop, taken several steps before the deadline, naming the stop and with no constraint; a target reached at the stop is recorded met; a stop withdrawn after the deadline with the target short is recorded missed, and met late when the target was then reached; a stop withdrawn before the deadline is an ordinary miss. Each condition has a positive, a near-miss and a boundary case. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP
+    type: criterion-of

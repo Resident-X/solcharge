@@ -703,7 +703,7 @@ function used(label, split) {
   const solarShare = energy ? Math.round((100 * Number(split[0].state)) / energy) : null;
   return `<div><span class="k">${label}</span><span>${energy === null ? `<span class="muted">unavailable</span>` : kwh(energy) + (solarShare !== null ? `, ${solarShare}% from solar` : "")}</span></div>`;
 }
-// outcomeFact is the load's latest deadline outcome: met, or missed with how far short it fell. A load with no
+// outcomeFact is the load's latest deadline outcome: met, stopped or missed, with how far short it fell. A load with no
 // deadline outcome yet shows nothing; an unavailable one shows as unavailable.
 function outcomeFact(e) {
   if (e && e.state === "none") return "";
@@ -711,7 +711,7 @@ function outcomeFact(e) {
   const list = (e.attributes && e.attributes.outcomes) || [];
   const last = list[list.length - 1];
   const short = last && Number(last.shortfall_wh) >= 50 ? `, ${kwh(last.shortfall_wh)} short` : "";
-  const text = e.state === "met" ? "Met" : e.state === "missed" ? "Missed" + short : e.state;
+  const text = e.state === "met" ? "Met" : e.state === "stopped" ? "Stopped" + short : e.state === "missed" ? "Missed" + short : e.state;
   return `<div><span class="k">Last deadline</span><span class="${e.state === "missed" ? "bad" : ""}">${esc(text)}</span></div>`;
 }
 function when(t) {

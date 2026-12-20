@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T14:45:56.088242Z"
+artifact:
+  kind: external
+  reference: internal/loop/stopped_deadline_test.go::TestTheAlertForAPassedDeadlineReadsThatItWasMissed,TestAStoppedLoadPastItsDeadlineIsNotOverdueAndNotAlerted,TestNoDeadlineAlertAtTheDeadlineWithTheTargetReached
+  artifact_version: 633f8a02dd5cb305ab38778d408c27b3f1a2a477
+attested_by: crun-4c5a9cd1ba5be23e
+links:
+  - target: SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE.C2
+    type: satisfies

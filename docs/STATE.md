@@ -101,11 +101,11 @@ load from the cautious rate.
 the energy section. `pending` holds, by the demand's name, each occurrence not
 yet ended: when it `start`ed, its `deadline`, its `target_wh`, whether it is
 `urgent` and `urgent_at`, its `latest_start`, whether its deadline was `judged`
-and `missed` with the `shortfall_wh`, `held` (how long, by binding constraint,
+and `missed` with the `shortfall_wh`, `stopped` (judged while the household's stop held the load; neither met nor missed), `stopped_at` and `stop_shortfall_wh` (when the stop took hold and the shortfall then, optional), `held` (how long, by binding constraint,
 the load was below the draw it needed after the latest start) and `done` once
 its target was reached and its record written. `records` holds the ended
 occurrences, newest last, the latest `deadline_record_len` of them. Each has the
-demand's `name`, the occurrence's `start` and `deadline`, `met`, `reached_at`
+demand's `name`, the occurrence's `start` and `deadline`, `met`, `stopped` and `stopped_at` (present only when the household's stop ended it early, with `shortfall_wh` the shortfall at the stop and no `cause`), `reached_at`
 (when the target was reached, absent if it never was), for a miss `shortfall_wh`
 and its `cause` (the binding constraint that held the load below the draw it
 needed for longest, one of those listed above) with `cause_words`, `urgent_at`,

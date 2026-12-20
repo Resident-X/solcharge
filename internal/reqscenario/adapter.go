@@ -1493,8 +1493,8 @@ func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
 			p := l.Progress
 			var outs []Outcome
 			for _, x := range l.Outcomes {
-				outs = append(outs, Outcome{Name: x.Name, Deadline: x.Deadline, Met: x.Met, ReachedAt: x.ReachedAt,
-					ShortfallWh: x.ShortfallWh, Cause: x.Cause, EndedAt: x.EndedAt})
+				outs = append(outs, Outcome{Name: x.Name, Deadline: x.Deadline, Met: x.Met, Stopped: x.Stopped, ReachedAt: x.ReachedAt,
+					ShortfallWh: x.ShortfallWh, Cause: x.Cause, EndedAt: x.EndedAt, Words: x.Words})
 			}
 			r.mu.Lock()
 			r.progress = append(r.progress, Progress{At: o.At, Demand: p.Demand, HasTarget: p.HasTarget, TargetWh: p.TargetWh,
@@ -1528,10 +1528,12 @@ type Outcome struct {
 	Name        string
 	Deadline    time.Time
 	Met         bool
+	Stopped     bool
 	ReachedAt   time.Time
 	ShortfallWh float64
 	Cause       string
 	EndedAt     time.Time
+	Words       string
 }
 
 // Progress is the load's demand progress as of the latest decision, the zero

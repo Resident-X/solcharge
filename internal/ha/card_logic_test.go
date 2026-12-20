@@ -726,6 +726,7 @@ JSON.stringify({
   totalMissing: detail({ "Other load-caused import total": null }),
   shortNear: detail({}, 49),
   shortAt: detail({}, 50),
+  stopped: detail({ "Latest deadline outcome": "stopped" }, 1200),
 });`
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -733,7 +734,7 @@ JSON.stringify({
 	if err != nil {
 		t.Fatalf("running the card: %v\n%s", err, out)
 	}
-	var got struct{ Missed, Met, None, OutcomeGone, TotalGone, TotalMissing, ShortNear, ShortAt string }
+	var got struct{ Missed, Met, None, OutcomeGone, TotalGone, TotalMissing, ShortNear, ShortAt, Stopped string }
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("reading %s: %v", out, err)
 	}
@@ -757,6 +758,8 @@ JSON.stringify({
 		// A shortfall under 0.05 kWh would print as "0.0 kWh short": the line says only Missed.
 		"shortNear": {got.ShortNear, today, total, "Missed"},
 		"shortAt":   {got.ShortAt, today, total, "Missed, 0.1 kWh short"},
+		// REQ-DEADLINE-OUTCOME-001.C1: a household stop reads Stopped, with its shortfall, never Missed.
+		"stopped": {got.Stopped, today, total, "Stopped, 1.2 kWh short"},
 	} {
 		if v, ok := fact(c.html, "Used today"); !ok || v != c.today {
 			t.Errorf("%s: today's energy shows %q, want %q in %s", name, v, c.today, c.html)
@@ -772,7 +775,7 @@ JSON.stringify({
 			t.Errorf("%s: the latest deadline outcome shows %q, want %q in %s", name, v, c.outcome, c.html)
 		}
 	}
-	if !strings.Contains(got.Missed, `<span class="bad">Missed`) || strings.Contains(got.Met, `class="bad"`) {
+	if !strings.Contains(got.Missed, `<span class="bad">Missed`) || strings.Contains(got.Met, `class="bad"`) || strings.Contains(got.Stopped, `class="bad"`) {
 		t.Error("a missed deadline is not marked as bad, or a met one is")
 	}
 }

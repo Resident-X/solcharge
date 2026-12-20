@@ -195,7 +195,7 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 		if l.uncomm[p.name] {
 			holds[AlertUncommissioned] = plain.Sentences(p.name+" is not commissioned", "It is not started or raised until it is", fmt.Sprintf("Run solcharge commission %s %s to commission it", l.o.ConfigFile, p.name))
 		}
-		if pr := l.progress[p.name]; pr.WillMiss && !pr.Deadline.IsZero() {
+		if pr := l.progress[p.name]; pr.WillMiss && !pr.Stopped && !pr.Deadline.IsZero() {
 			holds[AlertDeadline] = deadlineAlert(p.name, pr.Deadline, now, l.o.Loads.Zone())
 		}
 		l.alerts.settle(now, p.name, judged, holds)
@@ -216,13 +216,18 @@ func failSafeWords(name, cause string) string {
 	return plain.Sentences(name+"'s device fail-safe is not confirmed armed", plain.Sentence(cause), "It is held at no more than its floor until it is")
 }
 
-// deadlineAlert says that a load will miss its deadline, the deadline's day
-// said as a person says it: today, tomorrow or the day and month.
+// deadlineAlert says that a load will miss its deadline, or once the deadline
+// has passed that it missed it, the deadline's day said as a person says it:
+// today, tomorrow or the day and month (REQ-HA-ALERTS-001.C1).
 func deadlineAlert(name string, deadline, now time.Time, zone *time.Location) string {
 	if zone != nil {
 		deadline, now = deadline.In(zone), now.In(zone)
 	}
-	return plain.Stop(fmt.Sprintf("%s will miss its %s deadline %s", name, deadline.Format("15:04"), plain.Day(deadline, now)))
+	verb := "will miss"
+	if !now.Before(deadline) {
+		verb = "missed"
+	}
+	return plain.Stop(fmt.Sprintf("%s %s its %s deadline %s", name, verb, deadline.Format("15:04"), plain.Day(deadline, now)))
 }
 
 // alertsOf gives a load's active alerts to its view.
