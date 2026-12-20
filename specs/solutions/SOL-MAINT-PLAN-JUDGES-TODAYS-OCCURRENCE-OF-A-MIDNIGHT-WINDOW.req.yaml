@@ -3,9 +3,11 @@ type: deliverable
 category: solution
 title: Today's plan judges today's occurrence of a demand whose window ends at midnight
 status: active
-version: 1
+version: 2
 text: |
   Restores today's plan for a demand whose window ends at midnight. A deadline demand that runs every day until midnight reads "Ended at 00:00." all morning with no verdict, and a weekend-only whole-day demand reads "Ended at 00:00." on a Monday, because the plan takes yesterday's occurrence when it ends at today's 00:00. The fix has the plan judge the occurrence that applies today, so the first demand shows its window and verdict and the second shows it does not apply today. Scope: which occurrence the plan judges for a window ending at midnight; no change to other windows.
+
+  Settled: a span past midnight belongs to the day it began, so a span ending at exactly today's local 00:00 (end excluded) is wholly yesterday's and today's own occurrence applies instead; a window one minute short of midnight already ends on the day it began and only needs its case. Today's start is the local day's start, so a day with a clock change still works. Placement: extend the occurrence choice in the today's-plan span selection in the loop package (the case taking yesterday's span when it ends today), comparing yesterday's end against the start of today's local day; the shared window type and the control and accounting paths are unchanged, and nothing built elsewhere covers this. Proof is through the published policy-and-today's-plan entity of the running program, with a positive case (every day until midnight, morning), a near-miss (one minute short of midnight) and a boundary (end at 00:00 on a day it is not set to run).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
