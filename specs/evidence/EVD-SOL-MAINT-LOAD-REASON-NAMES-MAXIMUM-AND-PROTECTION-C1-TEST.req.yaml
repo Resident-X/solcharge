@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-LOAD-REASON-NAMES-MAXIMUM-AND-PROTECTION-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LOAD-REASON-NAMES-MAXIMUM-AND-PROTECTION.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T02:14:18.337848Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/reason_maximum_protection_test.go::TestChargerAtItsMaximumReadsFullDraw,TestHeaterHeldByMinimumOffTimeReadsTheProtectionAndWhenItEnds,TestHeaterHeldByMinimumOffTimeReadsTheProtectionOnlyWithSurplusToStart,TestOnOffLoadAtItsOnDrawReadsFullDraw
+    - internal/core/reason_binding_test.go::TestLoadAtItsMaximumUnderAPlainCeilingNamesItsMaximum,TestOffLoadMarkedHeldByAProtectionNamesItAndWhenItEnds
+    - internal/core/allocate/allocate_test.go::TestHeldOffLoadIsMarkedOnlyWhereTheSurplusWouldStartIt
+  artifact_version: c394fa45d42309baaba2d5eec60c4f8367c3a935
+attested_by: crun-6cd8b7cb87e12c77
+links:
+  - target: SOL-MAINT-LOAD-REASON-NAMES-MAXIMUM-AND-PROTECTION.C1
+    type: satisfies
