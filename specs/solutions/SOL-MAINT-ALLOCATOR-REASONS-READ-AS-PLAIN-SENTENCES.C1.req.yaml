@@ -2,11 +2,11 @@ id: SOL-MAINT-ALLOCATOR-REASONS-READ-AS-PLAIN-SENTENCES.C1
 type: criterion
 title: The held-back reasons read as capitalised sentences that agree in number
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  A load held for a higher-ranked demand reads a capitalised sentence naming that demand, and one held for a shared rank reads a capitalised sentence whose verb agrees with the number of loads sharing the rank, through the load's reason entity.
+  A load the allocator holds back reads a capitalised plain sentence through the load's reason entity: one held for a higher-ranked demand names that demand, one held for a shared rank has a verb that agrees with the number of loads sharing the rank, and a load waiting to give way reads its time in plain words.
 links:
   - target: SOL-MAINT-ALLOCATOR-REASONS-READ-AS-PLAIN-SENTENCES
     type: criterion-of
