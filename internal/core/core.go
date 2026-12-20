@@ -833,7 +833,7 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 	// The allocator's waiting reasons name what holds the load back
 	// (REQ-GUARANTEED-DRAW-FIRST-001.C3).
 	if in.Alloc.Set && in.Alloc.Why != "" && allocBinding(d.Binding, in.Alloc.Wait) {
-		d.Reason = in.Alloc.Why + "."
+		d.Reason = plain.Sentence(in.Alloc.Why)
 	}
 	return d, t.next
 }

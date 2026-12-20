@@ -1457,3 +1457,89 @@ func TestHeldOffLoadIsMarkedOnlyWhereTheSurplusWouldStartIt(t *testing.T) {
 		t.Errorf("a load no protection holds is marked as held: %+v", r.Grants[0])
 	}
 }
+
+// JRN-REVIEW-ENERGY-001.C1: the shared-rank reason's verb agrees with the
+// number of other loads in the rank: one other shares, two or more share.
+func TestSharedRankReasonAgreesInNumber(t *testing.T) {
+	car, van, boat := ev("car", 1), ev("van", 1), ev("boat", 1)
+	car.Weight, van.Weight, boat.Weight = 3, 1, 1
+	car.CmdW, car.DrawW = 3000, 3000
+	van.StartNeedW, boat.StartNeedW = 1500, 1500
+	one := alloc(3500, car, van).Grants[1]
+	if one.Wait != allocate.WaitShared || one.Why != "surplus is in use by car, which shares its rank" {
+		t.Errorf("one other load: %v %q, want it to say the car shares its rank", one.Wait, one.Why)
+	}
+	boat.CmdW, boat.DrawW = 3000, 3000
+	boat.Weight, van.StartNeedW = 3, 3000
+	two := alloc(6500, car, van, boat).Grants[1]
+	if two.Wait != allocate.WaitShared || two.Why != "surplus is in use by car, boat, which share its rank" {
+		t.Errorf("two other loads: %v %q, want car and boat to share its rank", two.Wait, two.Why)
+	}
+}
+
+// JRN-REVIEW-ENERGY-001.C1: a load held for one higher-ranked demand or one
+// guaranteed draw reads it in the singular, for several in the plural.
+func TestHigherRankAndGuaranteedReasonsAgreeInNumber(t *testing.T) {
+	hi, hi2, lo := ev("hi", 1), ev("hi2", 1), ev("lo", 2)
+	hi.CmdW, hi.DrawW, hi2.CmdW, hi2.DrawW = 3000, 3000, 3000, 3000
+	cases := []struct {
+		name string
+		got  allocate.Grant
+		wait allocate.Wait
+		why  string
+	}{
+		{"one higher-ranked demand", alloc(6000, hi, lo).Grants[1], allocate.WaitPriority, "surplus serves the higher-ranked demand of hi"},
+		{"two higher-ranked demands", alloc(6000, hi, hi2, lo).Grants[2], allocate.WaitPriority, "surplus serves the higher-ranked demands of hi, hi2"},
+	}
+	car, water, pump := ev("car", 1), hw("water", 2), hw("pump", 3)
+	water.GuaranteedW, water.TakesSpare, pump.GuaranteedW, pump.TakesSpare = 2000, false, 2000, false
+	cases = append(cases, struct {
+		name string
+		got  allocate.Grant
+		wait allocate.Wait
+		why  string
+	}{"one guaranteed draw", alloc(3399, car, water).Grants[0], allocate.WaitGuaranteed, "surplus serves the guaranteed draw of water"})
+	cases = append(cases, struct {
+		name string
+		got  allocate.Grant
+		wait allocate.Wait
+		why  string
+	}{"two guaranteed draws", alloc(3399, car, water, pump).Grants[0], allocate.WaitGuaranteed, "surplus serves the guaranteed draws of water, pump"})
+	for _, c := range cases {
+		if c.got.Wait != c.wait || c.got.Why != c.why {
+			t.Errorf("%s: %v %q, want %v %q", c.name, c.got.Wait, c.got.Why, c.wait, c.why)
+		}
+	}
+}
+
+// JRN-REVIEW-ENERGY-001.C1, OBL-USABILITY-001.C1: the give-way reason names
+// the configured time in plain words while the surplus has not lasted it
+// (positive), just under it (near-miss) and drops the time exactly at it
+// (boundary), never a Go duration.
+func TestGiveWayReasonNamesItsTimeUntilExactlyThatTime(t *testing.T) {
+	hi, lo := ev("hi", 1), ev("lo", 2)
+	lo.CmdW, lo.DrawW = 1400, 1400
+	cfg := allocate.Config{GiveWay: giveWay}
+	var st allocate.State
+	step := func(at time.Time) allocate.Grant {
+		var r allocate.Result
+		r, st = allocate.Allocate(cfg, st, at, allocate.Pool{W: 2000, OK: true}, []allocate.Load{hi, lo})
+		return r.Grants[0]
+	}
+	const waiting = "waiting for lo to give way once the surplus has lasted 30 seconds"
+	for _, at := range []time.Duration{0, giveWay - time.Second} {
+		if g := step(t0.Add(at)); g.Wait != allocate.WaitGiveWay || g.Why != waiting {
+			t.Errorf("at %v: %v %q, want %q", at, g.Wait, g.Why, waiting)
+		}
+	}
+	if g := step(t0.Add(giveWay)); g.Wait != allocate.WaitGiveWay || g.Why != "waiting for lo to give way" {
+		t.Errorf("at the give-way time: %v %q, want the wait without a time", g.Wait, g.Why)
+	}
+	// A protection that holds the load at its floor is named once the time has passed.
+	lo.CmdW, lo.DrawW, lo.HeldBy = 2000, 2000, "is held by its minimum on time"
+	st = allocate.State{}
+	step(t0)
+	if g := step(t0.Add(giveWay)); g.Why != "waiting for lo to give way. lo is held by its minimum on time" {
+		t.Errorf("held load past the time: %q", g.Why)
+	}
+}
