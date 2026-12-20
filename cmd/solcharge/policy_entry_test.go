@@ -124,7 +124,14 @@ func newPolicyWalk(t *testing.T, file string) *policyWalk {
 // configuration, such as a battery's.
 func newPolicyWalkOn(t *testing.T, file, siteExtra string) *policyWalk {
 	t.Helper()
-	r := twoLoads(t, nil, nil)
+	return newPolicyWalkAt(t, time.Time{}, file, siteExtra)
+}
+
+// newPolicyWalkAt is the same starting the virtual clock at start, the rig's
+// usual Monday 09:00 when it is zero.
+func newPolicyWalkAt(t *testing.T, start time.Time, file, siteExtra string) *policyWalk {
+	t.Helper()
+	r := twoLoadsAt(t, start, nil, nil)
 	b, err := os.ReadFile(r.path)
 	if err != nil {
 		t.Fatal(err)
