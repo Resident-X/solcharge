@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-ONE-OFF-OUTCOME-THROUGH-THE-LOOP.C1
+type: criterion
+title: A one-off target's record is judged through the whole loop at its met, missed and stop cases
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the one-off target and stop requests in virtual time: a target reached before its deadline is recorded met with when it was reached, and reached at the deadline's own decision is met while one step later is missed with the shortfall; a target short when its deadline passes is recorded missed with the shortfall at the deadline; a stop one decision before the deadline is recorded stopped with the shortfall at the stop and the stop named, while a stop at or after the deadline is an ordinary miss; a one-off already at its target when the stop arrives is met. Each condition has a positive, a near-miss and a boundary case. Out of scope: new product behaviour; the scenario, test or gate only.
+links:
+  - target: SOL-MAINT-SCENARIOS-ONE-OFF-OUTCOME-THROUGH-THE-LOOP
+    type: criterion-of

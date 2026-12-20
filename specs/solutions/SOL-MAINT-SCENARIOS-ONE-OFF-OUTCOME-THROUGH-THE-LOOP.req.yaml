@@ -1,0 +1,30 @@
+id: SOL-MAINT-SCENARIOS-ONE-OFF-OUTCOME-THROUGH-THE-LOOP
+type: deliverable
+category: solution
+title: A one-off target's record is proven through the whole loop at its met, missed and stop cases
+status: active
+version: 1
+text: |
+  Restores one requirement criterion (REQ-DEADLINE-OUTCOME-001.C1) whose met, missed and stopped records for a one-off target rest, at the one-off's own deadline, on the deadline book's own tests: the whole-loop scenarios prove a one-off only where its session ends or its request is withdrawn. The work is whole-loop scenarios in virtual time on the one simulated site, driven through the one-off target request and the stop request, asserting the records the loop keeps and publishes.
+
+  Scope boundary: scenario tests and the requirement-scenario harness's own test support only; no new product behaviour. A defect a scenario exposes in delivered behaviour is fixed in the same change.
+
+  Settled before building:
+  - Locus: the deadline-outcome scenario file of the requirement-scenario harness, extending its one-off cases and reusing its rig helpers; no new scenario file and no loop-package rig.
+  - Cases: a one-off target reached before its deadline is recorded met with when it was reached; one left short when its deadline passes is recorded missed with the shortfall at the deadline; a target reached at the deadline's own decision is met and one step later is missed; a stop taken at, one decision before, and one step after the one-off's deadline is judged as for a standing window (stopped before it, an ordinary miss at or after it); a one-off already at its target when the stop arrives is met.
+  - Each clause has a positive, a near-miss and a boundary case, with shortfalls and times pinned exactly; trace comments cite requirement criteria only.
+rationale: |
+  The 2026-12-21 attestation refute of REQ-DEADLINE-OUTCOME-001.C1, run at the close of the stopped-outcome whole-loop scenarios, found the one-off target's met, missed and stop-at-deadline records unproven through the whole loop, apart from session end and withdrawal.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: REQ-DEADLINE-OUTCOME-001.C1
+    type: targets
+  - target: SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP
+    type: depends-on
