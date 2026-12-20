@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T03:13:46.157322Z"
+artifact:
+  kind: external
+  references:
+    - internal/load/restart_test.go::TestRepeatOfACommandStillHoldingIsNotARefusedStart,TestRepeatOfACommandIsNeverPassedAboveTheCommandInForce,TestAStartAfterASystemStopOrALostLinkIsStillRefused,TestRepeatOfACommandStillHoldingIsRefusedOnAStaleSite,TestRepeatOfACommandStillHoldingNeedsAPass,TestRepeatOfACommandStillHoldingIsHeldToTheHeadroom,TestRepeatOfACommandStillHoldingDoesNotRestartTheProtectionClock
+    - internal/reqscenario/req_selfstopped_test.go::TestALoadThatLeftIsResumedBoundedAndThenAlerted,TestALoadThatNeverStartsIsResumedBoundedAndThenAlerted,TestALoadThatNeverStartedButFollowsTheRetryIsNotAlerted,TestAFlappingLoadThatFollowsTheStandingCommandIsNeverAlerted,TestANeverDrawingLoadIsResumedTwiceAtTheConfiguredInterval
+    - internal/commission/check_test.go::TestCheckEndsInterruptedWhenTheGateRefusesAStart
+    - internal/simprofile/boundary_test.go::TestCheckEndsInterruptedWhenTheGateRefusesTheStop
+  artifact_version: f1106c9550f260518d6e767696172ec47aa1e92c
+attested_by: crun-1586c24d55c2c053
+links:
+  - target: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED.C2
+    type: satisfies
