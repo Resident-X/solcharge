@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -220,6 +221,7 @@ type heaterSend struct {
 type heaterLog struct {
 	sends    []heaterSend
 	readings []time.Time
+	draws    []float64 // the heater's draw each reading reported, in watts
 }
 
 // heaterWalk is a run of the program in which the heater's protections are
@@ -253,10 +255,12 @@ func heaterWalk(t *testing.T, protections string, each func(w *policyWalk, l *he
 		var delivered atomic.Int64
 		for topic := range r.bridge.fromDevice {
 			isPower := topic == "home/heater/power"
-			if tok := c.Subscribe(topic, 1, func(_ mqtt.Client, _ mqtt.Message) {
+			if tok := c.Subscribe(topic, 1, func(_ mqtt.Client, m mqtt.Message) {
 				if isPower {
+					w, _ := strconv.ParseFloat(strings.TrimSpace(string(m.Payload())), 64)
 					mu.Lock()
 					l.readings = append(l.readings, r.vclk.Now())
+					l.draws = append(l.draws, w)
 					mu.Unlock()
 				}
 				delivered.Add(1)
@@ -283,7 +287,7 @@ func heaterWalk(t *testing.T, protections string, each func(w *policyWalk, l *he
 		w.r.step = 500 * time.Millisecond
 		dev := w.r.bridge.fleet.Device("heater")
 		seen := len(dev.Commands())
-		for i := 0; i < 1500; i++ {
+		for i := 0; i < 4000; i++ {
 			advance(500 * time.Millisecond)
 			cmds := dev.Commands()
 			for _, c := range cmds[seen:] {
@@ -313,8 +317,7 @@ func heaterWalk(t *testing.T, protections string, each func(w *policyWalk, l *he
 // that fall at one virtual instant came first is not fixed by the clock, so
 // surely are those decisions with a reading strictly before them, and possibly
 // those with one at the same instant, which is all.
-func pairedDecisions(w *policyWalk, l *heaterLog) (surely, possibly []time.Time) {
-	var ticks []time.Time
+func pairedDecisions(w *policyWalk, l *heaterLog) (surely, possibly, ticks []time.Time) {
 	var newest time.Time
 	for _, e := range w.r.tap.events() {
 		switch {
@@ -338,7 +341,7 @@ func pairedDecisions(w *policyWalk, l *heaterLog) (surely, possibly []time.Time)
 			}
 		}
 	}
-	return surely, possibly
+	return surely, possibly, ticks
 }
 
 // stopWindow is the first paired decision at or after from, the earliest and
@@ -356,39 +359,119 @@ func (h heaterRun) stopWindow(from time.Time) (lo, hi time.Time) {
 	return first(h.possibly), first(h.surely)
 }
 
-// heaterRun is one run of the heater under the demand that starts it: its
-// minimum on time tightened, a policy that drops the demand accepted dropAt
-// after it started. started and off are the virtual instants the heater was
-// passed its start and its stop; decisions are the instants the program was
-// paired with a reading of the heater's draw ([pairedDecisions]).
-type heaterRun struct {
-	started, changed, off time.Time
-	surely, possibly      []time.Time
+// permitted judges the change of command sends[i] against a protection that
+// began at from and lasts hold, whatever the protection's kind: it is not made
+// before the protection ends, and it is made at the first paired decision at or
+// after the end (the permitted change is made at the configured protection
+// time and not before, DEF-DEVICE-PROTECTION).
+//
+// A start has its own time on top: the program starts a load only on surplus it
+// has seen sustained, and that, on the rig, ends some 41 s after the hold and
+// on the heater's own report cadence rather than at a decision, so a start is
+// judged by a bracket, slack > 0: not before the end, and no later than the
+// end and the slack. A stop has none (slack 0) and is judged at the decision.
+func (h heaterRun) permitted(t *testing.T, i int, from time.Time, hold, slack time.Duration) {
+	t.Helper()
+	end := from.Add(hold)
+	if slack > 0 {
+		if at := h.sends[i].at; at.Before(end) || at.After(end.Add(slack)) {
+			t.Errorf("the start was made %v after the protection began, want it after its end at %v and within %v of it", at.Sub(from), hold, slack)
+		}
+		return
+	}
+	lo, hi := h.stopWindow(end)
+	if lo.IsZero() || hi.IsZero() {
+		t.Fatalf("no paired decision at or after the protection's end %v", hold)
+	}
+	at := h.sends[i].at
+	if at.Before(end) {
+		t.Errorf("the change was made %v after the protection began, before it ended at %v", at.Sub(from), hold)
+	}
+	if at.Before(lo) || at.After(hi) {
+		t.Errorf("the change was made %v after the protection began, want it at the first paired decision at or after its end at %v: %v after it (%v if a reading and the decision at one instant came in the other order)", at.Sub(from), hold, lo.Sub(from), hi.Sub(from))
+	}
 }
 
-func heaterRunOf(t *testing.T, minOn, dropAt time.Duration) heaterRun {
+// planStep is one change of the owner's policy in a run of the heater: once
+// the heater has been given n changes of command and after has passed since the
+// last of them, the demand is dropped or given back.
+type planStep struct {
+	n     int
+	after time.Duration
+	drop  bool
+}
+
+// heaterRun is one run of the heater under a plan of policy changes and
+// the protections tightened on it. sends are the changes of command it was
+// passed, at the virtual instant each reached it; changes are the instants the
+// plan's changes were accepted; surely and possibly are the instants the
+// program was paired with a reading of the heater's draw ([pairedDecisions]).
+type heaterRun struct {
+	sends            []heaterSend
+	changes          []time.Time
+	surely, possibly []time.Time
+	ticks            []time.Time
+	readings         []time.Time
+	draws            []float64
+}
+
+// stopTookEffect is the first decision at or after the first reading of the
+// heater's draw at or under a watt after the stop it was passed at sends[i]:
+// the protection counts a stop at the decision that sees it take effect
+// (DEF-DEVICE-PROTECTION), not when it is commanded.
+func (h heaterRun) stopTookEffect(i int) time.Time {
+	for j, r := range h.readings {
+		if r.Before(h.sends[i].at) || h.draws[j] > 1 {
+			continue
+		}
+		for _, d := range h.ticks {
+			if !d.Before(r) {
+				return d
+			}
+		}
+	}
+	return time.Time{}
+}
+
+// runHeater runs the heater under the protections and the plan until it has
+// been given end changes of command.
+func runHeater(t *testing.T, protections string, plan []planStep, end int) heaterRun {
 	t.Helper()
 	const dropped = `{"demands":[{"name":"charge","load":"charger",` + allDays + `}],"priority":[{"load":"charger","demand":"charge"}]}`
 	var h heaterRun
-	w, l := heaterWalk(t, "      min_on: "+minOn.String()+"\n", func(w *policyWalk, l *heaterLog, since time.Duration) bool {
-		if len(l.sends) > 1 {
-			h.off = l.sends[1].at
-			return true
+	w, l := heaterWalk(t, protections, func(w *policyWalk, l *heaterLog, _ time.Duration) bool {
+		n := len(l.sends)
+		if n >= end {
+			// Run on, for the decisions that follow the change to be seen.
+			return w.r.vclk.Now().Sub(l.sends[n-1].at) >= 15*time.Second
 		}
-		if since >= dropAt && h.changed.IsZero() {
-			h.changed = w.r.vclk.Now()
-			if a := w.change(dropped); !a.Accepted {
-				t.Fatalf("the change that drops the demand was answered %+v", a)
+		if len(h.changes) < len(plan) {
+			if s := plan[len(h.changes)]; s.n == n && n > 0 && w.r.vclk.Now().Sub(l.sends[n-1].at) >= s.after {
+				doc := policyJSON(heaterFirst, "")
+				if s.drop {
+					doc = dropped
+				}
+				h.changes = append(h.changes, w.r.vclk.Now())
+				if a := w.change(doc); !a.Accepted {
+					t.Fatalf("the change was answered %+v", a)
+				}
 			}
 		}
 		return false
 	})
-	if len(l.sends) < 2 {
-		t.Fatalf("the heater was given %d changes of command, want its start and its stop", len(l.sends))
+	if len(l.sends) < end {
+		t.Fatalf("the heater was given %d changes of command, want %d: %v %v", len(l.sends), end, l.sends, h.changes)
 	}
-	h.surely, h.possibly = pairedDecisions(w, l)
-	h.started = l.sends[0].at
+	h.sends, h.readings, h.draws = l.sends, l.readings, l.draws
+	h.surely, h.possibly, h.ticks = pairedDecisions(w, l)
 	return h
+}
+
+// heaterRunOf is the run in which the heater's minimum on time is minOn and a
+// policy that drops its demand is accepted dropAt after it started.
+func heaterRunOf(t *testing.T, minOn, dropAt time.Duration) heaterRun {
+	t.Helper()
+	return runHeater(t, "      min_on: "+minOn.String()+"\n", []planStep{{1, dropAt, true}}, 2)
 }
 
 // JRN-SET-POLICY-001.C3, OBL-SAFETY-001.C3, OBL-SAFETY-001.C6,
@@ -419,17 +502,7 @@ func TestAPolicyChangeNeverLeadsACommandOutsideTheHeatersProtection(t *testing.T
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := heaterRunOf(t, c.minOn, 5*time.Second)
-			end := h.started.Add(c.minOn)
-			lo, hi := h.stopWindow(end)
-			if lo.IsZero() || hi.IsZero() {
-				t.Fatalf("no paired decision at or after the protection's end %v", c.minOn)
-			}
-			if h.off.Before(end) {
-				t.Errorf("the heater was commanded off %v after it started, before its protection ended at %v", h.off.Sub(h.started), c.minOn)
-			}
-			if h.off.Before(lo) || h.off.After(hi) {
-				t.Errorf("the heater was commanded off %v after it started, want it at the first paired decision at or after its protection's end at %v: %v after it (%v if a reading and the decision at one instant came in the other order)", h.off.Sub(h.started), c.minOn, lo.Sub(h.started), hi.Sub(h.started))
-			}
+			h.permitted(t, 1, h.sends[0].at, c.minOn, 0)
 		})
 	}
 	// Near-miss: the same change made after the protection has ended is followed
@@ -442,14 +515,71 @@ func TestAPolicyChangeNeverLeadsACommandOutsideTheHeatersProtection(t *testing.T
 	t.Run("the same change with no protection to speak of", func(t *testing.T) { bare = heaterRunOf(t, time.Second, dropAt) })
 	t.Run("after the protection has ended (near-miss)", func(t *testing.T) {
 		held := heaterRunOf(t, minOn, dropAt)
-		if held.changed.Sub(held.started) < minOn {
-			t.Fatalf("the change was made at %v, inside the protection", held.changed.Sub(held.started))
+		if held.changes[0].Sub(held.sends[0].at) < minOn {
+			t.Fatalf("the change was made at %v, inside the protection", held.changes[0].Sub(held.sends[0].at))
 		}
-		h, b := held.off.Sub(held.changed), bare.off.Sub(bare.changed)
+		h, b := held.sends[1].at.Sub(held.changes[0]), bare.sends[1].at.Sub(bare.changes[0])
 		if d := h - b; d < -controlStep || d > controlStep {
 			t.Errorf("the heater was commanded off %v after the change, but %v after it with no protection to speak of: a protection that has ended held it", h, b)
 		}
 	})
+}
+
+// JRN-SET-POLICY-001.C3, OBL-SAFETY-001.C3, OBL-SAFETY-001.C6,
+// DEF-DEVICE-PROTECTION: whichever protection the configuration declares for a
+// load, the change it holds back is made at the first decision at or after the
+// protection's end and at none before it. One judgement ([heaterRun.permitted])
+// serves every kind: the minimum on time holds a stop, the minimum off time holds
+// the start that follows a stop, and the limit on stops holds a second stop
+// within its period; the protection counts from the stop's taking effect, the
+// heater's draw seen to fall, not from the command
+// ([heaterRun.stopTookEffect]). The protections are long enough, five minutes, to be what
+// holds the change rather than the program's own hold on a start after a stop
+// (the configured MinOffHold). Positive: the owner's change, accepted inside the
+// protection, is held to its end. Boundary: the protection ends a control step
+// under, a second under, at, a second after and a control step after a decision.
+// The near-miss is the change made after the protection has ended
+// (TestAPolicyChangeNeverLeadsACommandOutsideTheHeatersProtection).
+func TestAPolicyChangeIsHeldToTheEndOfEveryKindOfProtection(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
+	const five = 5 * time.Second
+	// ownStart is the time the program takes of its own to start the heater once
+	// a hold on the start has ended (the surplus that has to have been sustained,
+	// the rig's start time being twenty seconds, and the heater's report of it),
+	// 41 s after the end on the lengths tried; the start falls on the heater's
+	// report cadence, reportCadence.
+	const ownStart, reportCadence = 41 * time.Second, 10 * time.Second
+	for _, k := range []struct {
+		kind        string
+		protections func(hold time.Duration) string
+		plan        func(hold time.Duration) []planStep
+		end         int           // changes of command to run until; the last is the held one
+		slack       time.Duration // the program's own time to act once the hold has ended, for a start
+	}{
+		{"minimum off time", func(d time.Duration) string { return "      min_on: 1s\n      min_off: " + d.String() + "\n" },
+			func(time.Duration) []planStep { return []planStep{{1, five, true}, {2, five, false}} }, 3, ownStart + reportCadence},
+		{"limit on stops", func(d time.Duration) string {
+			return "      min_on: 1s\n      max_stops: 1\n      stop_period: " + d.String() + "\n"
+		}, func(time.Duration) []planStep { return []planStep{{1, five, true}, {2, five, false}, {3, five, true}} }, 4, 0},
+	} {
+		for _, hold := range []struct {
+			name string
+			d    time.Duration
+		}{
+			{"a control step under", 297500 * time.Millisecond},
+			{"a second under", 299 * time.Second},
+			{"at the decision", 300 * time.Second},
+			{"a second after", 301 * time.Second},
+			{"a control step after", 302500 * time.Millisecond},
+		} {
+			t.Run(k.kind+" ending "+hold.name+" (boundary)", func(t *testing.T) {
+				h := runHeater(t, k.protections(hold.d), k.plan(hold.d), k.end)
+				h.permitted(t, k.end-1, h.stopTookEffect(1), hold.d, k.slack)
+			})
+		}
+	}
 }
 
 // JRN-SET-POLICY-001.C3, OBL-SAFETY-001.C3, OBL-SAFETY-001.C6,
@@ -467,6 +597,9 @@ func TestAPolicyThatFlapsNeverLeadsACommandOutsideTheHeatersProtection(t *testin
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
 	const dropped = `{"demands":[{"name":"charge","load":"charger",` + allDays + `}],"priority":[{"load":"charger","demand":"charge"}]}`
+	// The walk steps the virtual clock 500 ms at a time and stamps a change of
+	// command at the step it was seen in, so a gap measured here is within
+	// 500 ms of the true one; the holds are 100 s and 300 s, far wider.
 	const flip, total = 35 * time.Second, 20 * time.Minute
 	flap := func(t *testing.T, protections string) []heaterSend {
 		var next time.Duration
@@ -529,4 +662,82 @@ func TestAPolicyThatFlapsNeverLeadsACommandOutsideTheHeatersProtection(t *testin
 			t.Errorf("the heater was stopped %d times; the policy flapped for %v and should have stopped it more than once, one period apart", stops, total)
 		}
 	})
+}
+
+// JRN-SET-POLICY-001.C3, OBL-SAFETY-001.C3, OBL-SAFETY-001.C6,
+// DEF-DEVICE-PROTECTION: a load whose power varies carries the protections too:
+// the installation's own entry for the charger takes a minimum on time like the
+// heater's (the configuration reads the protections of every load by the one
+// rule, internal/config readProtections, and the charger's device type declares
+// none of its own to loosen), and a policy change that drops its demand is held
+// until the protection ends. Its stop is the command that takes it to no power,
+// judged by a bracket: not before the end, and within a few control steps of it,
+// the program's own time over a demand that has gone. Boundary: the protection
+// ends a control step under, a second under, at, a second after and a control
+// step after the change.
+func TestAPolicyChangeNeverLeadsACommandOutsideTheChargersProtection(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
+	// The charger's demand is moved to a day that is not the one the walk is on.
+	const notToday = `{"demands":[{"name":"charge","load":"charger","days":["sat"],"from":"00:00","until":"00:00"},{"name":"hot","load":"heater",` + allDays + `}],"priority":[{"load":"charger","demand":"charge"},{"load":"heater","demand":"hot"}]}`
+	const slack = 20 * time.Second
+	for _, c := range []struct {
+		name  string
+		minOn time.Duration
+	}{
+		{"a control step under (boundary)", 57500 * time.Millisecond},
+		{"a second under (boundary)", 59 * time.Second},
+		{"at the change (boundary)", 60 * time.Second},
+		{"a second after (boundary)", 61 * time.Second},
+		{"a control step after (boundary)", 62500 * time.Millisecond},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newPolicyWalk(t, filePolicy)
+			raw, err := os.ReadFile(w.r.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const entry = "name: charger\n"
+			if !strings.Contains(string(raw), entry) {
+				t.Fatal("the charger's installation entry was not found")
+			}
+			if err := os.WriteFile(w.r.path, []byte(strings.Replace(string(raw), entry, entry+"    protections:\n      min_on: "+c.minOn.String()+"\n", 1)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var started, stopped time.Time
+			w.run(func() {
+				w.r.pubOn = true
+				w.solarOf(9000)
+				sentAt := func() {
+					started, stopped = time.Time{}, time.Time{}
+					for _, e := range limitSends(w, "charger") {
+						switch cw := e.p.Command().W; {
+						case cw > 0 && started.IsZero():
+							started = e.at
+						case cw <= 0 && !started.IsZero() && stopped.IsZero():
+							stopped = e.at
+						}
+					}
+				}
+				var changed bool
+				for i := 0; i < 600 && stopped.IsZero(); i++ {
+					w.r.advance(time.Second)
+					sentAt()
+					if !started.IsZero() && !changed && w.r.vclk.Now().Sub(started) >= 5*time.Second {
+						changed = true
+						if a := w.change(notToday); !a.Accepted {
+							t.Fatalf("the change that drops the charger's demand was answered %+v", a)
+						}
+					}
+				}
+			})
+			if started.IsZero() || stopped.IsZero() {
+				t.Fatalf("the charger was started at %v and stopped at %v", started, stopped)
+			}
+			if got := stopped.Sub(started); got < c.minOn || got > c.minOn+slack {
+				t.Errorf("the charger was commanded to stop %v after it started, want it after its minimum on time %v and within %v of it", got, c.minOn, slack)
+			}
+		})
+	}
 }
