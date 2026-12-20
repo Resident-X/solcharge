@@ -101,6 +101,9 @@ var (
 // to ask and read by each.
 func sharedLostLinkDay(t *testing.T) *unattendedPlay {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("slow: a whole day of the program over a test broker in virtual time; runs in the daily full run and on demand")
+	}
 	lostOnce.Do(func() {
 		lostPlay = playUnattendedDay(t, daySpec{scale: 1, tuning: fastDay.tuning, script: lostLinkScript, policy: lostLinkPolicy,
 			demands: func(daySpec) []scn.Demand { return nil }})

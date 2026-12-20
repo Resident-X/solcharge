@@ -139,6 +139,9 @@ func dayBefore23(c changeCase) time.Time {
 // meaning says (off for the start edge after the clock goes back, off for
 // the end edge after it goes forward). Boundary: on at 09:29:59 and off at 09:30 local.
 func TestAWindowKeepsItsWallClockTimesAcrossAClockChange(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a window judged across a day or more of virtual time on both demand kinds; runs in the daily full run and on demand")
+	}
 	proveWindow(t, localWindow{
 		days: []string{"sun"}, from: "06:00", until: "09:30",
 		startOff: 6 * time.Hour, endOff: 9*time.Hour + 30*time.Minute,
@@ -307,6 +310,9 @@ func TestAWindowEndInTheRepeatedHourMeansItsLastOccurrence(t *testing.T) {
 // platform's readings of its edges would have had it on. Boundary: off at
 // 00:59:59, 01:00:00 and 01:44:59 UTC.
 func TestAWindowWhollyInTheSkippedHourDoesNotRunThatNight(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: a window judged across a day or more of virtual time on both demand kinds; runs in the daily full run and on demand")
+	}
 	proveChangedHourEdge(t, rs.Window{Days: []string{"sun", "mon"}, From: "01:15", Until: "01:45"},
 		utc(2027, 3, 27, 20, 0, 0), []edgeProbe{
 			{"before the hour", utc(2027, 3, 28, 0, 30, 0), false},
