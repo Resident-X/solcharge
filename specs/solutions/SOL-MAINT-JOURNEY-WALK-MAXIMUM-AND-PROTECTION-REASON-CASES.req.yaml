@@ -3,9 +3,15 @@ type: deliverable
 category: solution
 title: The journey walk judges the maximum and device-protection reasons at their cases
 status: active
-version: 1
+version: 2
 text: |
   Closes the load-maximum and device-protection reason cases of the home-automation journey walk, so the owner's and household member's journey criterion for what each load is doing and why can attest. The walk shows these reasons only once the system names them truthfully, which a separate maintenance item restores. Scope: extend the walk in a new file that reuses its rig, with the charger running at its maximum and just under it, and the heater held by a device protection, its protection tightened on its installation entry to outlast the walk's waits, just under the time the protection ends and at it; no new behaviour.
+
+  Placement: one new slow test file in cmd/solcharge, in the style of the existing reason walk, skipped under -short. It reuses the existing walk rig, card and policy-asking helpers and the paired-reading helpers, extends none of them, and names its own helpers after the file so the sibling walk items cannot clash. Tests cite the journey criterion and the binding-constraint definition, never this item.
+
+  Cases, judged only on what the card reads (state, draw and reason): the charger at its maximum means the command equals the ceiling at the quantised level with no tolerance, so it shows the full-draw words; one watt of solar under the surplus that reaches it shows a draw one step under the ceiling and a reason that is not the full-draw words. The heater held by its protection shows a held, zero-draw state and the protection words, with the protection's end read from the reason itself; one control step before that time it is still the protection, and at that time (the protection ends when the elapsed off time reaches the minimum off time) it is neither the protection nor the full-draw words. The protection is named only while the surplus would start the heater, so solar stays comfortably above the heater's start need. The protection is tightened on the installation entry after commissioning, which keeps the commissioning record valid.
+
+  Left to the build: the exact watts and settle time for the charger's paced climb, the near-miss sentence (observe it and pin it), and holding the heater from program start or stopping it mid-run.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
