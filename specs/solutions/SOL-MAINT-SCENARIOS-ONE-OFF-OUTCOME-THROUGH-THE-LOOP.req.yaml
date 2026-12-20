@@ -29,3 +29,7 @@ links:
     type: targets
   - target: SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP
     type: depends-on
+brief_confirmation:
+  confirmer: reviewer
+  fingerprint: 735505c72e663737b4daad1b87fd07d7f9516431b8a0653acd1c483b898b8d6f
+  gating_profile: ""
