@@ -1,6 +1,8 @@
 package reqscenario_test
 
 import (
+	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,4 +148,83 @@ func TestEveryEndedDeadlineOccurrenceLeavesAMetOrMissedRecord(t *testing.T) {
 func r0absence(t *testing.T) time.Duration {
 	t.Helper()
 	return rs.New(t, rs.Setup{}).Params().SessionAbsence
+}
+
+// REQ-DEADLINE-OUTCOME-001.C1: an occurrence the household stops before its
+// deadline is recorded as stopped, never as missed, in the closed loop.
+//   - Positive: a stop one decision before the deadline, target short, leaves a
+//     stopped record naming the stop, with no cause.
+//   - Near-miss: a stop withdrawn before the deadline leaves an ordinary miss
+//     with its constraint.
+//   - Boundary: a stop that ends a one-off target before its deadline still
+//     leaves a stopped record.
+func TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed(t *testing.T) {
+	const until, deadline = "13:00", "12:30"
+	far := dlWindow(until, deadline, 100000)
+	t1 := firstDrawAt(t, far)
+	probe := dlRig(t, far)
+	probe.Run(time.Minute)
+	step := decisionStep(t, probe)
+	dl := rs.New(t, rs.Setup{}).Epoch().Add(30 * time.Minute)
+	end := rs.New(t, rs.Setup{}).Epoch().Add(time.Hour)
+	stopped := func(t *testing.T, r *rs.Rig) rs.Outcome {
+		t.Helper()
+		got := r.Outcomes()
+		if len(got) != 1 {
+			t.Fatalf("outcomes %+v, want one", got)
+		}
+		return got[0]
+	}
+	t.Run("positive: stopped one decision before the deadline", func(t *testing.T) {
+		r := dlRig(t, far)
+		runTo(r, step, dl.Add(-step))
+		if err := r.AskStop(); err != nil {
+			t.Fatal(err)
+		}
+		runTo(r, step, end.Add(step))
+		o := stopped(t, r)
+		if o.Met || !o.Stopped || o.Cause != "" || !strings.HasPrefix(o.Words, "Stopped.") || strings.Contains(o.Words, "Missed") {
+			t.Fatalf("outcome %+v, want stopped, not met, no cause, words naming the stop", o)
+		}
+		if want := math.Round((100000-deliveredBy(t1, dl.Add(-step)))/100) * 100; !wi(o.ShortfallWh, want, 100.5) {
+			t.Errorf("shortfall %v Wh, want about %v Wh (at the stop, to 0.1 kWh)", o.ShortfallWh, want)
+		}
+		if p := r.Progress(); p.Overdue {
+			t.Errorf("a stopped load shows as overdue: %+v", p)
+		}
+	})
+	t.Run("near-miss: a stop withdrawn before the deadline is an ordinary miss", func(t *testing.T) {
+		r := dlRig(t, far)
+		runTo(r, step, dl.Add(-3*step))
+		if err := r.AskStop(); err != nil {
+			t.Fatal(err)
+		}
+		runTo(r, step, dl.Add(-2*step))
+		if err := r.WithdrawStop(); err != nil {
+			t.Fatal(err)
+		}
+		runTo(r, step, end.Add(step))
+		if o := stopped(t, r); o.Stopped || o.Met || o.Cause == "" || !strings.HasPrefix(o.Words, "Missed.") {
+			t.Fatalf("outcome %+v, want an ordinary miss with its constraint", o)
+		}
+	})
+	t.Run("boundary: a stop that ends a one-off target before its deadline leaves a stopped record", func(t *testing.T) {
+		r := rs.New(t, rs.Setup{Load: rs.LoadModel{EnergyMeter: true}})
+		r.Cap(dlCapW)
+		r.Run(time.Minute)
+		if err := r.RequestTarget(100000, r.Epoch().Add(2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		r.Run(5 * time.Minute)
+		if got := r.Outcomes(); len(got) != 0 {
+			t.Fatalf("before the stop: outcomes %+v, want none", got)
+		}
+		if err := r.AskStop(); err != nil {
+			t.Fatal(err)
+		}
+		r.Run(time.Minute)
+		if o := stopped(t, r); !o.Stopped || o.Met || o.Cause != "" || !strings.HasPrefix(o.Words, "Stopped.") {
+			t.Fatalf("outcome %+v, want stopped when the stop ended the target", o)
+		}
+	})
 }

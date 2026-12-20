@@ -1,0 +1,30 @@
+id: SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP
+type: deliverable
+category: solution
+title: A stopped deadline occurrence's record is proven through the whole loop at its stop, deadline and withdrawal cases
+status: active
+version: 1
+text: |
+  Restores one requirement criterion (REQ-DEADLINE-OUTCOME-001.C1) whose stopped clause, delivered with the stopped outcome, rests partly on the deadline book's own tests. The work is whole-loop scenarios in virtual time on the one simulated site, driven through the stop and withdraw requests, asserting the records the loop keeps and publishes.
+
+  Scope boundary: scenario tests and the requirement-scenario harness's own test support only; no new product behaviour. A defect a scenario exposes in delivered behaviour is fixed in the same change.
+
+  Settled before building:
+  - Locus: the requirement-scenario harness only, like its sibling deadline scenarios; the book's own cases serve as fixtures and expected values, not as the proof.
+  - The stop that separates the shortfall at the stop from the shortfall at the deadline is taken several control steps before the deadline, so the two differ by more than the rounding unit.
+  - Each clause has a positive, a near-miss and a boundary case; trace comments cite requirement criteria only.
+rationale: |
+  The 2026-12-21 re-attestation refute of REQ-DEADLINE-OUTCOME-001.C1 found its stopped clause proven through the whole loop only for a stop one decision before the deadline; the other cases are proven by the deadline book's own tests.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: REQ-DEADLINE-OUTCOME-001.C1
+    type: targets
+  - target: SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE
+    type: depends-on
