@@ -146,6 +146,27 @@ func TestAStoppedOccurrencePastItsDeadlineStaysStoppedWhileTheStopHolds(t *testi
 	}
 }
 
+// REQ-DEADLINE-OUTCOME-001.C1: an occurrence judged stopped at its deadline whose
+// stop is withdrawn in the same step the target is reached is no longer a stopped
+// record: it is recorded as a target reached past the deadline, never "stopped it
+// at" a zero time.
+func TestAStopWithdrawnWithTheTargetReachedPastTheDeadlineIsNotRecordedAsStopped(t *testing.T) {
+	var b deadline.Book
+	b.Step(cfg, oneRun, stoppedFacts(deadlineAt.Add(-time.Minute), true), demandOf(8000))
+	b.Step(cfg, oneRun, stoppedFacts(deadlineAt, true), demandOf(8000))
+	b.Step(cfg, oneRun, stoppedFacts(deadlineAt.Add(time.Hour), false), demandOf(9200))
+	if len(b.Records) != 1 {
+		t.Fatalf("records %+v, want one", b.Records)
+	}
+	r := b.Records[0]
+	if r.Stopped || !r.StoppedAt.IsZero() || strings.Contains(r.Words, "stopped it") || strings.HasPrefix(r.Words, "Stopped.") {
+		t.Errorf("the record %+v (%q), want no stopped judgement and no stop time", r, r.Words)
+	}
+	if r.ReachedAt.IsZero() {
+		t.Errorf("the record %+v, want the time the target was reached", r)
+	}
+}
+
 // REQ-DEADLINE-OUTCOME-001.C1: records already kept still read unchanged, and a
 // stopped record survives a restart.
 func TestRecordsKeptBeforeTheStoppedOutcomeStillReadAndAStoppedOneSurvives(t *testing.T) {

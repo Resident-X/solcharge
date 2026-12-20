@@ -385,9 +385,15 @@ func (b *Book) noteStop(p *Occurrence, f Facts, remaining float64, reached bool)
 	case f.Stopped && p.StoppedAt.IsZero():
 		p.StoppedAt, p.StopShortfallWh = f.Now, shortfallUnit(remaining)
 	case !f.Stopped && !p.StoppedAt.IsZero():
+		short := p.StopShortfallWh
 		p.StoppedAt, p.StopShortfallWh = time.Time{}, 0
-		if p.Stopped && !reached {
-			p.Stopped, p.Missed, p.ShortfallWh = false, true, remaining
+		if p.Stopped {
+			// Not a stopped record any more: past its deadline the occurrence
+			// is a miss, a target reached after it included, as for one never stopped.
+			if !reached {
+				short = remaining
+			}
+			p.Stopped, p.Missed, p.ShortfallWh = false, true, short
 		}
 	}
 }
