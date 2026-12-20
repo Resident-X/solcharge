@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-EXPECTED-COMPLETION-USES-ACHIEVED-RATE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-EXPECTED-COMPLETION-USES-ACHIEVED-RATE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T13:53:20.773011Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/progress_achieved_test.go::TestViewExpectedCompletionFollowsTheAchievedRateOfARunningLoad,TestViewShowsTheAchievedTimeFromTheFirstDecisionThatSeesProgress,TestViewShownTimeAtTheDeadlineIsOnTimeAndAfterItIsMissed,TestViewAOneOffRequestRestartsTheStretchOfTheDemandItReplaces,TestViewANewOccurrenceRestartsTheStretch,TestViewAStaleOrZeroDrawRestartsTheStretch,TestViewADecreasingRegisterKeepsDeliveredEnergyAndShowsATime,TestViewADecisionThatDoesNotServeTheTargetEndsTheStretch,TestViewTwoDecisionsAtOneInstantCreditNoProgress
+    - internal/core/deadline/achieved_test.go::TestStretchRateNeedsDrawingAndProgress,TestStretchRestarts,TestStretchBeginEndsAStretchTheLastDecisionDidNotObserve,TestTimeAtRateIsCappedByWhatTheLoadCanDraw
+  artifact_version: 13ae332a4cee745344d80ba1b77c220ecaf02322
+attested_by: crun-0e2c15c982ee359b
+links:
+  - target: SOL-MAINT-EXPECTED-COMPLETION-USES-ACHIEVED-RATE.C1
+    type: satisfies

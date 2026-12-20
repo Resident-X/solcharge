@@ -1,0 +1,21 @@
+id: SOL-MAINT-JOURNEY-WALK-OUTAGE-CASES
+type: deliverable
+category: solution
+title: The journey walk judges the not-responding alert at its positive, near-miss and boundary cases
+status: active
+version: 1
+text: |
+  Closes the outage clause of the home-automation journey walk, so the owner's journey criterion for an alert on a load that does not respond can attest. The walk shows today only a load that wrongly reports running while drawing nothing; it does not show a load that reports itself honestly as stopped, which the system fails to alert today and a separate maintenance item restores. Scope: extend the walk in a new file that reuses its rig, with an alert for a load told to start from off that never draws and for a running load that stops by itself and ignores its restart, none for one that follows it, and none one step before the load can first be judged not responding and the alert within the configured alert time after, counted from the first reading taken after the load's declared response time following its command that shows it is not drawing and including the configured retry interval and count; no new behaviour.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-OUTAGE-001.C2
+    type: targets
+  - target: SOL-HA-JOURNEY-WALK
+    type: depends-on
+  - target: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED
+    type: depends-on

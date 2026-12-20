@@ -3,10 +3,10 @@ type: decision
 category: tactical
 title: The expected completion of a running load uses its achieved rate; the learned time still decides the start
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
-  The time shown as when a demand's target is expected to be reached uses the rate the load is actually achieving once the load is drawing and making progress, and the learned time to target before that. This refines the learned prediction (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD) for what is shown; the learned prediction, with its cautious default until a load is known, still decides the latest start and the deadline judgement, so a momentary fast reading never makes the system start later than its margin allows.
+  The time shown as when a demand's target is expected to be reached uses the rate the load is actually achieving once the load is drawing and making progress, and the learned time to target before that. This refines the learned prediction (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD) for what is shown. The words that say whether the target is expected by its deadline or will miss it, and the alert that a deadline will be missed, follow the shown time, so the card and the alert agree. The learned prediction, with its cautious default until a load is known, still decides the latest start, the signal that grid import is needed, today's plan, the preview of a request not yet running and the recorded deadline outcome, so a momentary fast reading never makes the system start later than its margin allows. A load whose achieved rate sits near the rate that just meets the deadline may move the shown time, the words and the alert from one decision to the next; that follows from showing what the load is doing and is not a defect.
 rationale: |
   ## Context
   The home-automation walk showed a load already running at a good rate with an expected time taken from the cautious default, because the load had not yet completed enough runs, so the time looked far too late.

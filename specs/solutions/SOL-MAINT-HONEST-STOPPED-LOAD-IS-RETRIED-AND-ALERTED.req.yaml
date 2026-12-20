@@ -1,0 +1,17 @@
+id: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED
+type: deliverable
+category: solution
+title: A load that reports itself stopped while it should be drawing is retried within the configured bounds and alerted
+status: active
+version: 1
+text: |
+  Restores the not-responding alert for a load that reports itself honestly as stopped. A load that is not satisfied, whose demand still entitles it, and that reports its own run state as stopped while it should be drawing (a load told to start from off that never draws, or a running load that stops by itself and does not follow its restart) is today never judged not responding and never alerted: the system sends it off and starts it again about every 90 seconds without limit, since its first restart attempt is refused for want of a sustained surplus and the standing command then drops to off, so no retry is counted. Only a load that wrongly reports running while drawing nothing reaches the alert. The fix has such a load commanded again no more often than the configured interval, no more than the configured number of times, and alerted as not responding when that fails, as for any load that leaves its commanded state. Scope: the core's resume and retry of a load that left its command; no change to the alert's wording or to loads that follow their commands.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: targets

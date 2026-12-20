@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-19T13:57:35.657842Z"
+artifact:
+  kind: external
+  reference: internal/config/policy_test.go::TestARejectedDemandNamedInThePriorityAddsNoFalseProblem,TestARejectedForcedRunNamedInThePriorityAddsNoFalseProblem
+  artifact_version: 2e8a9c50719e95671f816629428db41d3f83c81c
+attested_by: crun-aa8a2db65b9ba929
+links:
+  - target: SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE.C2
+    type: satisfies

@@ -3,9 +3,24 @@ type: deliverable
 category: solution
 title: A running load's expected completion uses the rate it is achieving
 status: active
-version: 1
+version: 2
 text: |
-  Delivers the owner's decision of 2026-12-19 (DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING). A load that is already running at a good rate showed an expected completion from the cautious default, because it had not yet completed enough runs, so the time looked far too late. The expected completion now follows the rate the load is achieving once it is drawing and making progress, and the learned time before that. Scope: the expected completion shown; the learned prediction, the latest start, the deadline judgement and the preview of a request not yet running are unchanged. The delivered progress-view criterion that says the time comes from the learned time is carried through, not reopened.
+  Delivers the owner's decision of 2026-12-19 (DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING) and the owner's answer the same day that the words saying a running load is expected by its deadline or will miss it, and the alert that a deadline will be missed, follow the shown time (owner's answer on the alert, 2026-12-20).
+
+  A load that is already running at a good rate showed an expected completion from the cautious default, because it had not yet completed enough runs, so the time looked far too late. The expected completion shown now follows the rate the load is achieving once it is drawing and making progress, and the learned time before that.
+
+  Settled behaviour:
+  - The achieved rate is the rate of progress: energy delivered while drawing over the time spent drawing, not the instantaneous draw. A load drawing with no progress yet shows the learned time.
+  - Drawing means a fresh, non-zero draw reading; progress means the delivered energy has gone up since drawing began in this stretch. A stale or missing reading, a restart, or no draw shows the learned time until progress resumes. Nothing is persisted.
+  - A stretch of drawing and progress belongs to one served demand: when the served demand or occurrence changes (a window rolling over, a one-off request replacing a standing demand; the same demand with a new occurrence counts), the stretch restarts and the learned time is shown until progress resumes.
+  - The achieved rate is never taken above the draw the load can achieve now, as the learned time is not.
+  - A rate close to the one that just meets the deadline may flap the shown time and alert between decisions; that is accepted, not a defect.
+  - It applies to one-off requests and to demands without a deadline alike.
+  - The expected-by-deadline / will-miss words and the will-miss-its-deadline alert follow the shown time, so the alert is raised and cleared as the shown time crosses the deadline. The latest start, the grid-import-needed signal, today's plan, the preview of a request not yet running and the recorded deadline outcome stay on the learned time, so the card may show a different time from the plan.
+
+  Placement: extend the progress view's time-to-target choice in the loop with a small pure helper beside the learner in the deadline package; the learner's pace and effective time are not reused, and the home-automation layer does no calculation of its own. The home-automation contract document changes to say where the shown time and its words come from.
+
+  Scope: the expected completion shown and its words; the learned prediction, the latest start and the recorded outcome are unchanged. The delivered progress-view criterion that says the time comes from the learned time is carried through, not reopened.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +30,7 @@ links:
     type: justified-by
   - target: REQ-HA-LOAD-PROGRESS-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 independent brief reviewer (run crun-5d1c1c8ae148d454)
+  fingerprint: 855986c5b88e75e25938b0628b44c3809bff2c997d5751b59edc7c2504fe69f3
+  gating_profile: ""

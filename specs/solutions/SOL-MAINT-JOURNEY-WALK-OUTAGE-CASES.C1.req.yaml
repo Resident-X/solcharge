@@ -1,0 +1,12 @@
+id: SOL-MAINT-JOURNEY-WALK-OUTAGE-CASES.C1
+type: criterion
+title: The walk covers the not-responding alert's positive, near-miss and boundary cases
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The walk judges the alert for a load that does not follow a command through the announced entities and answers only: for a load told to start from off that never draws and for a running load that stops by itself and ignores its restart, no alert while the load can still be commanded again and an alert within the configured alert time once it is judged not responding; for a load that follows its restart, none; and none one step before the load can first be judged not responding, counted from the first reading taken after the load's declared response time following the command that shows it is not drawing, with the configured retry interval and count. Out of scope: any new behaviour.
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-OUTAGE-CASES
+    type: criterion-of

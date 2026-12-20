@@ -1,0 +1,17 @@
+id: SOL-MAINT-POLICY-HARD-LIMIT-AND-PROTECTION-HOLD-THROUGH-PROGRAM
+type: deliverable
+category: solution
+title: An accepted standing policy never leads a command beyond a hard limit or outside a device protection, proven through the running program
+status: active
+version: 1
+text: |
+  Closes the clause cases of JRN-SET-POLICY-001.C3 that the unit-level checks leave open, so the criterion can attest. The standing policy is refused when it promises more than a load may draw, but only unit tests on the configuration checker prove the hard-limit boundary, and nothing proves through the running program that no accepted policy, at any accepted value, leads a command beyond a hard limit or outside a device protection. Scope: add through-the-program cases (a policy change in, the commands out) for a variable-power load and an on/off load, a forced-run limit at, just under and one watt over the hard limit, and a policy that would otherwise push a command outside a device protection; no new behaviour. A defect a case exposes is filed in the maintenance lane.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C3
+    type: targets

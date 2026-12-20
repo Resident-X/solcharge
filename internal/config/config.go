@@ -300,9 +300,13 @@ func (in *Installation) Policy() Policy { return in.policy }
 // charge in percent below which the battery keeps the power it is charging
 // from, where the entry states one.
 type BatteryEntry struct {
-	Listed       bool
-	Rank         int
-	Group        string
+	Listed bool
+	Rank   int
+	Group  string
+	// Seat is the entry's position among the members of its share group, as
+	// listed; it is kept only so the policy reads back as saved and changes no
+	// rank or share (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
+	Seat         int
 	Weight       float64
 	ThresholdSet bool
 	ThresholdPct float64

@@ -1,0 +1,17 @@
+id: SOL-MAINT-LOAD-REASON-NAMES-MAXIMUM-AND-PROTECTION
+type: deliverable
+category: solution
+title: A load at its maximum or held by a device protection says so as its reason
+status: active
+version: 1
+text: |
+  Restores what a held or capped load's reason says. A load at its full draw never reads "The load is at its full draw.": the allocator's plain ceiling is named first in the reason table, ahead of the load maximum, so a load running at its maximum reads "The newest site measurement does not leave enough surplus." And a stopped load held by a device protection (for example a minimum off time) reads the same, never its protection, because the allocator passes its share on and gives it a zero grant and no start is proposed for the protection to hold back. A household member reading the load's reason is told something untrue in both cases. The fix has the reason name the binding that actually limits the load: its maximum when it is at it, and its protection while it is held by one, with the load's draw and state unchanged. Scope: the reason's choice of binding for those two cases; no change to what is allocated or commanded.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: targets

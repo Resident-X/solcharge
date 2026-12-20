@@ -122,7 +122,7 @@ standing_policy:
   one_off_requests:
     - load: car
       forced_runs_allowed: true
-      forced_run_max_w: 7000
+      forced_run_max_w: 4000
       stops_allowed: true
   priority:
     - {load: car, demand: overnight minimum}
