@@ -47,6 +47,10 @@ links:
     type: targets
   - target: JRN-OVERRIDE-001.C4
     type: targets
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: targets
 design_question_answers:
   - answered_by: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE.C2
     class: whole-set
