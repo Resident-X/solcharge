@@ -264,8 +264,7 @@ func TestALoadThatLeftWithoutEntitlementIsNotResumed(t *testing.T) {
 
 // alertDue finds, with a probe, when the not-responding alert falls due for a
 // load of the setup that runs on a standing minimum-power demand with no
-// surplus and then leaves: the elapsed time of the alert, and the elapsed time
-// of the last resume before it.
+// surplus and then leaves: the elapsed time at which the alert is shown.
 func alertDue(t *testing.T, s rs.Setup) time.Duration {
 	t.Helper()
 	r := rs.New(t, s)
