@@ -1,0 +1,21 @@
+id: SOL-MAINT-JOURNEY-WALK-MIDNIGHT-WINDOW-CASES
+type: deliverable
+category: solution
+title: The journey walk judges today's plan for a window ending at midnight at its positive, near-miss and boundary cases
+status: active
+version: 1
+text: |
+  Closes the "applies today" boundary of the home-automation journey walk, so the owner's journey criterion for seeing what the standing policy will do today can attest. Today's plan judges a window ending at midnight for today in program tests only; the walk shows no demand whose window reaches the day edge with a near-miss and a boundary. Scope: extend the walk in a new file that reuses its rig, reading the policy-and-today's-plan entity and the preview answers; no new behaviour.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C6
+    type: targets
+  - target: SOL-HA-JOURNEY-WALK
+    type: depends-on
+  - target: SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW
+    type: depends-on

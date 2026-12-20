@@ -1,0 +1,12 @@
+id: SOL-MAINT-JOURNEY-WALK-MIDNIGHT-WINDOW-CASES.C1
+type: criterion
+title: The walk covers a window ending at midnight at its positive, near-miss and boundary cases
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The walk judges, through the announced plan entity and the preview answers only, a standing demand whose window ends at midnight: on a day it is set to run, today's window and its verdict, before the window opens and while it runs; for a window ending one minute short of midnight, the same; and on a day the demand is not set to run, including a whole-day demand set for other days read at the start of the day and mid-morning, that it does not apply today with no verdict. Out of scope: any new behaviour.
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-MIDNIGHT-WINDOW-CASES
+    type: criterion-of

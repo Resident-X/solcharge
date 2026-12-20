@@ -190,10 +190,16 @@ func (f todayFacts) pending(name string, start time.Time) *deadline.Occurrence {
 // spanToday is the occurrence of the window that belongs to today: one still
 // running that began the day before, today's own once it has begun, one that
 // began the day before and ended today, and today's still to begin. A span past
-// midnight belongs to the day it began (REQ-DEMAND-WINDOWS-001.C1).
+// midnight belongs to the day it began, and its end is excluded, so one ending
+// at exactly the start of today is wholly yesterday's
+// (REQ-DEMAND-WINDOWS-001.C1, JRN-SET-POLICY-001.C6).
 func spanToday(zone *time.Location, w calendar.Weekly, now time.Time) (start, end time.Time, ok bool) {
 	l := now.In(zone)
 	yday := l.AddDate(0, 0, -1)
+	ty, tm, td := l.Date()
+	// The midnight a window's end reads as, so a zone that skips local midnight
+	// ends yesterday's span at the same instant as the window's own end.
+	midnight := calendar.Clock{}.At(zone, ty, tm, td, calendar.EndEdge)
 	var ys, ye, ts, te time.Time
 	yOK, tOK := slices.Contains(w.Days, yday.Weekday()), slices.Contains(w.Days, l.Weekday())
 	if yOK {
@@ -207,18 +213,12 @@ func spanToday(zone *time.Location, w calendar.Weekly, now time.Time) (start, en
 	switch {
 	case tOK && !now.Before(ts):
 		return ts, te, true
-	case yOK && sameDay(ye.In(zone), l):
+	case yOK && ye.After(midnight):
 		return ys, ye, true
 	case tOK:
 		return ts, te, true
 	}
 	return time.Time{}, time.Time{}, false
-}
-
-func sameDay(a, b time.Time) bool {
-	ay, am, ad := a.Date()
-	by, bm, bd := b.Date()
-	return ay == by && am == bm && ad == bd
 }
 
 // todayFor is what the load's entries do today, from the loop's own records,
