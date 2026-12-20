@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-VERDICT-BRANCHES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-VERDICT-BRANCHES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T23:55:12.455127Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/journey_plan_verdicts_test.go::TestTodaysPlanSaysTheTargetIsReachedOnceDeliveryReachesIt,TestTodaysPlanSaysAMinimumPowerDemandHasNoTargetToJudge,TestTodaysPlanJudgesATargetWithNoDeadlineAgainstTheEndOfItsWindow,TestTodaysPlanSaysATargetIsNotExpectedWhenTheLoadCanDeliverNothing,TestTodaysPlanShowsAnEndedDemandsOutcome,TestTodaysPlanSummarySaysWhenNoDemandIsLeftToJudge
+  artifact_version: 00c6b8a3280f0bf0a79f716830fa6f23140e44ba
+attested_by: crun-a72db0fac9566e18
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-VERDICT-BRANCHES.C1
+    type: satisfies
