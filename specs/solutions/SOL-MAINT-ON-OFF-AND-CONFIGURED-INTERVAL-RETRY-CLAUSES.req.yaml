@@ -1,0 +1,17 @@
+id: SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES
+type: deliverable
+category: solution
+title: The stopped-load entitlement and satisfied cases run for the on/off kind, and the retry interval is proven configurable
+status: active
+version: 1
+text: |
+  Closes the clauses the re-attestation refute pass left unproven after the on/off restart proof: the entitlement near-miss and the satisfied-as-it-leaves boundary of the stopped-load retry rule run only for a load that varies its draw, so a load that switches only on and off has no near-miss or boundary for them; and no scenario configures a retry interval other than the default, so a retry spacing that ignored the configured interval would pass. Proof is at the decision boundary in virtual time: the two existing continuous-only scenarios run over both load kinds, and one scenario configures a non-default retry interval and asserts the spacing of the resumes and the timing of the alert follow it, at the exact interval and one step short of it. Test comments cite the requirement criterion, never this solution. A failing case on the shipped path is a defect to report, never to route around. Found by the attestation refute pass of the on/off restart proof.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: targets

@@ -287,7 +287,11 @@ func (s Setup) registry(t *testing.T) *device.Registry {
 		return reg
 	}
 	if s.OnOff {
-		types := []device.Declaration{onOffType}
+		// A sessionless on/off load is the on/off type declaring itself
+		// always available.
+		own := onOffType
+		own.AlwaysAvailable = s.Sessionless
+		types := []device.Declaration{own}
 		if s.SecondLoad {
 			// The second load is a compiled charger beside the on/off first.
 			types = append(types, device.Charger)
@@ -402,7 +406,7 @@ func installationText(t *testing.T, s Setup) string {
 	} else if s.BatteryThresholdPct > 0 {
 		t.Fatal("Setup.BatteryThresholdPct needs Setup.Battery")
 	}
-	if s.Alternative || s.Sessionless {
+	if (s.Alternative || s.Sessionless) && !s.OnOff {
 		text = mustReplace(text, "type: ocpp-charger", "type: "+scenarioType)
 	}
 	anchor := "    charge_point_id: cp-1\n"
