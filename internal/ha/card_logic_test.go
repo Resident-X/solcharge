@@ -776,3 +776,55 @@ JSON.stringify({
 		t.Error("a missed deadline is not marked as bad, or a met one is")
 	}
 }
+
+// JRN-SESSION-TARGET-001.C5, OBL-USABILITY-001.C1: run as a home-automation
+// system would run it (on macOS's osascript; skipped elsewhere), a load's
+// progress line says "grid now" while its Grid import needed entity is on, on
+// time, late or overdue alike. Near-miss: the entity off, unavailable or not
+// announced says nothing of grid.
+func TestCardProgressLineSaysWhenGridIsNeededNow(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+function line(over) {
+  const states = { "Target": "8000", "Expectation": "expected by its deadline", "Overdue": "off", ...over };
+  const v = (name) => (name in states && states[name] !== null ? { state: states[name], attributes: {} } : undefined);
+  return progressLine(v, 50).text;
+}
+JSON.stringify({
+  onTime: line({ "Grid import needed": "on" }),
+  late: line({ "Grid import needed": "on", "Expectation": "will miss its deadline" }),
+  overdue: line({ "Grid import needed": "on", "Overdue": "on" }),
+  off: line({ "Grid import needed": "off" }),
+  gone: line({ "Grid import needed": "unavailable" }),
+  missing: line({}),
+});`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	for name, want := range map[string]string{
+		"onTime":  "50% of 8.0 kWh · on time, grid now",
+		"late":    "50% of 8.0 kWh · late, grid now",
+		"overdue": "50% of 8.0 kWh · overdue, grid now",
+		"off":     "50% of 8.0 kWh · on time",
+		"gone":    "50% of 8.0 kWh · on time",
+		"missing": "50% of 8.0 kWh · on time",
+	} {
+		if got[name] != want {
+			t.Errorf("%s: the progress line reads %q, want %q", name, got[name], want)
+		}
+	}
+}
