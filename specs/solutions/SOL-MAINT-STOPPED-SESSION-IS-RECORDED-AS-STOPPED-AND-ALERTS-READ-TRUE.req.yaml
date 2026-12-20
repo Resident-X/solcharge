@@ -21,3 +21,7 @@ links:
     type: targets
   - target: OBL-USABILITY-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (blind brief reviewer)
+  fingerprint: 86d78309edc3f90c58103e7cc2ac839a343d1b24f71a3bbb8bb03ef6bfc56ba8
+  gating_profile: ""
