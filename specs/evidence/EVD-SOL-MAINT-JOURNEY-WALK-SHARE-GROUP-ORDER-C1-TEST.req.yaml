@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-JOURNEY-WALK-SHARE-GROUP-ORDER-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-JOURNEY-WALK-SHARE-GROUP-ORDER.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T22:52:52.495473Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/journey_share_group_order_test.go::TestShareGroupOrderIsPublishedAsSavedLiveAndAfterRestart
+  artifact_version: 99bdc22525c549cb1e9d698f58a8eae68654e221
+attested_by: crun-3591346c747634e9
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-SHARE-GROUP-ORDER.C1
+    type: satisfies
