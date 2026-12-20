@@ -1,0 +1,12 @@
+id: SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES.C1
+type: criterion
+title: The not-responding alert and the resume hold their entitlement and satisfied conditions at their boundaries, for both load kinds
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load found stopped is not alerted as not responding when it reports itself satisfied after its last resume, nor when its demand no longer entitles it after its last resume, and is alerted when neither holds, each judged at the decision before the alert is due and at the decision it is due; a load whose demand is withdrawn at the decision before its resume is due is not resumed and one withdrawn after it is, each for a load that varies its draw and a load that switches only on and off.
+links:
+  - target: SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES
+    type: criterion-of
