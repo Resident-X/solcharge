@@ -133,8 +133,14 @@ func (l *Loop) progressOf(name string, out demand.Outcome, served []demand.Serve
 	p.WillMiss = p.Expected.IsZero() || p.Expected.After(p.Deadline)
 	p.ImportNeeded = plan.Urgent
 	if occ := l.books[name].Pending[s.Key]; occ != nil {
-		p.Overdue = occ.Judged && occ.Missed && !occ.Done
-		p.Stopped = occ.Judged && occ.Stopped && !occ.Done
+		// What is shown follows the household's stop in force now
+		// (JRN-UNATTENDED-DAY-001.C4): a stop taken up after the deadline
+		// leaves the record a miss but shows the load as stopped, never
+		// overdue and never alerted; withdrawn, it is overdue again.
+		// StoppedAt is set exactly while the stop holds the occurrence.
+		held := !occ.StoppedAt.IsZero()
+		p.Stopped = occ.Judged && (occ.Stopped || held) && !occ.Done
+		p.Overdue = occ.Judged && occ.Missed && !occ.Done && !held
 	}
 	return p
 }

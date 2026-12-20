@@ -98,6 +98,32 @@ func TestAStoppedLoadPastItsDeadlineIsNotOverdueAndNotAlerted(t *testing.T) {
 			}
 		}
 	})
+	t.Run("stop taken up after the deadline, then withdrawn", func(t *testing.T) {
+		r, v := stoppedDeadlineRig(t, start)
+		r.start()
+		r.tick(time.Minute) // the deadline is judged missed
+		l, ok := v.car(v.last().At)
+		if !ok || !l.Progress.Overdue || !slices.Contains(kinds(l.Alerts), loop.AlertDeadline) {
+			t.Fatalf("before the stop: overdue %v, alerts %+v, want overdue and alerted", l.Progress.Overdue, l.Alerts)
+		}
+		if err := r.loop.Request("car", request.Request{Kind: request.Stop}); err != nil {
+			t.Fatal(err)
+		}
+		r.tick(time.Minute)
+		l, ok = v.car(v.last().At)
+		if !ok || !l.Progress.Stopped || l.Progress.Overdue || slices.Contains(kinds(l.Alerts), loop.AlertDeadline) {
+			t.Fatalf("stop after the deadline: overdue %v, stopped %v, alerts %+v, want stopped, not overdue, no deadline alert",
+				l.Progress.Overdue, l.Progress.Stopped, l.Alerts)
+		}
+		if err := r.loop.Withdraw("car", request.Stop); err != nil {
+			t.Fatal(err)
+		}
+		r.tick(time.Minute)
+		l, ok = v.car(v.last().At)
+		if !ok || l.Progress.Stopped || !l.Progress.Overdue || !slices.Contains(kinds(l.Alerts), loop.AlertDeadline) {
+			t.Fatalf("stop withdrawn: overdue %v, stopped %v, alerts %+v, want overdue and alerted again", l.Progress.Overdue, l.Progress.Stopped, l.Alerts)
+		}
+	})
 	t.Run("near-miss: stop withdrawn before the deadline", func(t *testing.T) {
 		r, v := stoppedDeadlineRig(t, start)
 		r.start()
@@ -114,4 +140,20 @@ func TestAStoppedLoadPastItsDeadlineIsNotOverdueAndNotAlerted(t *testing.T) {
 			t.Fatalf("overdue %v, stopped %v, alerts %+v, want an ordinary miss: overdue and alerted that the deadline was missed", l.Progress.Overdue, l.Progress.Stopped, l.Alerts)
 		}
 	})
+}
+
+// REQ-HA-ALERTS-001.C1: the near-miss of the missed wording is a target reached
+// by the deadline: at the deadline's own decision the load is neither overdue
+// nor alerted.
+func TestNoDeadlineAlertAtTheDeadlineWithTheTargetReached(t *testing.T) {
+	start := t0.Add(deadlineOffset - 30*time.Second)
+	r, v := stoppedDeadlineRig(t, start)
+	registerAt(r, 0)
+	r.start()
+	registerAt(r, 8300)
+	r.tick(time.Minute)
+	l, ok := v.car(v.last().At)
+	if !ok || l.Progress.Overdue || slices.Contains(kinds(l.Alerts), loop.AlertDeadline) {
+		t.Fatalf("target reached at the deadline: overdue %v, alerts %+v, want neither", l.Progress.Overdue, l.Alerts)
+	}
 }
