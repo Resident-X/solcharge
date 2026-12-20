@@ -6,6 +6,7 @@ var (
 	PreviewWords        = previewWords
 	TodayWords          = todayWords
 	GridWords           = gridWords
+	ViewOf              = viewOf
 	PolicyPreview       = policyPreview
 	AfterWords          = afterWords
 	MissedDeadlineWords = missedDeadlineWords

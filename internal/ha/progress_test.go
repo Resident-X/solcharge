@@ -8,6 +8,8 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/loop"
 )
 
@@ -126,4 +128,36 @@ func withDraw(r *rig, l loop.LoadView) loop.LoadView {
 	l.Bounds.MaxAge = 25 * time.Second
 	l.Bounds.Min, l.Bounds.Max = -40, 9000
 	return l
+}
+
+// REQ-DEADLINE-OUTCOME-001.C1, REQ-HA-LOAD-PROGRESS-001.C4: the published views
+// of an ended deadline occurrence name each of its three outcomes: the outcome
+// entity's state and the list's flags for a stopped occurrence read stopped,
+// with `met` false and the shortfall at the stop and no cause, and the plan's
+// verdict reads stopped, never missed.
+func TestAStoppedOccurrenceIsPublishedAsStopped(t *testing.T) {
+	r := newRig(t)
+	v := progressView(r)
+	v.Outcomes = []deadline.Record{{Name: "by evening", Deadline: t0.Add(8 * time.Hour), Stopped: true, StoppedAt: t0.Add(7 * time.Hour),
+		ShortfallWh: 1200, Words: "Stopped. The household stopped it at 15:00 on 1 Jan. The 8 kWh target was 1.2 kWh short then."}}
+	r.pub.Observe(loop.Observation{At: r.clk.Now(), Cfg: siteCfg, Loads: []loop.LoadView{withDraw(r, v)}})
+	r.w.expect(t, carTopic+"deadline_outcomes", "stopped")
+	var out struct{ Outcomes []map[string]any }
+	if err := json.Unmarshal([]byte(r.w.get(carTopic+"deadline_outcomes/attributes")), &out); err != nil || len(out.Outcomes) != 1 ||
+		out.Outcomes[0]["met"] != false || out.Outcomes[0]["stopped"] != true || out.Outcomes[0]["shortfall_wh"] != 1200.0 || out.Outcomes[0]["cause"] != nil {
+		t.Errorf("outcomes %q: %v", r.w.get(carTopic+"deadline_outcomes/attributes"), err)
+	}
+	dl := demand.Entry{Name: "by evening", Kind: demand.KindDemand, TargetWh: 8000, HasDeadline: true}
+	for name, c := range map[string]struct {
+		td   loop.TodayDemand
+		want string
+	}{
+		"stopped": {loop.TodayDemand{Entry: dl, Applies: true, State: loop.TodayEnded, HasOutcome: true, OutcomeStopped: true, OutcomeWords: "Stopped."}, "stopped"},
+		"missed":  {loop.TodayDemand{Entry: dl, Applies: true, State: loop.TodayEnded, HasOutcome: true, OutcomeWords: "Missed."}, "missed"},
+		"met":     {loop.TodayDemand{Entry: dl, Applies: true, State: loop.TodayEnded, HasOutcome: true, OutcomeMet: true, OutcomeWords: "Met."}, "met"},
+	} {
+		if got := ha.ViewOf(c.td, t0).Verdict; got != c.want {
+			t.Errorf("%s: the plan's verdict is %q, want %q", name, got, c.want)
+		}
+	}
 }

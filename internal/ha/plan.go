@@ -111,9 +111,12 @@ func viewOf(t loop.TodayDemand, now time.Time) demandView {
 	v.Today, v.Verdict = todayWords(t, now)
 	if t.HasOutcome {
 		v.Outcome = t.OutcomeWords
-		if t.OutcomeMet {
+		switch {
+		case t.OutcomeMet:
 			v.Verdict = "met"
-		} else {
+		case t.OutcomeStopped:
+			v.Verdict = "stopped"
+		default:
 			v.Verdict = "missed"
 		}
 	}

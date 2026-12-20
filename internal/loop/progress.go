@@ -52,6 +52,10 @@ type Progress struct {
 	// Overdue says the deadline passed with the target short and the demand is
 	// still being served (DEC-MISSED-DEADLINE-STAYS-URGENT).
 	Overdue bool
+	// Stopped says the deadline passed with the target short while the
+	// household's stop held the load, which is not overdue and raises no alert
+	// that the deadline was missed (REQ-DEADLINE-OUTCOME-001.C1).
+	Stopped bool
 }
 
 // Expectation is the plain words of when the target is expected.
@@ -130,6 +134,7 @@ func (l *Loop) progressOf(name string, out demand.Outcome, served []demand.Serve
 	p.ImportNeeded = plan.Urgent
 	if occ := l.books[name].Pending[s.Key]; occ != nil {
 		p.Overdue = occ.Judged && occ.Missed && !occ.Done
+		p.Stopped = occ.Judged && occ.Stopped && !occ.Done
 	}
 	return p
 }

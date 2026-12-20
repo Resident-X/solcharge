@@ -1052,7 +1052,8 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	}
 	facts := deadline.Facts{Now: now, AchievableW: achievable, OffLeft: cfg.OffLeft(prev, now),
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
-		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound}
+		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound,
+		Stopped: in.Request.Kind == core.RequestStop}
 	return book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
 }
 

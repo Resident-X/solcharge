@@ -214,6 +214,10 @@ type Facts struct {
 	Zone *time.Location
 	// MaxGap is the longest time one step is counted for.
 	MaxGap time.Duration
+	// Stopped is whether a stop the household requested holds the load off
+	// at the decision, read from the requests in force, never inferred from
+	// the decision's reason (DEC-STOPPED-OCCURRENCE-IS-NOT-A-MISS).
+	Stopped bool
 }
 
 // Plan is what the model says of one occurrence at a decision.
@@ -248,6 +252,15 @@ type Occurrence struct {
 	Judged      bool    `json:"judged,omitempty"`
 	Missed      bool    `json:"missed,omitempty"`
 	ShortfallWh float64 `json:"shortfall_wh,omitempty"`
+	// Stopped is the verdict of a deadline judged while the household's stop
+	// held the load, which is neither met nor missed; StoppedAt is when the
+	// stop in force now first held it and StopShortfallWh the shortfall then,
+	// kept because a stop lasting until the session ends has left the requests
+	// by the decision in which the occurrence ends. Both are optional, so a
+	// record kept before they existed still reads unchanged.
+	Stopped         bool      `json:"stopped,omitempty"`
+	StoppedAt       time.Time `json:"stopped_at,omitzero"`
+	StopShortfallWh float64   `json:"stop_shortfall_wh,omitempty"`
 	// Held is, by binding, how long the load was below the draw it needed
 	// after the latest start.
 	Held        map[string]time.Duration `json:"held,omitempty"`
@@ -271,6 +284,12 @@ type Record struct {
 	// Met is whether the target was reached by the deadline, a target reached
 	// in the step the deadline fell in counting as reached by it.
 	Met bool `json:"met"`
+	// Stopped is whether the household's stop ended the occurrence early: it
+	// is then neither met nor missed, StoppedAt says when the stop took hold,
+	// ShortfallWh is the shortfall then and no Cause is named
+	// (REQ-DEADLINE-OUTCOME-001.C1).
+	Stopped   bool      `json:"stopped,omitempty"`
+	StoppedAt time.Time `json:"stopped_at,omitzero"`
 	// ReachedAt is when the target was reached, zero if it never was;
 	// ShortfallWh how far short it fell at the deadline of a miss.
 	ReachedAt   time.Time `json:"reached_at,omitzero"`
@@ -329,12 +348,17 @@ func (b *Book) Step(cfg Config, l Learner, f Facts, ds []Demand) map[string]Plan
 		remaining := math.Max(d.TargetWh-d.DeliveredWh, 0)
 		reached := d.DeliveredWh >= d.TargetWh
 		b.hold(p, d, remaining, f)
+		b.noteStop(p, f, remaining, reached)
 		p.LastBinding, p.RemainingWh, p.LastAt = f.Binding, remaining, f.Now
 		if !p.Judged && !f.Now.Before(p.Deadline) {
 			// The deadline is judged at the first step at or after it, a target
 			// reached in that same step counting as met.
 			p.Judged = true
-			if !reached {
+			switch {
+			case reached:
+			case f.Stopped:
+				p.Stopped = true
+			default:
 				p.Missed, p.ShortfallWh = true, remaining
 			}
 		}
@@ -349,6 +373,28 @@ func (b *Book) Step(cfg Config, l Learner, f Facts, ds []Demand) map[string]Plan
 	}
 	return plans
 }
+
+// noteStop keeps what the household's stop means for the occurrence. The
+// shortfall is taken once, at the first decision the stop is in force, and
+// rounded to the unit the view uses. A stop withdrawn before the deadline
+// leaves the ordinary judgement at the deadline; one withdrawn after a deadline
+// judged as stopped, with the target still short, leaves a miss, since the load
+// is then past its deadline and nothing holds it off.
+func (b *Book) noteStop(p *Occurrence, f Facts, remaining float64, reached bool) {
+	switch {
+	case f.Stopped && p.StoppedAt.IsZero():
+		p.StoppedAt, p.StopShortfallWh = f.Now, shortfallUnit(remaining)
+	case !f.Stopped && !p.StoppedAt.IsZero():
+		p.StoppedAt, p.StopShortfallWh = time.Time{}, 0
+		if p.Stopped && !reached {
+			p.Stopped, p.Missed, p.ShortfallWh = false, true, remaining
+		}
+	}
+}
+
+// shortfallUnit rounds a shortfall to the unit the home-automation view shows
+// it in: one decimal of a kilowatt-hour.
+func shortfallUnit(wh float64) float64 { return math.Round(wh/100) * 100 }
 
 // Standing is what an occurrence already holds of its urgency: once urgent it
 // stays so, with the latest start it became urgent at (DEC-MISSED-DEADLINE-STAYS-URGENT).
@@ -465,7 +511,18 @@ func (b *Book) hold(p *Occurrence, d Demand, remaining float64, f Facts) {
 func (b *Book) end(cfg Config, f Facts, k string, p *Occurrence, by string) {
 	if !p.Done {
 		if !p.Judged {
-			p.Judged, p.Missed, p.ShortfallWh = true, true, p.RemainingWh
+			p.Judged = true
+			// A stop in force at the decision the occurrence ends in counts
+			// though no earlier decision saw it: the stop itself can end a
+			// one-off target, the shortfall then the one at its last step.
+			if p.StoppedAt.IsZero() && f.Stopped {
+				p.StoppedAt, p.StopShortfallWh = f.Now, shortfallUnit(p.RemainingWh)
+			}
+			if p.StoppedAt.IsZero() {
+				p.Missed, p.ShortfallWh = true, p.RemainingWh
+			} else {
+				p.Stopped = true
+			}
 		}
 		b.close(cfg, f, k, p, time.Time{}, by)
 	}
@@ -474,8 +531,12 @@ func (b *Book) end(cfg Config, f Facts, k string, p *Occurrence, by string) {
 
 // close writes the occurrence's record.
 func (b *Book) close(cfg Config, f Facts, name string, p *Occurrence, reached time.Time, by string) {
-	r := Record{Name: name, Start: p.Start, Deadline: p.Deadline, Met: !p.Missed, ReachedAt: reached,
+	r := Record{Name: name, Start: p.Start, Deadline: p.Deadline, Met: !p.Missed && !p.Stopped, ReachedAt: reached,
 		UrgentAt: p.UrgentAt, EndedAt: f.Now, EndedBy: by}
+	if p.Stopped {
+		r.Stopped, r.StoppedAt, r.ShortfallWh = true, p.StoppedAt, p.StopShortfallWh
+		r.EndedBy = "the household's stop"
+	}
 	if p.Missed {
 		r.ShortfallWh = p.ShortfallWh
 		r.Cause = cause(p)
@@ -524,6 +585,8 @@ func words(r Record, p *Occurrence, zone *time.Location) string {
 	}
 	at := func(t time.Time) string { return t.In(zone).Format("15:04 on 2 Jan") }
 	switch {
+	case r.Stopped:
+		return fmt.Sprintf("Stopped. The household stopped it at %s. The %s target was %s short then.", at(r.StoppedAt), plain.Energy(p.TargetWh), plain.Energy(r.ShortfallWh))
 	case r.Met && !r.ReachedAt.IsZero():
 		return fmt.Sprintf("Met. %s reached at %s. Its deadline was %s.", plain.Energy(p.TargetWh), at(r.ReachedAt), at(r.Deadline))
 	case r.Met:

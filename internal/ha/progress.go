@@ -50,6 +50,7 @@ type outcomeView struct {
 	Demand      string  `json:"demand"`
 	Deadline    string  `json:"deadline"`
 	Met         bool    `json:"met"`
+	Stopped     bool    `json:"stopped,omitempty"`
 	ShortfallWh float64 `json:"shortfall_wh"`
 	Cause       string  `json:"cause,omitempty"`
 	Words       string  `json:"words"`
@@ -123,10 +124,14 @@ func (p *Publisher) progressEntities(l loop.LoadView) []entity {
 	var outcomes []outcomeView
 	last := "none"
 	for _, r := range l.Outcomes {
-		outcomes = append(outcomes, outcomeView{Demand: r.Name, Deadline: stamp(r.Deadline), Met: r.Met, ShortfallWh: r.ShortfallWh, Cause: r.CauseWords, Words: r.Words})
-		last = "missed"
-		if r.Met {
+		outcomes = append(outcomes, outcomeView{Demand: r.Name, Deadline: stamp(r.Deadline), Met: r.Met, Stopped: r.Stopped, ShortfallWh: r.ShortfallWh, Cause: r.CauseWords, Words: r.Words})
+		switch {
+		case r.Met:
 			last = "met"
+		case r.Stopped:
+			last = "stopped"
+		default:
+			last = "missed"
 		}
 	}
 	sb, _ := json.Marshal(map[string]any{"sessions": sessions})
