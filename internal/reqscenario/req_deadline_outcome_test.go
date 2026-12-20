@@ -287,6 +287,8 @@ func TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed(t *testing.T)
 		if err := r.AskStop(); err != nil {
 			t.Fatal(err)
 		}
+		runTo(r, step, dl)
+		atDeadlineWh := r.RegisterWh()
 		runTo(r, step, dl.Add(step))
 		if err := r.WithdrawStop(); err != nil {
 			t.Fatal(err)
@@ -294,8 +296,8 @@ func TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed(t *testing.T)
 		runTo(r, step, end.Add(step))
 		o := one(t, r)
 		wantMissed(t, o)
-		if !o.ReachedAt.IsZero() || !wi(o.ShortfallWh, 100000-heldWh, stepWh+1e-6) {
-			t.Errorf("outcome %+v, want the target never reached", o)
+		if !o.ReachedAt.IsZero() || !wi(o.ShortfallWh, 100000-atDeadlineWh, 1e-6) {
+			t.Errorf("outcome %+v, want the target never reached, short %v Wh as delivered at the deadline", o, 100000-atDeadlineWh)
 		}
 	})
 	t.Run("boundary: a stop withdrawn one step after the deadline is missed, naming when the target was later reached", func(t *testing.T) {
@@ -305,16 +307,28 @@ func TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed(t *testing.T)
 		if err := r.AskStop(); err != nil {
 			t.Fatal(err)
 		}
+		runTo(r, step, dl)
+		atDeadlineWh := r.RegisterWh()
 		runTo(r, step, dl.Add(step))
 		if err := r.WithdrawStop(); err != nil {
 			t.Fatal(err)
 		}
-		runTo(r, step, end.Add(step))
+		// the first decision after the withdrawal at which the load's own register
+		// holds the target.
+		var reached time.Time
+		for at := dl.Add(step); !at.After(end.Add(step)); at = at.Add(step) {
+			runTo(r, step, at)
+			if reached.IsZero() && r.RegisterWh() >= target {
+				reached = at
+			}
+		}
+		if reached.IsZero() {
+			t.Fatalf("the load never delivered the target %v Wh by %v", target, end)
+		}
 		o := one(t, r)
 		wantMissed(t, o)
-		if o.ReachedAt.IsZero() || !o.ReachedAt.After(dl.Add(step)) || o.ReachedAt.After(end) ||
-			!wi(o.ShortfallWh, target-heldWh, stepWh+1e-6) || !strings.Contains(o.Words, "reached") {
-			t.Fatalf("outcome %+v, want missed, short %v Wh, the target reached later between %v and %v", o, target-heldWh, dl.Add(step), end)
+		if !o.ReachedAt.Equal(reached) || !wi(o.ShortfallWh, target-atDeadlineWh, 1e-6) || !strings.Contains(o.Words, "reached") {
+			t.Fatalf("outcome %+v, want missed, short %v Wh as delivered at the deadline, the target reached at %v", o, target-atDeadlineWh, reached)
 		}
 	})
 	t.Run("boundary: a stop that ends a one-off target before its deadline leaves a stopped record", func(t *testing.T) {
