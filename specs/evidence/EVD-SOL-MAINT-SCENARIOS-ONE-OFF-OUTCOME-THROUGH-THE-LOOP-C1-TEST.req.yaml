@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-ONE-OFF-OUTCOME-THROUGH-THE-LOOP-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-ONE-OFF-OUTCOME-THROUGH-THE-LOOP.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T23:51:08.269344Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_deadline_outcome_test.go::TestAOneOffTargetsRecordIsJudgedThroughTheLoopAtItsMetMissedAndStopCases
+  artifact_version: 0a0f11319b62367bdd7ec7ab6bec07aa0473a294
+attested_by: crun-6293e4b651e15643
+links:
+  - target: SOL-MAINT-SCENARIOS-ONE-OFF-OUTCOME-THROUGH-THE-LOOP.C1
+    type: satisfies
