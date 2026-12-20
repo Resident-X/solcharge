@@ -47,6 +47,14 @@ links:
     type: targets
   - target: JRN-OVERRIDE-001.C4
     type: targets
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 45c6ff07926b41d4c837e340d0435588eec129e28eb1318d407226b4ddfdf3cf
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE.C2
     class: whole-set
