@@ -73,7 +73,7 @@ func at(d time.Duration, w float64, run protect.Found) load.Report {
 // OBL-SAFETY-001.C6, REQ-RAISE-UNDER-CAP-001.C3,
 // REQ-PROTECTION-STATE-UNKNOWN-001.C1, .C3: a load runs, for the gate as for
 // the core, only while the one protection record holds it running. A restart
-// after the load stopped by itself, after a lost link it returns from stopped,
+// after a lost link it returns from stopped,
 // and on a return of unknown run state, is each a start: refused inside the
 // minimum off time, on a stale site reading and with no commissioning pass,
 // and left off (or, where it is not seen stopped, as it is at no more than its
@@ -105,8 +105,6 @@ func TestRestartIsJudgedAsStart(t *testing.T) {
 		// is at no more than its floor; unknown: its run state is unknown.
 		mayRun, unknown bool
 	}{
-		{name: "stopped by itself", stopAt: 8 * time.Minute,
-			report: func(d time.Duration) load.Report { return at(d, 0, protect.Stopped) }},
 		{name: "lost link, back seen stopped", stopAt: 10 * time.Minute,
 			stop: func(g *restartRig) {
 				r := at(7*time.Minute, runW, protect.Running) // no report since 7m: lost by 9m
@@ -494,4 +492,75 @@ func TestLostLoadCountsAtLastCommandUntilItsFailSafeTime(t *testing.T) {
 			want(t, ps[0], c.passed, c.reasonW)
 		})
 	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
+// positive. A repeat of the system's own command to run, still holding at a
+// load, is no start its protection against starts bars: a load that stopped by
+// itself, and one told to start that never drew, are each passed the command
+// again, at every re-judgement, inside the minimum off time, and the gate's
+// record keeps what the load reports.
+func TestRepeatOfACommandStillHoldingIsNotARefusedStart(t *testing.T) {
+	const runW = 2300.0
+	for _, c := range []struct {
+		name  string
+		start func(g *restartRig)
+		from  time.Duration
+	}{
+		{"stopped by itself", func(g *restartRig) { startAt6(g, runW) }, 8 * time.Minute},
+		{"never drew", func(g *restartRig) {
+			g.tick(0, at(0, 0, protect.Stopped), commissioning, 0, true, nil)
+			want(t, firstOf(g.tick(6*time.Minute, at(6*time.Minute, 0, protect.Stopped), commissioning, runW, true, nil)), runW, "")
+		}, 8 * time.Minute},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := newRestartRig(t)
+			c.start(g)
+			for _, d := range []time.Duration{c.from, c.from, c.from + time.Minute, c.from + 3*time.Minute} {
+				want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, runW, true, covered)), runW, "")
+			}
+		})
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: boundary. The repeat is passed at the command in
+// force and never above it: one watt more is a raise of a load held stopped,
+// refused by the protection as before.
+func TestRepeatOfACommandIsNeverPassedAboveTheCommandInForce(t *testing.T) {
+	const runW = 2300.0
+	d := 8 * time.Minute
+	for _, c := range []struct {
+		w      float64
+		passed float64
+		reason load.Reason
+	}{
+		{runW - 1, runW - 1, ""},
+		{runW, runW, ""},
+		{runW + 1, 0, load.ReasonProtection},
+	} {
+		g := newRestartRig(t)
+		startAt6(g, runW)
+		want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, c.w, true, covered)), c.passed, c.reason)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: near-miss. A start of a load the system
+// stopped, and a command to run after the link was lost, are still refused by
+// the protection against starts: neither is one of the system's commands to run
+// still holding.
+func TestAStartAfterASystemStopOrALostLinkIsStillRefused(t *testing.T) {
+	const runW = 2300.0
+	t.Run("stopped by the system", func(t *testing.T) {
+		g, cut := cutRig(t, runW)
+		for _, d := range []time.Duration{cut + 30*time.Second, cut + 4*time.Minute} {
+			want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, runW, true, covered)), 0, load.ReasonProtection)
+		}
+	})
+	t.Run("link lost", func(t *testing.T) {
+		g := newRestartRig(t)
+		startAt6(g, runW)
+		g.tick(9*time.Minute, at(7*time.Minute, runW, protect.Running), control, -1, true, covered) // lost
+		d := 10 * time.Minute
+		want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, runW, true, covered)), 0, load.ReasonProtection)
+	})
 }

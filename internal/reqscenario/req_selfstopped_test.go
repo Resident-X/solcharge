@@ -87,17 +87,55 @@ func TestSatisfiedAsItLeavesIsNotResumed(t *testing.T) {
 // default count of one, one resume is sent and, a retry interval after it, the
 // alert is shown, not before.
 func TestALoadThatLeftIsResumedBoundedAndThenAlerted(t *testing.T) {
-	r := runningOnSurplus(t, rs.Setup{})
-	p := r.Params()
-	at := leaves(r)
-	r.Run(4 * p.RetryInterval)
-	resumes := since(r, r.Resumes())
-	if len(resumes) != p.RetryCount || resumes[0] < at {
-		t.Fatalf("resumes at %v after leaving at %v, want exactly %d", resumes, at, p.RetryCount)
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			r := runningOnSurplus(t, k.setup)
+			p := r.Params()
+			at := leaves(r)
+			r.Run(4 * p.RetryInterval)
+			resumes := since(r, r.Resumes())
+			if len(resumes) != p.RetryCount || resumes[0] < at {
+				t.Fatalf("resumes at %v after leaving at %v, want exactly %d", resumes, at, p.RetryCount)
+			}
+			alert, ok := shownAt(r, at, "not-responding")
+			if want := resumes[0] + p.RetryInterval; !ok || alert != want {
+				t.Errorf("alerted at %v (%v), want exactly the retry interval after the last resume, %v", alert, ok, want)
+			}
+			if _, early := shownAt(r, at, "not-responding"); early && alert < resumes[0]+p.RetryInterval {
+				t.Errorf("alerted at %v, before the last resume %v plus the retry interval", alert, resumes[0])
+			}
+		})
 	}
-	alert, ok := shownAt(r, at, "not-responding")
-	if want := resumes[0] + p.RetryInterval; !ok || alert != want {
-		t.Errorf("alerted at %v (%v), want exactly the retry interval after the last resume, %v", alert, ok, want)
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: a load told to start from off that never draws
+// is the other way to leave its commanded state: it is commanded again, no
+// more than the configured number of times, and alerted a retry interval after
+// the last, not before; the command it stands under is held, never sent off, while it waits.
+func TestALoadThatNeverStartsIsResumedBoundedAndThenAlerted(t *testing.T) {
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			r := rs.New(t, k.setup)
+			p := r.Params()
+			r.Refuse(true)
+			r.SetSurplus(3000)
+			r.Run(6 * p.RetryInterval)
+			resumes := since(r, r.Resumes())
+			if len(resumes) != p.RetryCount {
+				t.Fatalf("resumes at %v, want exactly %d", resumes, p.RetryCount)
+			}
+			alert, ok := shownAt(r, 0, "not-responding")
+			if want := resumes[len(resumes)-1] + p.RetryInterval; !ok || alert != want {
+				t.Errorf("alerted at %v (%v), want a retry interval after the last resume, %v", alert, ok, want)
+			}
+			// The command it stands under is held, never sent off and started
+			// again: no change below the floor between the first and the alert.
+			for _, c := range r.Changes() {
+				if at := c.At.Sub(r.Epoch()); at > 0 && at < alert && c.W < p.FloorW {
+					t.Fatalf("sent %v W at %v, below the floor %v W, before the alert at %v", c.W, at, p.FloorW, alert)
+				}
+			}
+		})
 	}
 }
 
@@ -125,20 +163,25 @@ func TestALoadThatLeftWithoutEntitlementIsNotResumed(t *testing.T) {
 // interval after the first, no sooner, and the alert a retry interval after
 // the second.
 func TestResumesAreSpacedByTheConfiguredInterval(t *testing.T) {
-	setup := rs.Setup{Tuning: map[string]string{"retry_count": "2"}}
-	r := runningOnSurplus(t, setup)
-	p := r.Params()
-	at := leaves(r)
-	r.Run(4 * p.RetryInterval)
-	resumes := since(r, r.Resumes())
-	if p.RetryCount != 2 || len(resumes) != 2 {
-		t.Fatalf("count %d, resumes at %v, want two", p.RetryCount, resumes)
-	}
-	if resumes[1]-resumes[0] != p.RetryInterval {
-		t.Errorf("resumes at %v and %v, %v apart, want exactly the retry interval %v", resumes[0], resumes[1], resumes[1]-resumes[0], p.RetryInterval)
-	}
-	if alert, ok := shownAt(r, at, "not-responding"); !ok || alert != resumes[1]+p.RetryInterval {
-		t.Errorf("alerted at %v (%v), want a retry interval after the second resume, %v", alert, ok, resumes[1]+p.RetryInterval)
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			setup := k.setup
+			setup.Tuning = map[string]string{"retry_count": "2"}
+			r := runningOnSurplus(t, setup)
+			p := r.Params()
+			at := leaves(r)
+			r.Run(4 * p.RetryInterval)
+			resumes := since(r, r.Resumes())
+			if p.RetryCount != 2 || len(resumes) != 2 {
+				t.Fatalf("count %d, resumes at %v, want two", p.RetryCount, resumes)
+			}
+			if resumes[1]-resumes[0] != p.RetryInterval {
+				t.Errorf("resumes at %v and %v, %v apart, want exactly the retry interval %v", resumes[0], resumes[1], resumes[1]-resumes[0], p.RetryInterval)
+			}
+			if alert, ok := shownAt(r, at, "not-responding"); !ok || alert != resumes[1]+p.RetryInterval {
+				t.Errorf("alerted at %v (%v), want a retry interval after the second resume, %v", alert, ok, resumes[1]+p.RetryInterval)
+			}
+		})
 	}
 }
 
@@ -146,16 +189,22 @@ func TestResumesAreSpacedByTheConfiguredInterval(t *testing.T) {
 // alerted (the near-miss: the retry succeeds): one resume, the load drawing
 // again, and no alert however long it runs.
 func TestALoadThatFollowsTheResumeIsNotAlerted(t *testing.T) {
-	r := runningOnSurplus(t, rs.Setup{})
-	p := r.Params()
-	at := r.Elapsed()
-	r.StopByItself()
-	r.Run(3 * p.RetryInterval)
-	if r.DrawW() == 0 || len(r.Resumes()) == 0 {
-		t.Fatalf("the load draws %v W after %d resumes, want it back", r.DrawW(), len(r.Resumes()))
-	}
-	if alert, ok := shownAt(r, at, "not-responding"); ok {
-		t.Errorf("alerted not responding at %v for a load that came back", alert)
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			r := runningOnSurplus(t, k.setup)
+			p := r.Params()
+			at := r.Elapsed()
+			r.StopByItself()
+			r.Run(3 * p.RetryInterval)
+			// An on/off load's standing command, held back as a resume by the
+			// start rules, brings it back with no resume counted.
+			if r.DrawW() == 0 || (len(r.Resumes()) == 0 && !k.holdsStanding) {
+				t.Fatalf("the load draws %v W after %d resumes, want it back", r.DrawW(), len(r.Resumes()))
+			}
+			if alert, ok := shownAt(r, at, "not-responding"); ok {
+				t.Errorf("alerted not responding at %v for a load that came back", alert)
+			}
+		})
 	}
 }
 
