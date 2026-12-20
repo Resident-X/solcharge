@@ -176,8 +176,9 @@ func outageRun(t *testing.T, mode outageMode, interval time.Duration) outageSeen
 		earliest := s.first.Add(time.Duration(tm.count) * tm.interval)
 		// the latest the alert can come: the readings after the response time
 		// are at most one report interval later than the first possible, each
-		// restart waits at most the start time, a reading and a site
-		// measurement, and the alert is shown within the alert time after
+		// restart waits at most the start time and a reading, and the alert is
+		// shown once the last site measurement has been taken and a step has
+		// passed; the alert time bounds the alert from the state instead
 		var latestJudge time.Time
 		if mode == outageNeverDraws {
 			latestJudge = firstReadingAfter(s.anchor.Add(tm.response))
@@ -187,8 +188,8 @@ func outageRun(t *testing.T, mode outageMode, interval time.Duration) outageSeen
 		if latestJudge.IsZero() {
 			latestJudge = s.first.Add(tm.report)
 		}
-		perRestart := tm.startTime + tm.report + tm.meter + r.step
-		s.last = latestJudge.Add(time.Duration(tm.count)*(tm.interval+perRestart) + tm.alertTime)
+		perRestart := tm.startTime + tm.report
+		s.last = latestJudge.Add(time.Duration(tm.count)*(tm.interval+perRestart) + tm.meter + r.step)
 		for r.vclk.Now().Before(s.last.Add(2 * time.Minute)) {
 			r.advance(r.step)
 			time.Sleep(3 * time.Millisecond)
@@ -259,8 +260,17 @@ func outageAlerted(t *testing.T, mode outageMode) {
 			if !strings.Contains(s.kind, `"kind":"not-responding"`) || !strings.Contains(s.kind, "not responding to its commands") {
 				t.Errorf("the alert is %s, want the not-responding kind in words", s.kind)
 			}
-			if s.notResponding.IsZero() || s.notResponding.After(s.alert) {
-				t.Errorf("the load was shown not responding at %v, the alert at %v", s.notResponding, s.alert)
+			// presented within the configured alert time of the condition being
+			// detected, the detection being the moment the household first sees
+			// the load not responding; and not before it
+			if s.notResponding.IsZero() {
+				t.Fatalf("the load was never shown not responding, the alert at %v", s.alert)
+			}
+			if s.alert.After(s.notResponding.Add(s.timing.alertTime)) {
+				t.Errorf("the alert came %v after the load was shown not responding, later than the configured %v", s.alert.Sub(s.notResponding), s.timing.alertTime)
+			}
+			if s.alert.Before(s.notResponding) {
+				t.Errorf("the alert came %v before the load was shown not responding", s.notResponding.Sub(s.alert))
 			}
 		})
 	}
