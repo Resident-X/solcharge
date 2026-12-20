@@ -123,6 +123,7 @@ type walkedRelease struct {
 	bin    string // its program
 	sums   string // SHA-256 of its checksum file
 	source string // where it came from, for the evidence
+	commit string // the commit it was built at, "unknown" for a published archive
 }
 
 // unpackRelease copies the built release directory, or unpacks the archive,
@@ -130,7 +131,7 @@ type walkedRelease struct {
 func unpackRelease(t *testing.T, root string) walkedRelease {
 	t.Helper()
 	dst := t.TempDir()
-	source := ""
+	source, commit := "", "unknown"
 	if archive := os.Getenv(walkArchiveEnv); archive != "" {
 		if err := untar(archive, dst); err != nil {
 			t.Fatalf("the release archive %s cannot be unpacked: %v", archive, err)
@@ -160,12 +161,13 @@ func unpackRelease(t *testing.T, root string) walkedRelease {
 			t.Fatal("the unpacked checksum file is not the built release's")
 		}
 		source = "the release task's dist/release"
+		commit = commitBuilt(root)
 	}
 	c, err := checkRelease(dst)
 	if err != nil {
 		t.Fatalf("the program to be walked is not the release's own: %v", err)
 	}
-	return walkedRelease{dir: dst, bin: filepath.Join(dst, "solcharge"), sums: c.Sums, source: source}
+	return walkedRelease{dir: dst, bin: filepath.Join(dst, "solcharge"), sums: c.Sums, source: source, commit: commit}
 }
 
 func copyTree(src, dst string) error {
@@ -227,7 +229,9 @@ func untar(archive, dst string) error {
 	}
 }
 
-// commitBuilt is the commit the walked release was built from, for the evidence.
+// commitBuilt is the commit of the working tree the release task built the
+// release from, for the evidence; a published archive is not built here, so it
+// never calls this.
 func commitBuilt(root string) string {
 	cmd := exec.Command("git", "rev-parse", "HEAD")
 	cmd.Dir = root

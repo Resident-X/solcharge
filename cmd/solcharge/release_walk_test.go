@@ -36,7 +36,7 @@ func TestReleaseWalkJourneysOnTheReleasedProgram(t *testing.T) {
 		t.Fatalf("a site-role journey active at release has no walk: %v", m)
 	}
 	rel := unpackRelease(t, root)
-	t.Logf("walked release: SHA256SUMS digest %s, from %s; built at commit %s", rel.sums, rel.source, commitBuilt(root))
+	t.Logf("walked release: SHA256SUMS digest %s, from %s; built at commit %s", rel.sums, rel.source, rel.commit)
 
 	// The installer commissions the site first: the check leaves its passes in
 	// the state directory, which the other journeys' sites start from, as a
@@ -54,6 +54,14 @@ func TestReleaseWalkJourneysOnTheReleasedProgram(t *testing.T) {
 			t.Run(id, func(t *testing.T) {
 				t.Parallel()
 				journeyWalks[id](t, rel, seed)
+			})
+		}
+		// A journey's near-misses that need a site of their own run beside the
+		// journeys, so the walk's wall time is its longest journey's.
+		for _, l := range journeyLanes {
+			t.Run(l.name, func(t *testing.T) {
+				t.Parallel()
+				l.walk(t, rel, seed)
 			})
 		}
 	})
@@ -79,6 +87,17 @@ var journeyWalks = map[string]func(*testing.T, walkedRelease, *walkSeed){
 	"JRN-UNATTENDED-DAY-001": walkShortDay,
 	"JRN-SESSION-TARGET-001": walkSessionTarget,
 	"JRN-OVERRIDE-001":       walkForcedRun,
+}
+
+// journeyLanes are the walks of a journey's near-misses that run on a site of
+// their own, beside the journeys.
+var journeyLanes = []struct {
+	name string
+	walk func(*testing.T, walkedRelease, *walkSeed)
+}{
+	{"JRN-CONFIGURE-SITE-001-shortest-timings", walkShortestTimings},
+	{"JRN-OUTAGE-001-heater-follows", walkHeaterFollows},
+	{"JRN-UNATTENDED-DAY-001-meetable-deadline", walkMeetableDeadline},
 }
 
 // beginFrom starts the released program on a site that has been commissioned.
@@ -161,12 +180,25 @@ func walkInstaller(t *testing.T, rel walkedRelease, seed *walkSeed) {
 
 	// Control starts; no load is raised until it is commissioned.
 	w.startControl()
-	code, out = runCmd(t, rel.bin, "commission", w.cfg)
-	if code != exitOK || strings.Count(out, "commissioning check PASSED") != 2 {
-		t.Fatalf("the commissioning check did not pass both loads (exit %d):\n%s", code, out)
+	w.commissionBoth()
+	w.stopControl()
+	// What the check left is what the other journeys' sites start from.
+	kept := filepath.Join(seed.home, "state")
+	if err := copyTree(w.dir, kept); err != nil {
+		t.Fatal(err)
 	}
-	// The loads appear in the home-automation system with their state, and the
-	// check is no longer holding them.
+	seed.set(kept)
+}
+
+// commissionBoth has the running system check each load against its
+// declaration: both pass, and the loads appear in the home-automation system
+// with their state, the check no longer holding them.
+func (w *rwSite) commissionBoth() {
+	w.t.Helper()
+	code, out := runCmd(w.t, w.rel.bin, "commission", w.cfg)
+	if code != exitOK || strings.Count(out, "commissioning check PASSED") != 2 {
+		w.t.Fatalf("the commissioning check did not pass both loads (exit %d):\n%s", code, out)
+	}
 	w.until("each load appears with its state and controls", 60*time.Second, func() bool {
 		for _, l := range []string{"charger", "heater"} {
 			if w.val("homeassistant/sensor/solcharge_"+l+"/state/config") == "" || w.val("homeassistant/switch/solcharge_"+l+"/stop/config") == "" {
@@ -178,13 +210,22 @@ func walkInstaller(t *testing.T, rel walkedRelease, seed *walkSeed) {
 		}
 		return true
 	})
-	w.stopControl()
-	// What the check left is what the other journeys' sites start from.
-	kept := filepath.Join(seed.home, "state")
-	if err := copyTree(w.dir, kept); err != nil {
-		t.Fatal(err)
+}
+
+// JRN-CONFIGURE-SITE-001.C1, JRN-CONFIGURE-SITE-001.C2: the program runs, not
+// only validates, on the shortest stated timings that pass validation: it is
+// commissioned, and it controls a load from surplus.
+func walkShortestTimings(t *testing.T, rel walkedRelease, _ *walkSeed) {
+	w := newWalkSiteTimed(t, rel, rwShortest, walkKeepDemands)
+	if code, out := runCmd(t, rel.bin, "validate", w.cfg); code != exitOK {
+		t.Fatalf("validate refused the shortest passing timings (exit %d):\n%s", code, out)
 	}
-	seed.set(kept)
+	w.startControl()
+	w.commissionBoth()
+	w.inControl()
+	w.setSolar(4400)
+	w.until("the charger draws from surplus on the shortest timings", 150*time.Second, func() bool { return w.chargerW() >= 1300 })
+	w.stopControl()
 }
 
 // ---- JRN-SET-POLICY-001: the owner changes the standing policy
@@ -308,8 +349,9 @@ func walkOutage(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	// it down to its lowest draw.
 	w.proc.kill()
 	w.until("the charger is at its device fail-safe", 90*time.Second, func() bool { return w.chargerW() <= 1400 })
-	// The system returns: it resumes the charger at no more than its floor.
-	w.setSolar(0)
+	// The system returns with surplus plentiful, so that a resume at the power it
+	// had before would stand: it resumes the charger at no more than its floor.
+	w.setSolar(4400)
 	w.startControl()
 	w.holds("the charger resumes at no more than its floor", 8*time.Second, func() bool { return w.chargerW() <= 1400 })
 	w.stopControl()
@@ -340,6 +382,39 @@ func walkOutage(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	})
 }
 
+// JRN-OUTAGE-001.C2 (near-miss): a heater that stops by itself and follows the
+// resume it is sent within its configured response time raises no alert, at
+// any time, and draws again. The alert depends on the resumes being spent
+// with the load still not following, not on the response time, so there is no
+// just-over case to tell apart here: the late-follower above is the far side.
+func walkHeaterFollows(t *testing.T, rel walkedRelease, seed *walkSeed) {
+	w := newWalkSite(t, rel, walkHeaterFirst)
+	w.cp.Plug(false) // nothing else takes the surplus
+	w.beginFrom(seed)
+	w.setSolar(4400)
+	w.until("the heater draws", 120*time.Second, func() bool { return w.heaterW() >= 1900 })
+	h := w.bridge.fleet.Device("heater")
+	noAlert := func() {
+		w.t.Helper()
+		if w.val("solcharge/load/heater/alerts") == "1" || strings.Contains(w.val("solcharge/load/heater/alerts/attributes"), "not-responding") {
+			w.t.Fatalf("a heater that follows its commands within its response time was alerted: %s", w.val("solcharge/load/heater/alerts/attributes"))
+		}
+	}
+	// It stops by itself and then follows the resume 2 s late, inside the 5 s
+	// response time.
+	h.SetSlowResponse(2 * time.Second)
+	h.ChangeByItself(false)
+	w.until("the heater is drawing again after the resume", 180*time.Second, func() bool {
+		noAlert()
+		return w.heaterW() >= 1900
+	})
+	w.holds("no alert is raised for a heater that follows", 30*time.Second, func() bool { noAlert(); return w.heaterW() >= 1900 })
+	if w.val("solcharge/load/heater/alerts") != "0" {
+		t.Fatalf("the alert count is not zero: %q", w.val("solcharge/load/heater/alerts"))
+	}
+	w.stopControl()
+}
+
 // ---- JRN-UNATTENDED-DAY-001: a short real-time stretch of the day
 
 // JRN-UNATTENDED-DAY-001.C1, .C3, .C4: surplus arrives and the highest
@@ -347,18 +422,19 @@ func walkOutage(t *testing.T, rel walkedRelease, seed *walkSeed) {
 // a deadline that cannot be met is reported before it passes, and after it the
 // load keeps drawing and is shown overdue.
 func walkShortDay(t *testing.T, rel walkedRelease, seed *walkSeed) {
-	now := time.Now().UTC()
-	begins := now.Add(3 * time.Minute).Truncate(time.Minute).Add(time.Minute)
-	deadline := begins.Add(2 * time.Minute)
-	ends := deadline.Add(3 * time.Minute)
-	hhmm := func(x time.Time) string { return x.Format("15:04") }
-	policy := "standing_policy:\n  demands:\n" +
-		"    - name: first\n      load: charger\n" + walkDays + "      from: \"00:00\"\n      until: \"00:00\"\n      target_kwh: 0.06\n" +
-		"    - name: late\n      load: heater\n" + walkDays + "      from: \"" + hhmm(begins) + "\"\n      until: \"" + hhmm(ends) + "\"\n      target_kwh: 5\n      deadline: \"" + hhmm(deadline) + "\"\n" +
-		"  priority:\n    - {load: charger, demand: first}\n    - {load: heater, demand: late}\n"
-	w := newWalkSite(t, rel, policy)
+	w := newWalkSite(t, rel, "")
 	w.rewriteZone("UTC")
 	w.beginFrom(seed)
+	// The day's times are fixed once the program is in control, with margin for
+	// the charger's demand to be served first, and the owner states the policy.
+	begins := time.Now().UTC().Add(2 * time.Minute).Truncate(time.Minute).Add(time.Minute)
+	deadline := begins.Add(2 * time.Minute)
+	ends := deadline.Add(3 * time.Minute)
+	pol := walkDayPolicy("first", "charger", "00:00", "00:00", 0.06, "") + "," +
+		walkDayPolicy("late", "heater", begins.Format("15:04"), ends.Format("15:04"), 5, deadline.Format("15:04"))
+	if a := w.askPolicy(`{"demands":[`+pol+`],"priority":[{"load":"charger","demand":"first"},{"load":"heater","demand":"late"}]}`, false); !a.Accepted {
+		t.Fatalf("the day's policy was refused: %s", a.raw)
+	}
 
 	w.setSolar(4400)
 	w.until("the highest priority demand starts from surplus", 120*time.Second, func() bool { return w.chargerW() >= 1300 })
@@ -366,12 +442,79 @@ func walkShortDay(t *testing.T, rel walkedRelease, seed *walkSeed) {
 		return w.val("solcharge/load/charger/state") == "reached" && w.chargerW() < 100
 	})
 	w.until("the deadline that cannot be met is reported before it passes", 300*time.Second, func() bool {
-		return time.Now().Before(deadline) && w.val("solcharge/load/heater/expectation") == "will miss its deadline" &&
+		before := time.Now().Before(deadline)
+		// Not overdue at any time before the deadline.
+		if before && w.val("solcharge/load/heater/overdue") == "ON" {
+			t.Fatal("the load was shown overdue before its deadline")
+		}
+		return before && w.val("solcharge/load/heater/expectation") == "will miss its deadline" &&
 			strings.Contains(w.val("solcharge/load/heater/alerts/attributes"), "deadline")
 	})
+	if w.val("solcharge/load/heater/overdue") != "OFF" {
+		t.Fatalf("before its deadline the load is not shown as not overdue: %q", w.val("solcharge/load/heater/overdue"))
+	}
 	w.until("the load keeps drawing past the deadline and is shown overdue", 360*time.Second, func() bool {
+		if time.Now().Before(deadline.Add(-time.Second)) && w.val("solcharge/load/heater/overdue") == "ON" {
+			t.Fatal("the load was shown overdue before its deadline")
+		}
 		return time.Now().After(deadline) && w.val("solcharge/load/heater/overdue") == "ON" && w.heaterW() >= 1900
 	})
+}
+
+// walkDayPolicy is one demand of the owner's policy document, open every day
+// between from and until, with a target and optionally a deadline.
+func walkDayPolicy(name, load, from, until string, kwh float64, deadline string) string {
+	d := ""
+	if deadline != "" {
+		d = `,"deadline":"` + deadline + `"`
+	}
+	return fmt.Sprintf(`{"name":%q,"load":%q,"days":["mon","tue","wed","thu","fri","sat","sun"],"from":%q,"until":%q,"target_kwh":%v%s}`,
+		name, load, from, until, kwh, d)
+}
+
+// JRN-UNATTENDED-DAY-001.C3, .C4 (near-miss): a deadline that can be met is
+// never reported as missed and never shown overdue, not before it, at it or
+// after it, and the load reaches its target by it.
+func walkMeetableDeadline(t *testing.T, rel walkedRelease, seed *walkSeed) {
+	w := newWalkSite(t, rel, "")
+	w.rewriteZone("UTC")
+	w.cp.Plug(false) // nothing else takes the surplus
+	w.beginFrom(seed)
+	deadline := time.Now().UTC().Add(4 * time.Minute).Truncate(time.Minute).Add(time.Minute)
+	pol := walkDayPolicy("easy", "heater", "00:00", "00:00", 0.05, deadline.Format("15:04"))
+	if a := w.askPolicy(`{"demands":[`+pol+`],"priority":[{"load":"heater","demand":"easy"}]}`, false); !a.Accepted {
+		t.Fatalf("the day's policy was refused: %s", a.raw)
+	}
+	w.setSolar(4400)
+	var sawOff, sawMeet bool
+	check := func() {
+		t.Helper()
+		if w.val("solcharge/load/heater/expectation") == "will miss its deadline" ||
+			strings.Contains(w.val("solcharge/load/heater/alerts/attributes"), "deadline") {
+			t.Fatalf("a deadline that can be met was reported as missed: %q %s", w.val("solcharge/load/heater/expectation"), w.val("solcharge/load/heater/alerts/attributes"))
+		}
+		switch w.val("solcharge/load/heater/overdue") {
+		case "ON":
+			t.Fatal("a load that is meeting its deadline was shown overdue")
+		case "OFF":
+			sawOff = true
+		}
+		if w.val("solcharge/load/heater/expectation") == "expected by its deadline" {
+			sawMeet = true
+		}
+	}
+	w.until("the heater reaches its target before the deadline", 300*time.Second, func() bool {
+		check()
+		return w.val("solcharge/load/heater/state") == "reached" && time.Now().Before(deadline)
+	})
+	// Right up to the deadline and just past it, the load is not overdue.
+	for time.Now().Before(deadline.Add(20 * time.Second)) {
+		check()
+		time.Sleep(250 * time.Millisecond)
+	}
+	if !sawOff || !sawMeet {
+		t.Fatalf("the load was never shown as not overdue (%v) and expected by its deadline (%v)", sawOff, sawMeet)
+	}
 }
 
 // rewriteZone states the installer's time zone in the file, as an installer does.
@@ -456,11 +599,19 @@ func walkForcedRun(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	if !ok.Accepted || ok.Preview {
 		t.Fatalf("a forced run at exactly the bound was refused: %s", ok.raw)
 	}
-	// There is no surplus (the site has no solar), yet it draws at the power asked.
-	w.until("the forced run draws regardless of surplus", 60*time.Second, func() bool { return w.chargerW() >= 2700 && w.chargerW() <= 3000+115 })
-	w.until("the load returns to its demands when the minute has passed", 150*time.Second, func() bool {
-		return time.Since(t0) > time.Minute && w.chargerW() < 100
+	// There is no surplus (the site has no solar), yet it draws at the power asked,
+	// and holds it, still the request's, until just before the minute is out (the
+	// request is accepted after t0, so the minute ends no earlier than t0+60 s).
+	w.until("the forced run draws regardless of surplus", 40*time.Second, func() bool { return w.chargerW() >= 2700 && w.chargerW() <= 3000+115 })
+	w.holds("the forced run keeps its draw until its minute is nearly out", time.Until(t0.Add(55*time.Second)), func() bool {
+		return w.chargerW() >= 2700 && strings.Contains(w.val("solcharge/load/charger/reason"), "one-off request")
 	})
+	// Soon after the minute the request no longer sets the load, and it has left
+	// its draw.
+	w.until("the load returns to its demands soon after the minute", 25*time.Second, func() bool {
+		return !strings.Contains(w.val("solcharge/load/charger/reason"), "one-off request")
+	})
+	w.until("the load, with no demand, stops drawing", 150*time.Second, func() bool { return w.chargerW() < 100 })
 	// Cancelled at once.
 	if r := w.ask("charger", map[string]any{"command": "forced_run", "power_w": 3000, "minutes": 10}); !r.Accepted {
 		t.Fatalf("a second forced run was refused: %s", r.raw)

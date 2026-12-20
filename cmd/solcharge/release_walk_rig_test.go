@@ -75,6 +75,10 @@ type rwTimings struct{ failSafe, report, response string }
 // installer's walk.
 var rwStated = rwTimings{failSafe: "20s", report: "2s", response: "5s"}
 
+// rwShortest are the shortest timings the validation passes with that report
+// interval and response time: a fail-safe time just longer than their sum.
+var rwShortest = rwTimings{failSafe: "8s", report: "2s", response: "5s"}
+
 const rwTuning = `
 tuning:
   report_interval: %s
@@ -138,11 +142,17 @@ func walkHeaterLoad() string {
 // dialling), heater and observer, with the program's configuration written.
 func newWalkSite(t *testing.T, rel walkedRelease, policy string) *rwSite {
 	t.Helper()
+	return newWalkSiteTimed(t, rel, rwStated, policy)
+}
+
+// newWalkSiteTimed is newWalkSite on the timings the installer states.
+func newWalkSiteTimed(t *testing.T, rel walkedRelease, tm rwTimings, policy string) *rwSite {
+	t.Helper()
 	w := &rwSite{t: t, rel: rel, last: map[string]string{}}
 	w.b = brokertest.Start(t)
 	w.dir = shortDir(t)
 	w.port = freePort(t)
-	cfg, err := walkConfigText(rel, w.b.URL, w.dir, "127.0.0.1:"+w.port, rwStated, policy)
+	cfg, err := walkConfigText(rel, w.b.URL, w.dir, "127.0.0.1:"+w.port, tm, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
