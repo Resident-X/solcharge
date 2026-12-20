@@ -3,15 +3,16 @@ type: deliverable
 category: solution
 title: A one-off target's record is proven through the whole loop at its met, missed and stop cases
 status: active
-version: 1
+version: 2
 text: |
-  Restores one requirement criterion (REQ-DEADLINE-OUTCOME-001.C1) whose met, missed and stopped records for a one-off target rest, at the one-off's own deadline, on the deadline book's own tests: the whole-loop scenarios prove a one-off only where its session ends or its request is withdrawn. The work is whole-loop scenarios in virtual time on the one simulated site, driven through the one-off target request and the stop request, asserting the records the loop keeps and publishes.
+  Restores one requirement criterion (REQ-DEADLINE-OUTCOME-001.C1) whose met, missed and stopped records for a one-off target rest, at the one-off's own deadline, on the deadline book's own tests: the whole-loop scenarios prove a one-off only where its session ends or its request is withdrawn. The work is whole-loop scenarios in virtual time on the one simulated site, driven through the one-off target request, the withdrawal and the stop request, asserting the records the loop keeps and publishes.
 
   Scope boundary: scenario tests and the requirement-scenario harness's own test support only; no new product behaviour. A defect a scenario exposes in delivered behaviour is fixed in the same change.
 
   Settled before building:
   - Locus: the deadline-outcome scenario file of the requirement-scenario harness, extending its one-off cases and reusing its rig helpers; no new scenario file and no loop-package rig.
-  - Cases: a one-off target reached before its deadline is recorded met with when it was reached; one left short when its deadline passes is recorded missed with the shortfall at the deadline; a target reached at the deadline's own decision is met and one step later is missed; a stop taken at, one decision before, and one step after the one-off's deadline is judged as for a standing window (stopped before it, an ordinary miss at or after it); a one-off already at its target when the stop arrives is met.
+  - A one-off is not closed by its deadline passing: it stays live and urgent until reached, withdrawn, stopped or its session ends. A record therefore appears at the first of those, and a stop ends the one-off at the stop's own decision (the later request applies and the earlier ends), so a stopped one-off's record closes at the stop, where a standing window's closes at the window's end.
+  - Cases: a one-off reached before its deadline is recorded met with when it was reached; one reached at the deadline's own decision is met and one reached a step later is missed, with when it was reached; one withdrawn a step before, at, and several steps after the deadline is recorded missed, with the shortfall at the withdrawal before the deadline and at the deadline from the deadline on; a stop one decision before the deadline is recorded stopped, with the shortfall at the stop and the household's stop named as what ended it; a stop at, and one step after, the deadline is recorded an ordinary miss with the shortfall at the deadline; a one-off already at its target when the stop arrives is met, and one half a step short of it is stopped.
   - Each clause has a positive, a near-miss and a boundary case, with shortfalls and times pinned exactly; trace comments cite requirement criteria only.
 rationale: |
   The 2026-12-21 attestation refute of REQ-DEADLINE-OUTCOME-001.C1, run at the close of the stopped-outcome whole-loop scenarios, found the one-off target's met, missed and stop-at-deadline records unproven through the whole loop, apart from session end and withdrawal.
