@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: A load held for a higher-ranked demand or a shared rank reads a capitalised sentence that agrees in number
 status: active
-version: 1
-text: |
-  Restores the words of a load's reason when the allocator holds it back. A load held for a higher-ranked demand or a shared rank shows the allocator's own words, in lower case and, for a single load, in the plural ("surplus serves the higher-ranked demand of heater.", "surplus is in use by charger, which hold its rank."), where the household reads capitalised sentences for every other reason; the sentence table's own capitalised words for these are never shown. A household member reads one plain sentence per reason, so these read as the same kind of sentence as the rest and agree in number. Scope: the words of those two reasons; no change to which reason a load gets or to what is allocated.
+version: 2
+text: |-
+  Restores the words of a load's reason when the allocator holds it back. Every reason the allocator gives a waiting load (held for a higher-ranked demand, held for a shared rank, held behind the guaranteed draw, waiting for every load's own measurement, waiting to give way) reads as one capitalised plain sentence, like the household reads for every other reason; the sentence table's own capitalised words for these are never shown. A load held for a shared rank or for several higher-ranked demands or guaranteed draws agrees in number with how many loads are named ("Surplus is in use by charger, which shares its rank." for one; "... which share its rank." for several). The give-way time reads in plain words (for example "5 minutes"), never as a program duration. A load name keeps its own spelling. Scope: the words of these reasons; no change to which reason a load gets or to what is allocated.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +15,7 @@ links:
     type: justified-by
   - target: JRN-REVIEW-ENERGY-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: d65d9f627ee5f76a98d39bfc182f8a2332b821ce160372d8bd43a85d09d6bbac
+  gating_profile: ""

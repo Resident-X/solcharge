@@ -12,6 +12,7 @@
 package allocate
 
 import (
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"math"
 	"sort"
 	"strings"
@@ -403,7 +404,7 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 		}
 		why := "waiting for " + l.Name + " to give way"
 		if now.Sub(since) < cfg.GiveWay {
-			why += " once the surplus has lasted " + cfg.GiveWay.String()
+			why += " once the surplus has lasted " + plain.Duration(cfg.GiveWay)
 		} else if l.HeldBy != "" && g.CeilW < l.FloorW {
 			why += ". " + l.Name + " " + l.HeldBy
 		}
@@ -505,6 +506,14 @@ func pendingCeilings(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 	return ag
 }
 
+// plural is one when n is one, else many.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // waitFor names what holds load i below its maximum: another load's
 // guaranteed draw that surplus serves, a higher rank's spare draw, or the
 // members of its own rank.
@@ -517,9 +526,9 @@ func waitFor(loads []Load, i int, covered []float64, spareHolders, members []str
 	}
 	switch {
 	case len(spareHolders) > 0:
-		return WaitPriority, "surplus serves the higher-ranked demand of " + strings.Join(spareHolders, ", ")
+		return WaitPriority, "surplus serves the higher-ranked " + plural(len(spareHolders), "demand", "demands") + " of " + strings.Join(spareHolders, ", ")
 	case len(gh) > 0:
-		return WaitGuaranteed, "surplus serves the guaranteed draw of " + strings.Join(gh, ", ")
+		return WaitGuaranteed, "surplus serves the guaranteed " + plural(len(gh), "draw", "draws") + " of " + strings.Join(gh, ", ")
 	}
 	var others []string
 	for _, m := range members {
@@ -528,7 +537,11 @@ func waitFor(loads []Load, i int, covered []float64, spareHolders, members []str
 		}
 	}
 	if len(others) > 0 {
-		return WaitShared, "surplus is in use by " + strings.Join(others, ", ") + ", which hold its rank"
+		verb := "shares"
+		if len(others) > 1 {
+			verb = "share"
+		}
+		return WaitShared, "surplus is in use by " + strings.Join(others, ", ") + ", which " + verb + " its rank"
 	}
 	return WaitNone, ""
 }

@@ -213,7 +213,7 @@ func TestAStopIsNamedOverAnAllocatorWaitAndTheImportCap(t *testing.T) {
 		}
 		// Near-miss: with no stop the same allocator wait is what the load shows.
 		q := newPlanWith(t, coretest.Cfg, 3000, func(l *coretest.Loop) { l.In.Alloc = grant(0, w, "surplus serves the water", true) })
-		if d := q.tick(); d.Reason != "surplus serves the water." {
+		if d := q.tick(); d.Reason != "Surplus serves the water." {
 			t.Errorf("%s without a stop: reason %q, want the allocator's wait", name, d.Reason)
 		}
 	}

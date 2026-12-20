@@ -78,3 +78,20 @@ func Day(t, now time.Time) string {
 	}
 	return t.Format("on Mon 2 Jan")
 }
+
+// Duration is a length of time as a person says it: whole minutes as
+// "5 minutes", otherwise seconds, never a Go duration like "5m0s"
+// (OBL-USABILITY-001.C1).
+func Duration(d time.Duration) string {
+	unit := func(n float64, one string) string {
+		s := strconv.FormatFloat(n, 'f', -1, 64) + " " + one
+		if n != 1 {
+			s += "s"
+		}
+		return s
+	}
+	if d > 0 && d%time.Minute == 0 {
+		return unit(float64(d/time.Minute), "minute")
+	}
+	return unit(d.Seconds(), "second")
+}

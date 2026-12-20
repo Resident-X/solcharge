@@ -3,6 +3,7 @@ package plain
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // The unit rule's boundary: kW from 1000 W up, watts below, each exact
@@ -48,6 +49,19 @@ func TestFaultsCatchEachBreakAtItsBoundary(t *testing.T) {
 	} {
 		if got := Faults(msg); len(got) != want {
 			t.Errorf("Faults(%q) = %q, want %d", msg, got, want)
+		}
+	}
+}
+
+// OBL-USABILITY-001.C1: a duration reads in plain words, never as a Go
+// duration, with the unit agreeing in number.
+func TestDurationReadsInPlainWords(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		5 * time.Minute: "5 minutes", time.Minute: "1 minute", 90 * time.Second: "90 seconds",
+		time.Second: "1 second", 30 * time.Second: "30 seconds", 59 * time.Second: "59 seconds",
+	} {
+		if got := Duration(d); got != want {
+			t.Errorf("Duration(%v) = %q, want %q", d, got, want)
 		}
 	}
 }
