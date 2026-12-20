@@ -2,11 +2,11 @@ id: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE.C1
 type: criterion
 title: The released program is the thing walked, run in real time
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  The walk unpacks the release directory built by the release task, checks it against its checksum file, and runs its program as its own process in real time on the timings an installer's configuration states (fail-safe time, report interval, response time and meter interval), against a simulated charger, a simulated heater and a simulated site on a loopback broker. A walk that needs a clock seam, flag or test mode in the program fails, and a mismatch between the walked program's checksum and the release's fails the walk (near-miss: a program built from the working tree rather than unpacked from the release; boundary: the shortest stated timings that still pass validation). Out of scope: a stretch the length of a day, which keeps its virtual-time proof, and the maintainer journeys, which are walked at the released commit.
+text: |
+  The walk unpacks the release directory built by the release task, checks it against its checksum file, and runs its program as its own process in real time on the timings an installer's configuration states (fail-safe time, report interval, response time, which are the program's configured timings; the walk's own readings arrive on its own publish interval), against a simulated charger, a simulated heater and a simulated site on a loopback broker, all outside the walked program (never the program's own built-in simulation mode). The release is the one the release task builds, or a published release archive named to the walk; the walk fails if the program it runs is neither. A walk that needs a clock seam, flag or test mode in the program fails, and a mismatch between the walked program's checksum and the release's fails the walk (near-miss: a program built from the working tree rather than unpacked from the release; boundary: the shortest stated timings that still pass validation). Out of scope: a stretch the length of a day, which keeps its virtual-time proof, and the maintainer journeys, which are walked at the released commit.
 links:
   - target: SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE
     type: criterion-of
