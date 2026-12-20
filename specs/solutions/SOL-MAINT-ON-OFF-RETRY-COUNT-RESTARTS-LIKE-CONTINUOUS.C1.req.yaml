@@ -1,0 +1,12 @@
+id: SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS.C1
+type: criterion
+title: An on/off load's spent retry count starts again with each session or once it follows again
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  For a load that switches only on and off, as for one that varies its draw, a spent retry count starts again with each session, and for a load with no sessions once the load has been seen following a command again; following again within a session does not restart it. Positive: after the count is spent, a new session restores the full count and an unfollowed command is retried and alerted again; a sessionless load that is seen following again gets its count back. Near-miss: a load seen following again within the same session keeps the count it spent. Boundary: the count restored is exactly the configured number, no more and no fewer retries. Proven through the decision boundary in virtual time with a simulated on/off load. Out of scope: the not-responding alert's delivery and wording.
+links:
+  - target: SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS
+    type: criterion-of

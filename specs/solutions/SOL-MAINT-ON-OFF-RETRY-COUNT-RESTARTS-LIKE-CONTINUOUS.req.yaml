@@ -1,0 +1,17 @@
+id: SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS
+type: deliverable
+category: solution
+title: A load that switches only on and off gets its retry count back with each session or once it follows again
+status: active
+version: 1
+text: |
+  Closes the one clause the re-attestation of the stopped-load retry criterion left unproven after the honest-stopped-load fix: the retry count starts again with each session, and for a load with no sessions once the load has been seen following a command again. Today these restart rules are proven only for a load that varies its draw; a load that switches only on and off, whose resume path the fix changed (the held standing command and the gate's repeat rule), has no proof that its spent count comes back with a new session or once it follows again. Proof is at the decision boundary in virtual time for both load kinds: positive (a new session, or following again, restores the full count), near-miss (following again within a session does not restart the count) and the exact boundary at the configured count. If a load of the on/off kind cannot have sessions in the simulated rig, the sessionless case alone is proven and the session case is named as left open here. Found by the attestation refute pass.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: targets
