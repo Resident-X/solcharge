@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-POLICY-HARD-LIMIT-AND-PROTECTION-HOLD-THROUGH-PROGRAM-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-POLICY-HARD-LIMIT-AND-PROTECTION-HOLD-THROUGH-PROGRAM.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T15:28:03.661117Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/policy_hard_limit_protection_test.go::TestAPolicyChangeNeverLeadsACommandOutsideTheHeatersProtection,TestAPolicyThatFlapsNeverLeadsACommandOutsideTheHeatersProtection,TestAPolicyChangeIsHeldToTheEndOfEveryKindOfProtection,TestAPolicyChangeNeverLeadsACommandOutsideTheChargersProtection
+  artifact_version: df3b3f9adba045df90048484ca686db2d85cd5f2
+attested_by: crun-d4dd0a81d6874a0d
+links:
+  - target: SOL-MAINT-POLICY-HARD-LIMIT-AND-PROTECTION-HOLD-THROUGH-PROGRAM.C2
+    type: satisfies
