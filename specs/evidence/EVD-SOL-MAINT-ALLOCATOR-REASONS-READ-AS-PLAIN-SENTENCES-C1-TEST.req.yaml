@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-ALLOCATOR-REASONS-READ-AS-PLAIN-SENTENCES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ALLOCATOR-REASONS-READ-AS-PLAIN-SENTENCES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T02:00:31.850086Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/allocate/allocate_test.go::TestSharedRankReasonAgreesInNumber,TestHigherRankAndGuaranteedReasonsAgreeInNumber,TestGiveWayReasonNamesItsTimeUntilExactlyThatTime
+    - internal/core/plain/plain_test.go::TestDurationReadsInPlainWords
+    - internal/core/allocation_test.go::TestAllocatorWaitReasonsReadAsSentencesInTheDecision,TestAllocatorCeilingHoldsARaiseAndNamesWhatHoldsTheSurplus
+    - internal/core/stop_reason_test.go::TestAStopWithAnEndIsNamedUntilThatEndExactly
+  artifact_version: 5f45713176d5a7c1870b7bf7b4ad89a88e76f5cc
+attested_by: crun-379bbdd74c02d036
+links:
+  - target: SOL-MAINT-ALLOCATOR-REASONS-READ-AS-PLAIN-SENTENCES.C1
+    type: satisfies
