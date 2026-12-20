@@ -50,33 +50,48 @@ func TestALoadThatLeftWithoutBeingSatisfiedIsNotIdle(t *testing.T) {
 	}
 }
 
-// REQ-SELF-STOPPED-LOAD-001.C1: where the load reports itself satisfied is the
-// boundary: reported at the decision that first sees it gone, no resume is
-// sent; reported a decision later, the one resume the first decision sent
-// stands, and no more follow nor an alert.
+// REQ-SELF-STOPPED-LOAD-001.C1, REQ-SELF-STOPPED-LOAD-001.C2: where the load
+// reports itself satisfied is the boundary, for each kind: reported up to the
+// decision before its resume is due, no resume is sent; reported at the
+// decision where the resume is due, the one resume stands, and no more follow
+// nor an alert. The decision the resume is due at is found with a probe that
+// is never satisfied (the on/off kind's waits out its declared minimum off
+// time, so it is not the first decision).
 func TestSatisfiedAsItLeavesIsNotResumed(t *testing.T) {
-	for _, c := range []struct {
-		name  string
-		after time.Duration
-		want  int
-	}{
-		{"boundary: reported as it leaves", 0, 0},
-		{"boundary: reported a decision after it left", decisionEvery, 1},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := runningOnSurplus(t, rs.Setup{})
-			p := r.Params()
-			at := leaves(r)
-			r.Run(c.after)
-			r.Satisfy(true)
-			r.Run(3*p.RetryInterval + time.Minute)
-			if got := len(r.Resumes()); got != c.want {
-				t.Errorf("%d resumes (%v), want %d for a load reporting itself satisfied %v after it left", got, since(r, r.Resumes()), c.want, c.after)
-			}
-			if got, ok := shownAt(r, at, "not-responding"); ok {
-				t.Errorf("reported not responding at %v though it reported itself satisfied", got)
-			}
-		})
+	for _, k := range loadKinds {
+		probe := runningOnSurplus(t, k.setup)
+		pp := probe.Params()
+		pat := leaves(probe)
+		probe.Run(2 * pp.RetryInterval)
+		first := since(probe, probe.Resumes())
+		if len(first) == 0 {
+			t.Fatalf("%s: the probe was never resumed", k.name)
+		}
+		due := first[0] - pat
+		for _, c := range []struct {
+			name  string
+			after time.Duration
+			want  int
+		}{
+			{"as it leaves", 0, 0},
+			{"the decision before the resume is due", due - decisionEvery, 0},
+			{"the decision the resume is due", due, 1},
+		} {
+			t.Run(k.name+"/"+c.name, func(t *testing.T) {
+				r := runningOnSurplus(t, k.setup)
+				p := r.Params()
+				at := leaves(r)
+				r.Run(c.after)
+				r.Satisfy(true)
+				r.Run(3*p.RetryInterval + time.Minute)
+				if got := len(r.Resumes()); got != c.want {
+					t.Errorf("%d resumes (%v), want %d for a load reporting itself satisfied %v after it left (resume due at %v)", got, since(r, r.Resumes()), c.want, c.after, due)
+				}
+				if got, ok := shownAt(r, at, "not-responding"); ok {
+					t.Errorf("reported not responding at %v though it reported itself satisfied", got)
+				}
+			})
+		}
 	}
 }
 
@@ -205,31 +220,41 @@ func TestALoadThatNeverStartedButFollowsTheRetryIsNotAlerted(t *testing.T) {
 // commanded again nor alerted: a stop is requested as it leaves, so the
 // system is stopping it anyway.
 func TestALoadThatLeftWithoutEntitlementIsNotResumed(t *testing.T) {
-	r := runningOnSurplus(t, rs.Setup{})
-	p := r.Params()
-	r.Run(p.MinOn) // past the minimum on time, so the stop takes effect
-	r.RequestStop()
-	at := leaves(r)
-	r.Run(3*p.RetryInterval + time.Minute)
-	if sent := r.Resumes(); len(sent) != 0 {
-		t.Errorf("a load whose demand was withdrawn was sent resumes at %v", since(r, sent))
-	}
-	if got, ok := shownAt(r, at, "not-responding"); ok {
-		t.Errorf("a load whose demand was withdrawn was reported not responding at %v", got)
+	for _, k := range loadKinds {
+		t.Run(k.name, func(t *testing.T) {
+			r := runningOnSurplus(t, k.setup)
+			p := r.Params()
+			r.Run(p.MinOn) // past the minimum on time, so the stop takes effect
+			r.RequestStop()
+			at := leaves(r)
+			// Long enough to cover the decision an entitled load is resumed at,
+			// the on/off kind's after its declared minimum off time.
+			r.Run(3*p.RetryInterval + time.Minute)
+			if sent := r.Resumes(); len(sent) != 0 {
+				t.Errorf("a load whose demand was withdrawn was sent resumes at %v", since(r, sent))
+			}
+			if got, ok := shownAt(r, at, "not-responding"); ok {
+				t.Errorf("a load whose demand was withdrawn was reported not responding at %v", got)
+			}
+		})
 	}
 }
 
 // REQ-SELF-STOPPED-LOAD-001.C2: the interval and the count are the configured
 // ones: with a count of two, the second resume is sent exactly a retry
 // interval after the first, no sooner, and the alert a retry interval after
-// the second.
+// the second. The interval is set to one other than the default, above the
+// on/off kind's minimum off time, so the spacing and the alert follow it.
 func TestResumesAreSpacedByTheConfiguredInterval(t *testing.T) {
 	for _, k := range loadKinds {
 		t.Run(k.name, func(t *testing.T) {
 			setup := k.setup
-			setup.Tuning = map[string]string{"retry_count": "2"}
+			setup.Tuning = map[string]string{"retry_count": "2", "retry_interval": "7m"}
 			r := runningOnSurplus(t, setup)
 			p := r.Params()
+			if p.RetryInterval != 7*time.Minute {
+				t.Fatalf("retry interval %v, the case configures 7m", p.RetryInterval)
+			}
 			at := leaves(r)
 			r.Run(4 * p.RetryInterval)
 			resumes := since(r, r.Resumes())
@@ -242,6 +267,8 @@ func TestResumesAreSpacedByTheConfiguredInterval(t *testing.T) {
 			if alert, ok := shownAt(r, at, "not-responding"); !ok || alert != resumes[1]+p.RetryInterval {
 				t.Errorf("alerted at %v (%v), want a retry interval after the second resume, %v", alert, ok, resumes[1]+p.RetryInterval)
 			}
+			// One decision step short of the interval, nothing is alerted.
+			notShownBefore(t, r, at, resumes[1]+p.RetryInterval)
 		})
 	}
 }

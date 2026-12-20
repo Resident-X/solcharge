@@ -1,0 +1,21 @@
+id: SOL-MAINT-JOURNEY-WALK-SHARE-GROUP-ORDER
+type: deliverable
+category: solution
+title: The journey walk judges the order saved inside a share group, live and after a restart
+status: active
+version: 1
+text: |
+  Closes the one clause of the owner's set-policy journey that the home-automation walk does not judge through the running program: the order the owner saved inside a share group reads back as saved. The solution that keeps that order proves it through the configuration reader and the state file, not through the program a household member or the card reaches. Scope: extend the walk in a new file that reuses its rig; no new behaviour. The walk saves a share group of two demands on different loads with its members in an order other than the default, reads the published standing policy and finds the members in the saved order, restarts the program and finds the same order, and saves the group in the opposite order and finds that order, each time with the allocation unchanged by the order (the draws are the same either way). A defect a case exposes is filed in the maintenance lane.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-SET-POLICY-001.C8
+    type: targets
+  - target: SOL-HA-JOURNEY-WALK
+    type: depends-on
+  - target: SOL-MAINT-SHARE-GROUP-ORDER-KEPT
+    type: depends-on

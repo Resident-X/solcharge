@@ -124,7 +124,14 @@ func newPolicyWalk(t *testing.T, file string) *policyWalk {
 // configuration, such as a battery's.
 func newPolicyWalkOn(t *testing.T, file, siteExtra string) *policyWalk {
 	t.Helper()
-	r := twoLoads(t, nil, nil)
+	return newPolicyWalkAt(t, time.Time{}, file, siteExtra)
+}
+
+// newPolicyWalkAt is the same starting the virtual clock at start, the rig's
+// usual Monday 09:00 when it is zero.
+func newPolicyWalkAt(t *testing.T, start time.Time, file, siteExtra string) *policyWalk {
+	t.Helper()
+	r := twoLoadsAt(t, start, nil, nil)
 	b, err := os.ReadFile(r.path)
 	if err != nil {
 		t.Fatal(err)
@@ -227,8 +234,12 @@ func (w *policyWalk) solarOf(watts float64) { w.r.solar = func(time.Time) float6
 // restart. Positive: a reorder made while both loads are stopped gives the
 // first listed the surplus that covers one load; two loads put into one group
 // share the spare surplus equally, and after a weight of 2 on one, by weight.
-// Near-miss: with surplus for both, a reorder changes no command. Boundary:
-// surplus exactly covering both members' minimums is shared exactly.
+// Near-miss: at a surplus covering both loads' maximums, a reorder changes no
+// command (REQ-GUARANTEED-DRAW-FIRST-001.C2); where they compete, the first
+// listed is served first once the give-way time has passed (read well after
+// it; that the time itself is honoured is proven where the core is judged in
+// virtual time, not here). Boundary: surplus exactly covering both members'
+// minimums is shared exactly.
 func TestPolicyOrderGroupsAndWeightsReachTheAllocator(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
@@ -283,13 +294,29 @@ func TestPolicyOrderGroupsAndWeightsReachTheAllocator(t *testing.T) {
 		if !within(bC, 1380, 120) || !within(bH, 2000, 60) {
 			fail("surplus exactly covering both minimums gave the charger %.0f W and the heater %.0f W", bC, bH)
 		}
-		// Near-miss: with surplus for both, a reorder changes no command.
-		w.solarOf(9000)
+		// Near-miss: at a surplus that covers both loads' maximums (7360 W and
+		// 2000 W, plus the export margin) a reorder changes no command.
+		w.idle()
+		accepted("heater first, ample surplus", policyJSON(heaterFirst, ""))
+		w.solarOf(11000)
 		c, h := w.drawsAfter(4 * time.Minute)
 		accepted("plain reorder", policyJSON(chargerFirst, ""))
 		c2, h2 := w.drawsAfter(2 * time.Minute)
-		if !within(c2, c, 200) || !within(h2, h, 50) || h < 1900 {
+		if !within(c2, c, 200) || !within(h2, h, 50) || h < 1900 || c < 7000 {
 			fail("a reorder of two demands that never compete moved the draws from %.0f/%.0f W to %.0f/%.0f W", c, h, c2, h2)
+		}
+		// Competing: at 9000 W of solar the surplus (8600 W) is less than both
+		// maximums (9360 W), so after a reorder to the charger first, and the
+		// give-way time, the charger takes its maximum and the heater, left
+		// less than its 2000 W, stops.
+		w.idle()
+		accepted("heater first, competing", policyJSON(heaterFirst, ""))
+		w.solarOf(9000)
+		w.drawsAfter(4 * time.Minute)
+		accepted("competing reorder", policyJSON(chargerFirst, ""))
+		c3, h3 := w.drawsAfter(2 * time.Minute)
+		if !within(c3, 7360, 200) || h3 > 50 {
+			fail("a reorder to the charger first at a surplus where they compete gave the charger %.0f W and the heater %.0f W, want the charger served first", c3, h3)
 		}
 	})
 	for _, f := range failures {

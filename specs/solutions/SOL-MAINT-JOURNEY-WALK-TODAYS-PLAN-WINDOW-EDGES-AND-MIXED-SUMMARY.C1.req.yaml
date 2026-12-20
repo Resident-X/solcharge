@@ -1,0 +1,12 @@
+id: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY.C1
+type: criterion
+title: The walk covers today's plan at a window's open and end minutes, after it ended, at the grid-from edge and for a mixed summary
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The walk judges, through the announced plan entity and the preview answers only: a demand read at the minute its window opens, the minute it ends and after it has ended (the ended wording shown), the "grid from" wording one step each side of its threshold, and a summary over several judged demands that holds both a met and an expected-miss. Out of scope: any new behaviour and the session-target preview's wording.
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY
+    type: criterion-of

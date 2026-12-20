@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-JOURNEY-WALK-MIDNIGHT-WINDOW-CASES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-JOURNEY-WALK-MIDNIGHT-WINDOW-CASES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-20T08:30:54.820374Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/journey_midnight_window_test.go::TestAWindowEndingAtMidnightIsReadForToday,TestAWindowEndingAtMidnightIsReadAtTheStartOfTheDay
+  artifact_version: a334d57f3b692cb076930f51dd94007ee41bcf11
+attested_by: crun-82e969ccbc1f8e46
+links:
+  - target: SOL-MAINT-JOURNEY-WALK-MIDNIGHT-WINDOW-CASES.C1
+    type: satisfies
