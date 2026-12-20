@@ -28,3 +28,7 @@ links:
     type: depends-on
   - target: SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 333c6385dbb4054a44315510a1f1c6dc2b272a0aad393f472d7b99363009a5f2
+  gating_profile: ""
