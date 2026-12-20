@@ -17,3 +17,7 @@ links:
     type: justified-by
   - target: REQ-SELF-STOPPED-LOAD-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-opus-5-5 independent brief reviewer (executor for crun-ec79be45039061fe, reviewer_review_brief)
+  fingerprint: 196ddfb5e3fbb4f1515ec09d8ebce391626d7999d3013a4eedc0ab00b88f333d
+  gating_profile: ""
