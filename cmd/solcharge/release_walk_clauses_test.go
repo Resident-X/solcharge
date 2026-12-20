@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -67,24 +68,79 @@ func walkAvoidMidnight(span time.Duration) {
 
 // JRN-CONFIGURE-SITE-001.C2 (the failing side, and its boundary): the check,
 // asked of a charger that follows a command more slowly than the response time
-// its entry states, reports the difference and fails; asked of the same
-// charger slowed to just inside the stated time, it passes, and the check of
-// one load is repeated without disturbing the other.
+// its entry states, reports the difference and fails, though the charger is
+// inside its device type's declared time; asked of the same charger slowed to
+// just inside the stated time, it passes. The same holds of the resolution the
+// entry states in place of the type's, and the check of one load is repeated
+// without disturbing the other.
 func walkCommissionFails(t *testing.T, rel walkedRelease, _ *walkSeed) {
+	// The two sides are on a site of their own each, side by side, so the lane
+	// is as long as the longer.
+	var wg sync.WaitGroup
+	for _, side := range []struct {
+		name string
+		walk func(*testing.T, walkedRelease)
+	}{{"response-time", walkCommissionResponse}, {"resolution", walkCommissionResolution}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			t.Run(side.name, func(t *testing.T) { side.walk(t, rel) })
+		}()
+	}
+	wg.Wait()
+}
+
+func walkCommissionResponse(t *testing.T, rel walkedRelease) {
 	w := newWalkSite(t, rel, "")
 	w.startControl()
-	w.cp.SetSlowResponse(20 * time.Second)
-	code, out := runCmd(t, rel.bin, "commission", w.cfg, "charger")
+	check := func() (int, string) { return runCmd(t, rel.bin, "commission", w.cfg, "charger") }
+	// The entry states 5 s and the charger type declares 10 s: 7 s is past the
+	// stated time and inside the type's.
+	w.cp.SetSlowResponse(7 * time.Second)
+	code, out := check()
 	if code != exitRefused || !strings.Contains(out, "load charger: commissioning check FAILED") || !strings.Contains(out, "did not follow") {
-		t.Fatalf("the check did not fail a charger slower than its stated response time, naming it (exit %d):\n%s", code, out)
+		t.Fatalf("the check did not fail a charger slower than its stated response time but inside its type's, naming it (exit %d):\n%s", code, out)
 	}
 	if strings.Contains(out, "load heater") {
 		t.Fatalf("the check of one load reported on the other:\n%s", out)
 	}
-	w.cp.SetSlowResponse(2 * time.Second)
-	code, out = runCmd(t, rel.bin, "commission", w.cfg, "charger")
+	w.cp.SetSlowResponse(4 * time.Second)
+	code, out = check()
 	if code != exitOK || !strings.Contains(out, "load charger: commissioning check PASSED") {
 		t.Fatalf("the check did not pass a charger slowed to just inside its stated response time (exit %d):\n%s", code, out)
+	}
+	w.stopControl()
+}
+
+// walkCommissionResolution: a charger that rounds a limit down to a multiple
+// of 2 A is coarser than the 0.5 A its type declares; an entry that states 2 A
+// is judged by that, and one that states nothing by the type's.
+func walkCommissionResolution(t *testing.T, rel walkedRelease) {
+	w := newWalkSite(t, rel, "")
+	w.startControl()
+	check := func() (int, string) { return runCmd(t, rel.bin, "commission", w.cfg, "charger") }
+	w.cp.SetCoarserResolution(2)
+	code, out := check()
+	if code != exitRefused || !strings.Contains(out, "load charger: commissioning check FAILED") {
+		t.Fatalf("the check did not fail a charger coarser than its type's resolution with none stated (exit %d):\n%s", code, out)
+	}
+	// The installer states the resolution and has the program run on it again.
+	w.stopControl()
+	text := readFile(t, w.cfg)
+	stated := "    response_time: 5s\n"
+	if !strings.Contains(text, stated) {
+		t.Fatal("the configuration has no response time to state a resolution beside")
+	}
+	writeFile(t, w.cfg, strings.Replace(text, stated, stated+"    resolution_a: 2\n    step_a: 2\n", 1))
+	w.startControl()
+	code, out = check()
+	if code != exitOK || !strings.Contains(out, "load charger: commissioning check PASSED") {
+		t.Fatalf("the check did not pass a charger at the resolution its entry states (exit %d):\n%s", code, out)
+	}
+	w.cp.SetCoarserResolution(8)
+	code, out = check()
+	if code != exitRefused || !strings.Contains(out, "load charger: commissioning check FAILED") {
+		t.Fatalf("the check did not fail a charger coarser than the resolution its entry states (exit %d):\n%s", code, out)
 	}
 	w.stopControl()
 }
@@ -377,7 +433,7 @@ func walkForcedRunEndsAndSurplus(t *testing.T, rel walkedRelease, seed *walkSeed
 	// 50 Wh at 3000 W is a minute: it is held at its power, not the surplus's,
 	// until well into it, and ends within a few seconds of it.
 	w.until("the forced run holds the power asked, not the surplus", 40*time.Second, inRun)
-	w.holds("it holds that power until its energy is nearly delivered", time.Until(t0.Add(45*time.Second)), inRun)
+	w.holds("it holds that power until its energy is nearly delivered", time.Until(t0.Add(55*time.Second)), inRun)
 	w.until("the load returns to its demands once its energy is delivered", time.Until(t0.Add(100*time.Second)), func() bool {
 		return !strings.Contains(w.val("solcharge/load/charger/reason"), "one-off request")
 	})
@@ -417,9 +473,9 @@ func walkForcedRunSiteLimit(t *testing.T, rel walkedRelease, seed *walkSeed) {
 		t.Fatalf("the forced run was refused: %s", a.raw)
 	}
 	w.until("the forced run runs within the site's import limit", 120*time.Second, func() bool {
-		return w.chargerW() >= 1300 && w.chargerW() <= room+115
+		return w.chargerW() >= room-200 && w.chargerW() <= room+115
 	})
 	w.holds("the forced run stays within the limit, not at the 3000 W asked", 30*time.Second, func() bool {
-		return w.chargerW() >= 1300 && w.chargerW() <= room+115 && w.site.GridW() <= limit+100
+		return w.chargerW() >= room-200 && w.chargerW() <= room+115 && w.site.GridW() <= limit+100
 	})
 }

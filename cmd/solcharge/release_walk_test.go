@@ -358,6 +358,7 @@ func walkOwnerReviews(t *testing.T, rel walkedRelease, seed *walkSeed) {
 		return strings.Contains(w.val("solcharge/load/charger/reason"), "out of date")
 	})
 	plain("charger")
+	w.until("the draw falls to the lowest its grid allowance permits", 60*time.Second, func() bool { return w.chargerW() <= 1500 })
 	w.pubOn.Store(true)
 	w.until("the reason no longer says so once the measurements are fresh", 90*time.Second, func() bool {
 		r := w.val("solcharge/load/charger/reason")
@@ -512,6 +513,7 @@ func walkHeaterFollows(t *testing.T, rel walkedRelease, seed *walkSeed) {
 // a deadline that cannot be met is reported before it passes, and after it the
 // load keeps drawing and is shown overdue.
 func walkShortDay(t *testing.T, rel walkedRelease, seed *walkSeed) {
+	walkAvoidMidnight(10 * time.Minute)
 	w := newWalkSite(t, rel, "")
 	w.rewriteZone("UTC")
 	w.beginFrom(seed)
@@ -566,6 +568,7 @@ func walkDayPolicy(name, load, from, until string, kwh float64, deadline string)
 // never reported as missed and never shown overdue, not before it, at it or
 // after it, and the load reaches its target by it.
 func walkMeetableDeadline(t *testing.T, rel walkedRelease, seed *walkSeed) {
+	walkAvoidMidnight(8 * time.Minute)
 	w := newWalkSite(t, rel, "")
 	w.rewriteZone("UTC")
 	w.cp.Plug(false) // nothing else takes the surplus
@@ -639,7 +642,7 @@ func walkSessionTarget(t *testing.T, rel walkedRelease, seed *walkSeed) {
 
 	// The car is unplugged and plugged in: a new session. A stop request holds
 	// the charger off while surplus is plentiful.
-	w.newSession()
+	w.replug()
 	w.until("a target is accepted for the new session", 120*time.Second, target(1))
 	w.until("the new session draws", 120*time.Second, func() bool { return w.chargerW() >= 1300 })
 	if s := w.ask("charger", map[string]any{"command": "stop"}); !s.Accepted {
@@ -651,7 +654,7 @@ func walkSessionTarget(t *testing.T, rel walkedRelease, seed *walkSeed) {
 		t.Fatalf("the reason does not say the load was stopped: %q", r)
 	}
 	// The session ends and the stop goes with it.
-	w.newSession()
+	w.replug()
 	w.until("a target is accepted after the stop's session", 120*time.Second, target(1))
 	w.until("the new session is no longer held off", 120*time.Second, func() bool { return w.chargerW() >= 1300 })
 }
