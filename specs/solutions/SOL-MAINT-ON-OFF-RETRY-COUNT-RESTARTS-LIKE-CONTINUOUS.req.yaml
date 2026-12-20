@@ -3,9 +3,13 @@ type: deliverable
 category: solution
 title: A load that switches only on and off gets its retry count back with each session or once it follows again
 status: active
-version: 1
+version: 2
 text: |
-  Closes the one clause the re-attestation of the stopped-load retry criterion left unproven after the honest-stopped-load fix: the retry count starts again with each session, and for a load with no sessions once the load has been seen following a command again. Today these restart rules are proven only for a load that varies its draw; a load that switches only on and off, whose resume path the fix changed (the held standing command and the gate's repeat rule), has no proof that its spent count comes back with a new session or once it follows again. Proof is at the decision boundary in virtual time for both load kinds: positive (a new session, or following again, restores the full count), near-miss (following again within a session does not restart the count) and the exact boundary at the configured count. If a load of the on/off kind cannot have sessions in the simulated rig, the sessionless case alone is proven and the session case is named as left open here. Found by the attestation refute pass.
+  Closes the one clause the re-attestation of the stopped-load retry criterion left unproven after the honest-stopped-load fix: the retry count starts again with each session, and for a load with no sessions once the load has been seen following a command again. Today these restart rules are proven only for a load that varies its draw; a load that switches only on and off, whose resume path the fix changed (the held standing command and the gate's repeat rule), has no proof that its spent count comes back with a new session or once it follows again.
+
+  Proof is at the decision boundary in virtual time for the on/off kind, for both cases: a load with sessions (the simulated rig gives an on/off load sessions) and a load with none (an always-available on/off load). Cases: positive (a new session, or following again, restores the full count), near-miss (following again within a session does not restart the count) and the exact boundary at the configured count (a count of two allows exactly two more resumes after the restore, then the not-responding alert one retry interval after the second). The existing restart scenarios for the varying-draw kind become runs over both kinds.
+
+  The scenario setup cannot yet express an always-available on/off load: that combination fails at setup. The setup gains it, mapped inside the scenario adapter so scenarios never see core types; the setup's documentation says so. Test comments cite the requirement criterion, never this solution. If a case fails on the shipped path, that is a defect in delivered behaviour: stop and report it, never route around it. Found by the attestation refute pass.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
