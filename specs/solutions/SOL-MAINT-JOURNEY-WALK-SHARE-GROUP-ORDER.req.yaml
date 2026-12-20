@@ -28,3 +28,7 @@ links:
     type: depends-on
   - target: SOL-MAINT-SHARE-GROUP-ORDER-KEPT
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 8d5c4dd2c25969c394f166ea30126d7c1a95339306c14c365e6c7ad41539bcff
+  gating_profile: ""
