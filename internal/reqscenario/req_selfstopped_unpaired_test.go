@@ -236,7 +236,59 @@ func TestAChangedCommandRestartsTheResponseTimeOnce(t *testing.T) {
 	})
 }
 
-func changedCommandRestartsTheResponseTime(t *testing.T, setup rs.Setup) {
+// changeRun is one run of a lowered command followed by a stall: where the
+// bound, the change and the end of the change's response time fell, and when
+// the load was alerted.
+type changeRun struct {
+	r                     *rs.Rig
+	bound, changed, ready time.Duration
+	again, alert          time.Duration
+	want                  time.Duration
+}
+
+// lowerThenStall lowers the command of a load that has spent its retry, about
+// the given number of decisions plus lag before the retry spacing ends, and
+// stalls it once the lowered command is delivered.
+func lowerThenStall(t *testing.T, setup rs.Setup, steps int, lag time.Duration) changeRun {
+	t.Helper()
+	r, last := stalledThenResumed(t, setup)
+	p := r.Params()
+	bound := last + p.RetryInterval
+	r.Run(bound - time.Duration(steps)*decisionEvery - lag - r.Elapsed())
+	n := len(r.Changes())
+	r.SetSurplus(1500)
+	for len(r.Changes()) == n {
+		if r.Elapsed() > bound {
+			t.Fatal("the command was not lowered before the bound")
+		}
+		r.Run(100 * time.Millisecond)
+	}
+	changed := r.Changes()[n].At.Sub(r.Epoch())
+	again := stalls(r)
+	r.Run(3 * p.RetryInterval)
+	alert, ok := shownAt(r, again, "not-responding")
+	if !ok {
+		t.Fatalf("never alerted")
+	}
+	ready := changed + p.ResponseTime // a reading taken strictly after this shows the response
+	// the retry spacing runs from the last resume, so the alert falls at the
+	// bound, unless the response time of the change ends at or after it: then
+	// at the first decision after that
+	want := bound
+	if ready >= bound {
+		want = -1
+		for _, d := range r.Decisions() {
+			if at := d.At.Sub(r.Epoch()); at > ready && at >= bound {
+				want = at
+				break
+			}
+		}
+	}
+	return changeRun{r, bound, changed, ready, again, alert, want}
+}
+
+func lagOf(t *testing.T, setup rs.Setup) time.Duration {
+	t.Helper()
 	// probe: how long after the surplus falls the command is lowered
 	probe, last := stalledThenResumed(t, setup)
 	pp := probe.Params()
@@ -249,56 +301,68 @@ func changedCommandRestartsTheResponseTime(t *testing.T, setup rs.Setup) {
 		}
 		probe.Run(100 * time.Millisecond)
 	}
-	lag := probe.Changes()[n].At.Sub(probe.Epoch()) - set
+	return probe.Changes()[n].At.Sub(probe.Epoch()) - set
+}
+
+func changedCommandRestartsTheResponseTime(t *testing.T, setup rs.Setup) {
+	lag := lagOf(t, setup)
+	check := func(t *testing.T, c changeRun) {
+		t.Helper()
+		if c.alert != c.want {
+			t.Errorf("alerted at %v, want exactly %v (bound %v, change at %v, its response time ends %v)", c.alert, c.want, c.bound, c.changed, c.ready)
+		}
+		notShownBefore(t, c.r, c.again, c.want)
+	}
 	// the change is made at each decision from well before the bound to its
 	// last decisions, so that the change's response time ends well before the
 	// bound, a decision before it, at it and after it
-	nearBound := false
 	for steps := 10; steps >= 0; steps-- {
 		t.Run(fmt.Sprintf("change-%d-decisions-before-the-bound", steps), func(t *testing.T) {
-			r, last := stalledThenResumed(t, setup)
-			p := r.Params()
-			bound := last + p.RetryInterval
-			r.Run(bound - time.Duration(steps)*decisionEvery - lag - r.Elapsed())
-			n := len(r.Changes())
-			r.SetSurplus(1500)
-			for len(r.Changes()) == n {
-				if r.Elapsed() > bound {
-					t.Fatal("the command was not lowered before the bound")
-				}
-				r.Run(100 * time.Millisecond)
-			}
-			changed := r.Changes()[n].At.Sub(r.Epoch())
-			again := stalls(r)
-			r.Run(3 * p.RetryInterval)
-			alert, ok := shownAt(r, again, "not-responding")
-			if !ok {
-				t.Fatalf("never alerted")
-			}
-			ready := changed + p.ResponseTime // a reading taken after this shows the response
-			// the retry spacing runs from the last resume, so the alert falls
-			// at the bound, unless the response time of the change ends after
-			// it: then at the first decision after that
-			want := bound
-			if ready >= bound {
-				want = -1
-				for _, d := range r.Decisions() {
-					if at := d.At.Sub(r.Epoch()); at > ready && at >= bound {
-						want = at
-						break
-					}
-				}
-			}
-			if alert != want {
-				t.Errorf("alerted at %v, want exactly %v (bound %v, change at %v, its response time ends %v)", alert, want, bound, changed, ready)
-			}
-			notShownBefore(t, r, again, want)
-			if ready >= bound-decisionEvery && ready <= bound+decisionEvery {
-				nearBound = true
-			}
+			check(t, lowerThenStall(t, setup, steps, lag))
 		})
 	}
-	if !nearBound {
-		t.Error("no change was made within a decision of the response time ending at the bound")
+	// the change's response time ends exactly at the bound, and a tenth of a
+	// second either side of it: the installation's response time is set from
+	// where the change and the bound fell, which a decision's pitch cannot do.
+	// Ending at the bound, a reading taken at the bound does not yet show the
+	// response, so the alert waits for the first decision after the bound; a
+	// tenth of a second before, the reading at the bound shows it, and the alert
+	// is at the bound.
+	hit := map[time.Duration]bool{}
+	for _, steps := range []int{1, 2, 3} {
+		probe := lowerThenStall(t, setup, steps, lag)
+		for _, off := range []time.Duration{-100 * time.Millisecond, 0, 100 * time.Millisecond} {
+			t.Run(fmt.Sprintf("change-%d-decisions-before-the-bound/response-ends-%v-from-the-bound", steps, off), func(t *testing.T) {
+				// the response time moves the bound, as the stall is resumed at its
+				// own pace: settle on the response time that ends at the offset
+				rt := probe.bound - probe.changed + off
+				var c changeRun
+				for try := 0; ; try++ {
+					s := setup
+					s.ResponseTime = rt.String()
+					c = lowerThenStall(t, s, steps, lag)
+					if c.ready-c.bound == off {
+						break
+					}
+					if try == 8 {
+						t.Fatalf("no response time ends %v from the bound: %v from it at response time %v", off, c.ready-c.bound, rt)
+					}
+					rt = c.bound - c.changed + off
+				}
+				hit[off] = true
+				if off <= 0 && c.want != c.bound && off < 0 {
+					t.Fatalf("a response ending %v before the bound should be alerted at it, expected %v", -off, c.want)
+				}
+				if off >= 0 && c.want <= c.bound {
+					t.Fatalf("a response ending %v from the bound should be alerted after it, expected %v", off, c.want)
+				}
+				check(t, c)
+			})
+		}
+	}
+	for _, off := range []time.Duration{-100 * time.Millisecond, 0, 100 * time.Millisecond} {
+		if !hit[off] {
+			t.Errorf("no change had its response time end %v from the bound", off)
+		}
 	}
 }
