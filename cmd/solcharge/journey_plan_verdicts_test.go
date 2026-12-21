@@ -192,15 +192,17 @@ func TestTodaysPlanShowsAnEndedDemandsOutcome(t *testing.T) {
 	verdictSlow(t)
 	for _, k := range []struct {
 		name, target string
-		stop         bool
+		stop         string // "": none; "held": in force at the deadline; "released": lifted before it; "late": given after it
 		verdict      string
 		before       string
 	}{
-		{"met", "0.1", false, "met", "Target reached."},
-		{"missed", "5", false, "missed", "Will miss its "},
-		{"stopped", "0.1", true, "stopped", "Will miss its "},
+		{"met", "0.1", "", "met", "Target reached."},
+		{"missed", "5", "", "missed", "Will miss its "},
+		{"stopped", "0.1", "held", "stopped", "Will miss its "},
+		{"missed", "5", "released", "missed", "Will miss its "},
+		{"missed", "5", "late", "missed", "Will miss its "},
 	} {
-		t.Run(k.name, func(t *testing.T) {
+		t.Run(k.name+" "+k.stop, func(t *testing.T) {
 			w := newPolicyWalk(t, filePolicy)
 			w.run(func() {
 				w.r.pubOn, w.r.every = true, w.r.step
@@ -211,13 +213,26 @@ func TestTodaysPlanShowsAnEndedDemandsOutcome(t *testing.T) {
 				win := edgeAllDays + `,"from":"` + hhmm(from) + `","until":"` + hhmm(end) + `","target_kwh":` + k.target + `,"deadline":"` + hhmm(by) + `"`
 				doc := clauseDoc("", rank("charger", "charge")+","+rank("heater", "hot"),
 					clauseDemand("charge", "charger", win), clauseDemand("hot", "heater", everyDay))
-				if k.stop {
-					if pv, a := c.ask("charger", `"command":"stop"`); !pv.Accepted || !a.Accepted {
-						t.Fatalf("the stop: preview %+v, answer %+v", pv, a)
+				stop := func(command string) {
+					if pv, a := c.ask("charger", command); !pv.Accepted || !a.Accepted {
+						t.Fatalf("%s: preview %+v, answer %+v", command, pv, a)
 					}
+				}
+				if k.stop == "held" || k.stop == "released" {
+					stop(`"command":"stop"`)
 				}
 				verdictPolicy(t, c, doc)
 				at := func(x time.Time) { w.r.advance(x.Sub(w.r.vclk.Now())) }
+				switch k.stop {
+				case "released":
+					// a stop lifted a minute before the deadline is not in force when it is judged
+					at(by.Add(-time.Minute))
+					stop(`"command":"withdraw","request":"stop"`)
+				case "late":
+					// a stop given after the deadline was judged did not end the demand
+					at(by.Add(10 * time.Second))
+					stop(`"command":"stop"`)
+				}
 				at(end.Add(-2 * time.Second))
 				words, verdict := edgeRead(t, c, "charge", func(s string) bool { return s != "" })
 				if !strings.HasPrefix(words, k.before) || strings.HasPrefix(words, strings.ToUpper(k.name[:1])+k.name[1:]+".") || verdict == k.verdict && k.name != "met" {
@@ -296,46 +311,89 @@ func verdictDelivered(t *testing.T, w *policyWalk, load string) float64 {
 	return v
 }
 
-// JRN-SET-POLICY-001.C6: a demand reads "Target reached." from the first
-// decision step whose announced delivered energy is at or past its target.
-// Near-miss: every step whose delivered energy is still under the target reads
-// an expected time, and the step just under the target is one of them.
-func TestTodaysPlanReadsTheTargetReachedAtItsExactEdge(t *testing.T) {
-	verdictSlow(t)
-	const targetWh = 20.0
+// verdictTargetWalk walks a demand of the given target (kWh) step by step until
+// it reads "Target reached." or steps run out. It returns the delivered energy
+// the program announced after each step (so the step a figure is first announced
+// is known) and the step the plan read reached, -1 for none.
+func verdictTargetWalk(t *testing.T, targetKWh string, steps int) (announced []float64, reached int) {
+	t.Helper()
+	reached = -1
 	w := newPolicyWalk(t, filePolicy)
 	w.run(func() {
 		w.r.pubOn, w.r.every = true, w.r.step
 		c := newCard(w)
 		doc := clauseDoc("", rank("charger", "charge")+","+rank("heater", "hot"),
-			clauseDemand("charge", "charger", verdictWindowFromNow(w)+`,"minimum_power_w":1380,"target_kwh":0.02`),
+			clauseDemand("charge", "charger", verdictWindowFromNow(w)+`,"minimum_power_w":1380,"target_kwh":`+targetKWh),
 			clauseDemand("hot", "heater", everyDay))
 		verdictPolicy(t, c, doc)
-		// The program announces a load's delivered energy at its report interval,
-		// so the figure read is the last announced, never ahead of the plan.
-		var last float64
-		reached := false
-		for i := 0; i < 200 && !reached; i++ {
+		for i := 0; i < steps && reached < 0; i++ {
 			w.r.advance(w.r.step)
 			words, verdict := edgeRead(t, c, "charge", func(s string) bool { return s != "" })
-			if words == "Target reached." {
-				reached = true
+			announced = append(announced, verdictDelivered(t, w, "charger"))
+			switch {
+			case words == "Target reached.":
+				reached = i
 				if verdict != "met" {
 					t.Errorf("the target reached reads verdict %q, want met", verdict)
 				}
-				break
-			}
-			if !strings.Contains(words, "expected by") {
+			case !strings.Contains(words, "expected by"):
 				t.Fatalf("under the target the plan reads %q, want an expected time", words)
 			}
-			if last = verdictDelivered(t, w, "charger"); last >= targetWh {
-				t.Fatalf("%.1f Wh delivered is announced at or past the target of %.1f, yet the plan still reads %q", last, targetWh, words)
-			}
-		}
-		if !reached || last <= 0 {
-			t.Fatalf("the walk saw the target reached (%v) after announced progress under it (%.1f Wh), want both", reached, last)
 		}
 	})
+	return announced, reached
+}
+
+// JRN-SET-POLICY-001.C6: a demand reads "Target reached." from the first
+// decision step whose delivered energy is at or past its target, and not before.
+// The program announces delivered energy only when the charger's meter reports
+// it, and stops announcing it once the demand is reached, so the step is pinned
+// against a walk of the same demand with a target out of reach, which shows when
+// each announced figure first appears. Boundary: a target equal to an announced
+// figure reads reached at the step that figure first appears; Near-miss: a target
+// one watt-hour past it reads an expected time at that step and reached only at
+// the next announced figure.
+func TestTodaysPlanReadsTheTargetReachedAtItsExactEdge(t *testing.T) {
+	verdictSlow(t)
+	var ref []float64
+	t.Run("reference", func(t *testing.T) {
+		var none int
+		ref, none = verdictTargetWalk(t, "0.5", 40)
+		if none >= 0 || len(ref) != 40 {
+			t.Fatalf("the reference walk, its target out of reach, read reached at step %d after %d steps", none, len(ref))
+		}
+	})
+	// first[i] is the step the i-th distinct announced figure first appears.
+	var first []int
+	for i, v := range ref {
+		if v > 0 && (len(first) == 0 || v != ref[first[len(first)-1]]) {
+			first = append(first, i)
+		}
+	}
+	if len(first) < 3 {
+		t.Fatalf("the program announced %d distinct delivered figures in 40 steps (%v), want at least 3", len(first), ref)
+	}
+	for _, k := range []struct {
+		name string
+		from int // the announced figure the target is built from
+		plus float64
+		next int // the announced figure at whose first step the demand reads reached
+	}{
+		{"at an announced figure", 1, 0, 1},
+		{"one watt-hour past it", 1, 1, 2},
+	} {
+		t.Run(k.name, func(t *testing.T) {
+			target := ref[first[k.from]] + k.plus
+			_, reached := verdictTargetWalk(t, strconv.FormatFloat(target/1000, 'f', -1, 64), 40)
+			want := first[k.next]
+			if reached != want {
+				t.Fatalf("a target of %.1f Wh reads reached at step %d, want step %d, where %.1f Wh is first announced", target, reached, want, ref[want])
+			}
+			if before := ref[want-1]; before >= target {
+				t.Errorf("the figure announced just before is %.1f Wh, at or past the target of %.1f", before, target)
+			}
+		})
+	}
 }
 
 // JRN-SET-POLICY-001.C6, REQ-DEMAND-WINDOWS-001.C1: a forced run with no bound
@@ -363,6 +421,9 @@ func TestTodaysPlanReadsAForcedRunWhoseWindowHasEnded(t *testing.T) {
 		words, verdict := edgeRead(t, c, "free", func(s string) bool { return s == running })
 		if words != running || verdict != "" {
 			t.Errorf("one step before its window ends the forced run reads %q with verdict %q, want %q", words, verdict, running)
+		}
+		if got := w.view.get("solcharge/site/plan/summary"); got != "no demand to judge today" {
+			t.Errorf("with only a running forced run the summary reads %q, want that no demand is judged", got)
 		}
 		for _, r := range []struct {
 			label string
