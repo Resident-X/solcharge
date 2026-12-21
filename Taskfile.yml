@@ -227,6 +227,13 @@ tasks:
       # The release check on the built release: its card is the repository's copy (REQ-SELF-CONTAINED-ARTEFACT-001.C2).
       - go run ./internal/tools/checks release-card -release dist/release -card ha-card/solcharge-card.js
 
+  release:maintainer-walk:
+    desc: Walk the maintainer journeys (tuning the control, adding a device type) at the released commit, on demand and never in a build (REL=vX.Y.Z, ARCHIVE=the published tar.gz, SUMS=its SHA256SUMS); refuses a checkout that is not that commit and an archive that is altered or holds the benchmark tool
+    requires:
+      vars: [REL, ARCHIVE, SUMS]
+    cmds:
+      - go run ./internal/tools/checks maintainer-walk -release {{.REL}} -archive {{.ARCHIVE}} -sums {{.SUMS}}
+
   release:clean-host:
     desc: Demonstrate the release on a clean host — a container holding only a minimal operating system validates the example and runs the simulation mode against its simulated charger in real time, and lists its open sockets (needs docker)
     deps: [release]
