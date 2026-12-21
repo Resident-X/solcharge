@@ -368,7 +368,7 @@ func (w *policyWalk) deliveredWhOnceHolds(load string, ok func(float64) bool) fl
 	return f
 }
 
-// JRN-SET-POLICY-001.C2, JRN-SET-POLICY-001.C3, REQ-BATTERY-DRAW-001.C5, REQ-HA-REQUEST-ANSWER-001.C2, OBL-SAFETY-001.C14,
+// JRN-SET-POLICY-001.C2, JRN-SET-POLICY-001.C3, REQ-HA-REQUEST-ANSWER-001.C2, OBL-SAFETY-001.C14,
 // DEC-HA-CARD-AND-ANSWERED-COMMANDS:
 // a change is checked by the installation configuration's checker and a
 // refused one names every problem, changes nothing and consumes its id; the

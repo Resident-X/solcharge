@@ -2,11 +2,11 @@ id: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C3
 type: criterion
 title: A gate fails when a command kind has no row
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  A gate enumerates every command kind from its single source in code (each request kind, the policy change, the preview of each, each plain control and each installer control-channel request) and fails when a kind lacks a row in its table. Out of scope: new product behaviour; the gate only.
+  Two gates enumerate every command kind from its source in code and fail when a kind lacks a row in their tables: one over the request kinds, the policy change, the preview of each, and each plain control, and one over the installer control-channel requests. Out of scope: new product behaviour; the gates only.
 links:
   - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE
     type: criterion-of

@@ -647,3 +647,69 @@ func TestReferenceSolarMustBeAboveZero(t *testing.T) {
 		t.Errorf("default refused: %v", err)
 	}
 }
+
+// OBL-OBJECTIVE-001.C1: two behaviours (one synthetic day run under two tunings)
+// are priced at the import and export values the site's configuration states,
+// the bench's own values equal to them, and the one with the lower net cost
+// ranks higher. With the configured values changed so that the net costs
+// cross, the ranking reverses, better to worse, and exactly at the crossing the
+// two tie; just either side of it each ranks as its net cost says.
+func TestRankingOfTwoBehavioursFollowsTheConfiguredValuesAndReverses(t *testing.T) {
+	sc, err := scenario.Generate("broken-summer/2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(tuning map[string]string) core.Ledger {
+		res, err := scenariorun.RunWindowTuned(sc, 6*time.Hour+30*time.Minute, 11*time.Hour, tuning)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Ledger
+	}
+	a, b := run(nil), run(map[string]string{"export_margin_w": "2000"})
+	ta, tb := a.Site.Total, b.Site.Total
+	// The second behaviour imports less and uses less solar.
+	dU, dS := ta.UnintendedWh-tb.UnintendedWh, ta.SolarWh-tb.SolarWh
+	if dU <= 0 || dS <= 0 {
+		t.Fatalf("the two behaviours differ by %v Wh of unintended import and %v Wh of solar; want both lower in the second", dU, dS)
+	}
+	// The site's configured values, as the ledger priced the day.
+	siteImport := a.Site.TotalCost.UnintendedImport / (ta.UnintendedWh / 1000)
+	siteExport := a.Site.TotalCost.Solar / (ta.SolarWh / 1000)
+	if c := bench.DefaultConfig(); math.Abs(c.ImportValue-siteImport) > 1e-9 || math.Abs(c.ExportValue-siteExport) > 1e-9 {
+		t.Fatalf("the bench prices at %v and %v, the site's configuration states %v and %v", c.ImportValue, c.ExportValue, siteImport, siteExport)
+	}
+	rank := func(importValue, exportValue float64) string {
+		c := bench.DefaultConfig()
+		c.ImportValue, c.ExportValue = importValue, exportValue
+		c.Tolerance[bench.NetCost] = 1e-9
+		rep := bench.Compare([]bench.Row{bench.FromLedger(sc.ID(), sc.Digest(), a, c)}, []bench.Row{bench.FromLedger(sc.ID(), sc.Digest(), b, c)}, c)
+		for _, r := range rep.Rows {
+			if r.ID == sc.ID() && r.Score == bench.NetCost {
+				return r.Outcome
+			}
+		}
+		t.Fatalf("no net cost row: %+v stale %v", rep.Rows, rep.Stale)
+		return ""
+	}
+	// At the site's values the first behaviour has the lower net cost, so the
+	// second ranks worse.
+	if got := rank(siteImport, siteExport); got != "worse" {
+		t.Errorf("at the site's values the second behaviour ranks %q, want worse", got)
+	}
+	// The values at which the two net costs are equal, import dearer by the
+	// ratio of the solar given up to the import avoided.
+	cross := siteExport * dS / dU
+	if got := rank(cross, siteExport); got != "tie" {
+		t.Errorf("at the crossing the behaviours rank %q, want tie", got)
+	}
+	if got := rank(cross*0.99, siteExport); got != "worse" {
+		t.Errorf("just below the crossing the second behaviour ranks %q, want worse", got)
+	}
+	if got := rank(cross*1.01, siteExport); got != "better" {
+		t.Errorf("just above the crossing the second behaviour ranks %q, want better", got)
+	}
+	if got := rank(cross*3, siteExport); got != "better" {
+		t.Errorf("with the import value changed to cross the net costs the second behaviour ranks %q, want better", got)
+	}
+}

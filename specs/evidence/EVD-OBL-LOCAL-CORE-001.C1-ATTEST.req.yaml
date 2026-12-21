@@ -1,0 +1,20 @@
+id: EVD-OBL-LOCAL-CORE-001.C1-ATTEST
+type: evidence
+title: Attestation of OBL-LOCAL-CORE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T14:44:48Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-LOCAL-CORE-001.C1","synthesised_at":"2026-12-21T14:44:48.270433Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2dc1e5666462c1e59f1b96b1452c25490bd92880"},{"input_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"d4ad61358b563d3539a8375699384e0326603805"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"SOL-RELEASE-ON-DEMAND","kind":"solution","state":"satisfied","status":"active","artifact_version":"5efa9a9e0fa2aafdb2a3c77ed00057392a8af047"},{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven by running the synthetic day twice as a static program in a minimal container, once with loopback only and once with the normal network, and comparing the record of readings, commands, energy and the last message published per topic; the dial guard is the structural half.
+links:
+  - target: OBL-LOCAL-CORE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

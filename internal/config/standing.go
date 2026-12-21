@@ -172,10 +172,10 @@ func (pr *priorityReader) place(sec *section, group string, rank, seat int) {
 		// saying it does not exist would be a second, false one.
 		return
 	case !has:
-		sec.r.add(sec.at, sec.path, "%q has no demand or forced run called %q; list a name from standing_policy.demands or forced_runs", load, name)
+		sec.r.add(sec.at, sec.path, "%q has no demand or forced run called %q. List a name from standing_policy.demands or forced_runs", load, name)
 		return
 	case pr.listed[load+"/"+name]:
-		sec.r.add(sec.at, sec.path, "%q of %q is listed twice; each is listed once", name, load)
+		sec.r.add(sec.at, sec.path, "%q of %q is listed twice. List each once", name, load)
 		return
 	}
 	pr.listed[load+"/"+name] = true
@@ -197,13 +197,13 @@ func (pr *priorityReader) placeBattery(m *yaml.Node, path, group string, rank, s
 	s := pr.s
 	bs := s.r.section(m, m, path, []string{"battery"})
 	if pr.batteryListed {
-		s.r.add(m, path, "the battery is listed twice; it is listed once")
+		s.r.add(m, path, "the battery is listed twice. List it once")
 		return
 	}
 	pr.batteryListed = true
 	e := BatteryEntry{Listed: true, Rank: rank, Group: group, Seat: seat}
 	if pr.f.in.site.Battery.Topic == "" {
-		s.r.add(m, path, "a battery entry needs a battery: declare site.battery with its power and state_of_charge, or remove the entry")
+		s.r.add(m, path, "a battery entry needs a battery: declare site.battery with its power, or remove the entry")
 	}
 	// A bare entry: the battery holds its place and claims no surplus.
 	if body := bs.vals["battery"]; body != nil && !(body.Kind == yaml.ScalarNode && body.Value == "") {
@@ -232,7 +232,7 @@ func (pr *priorityReader) batteryThreshold(b *section, e *BatteryEntry) {
 	case t.Kind != yaml.SequenceNode:
 		s.r.add(t, join(b.path, "threshold"), "must be a list of points (each \"- state_of_charge: 80\"), not %s", describe(t))
 	case len(t.Content) == 0:
-		s.r.add(t, join(b.path, "threshold"), "must hold a point; remove the threshold for a battery that claims no surplus")
+		s.r.add(t, join(b.path, "threshold"), "must hold a point. Remove the threshold for a battery that claims no surplus")
 	case len(t.Content) > 1:
 		s.r.add(t.Content[1], fmt.Sprintf("%s[1]", join(b.path, "threshold")), "only one point is supported, a flat threshold: remove the second")
 	default:
@@ -241,12 +241,12 @@ func (pr *priorityReader) batteryThreshold(b *section, e *BatteryEntry) {
 		switch {
 		case !ok:
 			if !pt.has("state_of_charge") {
-				pt.missing("state_of_charge", "the state of charge, in percent, below which the battery keeps the power it is charging from")
+				pt.missing("state_of_charge", "the state of charge, in percent, below which the battery keeps its charging power")
 			}
 		case x < 0 || x > 100:
 			s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "%v is out of range: it must be a state of charge from 0 to 100 percent", x)
 		case pr.f.in.site.BatterySoC.Topic == "":
-			s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "a battery threshold is judged against the battery's state of charge: set site.battery.state_of_charge, or remove the threshold (without it the battery's charging would never be offered to loads)")
+			s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "a threshold needs a state of charge: set site.battery.state_of_charge, or remove it")
 		default:
 			e.ThresholdSet, e.ThresholdPct = true, x
 		}
@@ -263,7 +263,7 @@ func (pr *priorityReader) reportUnlisted() {
 	for _, key := range keys {
 		if w := pr.where[key]; !pr.listed[key] {
 			e := pr.byLoad[w.load][w.i]
-			pr.s.r.add(pr.s.at, join(pr.s.path, "priority"), "%q of %q is not listed: every demand and forced run is listed once, in priority order, highest first", e.Name, w.load)
+			pr.s.r.add(pr.s.at, join(pr.s.path, "priority"), "%q of %q is not listed: list every demand and forced run once, highest first", e.Name, w.load)
 		}
 	}
 }
@@ -310,14 +310,14 @@ func (f *file) readEntry(s *section, kind demand.Kind, in *Installation) (demand
 	bad := len(s.r.problems)
 	var ok bool
 	if e.Name, ok = s.text("name"); !ok && !s.has("name") {
-		s.missing("name", "what this entry is called; each name is unique among the load's entries")
+		s.missing("name", "what this entry is called. Each name is unique among the load's entries")
 	}
 	load, _ := s.text("load")
 	switch {
 	case !s.has("load"):
 		s.missing("load", "the controlled load this entry is for")
 	case load != "" && f.loadIndex(load) < 0:
-		s.r.add(s.vals["load"], join(s.path, "load"), "%q is not a load in this file; the loads are %s", load, f.loadNames())
+		s.r.add(s.vals["load"], join(s.path, "load"), "%q is not a load in this file. The loads are %s", load, f.loadNames())
 	}
 	e.Schedule = f.readSchedule(s)
 	// The entry's rank is its place in the standing policy's priority list,
@@ -349,7 +349,7 @@ func (f *file) readEntry(s *section, kind demand.Kind, in *Installation) (demand
 	// REQ-BATTERY-DRAW-001.C5: on a site with a battery, each demand whose
 	// allowance entitles grid draw states whether it may draw from the battery.
 	if kind == demand.KindDemand && f.in.site.Battery.Topic != "" && e.EntitlesGrid() && !e.BatterySet && !s.has("from_battery") {
-		s.missing("from_battery", fmt.Sprintf("whether the demand %q may draw from the battery while it discharges (true or false); the site has a battery and the demand's allowance entitles grid draw", e.Name))
+		s.missing("from_battery", fmt.Sprintf("whether the demand %q may draw from the battery while it discharges (true or false). The site has a battery and the demand's allowance entitles grid draw", e.Name))
 	}
 	if len(s.r.problems) > bad {
 		return e, "", false
@@ -379,7 +379,7 @@ func (f *file) readSchedule(s *section) calendar.Weekly {
 	var w calendar.Weekly
 	switch n := s.vals["days"]; {
 	case n == nil:
-		s.missing("days", "the days the entry applies to (mon to sun); a span past midnight belongs to the day it starts on, and a load is off on any day no entry lists")
+		s.missing("days", "the days the entry applies to (mon to sun). A span past midnight belongs to its first day. A load is off on any day no entry lists")
 	case n.Kind != yaml.SequenceNode:
 		s.r.add(n, join(s.path, "days"), "must be a list of days (mon to sun), not %s", describe(n))
 	default:
@@ -408,7 +408,7 @@ func (f *file) readSchedule(s *section) calendar.Weekly {
 		return c
 	}
 	w.Start = clock("from", "the time of day the window starts, as hh:mm in the site's zone")
-	w.End = clock("until", "the time of day the window ends, as hh:mm; an end at or before the start is the next day, so the same time twice is a whole day")
+	w.End = clock("until", "the time of day the window ends, as hh:mm. An end at or before the start is the next day. The same time twice is a whole day")
 	return w
 }
 
@@ -417,7 +417,7 @@ func (f *file) readSchedule(s *section) calendar.Weekly {
 func (f *file) readRun(s *section, e *demand.Entry) {
 	var ok bool
 	if e.PowerW, ok = s.atLeast("power_w", 0, true); !ok && !s.has("power_w") {
-		s.missing("power_w", "the power the load is held at, in watts, from its lowest running power to the most it may be commanded to")
+		s.missing("power_w", "the power the load is held at, in watts, from its lowest running power to its most")
 	}
 	kind := "window"
 	if s.has("bound") {
@@ -430,7 +430,7 @@ func (f *file) readRun(s *section, e *demand.Entry) {
 		if d, ok = s.duration("duration", false); ok {
 			e.Duration = d
 		} else if !s.has("duration") {
-			s.missing("duration", "how long the load runs in each occurrence, such as 1h; time it was not running does not count")
+			s.missing("duration", "how long the load runs in each occurrence, such as 1h. Time it was not running does not count")
 		}
 	case "energy":
 		e.Bound = demand.BoundEnergy
@@ -470,10 +470,10 @@ func (f *file) readOneOff(s *section) map[string]OneOffLimits {
 		case !es.has("load"):
 			es.missing("load", "the controlled load these bounds on one-off requests are for")
 		case load != "" && f.loadIndex(load) < 0:
-			es.r.add(es.vals["load"], join(es.path, "load"), "%q is not a load in this file; the loads are %s", load, f.loadNames())
+			es.r.add(es.vals["load"], join(es.path, "load"), "%q is not a load in this file. The loads are %s", load, f.loadNames())
 		case load != "":
 			if _, dup := out[load]; dup {
-				es.r.add(es.vals["load"], join(es.path, "load"), "%q is listed more than once; give each load one entry", load)
+				es.r.add(es.vals["load"], join(es.path, "load"), "%q is listed more than once. Give each load one entry", load)
 			}
 		}
 		l.ForcedRuns, l.ForcedRunsSet = es.flag("forced_runs_allowed")
@@ -486,7 +486,7 @@ func (f *file) readOneOff(s *section) map[string]OneOffLimits {
 			// silence this one.
 			if i := f.loadIndex(load); i >= 0 && f.loadJudgeable(i) {
 				if _, ceil := f.in.PowerLimits(i); w > ceil {
-					es.r.add(es.vals["forced_run_max_w"], join(es.path, "forced_run_max_w"), "the forced-run limit %g W for %q is above the load's hard limit of %g W; the most a one-off forced run of it may draw is %g W", w, load, ceil, ceil)
+					es.r.add(es.vals["forced_run_max_w"], join(es.path, "forced_run_max_w"), "the forced-run limit %g W for %q is above the load's hard limit of %g W. The most a one-off forced run of it may draw is %g W", w, load, ceil, ceil)
 				}
 			}
 		}

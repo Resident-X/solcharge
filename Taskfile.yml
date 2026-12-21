@@ -226,6 +226,8 @@ tasks:
       - cd dist/release && shasum -a 256 $(find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort) > SHA256SUMS
       # The release check on the built release: its card is the repository's copy (REQ-SELF-CONTAINED-ARTEFACT-001.C2).
       - go run ./internal/tools/checks release-card -release dist/release -card ha-card/solcharge-card.js
+      # Everything an installer needs is in it (REQ-SELF-CONTAINED-ARTEFACT-001.C2).
+      - go run ./internal/tools/checks release-contents -release dist/release -card ha-card/solcharge-card.js
 
   release:maintainer-walk:
     desc: Walk the maintainer journeys (tuning the control, adding a device type) at the released commit, on demand and never in a build (REL=vX.Y.Z, ARCHIVE=the published tar.gz, SUMS=its SHA256SUMS); refuses a checkout that is not that commit and an archive that is altered or holds the benchmark tool
