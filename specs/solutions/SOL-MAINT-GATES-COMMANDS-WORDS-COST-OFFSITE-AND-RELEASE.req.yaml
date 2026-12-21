@@ -3,21 +3,21 @@ type: deliverable
 category: solution
 title: Battery-setting refusals, every action answered, plain words, net-cost ranking, off-site independence and release contents are proven by gates and checks
 status: active
-version: 1
+version: 3
 text: |
   Restores six requirement-chain criteria. Each is proven by the configuration given and what is refused, by a mechanical gate, or by a check over the built release, not by a scenario or a walk: REQ-BATTERY-DRAW-001.C5, OBL-USABILITY-001.C4 and .C1, OBL-OBJECTIVE-001.C1, OBL-LOCAL-CORE-001.C1 (reworded in the same change that authored this solution, so it can be proven by a run) and REQ-SELF-CONTAINED-ARTEFACT-001.C2. It also corrects trace comments that cite the wrong criterion. The behaviour is delivered. The 2026-12-21 sweep found each proof partial: one refused demand where several must each be named, no gate over every kind of command, a sentence scan that misses files whose text reaches people, a ranking flip that never reverses an order, no run with off-site connections removed, and release contents checked against source rather than the built release.
 
   Scope boundary: tests, gates, checks and trace comments only; no new product behaviour. A defect a gate or check exposes is fixed in the same change, such as a sentence that breaks the plain rules, or the bench pricing at its own values instead of the site's.
 
   Settled before building:
-  - Battery setting refused per demand (REQ-BATTERY-DRAW-001.C5, a configuration criterion): in internal/config, a battery site's policy with two demands entitled to grid draw and neither stating its battery setting is refused, and the refusal names each demand at its own path. This holds both for the installation file and for a policy change checked by the policy check. The boundary of entitlement is minimum power: 0 with no deadline is not entitled and is accepted unset, while the smallest positive value the configuration accepts is entitled and refused. The cited program test TestPolicyChangeIsCheckedAnsweredAndPublished sends no such policy, so its citation of .C5 is removed or backed by a case that does.
-  - Every action answered (OBL-USABILITY-001.C4, a standing obligation): a gate in internal/ha enumerates the command kinds from their single source in code, and fails when a kind has no row in its table. The kinds are:
+  - Battery setting refused per demand (REQ-BATTERY-DRAW-001.C5, a configuration criterion): in internal/config, a battery site's policy with two demands entitled to grid draw and neither stating its battery setting is refused, and the refusal names each demand at its own path. This holds both for the installation file and for a policy change checked by the policy check. The boundary of entitlement is minimum power: a demand that sets no minimum power and no deadline is not entitled and is accepted unset (the configuration refuses a written 0 as out of range, so absent is how none is stated), while the smallest positive value the configuration accepts, the load's lowest running power read from the configuration, is entitled and refused for its battery setting; one step below it, with the battery setting stated, is refused for its range alone and never accepted (the battery check runs first, so left unset it is refused for the battery setting). The cited program test TestPolicyChangeIsCheckedAnsweredAndPublished sends no such policy, so its citation of .C5 is removed or backed by a case that does.
+  - Every action answered (OBL-USABILITY-001.C4, a standing obligation): two gates enumerate the command kinds from their sources in code and fail when a kind has no row in their tables: one in internal/ha over the request kinds, the policy change, the preview flag, the plain controls (a named list the gate reads, the forced-run minutes control among them) and the refusal reasons; one in cmd/solcharge over the installer's control-channel requests (commission, adopt), whose table is lifted from its inline map to a named one. A gate in internal/ha cannot see package main, so the control-channel gate lives beside its table. The kinds are:
     - the request kinds (target, forced run, stop, withdrawal);
     - the policy change;
     - the preview flag on each of these;
     - each plain control the program offers;
     - the installer's control-channel requests (commission, adopt).
-    Each kind sent valid is answered with its acceptance, and each refusal reason it can meet is answered with that reason.
+    Each kind sent valid is answered with its acceptance, and each refusal reason it can meet is answered with that reason. A row lists by hand the refusal causes the code can produce, and a case that meets two reasons is answered with both. The gate is structural over kinds only; whether a row's reasons are complete is judged at attestation.
     What is not a person's request is out of scope and keeps its handling:
     - a retained or redelivered message, or a command with no id (OBL-SAFETY-001.C14);
     - a press of a control the program does not offer;
@@ -27,7 +27,7 @@ text: |
   - Net cost ranks behaviours (OBL-OBJECTIVE-001.C1): in internal/bench, two behaviours (two runs of one synthetic scenario under different tuning) are priced at the import and export values the scenario site's configuration states. The one with lower unintended-import cost net of the solar it uses ranks higher. With those configured values changed so that the net costs cross, the ranking reverses: better to worse, not only to a tie. The bench's prices are shown to equal the site's configured values. If they come from the bench's own defaults instead, that is a defect fixed here.
   - No off-site connection changes anything (OBL-LOCAL-CORE-001.C1): a differential run. The deterministic play of the synthetic day that the release-determinism check compares runs twice, as a statically linked binary in a minimal container: once with no network but loopback, once with the container's normal network. Its record must be identical between the two. The record is every reading, command and energy total, extended with the messages the program publishes. The dial guard, which shows no code dials off the host, also cites .C1 as the structural half.
   - Release contents (REQ-SELF-CONTAINED-ARTEFACT-001.C2, an inspection criterion): a check over the built release directory, generalising the release-card check in internal/tools/checks and run by the release task beside it. It lists each item missing:
-    - the binary for each supported deployment platform;
+    - the binary for each deployment platform the release builds;
     - the home-automation card;
     - an example configuration for each device type a compiled driver serves, enumerated from the compiled-driver list;
     - the example device profile;
@@ -62,3 +62,7 @@ links:
     type: targets
   - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: 3e7480221ba5f0406d8f1d6ad870382fa45e99454654aa5ab6545d122601fa77
+  gating_profile: ""

@@ -2,11 +2,11 @@ id: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C2
 type: criterion
 title: Grid entitlement for the battery setting starts above zero minimum power
 status: active
-version: 1
+version: 3
 measurement_type: binary
 verification: test
 text: |-
-  A demand with no deadline and a minimum power of 0 is accepted with the battery setting unset, and the same demand with the smallest positive minimum power the configuration accepts is refused. Out of scope: new product behaviour; the configuration tests only.
+  A battery-site demand that sets no minimum power and no deadline is accepted with the battery setting unset, and the same demand with the smallest positive minimum power the configuration accepts (the load's lowest running power) is refused for its battery setting, while a minimum one step below that, with the battery setting stated, is refused for its range alone. Out of scope: new product behaviour; the configuration tests only.
 links:
   - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE
     type: criterion-of

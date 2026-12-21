@@ -48,6 +48,12 @@ func newPolicyRig(t *testing.T) *policyRig { return newPolicyRigWith(t, true) }
 // newPolicyRigWith is the rig with or without the hook that judges a policy
 // preview.
 func newPolicyRigWith(t *testing.T, previews bool) *policyRig {
+	return newPolicyRigLoads(t, previews, []ha.RequestLoad{{Name: "car", FloorW: 1400, CeilingW: 7000}, {Name: "heater", FloorW: 2000, CeilingW: 2000}})
+}
+
+// newPolicyRigLoads is the rig over the given loads, which are named car and
+// heater.
+func newPolicyRigLoads(t *testing.T, previews bool, loads []ha.RequestLoad) *policyRig {
 	t.Helper()
 	clk := simsite.NewVirtual(t0)
 	r := &policyRig{intakeRig: &intakeRig{clk: clk, loop: newBookLoop(clk, "car", "heater"), conn: &pubs{clk: clk}}, held: map[string]bool{}}
@@ -82,7 +88,7 @@ func newPolicyRigWith(t *testing.T, previews bool) *policyRig {
 		po.Preview = nil
 	}
 	r.in = ha.NewIntake(ha.RequestOptions{Clock: clk, Base: "solcharge", Loop: heldLoop{r.loop, r}, AnswerTime: answerTime, MaxTargetKWh: 80,
-		Loads:  []ha.RequestLoad{{Name: "car", FloorW: 1400, CeilingW: 7000}, {Name: "heater", FloorW: 2000, CeilingW: 2000}},
+		Loads:  loads,
 		Policy: po})
 	r.in.Attach(r.conn)
 	t.Cleanup(r.in.Close)

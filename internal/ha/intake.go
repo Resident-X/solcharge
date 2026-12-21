@@ -151,6 +151,11 @@ const (
 	maxAnswers = 10
 )
 
+// plainControls are the plain controls the program offers on a load, by key:
+// the kinds of action a press takes. A gate over the answered commands reads
+// them (OBL-USABILITY-001.C4).
+var plainControls = []string{keyStop, keyForced, keyMinutes, keyTargetKWh}
+
 // MaxCommandText is the most characters the request command entity takes: the
 // most the home-automation system allows a text entity.
 const MaxCommandText = 255
@@ -301,7 +306,7 @@ func (i *Intake) Topics() []string {
 	// since a change of the policy can withdraw a control while a request made
 	// from it is still in force, and it must still be cancelled from there; a
 	// press of a control that is not offered is ignored (see route).
-	for _, k := range []string{keyStop, keyForced, keyMinutes, keyTargetKWh} {
+	for _, k := range plainControls {
 		ts = append(ts, i.o.Base+"/load/+/"+k+"/set")
 	}
 	return ts

@@ -447,7 +447,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	// channel, served for as long as the system runs.
 	svc := &commissioner{inst: inst, path: path, loads: loads, passes: passes, loop: l, sleep: sleep}
 	adopting := &adopter{inst: inst, path: path, loads: loads, passes: passes, loop: l, now: clk.Now, log: stderr}
-	srv, err := ctlchan.Serve(inst.StateDir(), map[string]ctlchan.Handler{commissionKind: svc.commission, adoptKind: adopting.adopt})
+	srv, err := ctlchan.Serve(inst.StateDir(), controlHandlers(svc, adopting))
 	if err != nil {
 		say(stderr, "%s: the control channel cannot be served, so no load can be commissioned while the system runs: %v\n", path, err)
 	}
@@ -1122,6 +1122,13 @@ var checkLoad = commission.Run
 // artefact is told to stop; a test replaces it.
 var interrupted = func() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+// controlHandlers is the table of the requests the installer's control channel
+// serves, by kind. A gate reads its kinds and fails when one has no answered
+// row (OBL-USABILITY-001.C4).
+func controlHandlers(svc *commissioner, adopting *adopter) map[string]ctlchan.Handler {
+	return map[string]ctlchan.Handler{commissionKind: svc.commission, adoptKind: adopting.adopt}
 }
 
 // commissionKind is the kind of request on the control channel that asks for a

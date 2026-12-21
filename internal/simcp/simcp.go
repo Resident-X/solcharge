@@ -383,6 +383,10 @@ func (cp *ChargePoint) Beat() {
 	})
 }
 
+// SampleNow sends its sampled values now, and every interval after, so a
+// timestamp from its clock reaches the central system at a chosen instant.
+func (cp *ChargePoint) SampleNow() { cp.meterTick() }
+
 // AnswerBootTrigger makes it answer each later request for a boot
 // notification with status (such as Rejected, NotImplemented, or Accepted)
 // and never send the boot it was asked for; empty answers and boots as it

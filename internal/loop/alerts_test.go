@@ -228,6 +228,34 @@ func (s conditionStep) Passed(cfg core.Config, in core.Inputs, now time.Time, c 
 }
 func (s conditionStep) Dropped() { s.inner().Dropped() }
 
+// OBL-SAFETY-001.C10 (positive, near-miss): the fail-safe-unconfirmed alert
+// comes from the load's report, whose condition carries the confirmation time
+// the alert waits for; a decision that holds the load at its floor for an
+// unconfirmed fail-safe, with no such condition reported, raises none, and with
+// the report's condition present raises it.
+func TestAnUnconfirmedFailSafeAlertComesFromTheLoadsReportNotTheDecisionAlone(t *testing.T) {
+	var rg atomic.Pointer[rig]
+	r, v := alertRig(t, 5, load.Passes{"car": true}, func(o *loop.Options) {
+		o.Steps = func(string) loop.Step {
+			return conditionStep{inner: func() loop.Step { return rg.Load().rec },
+				set: func(c *core.Conditions) { c.FailSafeUnconfirmed = true }}
+		}
+	})
+	rg.Store(r)
+	r.start()
+	r.tick(30 * time.Second)
+	if as := carAlerts(t, v); len(as) != 0 {
+		t.Fatalf("with the decision's condition alone the alerts are %+v, want none until the load's report carries the condition", as)
+	}
+	r.car.Set(func(rp *load.Report) {
+		rp.Conditions = []load.Condition{{Kind: load.FailSafeUnconfirmed, Cause: "its clock is far off"}}
+	})
+	r.tick(5 * time.Second)
+	if got := kinds(carAlerts(t, v)); !slices.Equal(got, []loop.AlertKind{loop.AlertFailSafeUnconfirmed}) {
+		t.Fatalf("with the report's condition present the alerts are %v, want the fail-safe-unconfirmed alert", got)
+	}
+}
+
 // REQ-HA-ALERTS-001.C1, .C2: a load that should be drawing but does not respond
 // (the decision's own condition) has an alert while it holds and not after.
 func TestANotRespondingLoadHasAnAlertWhileTheDecisionSaysSo(t *testing.T) {

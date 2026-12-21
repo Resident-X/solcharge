@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -204,6 +205,16 @@ type relRig struct {
 	// bridge is the simulated profile devices on the rig's broker, where a
 	// walk asks for them.
 	bridge *relBridge
+	// proxy is the path the artefact's own broker links take to the rig's
+	// broker, where a walk asks for it, and cut is whether it is down now: the
+	// rig's own readers and the simulated site reach the broker by no path of
+	// the artefact's (PER-MAINTAINER-001.C2).
+	proxy *brokertest.Proxy
+	cut   *atomic.Bool
+	// observe, where a walk sets it before the artefact runs, is told of each
+	// publication the artefact's links made, as it was made, at the virtual
+	// instant it was made.
+	observe func(topic string, payload []byte, retain bool)
 }
 
 // relLinks are the broker links the artefact made, shared by every copy of
@@ -211,6 +222,34 @@ type relRig struct {
 type relLinks struct {
 	mu  sync.Mutex
 	all []*relLink
+	// out is every message the artefact published through them, in order.
+	out []relOut
+}
+
+// relOut is one message the artefact published.
+type relOut struct {
+	topic, payload string
+	retain         bool
+}
+
+// published is what the artefact left published: for each topic, its last
+// message, in topic order. The messages in between, and how many times a
+// topic was published, follow the real broker link's timing, which the virtual
+// clock does not hold; the last message of a topic is what a subscriber is
+// left holding.
+func (l *relLinks) published() []relOut {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	last := map[string]relOut{}
+	for _, m := range l.out {
+		last[m.topic] = m
+	}
+	out := make([]relOut, 0, len(last))
+	for _, m := range last {
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].topic < out[j].topic })
+	return out
 }
 
 // relLink is one broker link the artefact made: whether a connection of it
@@ -246,9 +285,23 @@ func (l *relLink) Close() {
 // Publish publishes through the artefact's link, counting what is bound for a
 // simulated device so the rig waits for it to arrive.
 func (l *relLink) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
+	err := l.publish(topic, payload, retain, wait)
+	if err == nil && l.r.observe != nil {
+		l.r.observe(topic, payload, retain)
+	}
+	return err
+}
+
+func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.Duration) error {
 	b := l.r.bridge
 	if b == nil || !b.toDevice[topic] {
-		return l.closer.Publish(topic, payload, retain, wait)
+		err := l.closer.Publish(topic, payload, retain, wait)
+		if err == nil {
+			l.r.links.mu.Lock()
+			l.r.links.out = append(l.r.links.out, relOut{topic, string(payload), retain})
+			l.r.links.mu.Unlock()
+		}
+		return err
 	}
 	b.cmdOut.Add(1)
 	err := l.closer.Publish(topic, payload, retain, wait)
@@ -283,6 +336,9 @@ type relOpt struct {
 	cfg      func(string) string
 	files    map[string]string
 	profiles bool
+	// cuttable has the artefact's broker links reach the rig's broker through
+	// a path the walk can take down and bring back ([relRig.cutBroker]).
+	cuttable bool
 }
 
 func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *relRig {
@@ -291,10 +347,15 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if start.IsZero() {
 		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	}
-	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), inflight: new(atomic.Int32), subs: &relSubs{}, entered: make(chan struct{}, 1), hold: new(atomic.Pointer[chan struct{}]), adapter: new(atomic.Pointer[profiledev.Adapter]), links: &relLinks{}, step: time.Second, every: 5 * time.Second,
+	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), inflight: new(atomic.Int32), subs: &relSubs{}, entered: make(chan struct{}, 1), hold: new(atomic.Pointer[chan struct{}]), adapter: new(atomic.Pointer[profiledev.Adapter]), links: &relLinks{}, cut: new(atomic.Bool), step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
 	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settle}
 	r.b = brokertest.Start(t)
+	for _, o := range opts {
+		if o.cuttable {
+			r.proxy = brokertest.NewProxy(t, r.b)
+		}
+	}
 	r.dir = shortDir(t)
 	port := freePort(t)
 	b, err := os.ReadFile(example)
@@ -387,6 +448,11 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 		tap := r.tap
 		r.subs.add(o.Topics)
 		l := &relLink{r: r}
+		if r.proxy != nil {
+			// A link the walk can cut tries again soon, in real time, so a
+			// path brought back is found within a moment of it.
+			o.URL, o.Retry = r.proxy.URL, 20*time.Millisecond
+		}
 		on := o.OnConnect
 		o.OnConnect = func() {
 			l.handing.Add(1)
@@ -518,6 +584,9 @@ func (r *relRig) linkEnding() bool {
 // publishes reaches the broker, and the publisher publishes its view again
 // only once it is told of the connection (PER-MAINTAINER-001.C2).
 func (r *relRig) brokerConnecting() bool {
+	if r.cut.Load() {
+		return false // the path is down on purpose: nothing is to connect
+	}
 	r.links.mu.Lock()
 	defer r.links.mu.Unlock()
 	for _, l := range r.links.all {
@@ -581,6 +650,30 @@ func (r *relRig) unquiet() []string {
 		not = append(not, r.bridge.unquiet(r.adapter.Load())...)
 	}
 	return not
+}
+
+// cutBroker takes the path of the artefact's broker links down: every
+// connection ends at once and each attempt to make another is refused until
+// [relRig.restoreBroker]. The artefact meanwhile receives nothing and reaches
+// nothing on the broker; the rig's readers and the simulated site are on the
+// broker's own side (PER-MAINTAINER-001.C2).
+func (r *relRig) cutBroker() {
+	r.t.Helper()
+	if r.proxy == nil {
+		r.t.Fatal("the rig was not set up with a broker path to cut")
+	}
+	r.settle()
+	r.cut.Store(true)
+	r.proxy.Down()
+}
+
+// restoreBroker brings the path back and waits until every link of the
+// artefact's is connected, subscribed and handed off again.
+func (r *relRig) restoreBroker() {
+	r.t.Helper()
+	r.proxy.Up()
+	r.cut.Store(false)
+	r.settle()
 }
 
 // viewCaughtUp reports whether the home-automation publisher has no round
@@ -711,6 +804,9 @@ func (r *relRig) send(topic string, payload []byte) {
 // publish sends the simulated site's grid power to the broker, and waits for
 // the artefact to have handled it.
 func (r *relRig) publish() {
+	if r.cut.Load() {
+		return // the measurement has no path to the artefact
+	}
 	tap := r.tap
 	now := r.vclk.Now()
 	w := r.site.GridW()
@@ -969,6 +1065,11 @@ type relDay struct {
 	start               time.Time
 	preCommission, step time.Duration
 	run1, run2          []relSeg
+	// opts extend the rig's site for the day, and onRig, where set, is given
+	// the rig before the day is played, so a test can read the broker's side
+	// of it as it goes.
+	opts  []relOpt
+	onRig func(*relRig)
 }
 
 func linkDown(down bool) func(*relRig) {
@@ -1077,7 +1178,10 @@ type playedDay struct {
 // run, the commissioning check, the first run, the restart and the second run.
 func playReleaseDay(t *testing.T, day relDay) *playedDay {
 	t.Helper()
-	r := newRelRig(t, day.tuning, day.start)
+	r := newRelRig(t, day.tuning, day.start, day.opts...)
+	if day.onRig != nil {
+		day.onRig(r)
+	}
 	r.pubOn = true
 
 	// (a) Before any pass the control mode neither starts nor raises the load,
