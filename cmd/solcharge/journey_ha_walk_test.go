@@ -87,7 +87,7 @@ func (c *card) publish(topic, id, body string, preview bool) walkAnswer {
 	if preview {
 		p = `,"preview":true`
 	}
-	c.w.r.b.Publish(c.w.t, topic, []byte(`{"id":"`+id+`",`+body+p+`}`), false)
+	c.w.r.send(topic, []byte(`{"id":"`+id+`",`+body+p+`}`))
 	return c.answerTo(id, before)
 }
 

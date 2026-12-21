@@ -180,10 +180,19 @@ type relRig struct {
 	// lp is the artefact's control loop, once it exists.
 	lp *atomic.Pointer[loop.Loop]
 	// inflight counts the messages the artefact is handling now, on any link: a
-	// site measurement's decision runs inside its handler, and a card command's
-	// change takes hold in its own, so a read is not of a settled view until
-	// none is (PER-MAINTAINER-001.C2).
+	// site measurement's decision runs inside its handler, so a read is not of a
+	// settled view until none is. A card command is not covered: its handler
+	// hands it to a worker, and the answer it publishes orders it
+	// (PER-MAINTAINER-001.C2).
 	inflight *atomic.Int32
+	// entered is sent a token (never blocking) each time a held message is in
+	// flight, so a test waits on the event, not on time.
+	entered chan struct{}
+	// subs are the topic filters of each link the artefact made, and the copies
+	// of messages published through send that those filters take and the
+	// artefact has not yet been handed, so a message published but not yet
+	// delivered is a count that is not quiet.
+	subs *relSubs
 	// hold, where set, keeps each message the artefact is handed in flight until
 	// it is closed, so a test can show the settle refuse a read taken while a
 	// decision is held.
@@ -282,7 +291,7 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if start.IsZero() {
 		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	}
-	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), inflight: new(atomic.Int32), hold: new(atomic.Pointer[chan struct{}]), adapter: new(atomic.Pointer[profiledev.Adapter]), links: &relLinks{}, step: time.Second, every: 5 * time.Second,
+	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), inflight: new(atomic.Int32), subs: &relSubs{}, entered: make(chan struct{}, 1), hold: new(atomic.Pointer[chan struct{}]), adapter: new(atomic.Pointer[profiledev.Adapter]), links: &relLinks{}, step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
 	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settle}
 	r.b = brokertest.Start(t)
@@ -376,6 +385,7 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	adapterMade = func(a *profiledev.Adapter) { r.adapter.Store(a) }
 	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
 		tap := r.tap
+		r.subs.add(o.Topics)
 		l := &relLink{r: r}
 		on := o.OnConnect
 		o.OnConnect = func() {
@@ -388,9 +398,18 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 		}
 		c, err := wasConnect(o, func(m broker.Message) {
 			tap.add(relEvent{kind: "msg", at: r.vclk.Now(), msg: m})
+			// In flight before it is arrived, so no moment shows both counts
+			// level with the message still to be handled.
 			r.inflight.Add(1)
 			defer r.inflight.Add(-1)
+			if !m.Replayed {
+				r.subs.arrive(m)
+			}
 			if h := r.hold.Load(); h != nil {
+				select {
+				case r.entered <- struct{}{}:
+				default:
+				}
 				<-*h
 			}
 			handle(m)
@@ -555,6 +574,9 @@ func (r *relRig) unquiet() []string {
 	if n := r.inflight.Load(); n != 0 {
 		not = append(not, fmt.Sprintf("the artefact is handling %d messages, so a decision may be in flight", n))
 	}
+	if n := r.subs.outstanding(); n != 0 {
+		not = append(not, fmt.Sprintf("%d messages published to the artefact have not been handed to it", n))
+	}
 	if r.bridge != nil {
 		not = append(not, r.bridge.unquiet(r.adapter.Load())...)
 	}
@@ -599,6 +621,88 @@ func (r *relRig) settle() {
 	r.t.Errorf("the rig never settled (sent %d, received %d): %s", sent, recv, strings.Join(r.unquiet(), "; "))
 }
 
+// relSubs are the topic filters of the links the artefact made.
+type relSubs struct {
+	mu    sync.Mutex
+	links [][]string
+	// owed are the copies still to arrive, by topic and payload: a message the
+	// artefact is handed that was not sent through send is none of them.
+	owed map[string]int
+}
+
+func (s *relSubs) owe(topic string, payload []byte, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.owed == nil {
+		s.owed = map[string]int{}
+	}
+	s.owed[topic+"\x00"+string(payload)] += n
+}
+
+func (s *relSubs) arrive(m broker.Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := m.Topic + "\x00" + string(m.Payload)
+	if s.owed[k] > 0 {
+		s.owed[k]--
+	}
+}
+
+func (s *relSubs) outstanding() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, c := range s.owed {
+		n += c
+	}
+	return n
+}
+
+func (s *relSubs) add(filters []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.links = append(s.links, append([]string(nil), filters...))
+}
+
+// copies is how many copies of a message on topic the artefact is handed: one
+// when any link it made takes the topic, none when no filter does. The links
+// of an earlier run of the program are closed, so only one is live.
+func (s *relSubs) copies(topic string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, fs := range s.links {
+		for _, f := range fs {
+			if relFilterTakes(f, topic) {
+				return 1
+			}
+		}
+	}
+	return 0
+}
+
+// relFilterTakes reports whether an MQTT topic filter takes a topic.
+func relFilterTakes(filter, topic string) bool {
+	f, t := strings.Split(filter, "/"), strings.Split(topic, "/")
+	for i, seg := range f {
+		if seg == "#" {
+			return true
+		}
+		if i >= len(t) || (seg != "+" && seg != t[i]) {
+			return false
+		}
+	}
+	return len(f) == len(t)
+}
+
+// send publishes to the broker as a publisher on the site would, counting the
+// copies the artefact's links will be handed, so the rig is not quiet until
+// each has arrived. A topic no link subscribes to counts none, so it cannot
+// leave the rig unquiet (PER-MAINTAINER-001.C2).
+func (r *relRig) send(topic string, payload []byte) {
+	r.subs.owe(topic, payload, r.subs.copies(topic))
+	r.b.Publish(r.t, topic, payload, false)
+}
+
 // publish sends the simulated site's grid power to the broker, and waits for
 // the artefact to have handled it.
 func (r *relRig) publish() {
@@ -615,7 +719,7 @@ func (r *relRig) publish() {
 	// delivered. Published again, a copy handled after the clock moved on
 	// would be a decision the clock overtakes (PER-MAINTAINER-001.C2). The
 	// deadline is a failure report, never a success (relHandledReport).
-	r.b.Publish(r.t, "site/grid", []byte(payload), false)
+	r.send("site/grid", []byte(payload))
 	for polls, end := 0, time.Now().Add(relHandledReport); tap.handledN() < want; polls++ {
 		if !time.Now().Before(end) {
 			r.t.Fatalf("the artefact never handled the published measurement %s: %s", payload, strings.Join(r.unquiet(), "; "))

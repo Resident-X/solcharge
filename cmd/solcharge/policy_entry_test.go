@@ -177,7 +177,7 @@ func newPolicyWalkAt(t *testing.T, start time.Time, file, siteExtra string) *pol
 func (w *policyWalk) send(id, body string) answerSeen {
 	w.t.Helper()
 	_, was := w.answers.to(id)
-	w.r.b.Publish(w.t, policyTopic, []byte(`{"id":"`+id+`",`+body+`}`), false)
+	w.r.send(policyTopic, []byte(`{"id":"`+id+`",`+body+`}`))
 	return w.wait(id, was)
 }
 
@@ -468,9 +468,9 @@ func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
 		}
 		// Ignored: a redelivered id, an unreadable payload, one with no id.
 		n := w.answers.count()
-		w.r.b.Publish(t, policyTopic, []byte(`{"id":"c-5","policy":`+policyJSON(chargerFirst, "")+`}`), false)
-		w.r.b.Publish(t, policyTopic, []byte(`not json`), false)
-		w.r.b.Publish(t, policyTopic, []byte(`{"policy":`+policyJSON(chargerFirst, "")+`}`), false)
+		w.r.send(policyTopic, []byte(`{"id":"c-5","policy":`+policyJSON(chargerFirst, "")+`}`))
+		w.r.send(policyTopic, []byte(`not json`))
+		w.r.send(policyTopic, []byte(`{"policy":`+policyJSON(chargerFirst, "")+`}`))
 		if w.answeredMoreThan(n) {
 			fail("a redelivered id, an unreadable payload or one with no id was answered")
 		}
@@ -487,7 +487,7 @@ func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
 func (w *policyWalk) forcedRun(id string, watts float64) answerSeen {
 	w.t.Helper()
 	_, was := w.answers.to(id)
-	w.r.b.Publish(w.t, "solcharge/load/charger/command", []byte(fmt.Sprintf(`{"id":%q,"command":"forced_run","power_w":%v,"minutes":60}`, id, watts)), false)
+	w.r.send("solcharge/load/charger/command", []byte(fmt.Sprintf(`{"id":%q,"command":"forced_run","power_w":%v,"minutes":60}`, id, watts)))
 	return w.wait(id, was)
 }
 
@@ -685,7 +685,7 @@ func (w *policyWalk) press(load, key, payload string) answerSeen {
 	w.answers.mu.Lock()
 	was := len(w.answers.list)
 	w.answers.mu.Unlock()
-	w.r.b.Publish(w.t, "solcharge/load/"+load+"/"+key+"/set", []byte(payload), false)
+	w.r.send("solcharge/load/"+load+"/"+key+"/set", []byte(payload))
 	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 		w.answers.mu.Lock()
 		if len(w.answers.list) > was {
@@ -1024,7 +1024,7 @@ const siteBattery = `  battery:
 
 // batteryAt has the battery report charging at kW with the state of charge soc.
 func (w *policyWalk) batteryAt(kw, soc float64) {
-	w.r.b.Publish(w.t, "site/battery", []byte(fmt.Sprintf(`{"p": %v, "soc": %v}`, kw, soc)), false)
+	w.r.send("site/battery", []byte(fmt.Sprintf(`{"p": %v, "soc": %v}`, kw, soc)))
 	w.r.settle()
 }
 
@@ -1078,7 +1078,7 @@ func TestAChangedBatteryThresholdChangesWhetherTheBatteryServesADemand(t *testin
 func (w *policyWalk) previewIn(topic, id, body string) answerSeen {
 	w.t.Helper()
 	_, was := w.answers.to(id)
-	w.r.b.Publish(w.t, topic, []byte(`{"id":"`+id+`",`+body+`,"preview":true}`), false)
+	w.r.send(topic, []byte(`{"id":"`+id+`",`+body+`,"preview":true}`))
 	return w.wait(id, was)
 }
 

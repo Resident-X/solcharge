@@ -45,7 +45,7 @@ func limitDoc(name string, watts float64) string {
 func (w *policyWalk) forcedRunOf(name, id string, watts float64) answerSeen {
 	w.t.Helper()
 	_, was := w.answers.to(id)
-	w.r.b.Publish(w.t, "solcharge/load/"+name+"/command", []byte(fmt.Sprintf(`{"id":%q,"command":"forced_run","power_w":%v,"minutes":60}`, id, watts)), false)
+	w.r.send("solcharge/load/"+name+"/command", []byte(fmt.Sprintf(`{"id":%q,"command":"forced_run","power_w":%v,"minutes":60}`, id, watts)))
 	return w.wait(id, was)
 }
 
