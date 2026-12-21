@@ -25,3 +25,5 @@ links:
     type: targets
   - target: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER
     type: relates-to
+  - target: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER
+    type: depends-on

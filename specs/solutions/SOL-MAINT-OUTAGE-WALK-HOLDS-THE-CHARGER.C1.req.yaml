@@ -1,12 +1,12 @@
 id: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER.C1
 type: criterion
-title: The cause of the charger dropping in the outage subtest is named and fixed or recorded
+title: The cause of the charger dropping in the outage subtest is named and recorded
 status: active
-version: 3
+version: 4
 measurement_type: binary
 verification: test
 text: |
-  The cause of the charger dropping below its held draw in the outage subtest of the release walk is named from a linux/amd64 run with the broker history and the simulated charger's received commands, as program, rig or test script, and the fix or the recorded finding is in place. A rig or test-script cause is fixed, and the outage subtest then passes in at least 30 repeated runs at each of one, two and four processors on linux/amd64, with zero failures and the counts recorded; no assertion or tolerance is weakened, no sleep is added, no wait or deadline is made longer, no test retries, and a deadline in the rig only ever reports a failure, never decides a pass. Near-miss: a charger that surplus has commanded and that has settled is judged for the hold, while a draw before any surplus command is not taken as the charger drawing. A program cause is recorded as a finding that names the observed command sequence, and a solution under the maintenance lane that fixes it is authored; that solution's decision-boundary scenario in virtual time confirms the path in the decision core by failing before its fix, and a charger held at exactly its floor is not stopped by it. The temporary reproduction job does not reach the main branch. Out of scope: the not-responding alert and the heater-follows alert.
+  The cause of the charger dropping in the outage subtest of the release walk is named from a linux/amd64 run with the broker history and the simulated charger's received commands, as program, rig or test script, and recorded as a finding that names the observed command sequence, with the maintenance solution that fixes it authored. The failing run's dump is part of the walk, so any later failure of a hold shows the history and the commands sent. The temporary reproduction job does not reach the main branch. Out of scope: the fix, the walk's wait and the repetition bar (owned by the fix solution), the not-responding alert and the heater-follows alert.
 links:
   - target: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER
     type: criterion-of

@@ -1,13 +1,15 @@
 id: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER
 type: deliverable
 category: solution
-title: The charger keeps its draw in the outage subtest of the release walk
+title: The cause of the charger dropping in the outage subtest of the release walk is diagnosed
 status: active
-version: 2
+version: 3
 text: |
-  Finds and fixes, or records, why control does not go on without the home-automation system in the release walk: the first outage subtest (JRN-OUTAGE-001) failed in the daily full run of 2026-12-21 with the charger below 1300 W ("control goes on without the home-automation system: stopped holding"). It was not red in the two earlier dailies and first ran on the self-stop change (a load seen running again is held at its floor). The failing log shows the draw falling to zero about 2.8 s into the subtest, before the 20-second outage could have any effect, so the outage itself is probably not the cause: a charger that starts its own charge at plug-in, or a load the program finds running and takes over, may be read as a self-stop and held off under its start protection. The log carries no broker history for it, because the walk's hold check never dumps one, and the walk runs only on linux/amd64.
+  Diagnoses why control does not go on without the home-automation system in the release walk: the first outage subtest (JRN-OUTAGE-001) failed in the daily full run of 2026-12-21 with the charger below 1300 W ("control goes on without the home-automation system: stopped holding"). The failing log showed the draw falling to zero about 2.8 s into the subtest, before the 20-second outage could have any effect, and carried no broker history because the walk's hold check never dumped one, and the walk runs only on linux/amd64.
 
-  Scope: make the hold check dump the broker history and the simulated charger's received limits and charge starts when it fails; reproduce on linux/amd64 (a hosted runner through a temporary branch-only workflow, as the earlier release-rig work did, with the people lanes running in parallel to recreate the load); name the cause as program, rig or test script. A rig or test-script cause is fixed here: the walk waits for a charge that surplus commanded and that has settled before it judges the hold, which strengthens the check and weakens nothing. A program cause is recorded as a finding and its fix is authored as its own solution under the maintenance lane, which carries the decision-boundary scenario and the owner's choice of what a charge already running at plug-in does. The walk runs the released program as its own process with no clock seam, so the decision-signal barrier of the sibling rig solution cannot reach it and is not added. Out of scope: the heater-follows alert (its own solution).
+  Scope: make the hold check dump the broker history and the simulated charger's received limits and charge starts when it fails; reproduce on linux/amd64 on a hosted runner through a temporary branch-only job with the other journeys walking beside it (the job never reaches main); name the cause as program, rig or test script and record it. Out of scope, and owned by the fix solution authored from this diagnosis (the maintenance solution that keeps a charger found running at its floor): the program change, the walk's wait for a charge the program commanded, and the repetition bar. The heater-follows alert is its own solution.
+
+  Outcome: the program is the cause. The reproduction showed the program commanding the charger to 0 A for 16 s about two seconds after start, while 4400 W of surplus was available, and the walk's "the charger draws" wait had already accepted the 6 A floor draw. The fix solution records the finding in full.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
