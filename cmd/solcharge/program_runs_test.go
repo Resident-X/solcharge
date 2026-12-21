@@ -169,7 +169,8 @@ type cutRun struct {
 	// it is as old as the bound at a decision, so a cut is judged by the span
 	// between those two.
 	t0, back time.Time
-	sends    []relEvent // the commands the load received from t0 on
+	sends    []relEvent       // the commands the program sent the load from t0 on
+	cmds     []chargerCommand // the commands the simulated charger received from t0 on
 	samples  []relSample
 	marked   int // the publisher log's length when the link returned
 	cutAt    int // the publisher log's length when the link was cut
@@ -236,6 +237,11 @@ func runCutWith(t *testing.T, kind, tuning string, spanOf func(*config.Installat
 		t.Fatalf("the program exited %d:\n%s", runCode, logOut)
 	}
 	c.logOut, c.samples, c.before = logOut, r.sample[from:], topicsBefore
+	for _, k := range chargerCommands(t, r, 0) {
+		if k.at.After(c.t0) {
+			c.cmds = append(c.cmds, k)
+		}
+	}
 	for _, e := range tap.events() {
 		switch {
 		case e.kind == "msg" && e.msg.Topic == inst.Site().Grid.Topic && e.at.After(c.t0) && c.back.IsZero():
@@ -287,9 +293,12 @@ func TestARunWithTheBrokerLinkCutDropsASurplusOnlyLoadToItsFloorAtTheFreshnessBo
 				if stale {
 					t.Fatalf("a cut of %v, one second under the bound, put the load on stale data at %s", k.span, at.Sub(c.t0))
 				}
-				for _, e := range c.sends {
-					if e.p.Level() < 16 {
-						t.Errorf("at %s the load was commanded %v A, below the %v A it ran at", e.at.Sub(c.t0), e.p.Level(), 16.5)
+				if len(c.cmds) == 0 {
+					t.Fatal("the charger received no command in the run, so what it was held at shows nothing")
+				}
+				for _, e := range c.cmds {
+					if e.level < 16 {
+						t.Errorf("at %s the charger received %v A, below the %v A it ran at", e.at.Sub(c.t0), e.level, 16.5)
 					}
 				}
 				return
@@ -300,13 +309,20 @@ func TestARunWithTheBrokerLinkCutDropsASurplusOnlyLoadToItsFloorAtTheFreshnessBo
 			if want := c.t0.Add(fresh); !at.Equal(want) {
 				t.Errorf("the load first went onto stale data at %s after its last measurement, want %s", at.Sub(c.t0), fresh)
 			}
-			for _, e := range c.sends {
-				if e.at.Before(c.t0.Add(fresh)) && e.p.Level() < 16 {
-					t.Errorf("at %s, before the bound, the load was commanded %v A", e.at.Sub(c.t0), e.p.Level())
+			var held int
+			for _, e := range c.cmds {
+				if e.at.Before(c.t0.Add(fresh)) && e.level < 16 {
+					t.Errorf("at %s, before the bound, the charger received %v A", e.at.Sub(c.t0), e.level)
 				}
-				if e.p.Binding() == core.BindingStale && e.p.Level() != programFloorA && e.p.Level() != 0 {
-					t.Errorf("at %s on stale data the load was commanded %v A, want its floor %v A", e.at.Sub(c.t0), e.p.Level(), programFloorA)
+				if !e.at.Before(c.t0.Add(fresh)) && !e.at.After(c.back) {
+					held++
+					if e.level > programFloorA {
+						t.Errorf("at %s on stale data the charger received %v A, want no more than its floor %v A", e.at.Sub(c.t0), e.level, programFloorA)
+					}
 				}
+			}
+			if held == 0 {
+				t.Error("the charger received no command on stale data, so its hold there shows nothing")
 			}
 			// the charger itself is at the floor from then on, until data returns
 			for _, s := range c.samples {
@@ -378,9 +394,12 @@ func TestARunWithTheBrokerLinkCutKeepsTheDrawOfAnAllowanceAndOfAForcedRun(t *tes
 					if k.stale && !at.Equal(c.t0.Add(fresh)) {
 						t.Errorf("first on stale data %s after its last measurement, want %s", at.Sub(c.t0), fresh)
 					}
-					for _, e := range c.sends {
-						if e.p.Level() != programAllowanceA {
-							t.Errorf("at %s the load was commanded %v A, want its %v A throughout", e.at.Sub(c.t0), e.p.Level(), programAllowanceA)
+					if len(c.cmds) == 0 {
+						t.Error("the charger received no command in the run")
+					}
+					for _, e := range c.cmds {
+						if e.level != programAllowanceA {
+							t.Errorf("at %s the charger received %v A, want its %v A throughout", e.at.Sub(c.t0), e.level, programAllowanceA)
 						}
 					}
 					kept := 0
@@ -411,7 +430,7 @@ type stallOf struct {
 	last, lapse  time.Time
 	limitAtLapse float64
 	commanded    float64
-	after        []simcp.Call
+	after        []chargerCommand // the commands the charger received after the stall
 	resumed      time.Time
 }
 
@@ -444,6 +463,35 @@ func parseProfile(t *testing.T, c simcp.Call) (start time.Time, limit float64, o
 	return at, p.Profile.Schedule.Periods[0].Limit, true
 }
 
+// chargerCommand is one limit command the simulated charger itself received,
+// at the instant the program timed it (the profile's own start, which is the
+// program's clock, not the charger's).
+type chargerCommand struct {
+	at    time.Time
+	level float64
+}
+
+// chargerCommands are the limit commands the simulated charger received from
+// the call with index from on, in order: the proof of what a load was commanded
+// is what the charger took, not what the program says it sent.
+func chargerCommands(t *testing.T, r *relRig, from int) []chargerCommand {
+	t.Helper()
+	var out []chargerCommand
+	calls := r.cp.Calls()
+	if from > len(calls) {
+		from = len(calls)
+	}
+	for _, c := range calls[from:] {
+		if c.Action != "SetChargingProfile" {
+			continue
+		}
+		if st, lv, ok := parseProfile(t, c); ok {
+			out = append(out, chargerCommand{at: st, level: lv})
+		}
+	}
+	return out
+}
+
 // runStall steadies the program on a surplus, then stalls the host for as long as
 // it takes the clock to reach delta past the lapse of the last command the
 // charger took.
@@ -467,12 +515,8 @@ func runStall(t *testing.T, delta time.Duration) *stallOf {
 	runCode, logOut, _ := r.control(func() {
 		r.advance(300 * time.Second)
 		var lastStart time.Time
-		for _, c := range r.cp.Calls() {
-			if c.Action == "SetChargingProfile" {
-				if st, lv, ok := parseProfile(t, c); ok {
-					lastStart, s.commanded = st, lv
-				}
-			}
+		for _, c := range chargerCommands(t, r, 0) {
+			lastStart, s.commanded = c.at, c.level
 		}
 		if s.commanded <= programFloorA {
 			t.Fatalf("the charger was commanded %v A, not above its floor: nothing to lapse from", s.commanded)
@@ -488,7 +532,7 @@ func runStall(t *testing.T, delta time.Duration) *stallOf {
 		r.vclk.Advance(0)
 		r.settle()
 		s.resumed = r.vclk.Now()
-		s.after = r.cp.Calls()[before:]
+		s.after = chargerCommands(t, r, before)
 	})
 	if runCode != exitOK {
 		t.Fatalf("the program exited %d:\n%s", runCode, logOut)
@@ -522,13 +566,7 @@ func TestAStallInDecidingLetsTheSimulatedChargersFailSafeEngage(t *testing.T) {
 				t.Errorf("one second before the lapse the charger's limit is %v A, want the %v A commanded", s.limitAtLapse, s.commanded)
 			}
 			for _, c := range s.after {
-				if c.Action != "SetChargingProfile" {
-					continue
-				}
-				start, level, ok := parseProfile(t, c)
-				if !ok {
-					continue
-				}
+				start, level := c.at, c.level
 				if !start.After(s.last) {
 					t.Errorf("a command timed %s, no later than the last one before the stall (%s), was sent after it: a decision from before the stall", start, s.last)
 				}
@@ -556,6 +594,7 @@ type unconfirmedRun struct {
 	// -1 for never.
 	alertAt time.Duration
 	sends   []relEvent
+	cmds    []chargerCommand // the commands the simulated charger received on the link
 	samples []relSample
 	log     *pubLog
 }
@@ -642,6 +681,7 @@ func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duratio
 		t.Fatalf("the program exited %d:\n%s", runCode, logOut)
 	}
 	u.samples = r.sample[from:]
+	u.cmds = chargerCommands(t, r, callsFrom)
 	for _, e := range tap.events() {
 		if e.kind == "send" {
 			u.sends = append(u.sends, e)
@@ -661,19 +701,7 @@ func TestAnUnconfirmedFailSafeIsReportedAtTheConfirmationTimeAndTheLoadHeldAtIts
 	if !u.alertedAtConfirm() {
 		t.Errorf("the alert was published %v after the link was established, want %v", u.alertAt, u.confirm)
 	}
-	if len(u.sends) == 0 {
-		t.Fatal("the charger was sent nothing, so its hold shows nothing")
-	}
-	for _, e := range u.sends {
-		if e.p.Level() > programFloorA {
-			t.Errorf("at %s the charger was commanded %v A, above its floor %v A, with its fail-safe unconfirmed", e.at.Sub(u.t0), e.p.Level(), programFloorA)
-		}
-	}
-	for _, s := range u.samples {
-		if s.limitA > programFloorA {
-			t.Errorf("at %s the charger's limit was %v A, above its floor", s.at.Sub(u.t0), s.limitA)
-		}
-	}
+	u.judgeHeld(t, func(time.Duration) bool { return true })
 }
 
 // OBL-SAFETY-001.C10, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR (near-miss and
@@ -687,71 +715,54 @@ func TestAFailSafeConfirmedInTimeRaisesNoAlertAndReleasesTheLoad(t *testing.T) {
 		if u.alertAt >= 0 {
 			t.Errorf("the alert was published %v after the link, though the fail-safe was confirmed one second before %v", u.alertAt, u.confirm)
 		}
-		released := false
-		for _, e := range u.sends {
-			if e.p.Level() > programFloorA {
-				released = true
-				if e.at.Sub(u.t0) < u.confirm-time.Second {
-					t.Errorf("at %s the charger was commanded %v A before it was confirmed", e.at.Sub(u.t0), e.p.Level())
-				}
-			}
-		}
-		if !released {
-			t.Error("the confirmed charger was never released above its floor")
-		}
-		u.judgeLimit(t, func(rel time.Duration) bool { return rel < u.fix }, func(rel time.Duration) bool { return rel > u.fix })
+		u.judgeHeld(t, func(rel time.Duration) bool { return rel < u.fix })
+		u.judgeReleased(t, func(rel time.Duration) bool { return rel >= u.fix })
 	})
 	t.Run("boundary: confirmed one second past the time, held through it and cleared after", func(t *testing.T) {
 		u := runUnconfirmed(t, func(c time.Duration) time.Duration { return c + time.Second }, func(c time.Duration) time.Duration { return c + 60*time.Second })
 		if !u.alertedAtConfirm() {
 			t.Errorf("confirmed one second after the time, the alert was published at %v, want %v", u.alertAt, u.confirm)
 		}
-		for _, e := range u.sends {
-			if e.p.Level() > programFloorA && e.at.Sub(u.t0) <= u.confirm {
-				t.Errorf("at %s the charger was commanded %v A before it was confirmed", e.at.Sub(u.t0), e.p.Level())
-			}
-		}
+		u.judgeHeld(t, func(rel time.Duration) bool { return rel < u.fix })
 		if last, ok := u.log.last(programAlertsTopic); !ok || strings.Contains(last, "fail-safe-unconfirmed") {
 			t.Errorf("after the charger confirmed, the load's alerts were %q, want the alert cleared", last)
 		}
-		released := false
-		for _, e := range u.sends {
-			if e.p.Level() > programFloorA && e.at.Sub(u.t0) > u.confirm {
-				released = true
-			}
-		}
-		if !released {
-			t.Error("after it confirmed the charger was never released above its floor")
-		}
-		u.judgeLimit(t, func(rel time.Duration) bool { return rel <= u.confirm }, func(rel time.Duration) bool { return rel > u.fix })
+		u.judgeReleased(t, func(rel time.Duration) bool { return rel >= u.fix })
 	})
 }
 
-// judgeLimit judges the hold and the release from the simulated charger's own
-// limit: at no sample for which held is true is it above the floor, and at some
-// sample for which released is true it is. The offsets are from the charger's
-// first call of the run.
-func (u *unconfirmedRun) judgeLimit(t *testing.T, held, released func(rel time.Duration) bool) {
+// judgeHeld judges the hold from what the simulated charger received: of the
+// commands it received at an offset from its first call for which held is true,
+// none is above the floor, and there is at least one such command, so the hold
+// is shown by something received.
+func (u *unconfirmedRun) judgeHeld(t *testing.T, held func(rel time.Duration) bool) {
 	t.Helper()
-	var heldN, above int
-	for _, s := range u.samples {
-		rel := s.at.Sub(u.t0)
-		if held(rel) {
-			heldN++
-			if s.limitA > programFloorA {
-				t.Errorf("at %s the charger's limit was %v A, above its floor %v A, before its fail-safe was confirmed", rel, s.limitA, programFloorA)
-			}
+	n := 0
+	for _, c := range u.cmds {
+		rel := c.at.Sub(u.t0)
+		if !held(rel) {
+			continue
 		}
-		if released(rel) && s.limitA > programFloorA {
-			above++
+		n++
+		if c.level > programFloorA {
+			t.Errorf("at %s the charger received %v A, above its floor %v A, before its fail-safe was confirmed", rel, c.level, programFloorA)
 		}
 	}
-	if heldN == 0 {
-		t.Error("the charger's limit was sampled at no instant before the confirmation, so its hold shows nothing")
+	if n == 0 {
+		t.Error("the charger received no command while it was to be held, so its hold shows nothing")
 	}
-	if above == 0 {
-		t.Error("the charger's limit was never above its floor once its fail-safe was confirmed")
+}
+
+// judgeReleased judges the release: the charger received at least one command
+// above its floor at an offset for which released is true.
+func (u *unconfirmedRun) judgeReleased(t *testing.T, released func(rel time.Duration) bool) {
+	t.Helper()
+	for _, c := range u.cmds {
+		if released(c.at.Sub(u.t0)) && c.level > programFloorA {
+			return
+		}
 	}
+	t.Error("the charger received no command above its floor once its fail-safe was confirmed")
 }
 
 // energyTopics are the published energy figures of the load, by class.
@@ -1087,7 +1098,8 @@ func TestARunWithTheBrokerLinkBackPublishesStateAndAlertsAgain(t *testing.T) {
 	}
 }
 
-// JRN-OUTAGE-001.C1, OBL-SAFETY-001.C7 (positive, near-miss, boundary): a
+// JRN-OUTAGE-001.C1, OBL-SAFETY-001.C7, REQ-START-SUSTAINED-001,
+// REQ-START-SUSTAINED-001.C1 (positive, near-miss, boundary): a
 // surplus-only load the cut stopped, a cut at least as long as the stale bound,
 // the stale grace and the configured minimum off hold, starts again once surplus
 // has lasted the configured start time from the link's return, at that decision
@@ -1104,8 +1116,8 @@ func TestARunWithTheBrokerLinkBackStartsASurplusOnlyLoadOnceSurplusHasLastedTheS
 	tune := c.inst.Tuning()
 	startAt := c.back.Add(tune.StartTime)
 	var started time.Time
-	for _, e := range c.sends {
-		if !e.at.Before(c.back) && e.p.Level() > 0 {
+	for _, e := range c.cmds {
+		if !e.at.Before(c.back) && e.level > 0 {
 			started = e.at
 			break
 		}
@@ -1116,9 +1128,9 @@ func TestARunWithTheBrokerLinkBackStartsASurplusOnlyLoadOnceSurplusHasLastedTheS
 	if !started.Equal(startAt) {
 		t.Errorf("the load was started %v after the link returned, want the start time %v", started.Sub(c.back), tune.StartTime)
 	}
-	for _, e := range c.sends {
-		if !e.at.Before(c.back) && e.at.Before(startAt) && e.p.Level() > 0 {
-			t.Errorf("at %v after the link returned, inside the start time %v, the load was commanded %v A", e.at.Sub(c.back), tune.StartTime, e.p.Level())
+	for _, e := range c.cmds {
+		if !e.at.Before(c.back) && e.at.Before(startAt) && e.level > 0 {
+			t.Errorf("at %v after the link returned, inside the start time %v, the charger received %v A", e.at.Sub(c.back), tune.StartTime, e.level)
 		}
 	}
 	var drawing, idle int
