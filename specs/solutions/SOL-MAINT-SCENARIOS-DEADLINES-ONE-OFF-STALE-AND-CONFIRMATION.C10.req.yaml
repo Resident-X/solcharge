@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C10
+type: criterion
+title: Missed surplus stops accruing as fresh site readings go stale
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load that could take surplus accrues missed surplus while the site reading is fresh and just inside its freshness bound, none from the instant the reading reaches that bound, and none while the reading is older than the bound.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of

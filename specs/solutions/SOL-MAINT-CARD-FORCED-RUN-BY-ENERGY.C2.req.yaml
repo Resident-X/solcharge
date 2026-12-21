@@ -1,0 +1,12 @@
+id: SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY.C2
+type: criterion
+title: The energy choice is obvious on the load's own view and adds nothing to look for
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  Screenshots of the card at phone and desktop width, light and dark, show the forced run on the load's own view with the duration or energy choice visible without opening anything else, one extra control at most, and no change to where the other actions sit.
+links:
+  - target: SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY
+    type: criterion-of

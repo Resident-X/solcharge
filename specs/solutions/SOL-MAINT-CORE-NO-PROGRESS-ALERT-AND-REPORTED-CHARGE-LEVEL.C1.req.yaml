@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C1
+type: criterion
+title: A load drawing as commanded whose commissioned progress stays still is alerted at the configured time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load that draws as commanded and whose reported progress passed the commissioning check is alerted as making no progress when the progress has not advanced for the configured time. Boundary cases: progress advancing one measurement before the configured time gives no alert, and still progress at exactly the configured time is alerted, not one measurement before.
+links:
+  - target: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL
+    type: criterion-of

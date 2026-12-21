@@ -1,0 +1,12 @@
+id: JRN-OVERRIDE-001.C6
+type: criterion
+title: A forced run is started for a duration or an amount of energy
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  The household member can choose either a duration or an amount of energy for a forced run.
+links:
+  - target: JRN-OVERRIDE-001
+    type: criterion-of

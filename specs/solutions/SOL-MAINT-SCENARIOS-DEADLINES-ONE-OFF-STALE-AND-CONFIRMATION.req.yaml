@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: One-off rank, deadlines, stale battery readings and change confirmation are proven by scenarios
 status: active
-version: 1
+version: 2
 text: |
-  Restores six requirement-chain criteria whose behaviour is delivered but whose proof at the decision boundary is missing or incomplete: REQ-ONE-OFF-LIFETIME-001.C4, JRN-SESSION-TARGET-001.C6, JRN-UNATTENDED-DAY-001.C3, OBL-OBJECTIVE-001.C4, OBL-SAFETY-001.C1 and REQ-CHANGE-CONFIRMATION-001.C1. The 2026-12-21 sweep found each either proven only inside the core or loop packages, missing an arrangement, a near-miss or a boundary, or carried by a scenario that cites a different criterion. The work is black-box scenarios on the requirement-scenario harness: readings and requests in, commands, reasons and reports out, in virtual time on synthetic data.
+  Restores nine requirement-chain criteria whose behaviour is delivered but whose proof at the decision boundary is missing or incomplete: REQ-ONE-OFF-LIFETIME-001.C4, JRN-SESSION-TARGET-001.C6, JRN-UNATTENDED-DAY-001.C3, OBL-OBJECTIVE-001.C4, OBL-SAFETY-001.C1, REQ-CHANGE-CONFIRMATION-001.C1 and .C3, REQ-MISSED-SURPLUS-001.C2 and JRN-SESSION-TARGET-001.C2. The 2026-12-21 sweep found each either proven only inside the core or loop packages, missing an arrangement, a near-miss or a boundary, or carried by a scenario that cites a different criterion. The work is black-box scenarios on the requirement-scenario harness: readings and requests in, commands, reasons and reports out, in virtual time on synthetic data.
 
   Scope boundary: scenario tests, the harness's own test support and trace comments only; no new product behaviour. A defect a scenario exposes in delivered behaviour is fixed in the same change.
 
@@ -17,7 +17,9 @@ text: |
   - Deadline reached when reachable (OBL-OBJECTIVE-001.C4): one scenario carries both halves. It starts with no surplus and a target reachable within the load's limit. The first grid draw comes at the latest start the progress record reports (the configured deadline margin before the latest moment that still allows the target) and not before, and the target is met by the deadline. Near-miss: a target one step beyond what the limit allows is missed. Boundary: a target exactly reachable within the limit is met.
   - Stale site measurements (OBL-SAFETY-001.C1): extend the battery-surplus and freshness scenarios. A running load is not raised while the battery reading (and, as a second case, the state-of-charge reading) is as old as its configured freshness bound. Near-miss: the same surplus raises the load when the reading is one measurement inside its bound. Boundary: exactly at the bound, no raise. Each boundary is keyed on the parameter for that reading's own freshness bound, not on the site gap bound, so a template where the two differ still tests the right one.
   - Response time (REQ-CHANGE-CONFIRMATION-001.C1): the existing ladder runs again with an installation response time stated longer than the device type's declared one, and again with one stated shorter. A measurement at the stated time does not confirm; the first measurement after it does. The declared value governs when none is stated.
-  - Own draw only (REQ-CHANGE-CONFIRMATION-001.C3) is not in this solution: TestSiteReadingMovingWithoutTheLoadsDrawDoesNotConfirm already proves it through the boundary and cites it, so it is attested on that scenario.
+  - Own draw only (REQ-CHANGE-CONFIRMATION-001.C3): TestSiteReadingMovingWithoutTheLoadsDrawDoesNotConfirm covers the site reading; this solution adds the other half through the boundary. With two loads, a change to the first is not confirmed by a measurement of the second load's draw moving as the change would (positive: it does not confirm, however long after the change it arrives; near-miss: the first load's own draw measured as changed does confirm; boundary: the second load's draw moving at the first measurement after the response time still does not confirm). The scenario cites REQ-CHANGE-CONFIRMATION-001.C3 and this solution targets it (an earlier review dropped the link, which left the criterion unattestable).
+  - Missed surplus when readings go stale (REQ-MISSED-SURPLUS-001.C2): the present scenario silences the site before any reading arrives, so the stale-data exclusion is never reached from fresh readings. Add a fresh-to-stale scenario: a load that could take surplus, with the site reading fresh, accrues missed surplus; the same site reading aged to just inside the configured freshness bound still accrues it (near-miss); aged to exactly the bound it accrues none from that instant (boundary); older than the bound none (positive for the exclusion). The bound is read from the harness parameters.
+  - Session across absence and transactions (JRN-SESSION-TARGET-001.C2): through the decision boundary, with the load's availability and the device's transaction as the only inputs. A target set for a session survives an absence shorter than the configured absence time (positive), is lost when the absence reaches exactly that time (boundary) and a moment before it is kept (near-miss). A new device transaction while the load stays available carries the target and the session's energy over (positive); the same target does not carry to a new session after the configured absence. The absence time is read from the harness parameters.
   - Test support allowed, named in the PR text: a harness accessor for the loop's alerts (or the will-miss flag on the progress record); a way to read the second load's progress; a stated installation response time as a setup option written into the load's configuration; and the battery and state-of-charge freshness bounds as parameters.
   - Thresholds (start time, deadline margin, freshness bounds, response time, step, hard limit, site limit, peak-import cap) are read from the harness parameters, so each boundary follows the configured value.
   - Each clause with a condition or threshold has a positive, a near-miss and a boundary case. The scenarios fit the fast-suite budget and are not marked slow. Trace comments cite requirement, obligation and journey criteria only (DEC-CODE-CITES-LIVING-NODES). The one-off scenarios cite REQ-ONE-OFF-LIFETIME-001.C4 beside OBL-OBJECTIVE-001.C5 where they prove both.
@@ -45,4 +47,10 @@ links:
   - target: OBL-SAFETY-001.C1
     type: targets
   - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C3
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C2
     type: targets

@@ -1,0 +1,33 @@
+id: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL
+type: deliverable
+category: solution
+title: A stuck load is alerted and a reported charge level replaces the energy estimate
+status: active
+version: 2
+text: |
+  Restores requirement criteria whose behaviour was never built: the runtime no-progress alert (REQ-NO-PROGRESS-001.C1 and .C2, DEC-NO-PROGRESS-ALERT-NEEDS-TRUSTED-PROGRESS-INPUT) and the reported charge level replacing the energy estimate (REQ-CHARGE-LEVEL-TARGET-001.C2). Both read one new per-load input, the progress a load's device reports (already carried by the device layer, not yet used by the decision), so they are one change.
+
+  Settled before building:
+  - No-progress alert: raised only for a load that draws as commanded, has a reported-progress input that holds a commissioning pass (the verdict the loop already reads per load), and whose reported progress has not advanced within the configured no-progress time. Quiet for a load with no progress input, one whose progress input never passed commissioning, and one that is not drawing as commanded (full, self-limited, suspended, satisfied at zero draw; REQ-SELF-STOPPED-LOAD-001 owns that alert). It is cleared once the progress advances. It is one more alert kind beside the existing ones, in the owner's plain-sentence style, with the configured no-progress time added to the installation configuration with a stated default (C4: a stated positive time is used, an absent one takes the default, zero or a negative one is refused, proven through the configuration given and what is reported or refused; the smallest positive time is accepted and zero refused).
+  - Charge-level target: the existing request Level conversion stays as the estimate. When the load reports a charge level, the reported level replaces the estimate for judging the target and for the progress shown; a reading that is stale or missing falls back to the estimate, never raises a load's draw (OBL-SAFETY-001). A reported level is read in the load's declared progress unit.
+  - Proof: black-box scenarios in internal/reqscenario (readings and requests in, commands, reasons and alerts out, virtual time, synthetic data), each clause with a positive, a near-miss and a boundary case: the alert at the configured time and one measurement before; progress that advances just inside the time; a satisfied car at zero draw; no progress input; an uncommissioned progress input; a reported level one step short of the target and exactly at it. Allowed test support: a way to report a load's progress and to mark its progress input commissioned or not. Thresholds are read from the harness parameters. Trace comments cite requirement criteria only (DEC-CODE-CITES-LIVING-NODES).
+  - Scope boundary: no multi-phase load work (REQ-MULTI-PHASE-LOAD-001 is undecided and not part of this).
+rationale: |-
+  Owner decisions of 2026-12-21: build the runtime no-progress alert, scoped to a commissioned progress input, and build the reported charge level now. Both use the load's reported progress, so one change; named as maintenance because both criteria were left unbuilt.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-NO-PROGRESS-ALERT-NEEDS-TRUSTED-PROGRESS-INPUT
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: REQ-NO-PROGRESS-001.C1
+    type: targets
+  - target: REQ-NO-PROGRESS-001.C2
+    type: targets
+  - target: REQ-CHARGE-LEVEL-TARGET-001.C2
+    type: targets
