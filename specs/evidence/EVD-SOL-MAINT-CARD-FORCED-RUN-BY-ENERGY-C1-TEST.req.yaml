@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T08:30:21.498592Z"
+artifact:
+  kind: external
+  reference: internal/ha/card_logic_test.go::TestCardStartsAForcedRunForADurationOrAnAmountOfEnergy
+  artifact_version: 046025d7af4c0938530486c74b32151a01f916e7
+attested_by: crun-e99b912d7da2906e
+links:
+  - target: SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY.C1
+    type: satisfies

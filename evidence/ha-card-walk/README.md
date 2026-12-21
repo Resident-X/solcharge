@@ -30,3 +30,20 @@ row.
 
 Step 17 was made by publishing the retained "offline" availability the program publishes for an unreachable load and a
 stale measurement, because the simulator has no control for either. Step 14 stopped the whole program instead.
+
+## Forced run for an amount of energy (JRN-OVERRIDE-001.C6, OBL-USABILITY-001.C6)
+
+The same kind of throwaway Home Assistant 2026.12 against `solcharge simulate`, on 21 Dec 2026 from branch
+`req/SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY/card-forced-run-energy`. This site has one load: the example charger,
+simulated. The member is a non-admin Home Assistant user. The browser was driven by script, and each line in the
+Observed column is the card's own text, read back from the page.
+
+| # | Who | Step | Observed | Image |
+|---|---|---|---|---|
+| 18 | member | Open the charger row | Forced run reads "for 60 min at … kW, Start", with the unit shown as a choice | 17 |
+| 19 | member | Choose kWh beside the forced run's field | The same field now takes kWh, empty and ready to type. Session target and Stop stay where they were | 18 |
+| 20 | member | Start with no amount (at 7 kW) | "A forced run for energy needs an amount above 0 kWh, so it was not sent." No command was sent | 19 |
+| 21 | member | OK, 5 kWh at 7 kW, Start | Preview "Runs at 7 kW until 5 kWh is delivered." with Cancel and Confirm | 20 |
+| 22 | member | Confirm | "Forced run started." Cancel forced run is offered in the row | 21 |
+| 23 | member | Cancel forced run, Confirm | "Forced run cancelled." | - |
+| 24 | member | The load's own view with kWh chosen, at phone width (390 px) and desktop width (1280 px), in light and dark | The forced run sits on the load's view with its min or kWh choice in place of the unit. That choice is the only control added, and no other action moves | 22-25 |
