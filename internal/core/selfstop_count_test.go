@@ -244,6 +244,30 @@ func TestALateSatisfiedReportWithdrawsTheStopItFinished(t *testing.T) {
 	}
 }
 
+// REQ-SELF-STOPPED-LOAD-001.C3, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: a
+// self-stop counted before the link to the load is lost stands when the load
+// returns reporting itself satisfied: the count is not withdrawn and the alert is
+// raised at the configured number.
+func TestASelfStopCountedBeforeALossStandsWhenTheLoadReturnsSatisfied(t *testing.T) {
+	r := newFlap(t, true)
+	r.cfg.SelfStopCount = 1
+	r.mod = func(k int, in *core.Inputs) {
+		switch {
+		case k >= 1 && k <= 5:
+			in.LastReport = time.Time{} // the link is lost for several ticks
+		case k > 5:
+			in.Satisfied = true // back, reporting a finished cycle
+		}
+	}
+	r.k = 0
+	for range 9 {
+		r.tick(false)
+	}
+	if len(r.st.SelfStops) != 1 || !r.alerted {
+		t.Errorf("self-stops %v, alerted %v, want the self-stop counted before the loss to stand and the alert raised", r.st.SelfStops, r.alerted)
+	}
+}
+
 // OBL-SAFETY-001.C2, REQ-SELF-STOPPED-LOAD-001.C1,
 // DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: a load that stopped by itself and
 // is then found running again by itself, while the grid measurement is missing,

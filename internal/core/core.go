@@ -1503,6 +1503,10 @@ func (cfg Config) decideLost(k controller, in Inputs, prev State, now time.Time)
 		next.Protect = next.Protect.Lost()
 	}
 	next.Restart = BindingLost
+	// REQ-SELF-STOPPED-LOAD-001.C3: a self-stop counted before the loss has stood;
+	// a satisfied report after the return does not withdraw it (a count is judged
+	// from the one transition, never a flag latched across later events).
+	next.SelfStopPending = false
 	k.lost(&next)
 	// REQ-LOST-LOAD-001.C2: the shared lost-load count ([Config.LostCount]); a
 	// load never commanded is timed from when it was first seen lost.

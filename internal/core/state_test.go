@@ -20,7 +20,7 @@ var (
 	connectedResets = []string{"Command", "Run", "Window", "Control", "Protect", "LimitCap", "PeakCap", "StepW", "CommandedAt",
 		"Available", "AbsentSince", "LostSince", "LostCountedW", "SentAt", "SelfStopped", "SelfStops",
 		"SelfStopPending", "StopSatisfied"}
-	lostResets = []string{"LimitCap", "PeakCap", "LostSince", "Protect", "Restart", "Control", "LostCountedW"}
+	lostResets = []string{"LimitCap", "PeakCap", "LostSince", "Protect", "Restart", "Control", "LostCountedW", "SelfStopPending"}
 	// On a connected tick from a load that runs, confirmed on fresh data, the
 	// rules of the rule-specific fields can fire, so each of these is set
 	// afresh by its own rule: fresh data ends the stale stretch (StaleSince);
