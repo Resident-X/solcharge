@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  In the release walk's heater-follows case, a heater that does not follow its resume is alerted within the walk's bound, each case judged from its own session and resume. Positive: the case passes on linux/amd64 at the repetition bar. Near-miss: a heater that follows within the configured response time is not alerted. Boundary: a heater that follows at the configured response time is not alerted and one a step later is judged not following. If the case still fails after the rig waits for the decision in flight, the cause is named from the heater's per-decision trace on linux and fixed or recorded as a finding. Proven by running the walk. Out of scope: the held command's value and the pairing rule.
+  In the release walk's heater-follows case, a heater that does not follow its resume is alerted within the walk's bound, each case judged from its own session and resume. Positive: the case passes on linux/amd64 at the repetition bar. Near-miss: a heater that follows within the configured retry interval is not alerted. Boundary: a heater that has not followed by the end of that interval is alerted before it follows. The exact decision-step bound is proven under C2 in virtual time, not in the walk. Proven by running the walk. Out of scope: the held command's value and the pairing rule.
 links:
   - target: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND
     type: criterion-of
