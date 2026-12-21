@@ -31,6 +31,10 @@ links:
     type: targets
   - target: JRN-ADD-DEVICE-TYPE-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 5a84e2e4653f5a151733cbcf0f152275fbfb11401de96819c5c7358f522fe626
+  gating_profile: ""
 design_question_answers:
   - answered_by: SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT.C1
     class: whole-set
