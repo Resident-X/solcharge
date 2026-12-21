@@ -2,6 +2,7 @@ package reqscenario_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,5 +260,89 @@ func TestASatisfiedReportThatClearsAfterOneDecisionDoesNotReopenTheRestart(t *te
 				t.Errorf("shown keeping stopping at %v for a stop reported satisfied", x)
 			}
 		})
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C3: the decision that shows a load keeping stopping
+// by itself says in its reason that the load stopped by itself and when it is
+// restarted, so the household reads the time with the alert.
+func TestTheKeepsStoppingDecisionSaysWhenTheLoadIsRestarted(t *testing.T) {
+	for _, k := range restartKinds() {
+		t.Run(k.name, func(t *testing.T) {
+			setup := k.setup
+			setup.Sessionless = true
+			setup.Tuning = map[string]string{"self_stop_count": "3", "self_stop_period": "40m"}
+			r := runUp(t, setup)
+			at := flaps(t, r, 2)
+			third := r.Elapsed()
+			r.StopByItself()
+			r.Run(3 * decisionEvery)
+			var found bool
+			for _, d := range r.Decisions() {
+				if d.At.Sub(r.Epoch()) < third || !slices.Contains(d.Shown, "keeps-stopping") {
+					continue
+				}
+				found = true
+				if !strings.Contains(d.Reason, "The load stopped by itself.") ||
+					!(strings.Contains(d.Reason, "restarted no earlier than") || strings.Contains(d.Reason, "restarted as soon as")) {
+					t.Errorf("reason %q at %v, want it said the load stopped by itself and when it is restarted", d.Reason, d.At.Sub(r.Epoch()))
+				}
+				break
+			}
+			if !found {
+				t.Fatalf("not shown keeping stopping after the third self-stop at %v (first at %v)", third, at[0])
+			}
+		})
+	}
+}
+
+// selfStopsAt runs the rig to each given time from its epoch and has the load
+// stop by itself there, running up again after each until the next; it returns
+// when the last self-stop was made.
+func selfStopsAt(t *testing.T, r *rs.Rig, times ...time.Duration) {
+	t.Helper()
+	for _, at := range times {
+		if r.Elapsed() > at {
+			t.Fatalf("the rig is at %v, past the self-stop wanted at %v", r.Elapsed(), at)
+		}
+		r.Run(at - r.Elapsed())
+		if r.DrawW() == 0 {
+			t.Fatalf("the load is not running at %v to stop by itself", at)
+		}
+		r.StopByItself()
+		r.Run(decisionEvery)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C3: a self-stop is counted only within the
+// configured period before the last one. Near-miss: the first self-stop of
+// three falls just outside the period (two decisions past its end, a self-stop being found within a decision) when the third
+// arrives, and nothing is shown; boundary: with the third two decisions short of
+// that, the first still counts, and the load is shown keeping stopping.
+func TestASelfStopOutsideThePeriodIsNotCountedAndOneInsideIs(t *testing.T) {
+	const period = 40 * time.Minute
+	for _, k := range restartKinds() {
+		for _, c := range []struct {
+			name   string
+			third  time.Duration // after the first self-stop
+			wanted bool
+		}{
+			{"two decisions inside", period - 2*decisionEvery, true},
+			{"two decisions outside", period + 2*decisionEvery, false},
+		} {
+			t.Run(k.name+"/"+c.name, func(t *testing.T) {
+				setup := k.setup
+				setup.Sessionless = true
+				setup.Tuning = map[string]string{"self_stop_count": "3", "self_stop_period": period.String()}
+				r := runUp(t, setup)
+				first := r.Elapsed() + decisionEvery
+				selfStopsAt(t, r, first, first+20*time.Minute, first+c.third)
+				r.Run(3 * decisionEvery)
+				x, got := shownAt(r, first, "keeps-stopping")
+				if got != c.wanted {
+					t.Errorf("shown keeping stopping %v (at %v), want %v with the third self-stop %v after the first, the period %v", got, x, c.wanted, c.third, period)
+				}
+			})
+		}
 	}
 }

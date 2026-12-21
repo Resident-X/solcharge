@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +86,13 @@ func (w *unreachableWalk) stepTo(last time.Time, d time.Duration) {
 }
 
 func runUnreachableWalk(t *testing.T, walk func(w *unreachableWalk), extraTuning ...string) {
+	t.Helper()
+	runUnreachableWalkWith(t, nil, walk, extraTuning...)
+}
+
+// runUnreachableWalkWith is runUnreachableWalk with the on/off load's profile
+// first passed through editProfile, where one is given.
+func runUnreachableWalkWith(t *testing.T, editProfile func(profile string) string, walk func(w *unreachableWalk), extraTuning ...string) {
 	if testing.Short() {
 		t.Skip("slow: the whole program over a real broker, in virtual time; runs in the daily full run and on demand")
 	}
@@ -95,6 +103,16 @@ func runUnreachableWalk(t *testing.T, walk func(w *unreachableWalk), extraTuning
 	text += "\ntuning:\n  loss_bound: " + lossBound.String() + "\n" + strings.Join(extraTuning, "") + "\nsimulation:\n  meter_interval: 1s\n"
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if editProfile != nil {
+		pp := filepath.Join(filepath.Dir(path), "onoff.yaml")
+		pb, err := os.ReadFile(pp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(pp, []byte(editProfile(string(pb))), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	passwordSet(t)
 	w := &unreachableWalk{t: t, path: path, v: watchBroker(t, b), avail: map[string][]string{},
