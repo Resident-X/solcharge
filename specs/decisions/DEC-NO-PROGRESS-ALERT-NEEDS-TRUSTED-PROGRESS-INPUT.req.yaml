@@ -1,0 +1,31 @@
+id: DEC-NO-PROGRESS-ALERT-NEEDS-TRUSTED-PROGRESS-INPUT
+type: decision
+category: tactical
+title: The no-progress alert covers only a load drawing as commanded with a commissioned progress input
+status: active
+version: 1
+decided_by: david
+text: |-
+  The runtime no-progress alert (REQ-NO-PROGRESS-001) is raised only when a load draws as commanded, reports progress toward its target, that progress passed the commissioning check (REQ-COMMISSIONING-CHECK-001.C9), and the progress does not advance within the configured time. It stays quiet for a load with no progress input, for a load whose progress input never passed commissioning, and for a full, self-limited or suspended load that is not drawing as commanded; that last case belongs to REQ-SELF-STOPPED-LOAD-001's alert.
+rationale: |-
+  ## Context
+  A still progress reading means a fault only if the reading can be believed and the load is really being driven. A plain on/off load reports none; an uncommissioned input may be wrong; a satisfied car at zero draw is finished, not stuck.
+  ## Trade-offs
+  Fewer alerts than a bare 'state stays still' rule, and a load whose progress input was never commissioned gets no coverage until it is. In return an alert always means a load that should be advancing is not.
+  ## Reversibility
+  Additive: widening the cover later needs only a new criterion.
+  ## Consequences
+  The alert reads the commissioning verdict per load; the stay-quiet cases are proven beside the alert (REQ-NO-PROGRESS-001.C2).
+options_considered:
+  - option: Alert only on a load drawing as commanded whose progress input passed commissioning, quiet otherwise
+    reason_rejected: ""
+  - option: Alert on any load whose reported state stays still
+    reason_rejected: Fires for loads with no progress input and for satisfied or self-limited loads, so it cries wolf
+  - option: Do not build the runtime alert
+    reason_rejected: Leaves a stuck load unreported between commissioning checks
+chosen: Alert only on a load drawing as commanded whose progress input passed commissioning, quiet otherwise
+links:
+  - target: REQ-NO-PROGRESS-001.C1
+    type: addresses
+  - target: REQ-NO-PROGRESS-001.C2
+    type: addresses

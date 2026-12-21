@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C9
+type: criterion
+title: Another load's draw never confirms a load's change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A change to a load is not confirmed by a measurement of another load's draw moving as the change would, however long after the change it arrives, including at the first measurement after the response time; it is confirmed by the load's own measured draw moving as the change would.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of

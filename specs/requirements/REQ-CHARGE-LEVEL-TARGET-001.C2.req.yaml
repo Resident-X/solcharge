@@ -2,11 +2,11 @@ id: REQ-CHARGE-LEVEL-TARGET-001.C2
 type: criterion
 title: A reported value replaces the estimate
 status: active
-version: 1
+version: 3
 measurement_type: binary
 verification: test
 text: |-
-  When the load or another source reports a value of that quantity, it replaces the estimate.
+  A reported value of the target's quantity replaces the estimate from delivered energy.
 links:
   - target: REQ-CHARGE-LEVEL-TARGET-001
     type: criterion-of

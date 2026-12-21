@@ -1,0 +1,12 @@
+id: SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY.C1
+type: criterion
+title: The card starts a forced run for an amount of energy as well as for a duration
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  From a load's own view the card sends the forced-run command with the one chosen, a duration or an amount of energy in kilowatt-hours; a duration run is sent exactly as before. Boundary cases: a missing amount, zero and a negative amount are refused on the card with a plain reason and never sent; the smallest positive amount the field allows is sent; the policy's upper bound is sent and behaves as it does today.
+links:
+  - target: SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY
+    type: criterion-of

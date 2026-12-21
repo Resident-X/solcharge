@@ -1,0 +1,12 @@
+id: REQ-NO-PROGRESS-001.C2
+type: criterion
+title: A load with no trusted progress, or not drawing as commanded, is not alerted as making no progress
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |-
+  No no-progress alert is raised for a load that reports no progress toward its target, for a load whose reported progress has not passed the commissioning check, or for a load that is not drawing as commanded, each with its progress still for at least twice the configured time.
+links:
+  - target: REQ-NO-PROGRESS-001
+    type: criterion-of
