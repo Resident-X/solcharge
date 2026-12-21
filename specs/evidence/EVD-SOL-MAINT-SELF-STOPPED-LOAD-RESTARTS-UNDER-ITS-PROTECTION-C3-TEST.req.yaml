@@ -1,0 +1,21 @@
+id: EVD-SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T03:50:50.657006Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/selfstop_count_test.go::TestALoadThatKeepsStoppingIsFoundAtTheSelfStopThatReachesTheNumber,TestSatisfiedAndUntellableLoadsRaiseNoKeepsStopping,TestASelfStopFallsOutOfTheCountAtTheEndOfThePeriod,TestStopsThatAreNoSelfStopAreNotCountedTowardTheAlert,TestALateSatisfiedReportWithdrawsTheStopItFinished,TestASelfStopCountedBeforeALossStandsWhenTheLoadReturnsSatisfied
+    - internal/reqscenario/req_selfstopped_restart_test.go::TestALoadThatKeepsStoppingByItselfIsShownAtTheLastSelfStopAndClearsWithThePeriod,TestASatisfiedLoadThatStopsOftenIsNeverShownKeepingStopping
+    - cmd/solcharge/journey_keeps_stopping_test.go::TestWalkALoadThatKeepsStoppingByItselfIsAlertedAndTheAlertClears
+    - internal/config/config_test.go::TestSelfStopTuningIsStrict
+    - internal/config/satisfied_role_test.go::TestReportsSatisfiedFollowsTheDriverAndTheSatisfiedRole
+  artifact_version: 0feec5080bb9499eac90cfff1c7048ff8612841d
+attested_by: crun-a3e811cb56cac958
+links:
+  - target: SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION.C3
+    type: satisfies
