@@ -1,0 +1,20 @@
+id: EVD-REQ-CHANGE-CONFIRMATION-001.C1-ATTEST-3
+type: evidence
+title: Attestation of REQ-CHANGE-CONFIRMATION-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T11:15:34Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CHANGE-CONFIRMATION-001.C1","synthesised_at":"2026-12-21T11:15:34.782624Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-CORE-STATE-AND-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"4c653a8d8501f53a26e7f9810f6a9feba0824a2c"},{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged after the composition grew to seven inputs. The response-time ladder (inside, at, first measurement after) runs with the declared time and with an installation-stated time both longer and shorter (req_raise_test.go TestMeasurementInsideTheResponseTimeDoesNotConfirm and TestMeasurementAtAStatedResponseTimeDoesNotConfirm).
+links:
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 3
