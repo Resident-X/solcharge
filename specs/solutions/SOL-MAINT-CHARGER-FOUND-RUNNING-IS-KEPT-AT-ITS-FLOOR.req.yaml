@@ -1,0 +1,29 @@
+id: SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR
+type: deliverable
+category: solution
+title: A charger found running with ample surplus is kept at its floor after start
+status: active
+version: 1
+text: |
+  Makes a charger that the program finds drawing power on its first decisions after start, with ample fresh surplus, stay running at its floor, as the requirements say, instead of being commanded to 0 A for the start-protection period. Found by the diagnosis of the outage subtest of the release walk (the daily full run of 2026-12-21 and two hosted linux/amd64 reproduction runs, ids 50758518723 and 50769173534, 4 failures in 22 repeated runs with the other journeys walking beside it): about 0.5 s after start the program sends the charger its 6 A floor, and about 2.1 s later an absolute profile of 0 A for 16 s and then 6 A; the charger's draw falls to 0 W and its state reads "held" with an empty reason, while 4400 W of surplus is available. The 6 A floor draw (1380 W) is what the walk's "the charger draws" wait accepts, so the walk then fails its hold on a charger the program has itself paused. The self-stop change of 2026-12-20 (a load seen running again is held at its floor) is the first daily it appears in. The owner's choice for a charge already running at plug-in is settled by those requirements: it keeps running at its floor, as the predecessor's engine also does when it adopts a running transaction. The path in the decision core that produces the 0 A is not yet confirmed: the likeliest is the command-in-force bookkeeping on the second or third decision after the first-decision take-over of a running load.
+
+  Scope: the decision core's treatment of a load found running on its first decisions after start; a virtual-time scenario at the decision boundary that fails on main today; the walk's wait, which should judge a charge the program has commanded (the load reported running with a reason) rather than any draw. Out of scope: the self-stop restart rule itself, and the heater-follows alert.
+
+  Cause first: the failing virtual-time scenario names the path before the fix; if it does not fail, the actual cause is named and the criteria corrected, not forced.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: OBL-SAFETY-001.C12
+    type: targets
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
+    type: targets
+  - target: JRN-OUTAGE-001.C1
+    type: targets
+  - target: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER
+    type: relates-to
+  - target: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER
+    type: depends-on
