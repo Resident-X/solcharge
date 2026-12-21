@@ -40,3 +40,19 @@ func TestAnEnergyBoundedForcedRunWithNoRateHasNoGuessedStop(t *testing.T) {
 		t.Errorf("an unbounded run is %+v, want no stop expected and none unknown", d)
 	}
 }
+
+// JRN-SET-POLICY-001.C6: a duration-bounded forced run already running is
+// expected to stop the duration still to run after now, not after the window's
+// start: 30 min of 1 h run, at 11:00 in a window from 10:00, stops at 11:30.
+func TestADurationBoundedRunInProgressStopsTheTimeLeftAfterNow(t *testing.T) {
+	zone := time.UTC
+	now := time.Date(2026, 12, 21, 11, 0, 0, 0, zone)
+	start := time.Date(2026, 12, 21, 10, 0, 0, 0, zone)
+	run := demand.Entry{Name: "free", Kind: demand.KindRun, PowerW: 2000, Bound: demand.BoundDuration, Duration: time.Hour,
+		Schedule: calendar.Weekly{Days: []time.Weekday{now.Weekday()}, Window: calendar.Window{Start: calendar.Clock{Hour: 10}, End: calendar.Clock{Hour: 16}}}}
+	f := todayFacts{zone: zone, now: now, occ: map[string]demand.Occurrence{"free": {Start: start, Ran: 30 * time.Minute}}}
+	d := todayOf("car", []demand.Entry{run}, f)[0]
+	if want := now.Add(30 * time.Minute); d.StopUnknown || d.BoundMet || !d.StopExpected.Equal(want) {
+		t.Errorf("a run 30 min into 1 h is %+v, want it expected to stop at %s", d, want)
+	}
+}
