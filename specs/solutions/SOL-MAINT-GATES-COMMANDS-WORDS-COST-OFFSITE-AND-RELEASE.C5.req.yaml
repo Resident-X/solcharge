@@ -1,0 +1,12 @@
+id: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C5
+type: criterion
+title: The bench's ranking of two behaviours reverses when the configured values reverse their net cost
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Two runs of one synthetic scenario under different tuning, priced at the import and export values the scenario site's configuration states, rank the lower net cost higher, and the ranking reverses from better to worse when those configured values are changed so the net costs cross. Out of scope: new product behaviour beyond pricing at the configured values.
+links:
+  - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C2
+type: criterion
+title: A one-off with a deadline draws from the grid from its latest start
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A one-off target with a deadline at zero surplus is first commanded above off at the first decision at or after the latest start its progress reports, which already allows for the configured deadline margin, not one decision before, and reaches its target by the deadline; the same one-off with no deadline is never commanded above off at zero surplus. Out of scope: new product behaviour; the scenario only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of

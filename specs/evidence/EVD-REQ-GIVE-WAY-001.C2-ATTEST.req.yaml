@@ -2,11 +2,11 @@ id: EVD-REQ-GIVE-WAY-001.C2-ATTEST
 type: evidence
 title: Attestation of REQ-GIVE-WAY-001.C2
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-18T01:57:19Z"
-valid_until: until-superseded
+valid_until: "2026-12-19T12:22:11Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-GIVE-WAY-001.C2","synthesised_at":"2026-12-18T01:57:19.017966Z","entries":[{"input_id":"SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN","kind":"solution","state":"satisfied","status":"active","artifact_version":"99e4664e3032e2915219f0ac81383e3996d00660"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: none beyond any caveat stated in the table above.
 
   Decision: attest. No unstated gap against the criterion's final-state intent.
+rationale: |-
+  Withdrawn by EVD-REQ-GIVE-WAY-001.C2-ATTEST-2-WITHDRAWN: it judged paired decisions only. Replaced by EVD-REQ-GIVE-WAY-001.C2-ATTEST-3.
 links:
   - target: REQ-GIVE-WAY-001.C2
     type: satisfies

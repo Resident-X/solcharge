@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C6
+type: criterion
+title: A request's answer is published within the configured answer time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With a short answer time configured, the answer entity shows a request's answer within that time; a request the program cannot handle within it is answered as not handled. A near-miss and a boundary case at the configured time back each half. Out of scope: new product behaviour; the walk only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

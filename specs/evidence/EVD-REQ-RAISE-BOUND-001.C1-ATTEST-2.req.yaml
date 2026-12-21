@@ -2,17 +2,19 @@ id: EVD-REQ-RAISE-BOUND-001.C1-ATTEST-2
 type: evidence
 title: Attestation of REQ-RAISE-BOUND-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-15T05:46:46Z"
-valid_until: until-superseded
+valid_until: "2026-12-18T11:40:57Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-RAISE-BOUND-001.C1","synthesised_at":"2026-12-15T05:46:46.51333Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Re-attested on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY (kind: control), blind refute pass upheld. Proof per clause: no raise above level newest measurement supports with export margin -> internal/reqscenario/req_raise_test.go::TestNoRaiseExceedsTheLatestMeasurement (positive, near-miss, margin, boundary subtests). Black-box scenarios exist with positive, near-miss, margin and boundary cases, plus further raise tests for mid-change and freshness.
+rationale: |-
+  Withdrawn by EVD-REQ-RAISE-BOUND-001.C1-ATTEST-3-WITHDRAWN: it judged the single-load scenarios only. Replaced by EVD-REQ-RAISE-BOUND-001.C1-ATTEST-4.
 links:
   - target: REQ-RAISE-BOUND-001.C1
     type: satisfies

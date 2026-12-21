@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C1
+type: criterion
+title: A peak-import cap that makes a deadline unreachable is reported through the program
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With a peak-import cap set by a policy change, the site's import stays at or under the cap while a deadline demand runs. A cap too low for the target, or one power step short, publishes the deadline-will-be-missed alert before the deadline and a missed record naming the cap as its cause. A cap that just suffices publishes neither and the target is met. Out of scope: new product behaviour; the walk only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

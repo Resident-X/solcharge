@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C1
+type: criterion
+title: A one-off on either load is served below the other load's active standing demand
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With one load holding an active standing demand and the other a one-off target and no standing demand in force, the standing demand is served first, whichever of the two loads holds the one-off; scenarios prove both arrangements at the decision boundary. Out of scope: new product behaviour; the scenario only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of

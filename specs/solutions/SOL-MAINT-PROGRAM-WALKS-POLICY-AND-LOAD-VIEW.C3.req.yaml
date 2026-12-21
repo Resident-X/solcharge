@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C3
+type: criterion
+title: The site limit and hard limit bind a forced run carried across a policy change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A forced run in force when a policy change arrives is held to the room the configured site limit leaves: it is not reduced with room one watt over its draw or exactly equal to it, and is reduced with room one watt short. Its command never exceeds the load's hard limit. Out of scope: new product behaviour; the walk only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

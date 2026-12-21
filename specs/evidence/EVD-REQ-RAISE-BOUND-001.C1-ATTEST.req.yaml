@@ -2,17 +2,19 @@ id: EVD-REQ-RAISE-BOUND-001.C1-ATTEST
 type: evidence
 title: Attestation of REQ-RAISE-BOUND-001.C1
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-14T11:32:54Z"
-valid_until: until-superseded
+valid_until: "2026-12-18T11:40:57Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"REQ-RAISE-BOUND-001.C1","synthesised_at":"2026-12-14T11:32:54.121915Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"unsatisfied","status":"active","artifact_version":null}]}'
 attested_by: david
 text: |-
   Tier 2 attestation of REQ-RAISE-BOUND-001.C1. Final-state intent: no raise takes a load above the level the newest site measurement supports with the configured export margin. Composition: SOL-CORE-RAISE-AND-START, TSK-CORE-PARITY. Intent fit: raise_test.go TestRiseBoundedByLatestMeasurement (40 s of 6200 W surplus then newest 3050 W: command exactly the bound 2900 W naming the latest-measurement limit, with a safetycheck rule asserting no raise exceeds draw minus grid minus margin) and continuous_test.go TestStartAndRiseRestOnPairedSamplesOnly and TestAwaitingBoundsAStartAtTheLoadsDrawBefore (table of awaiting-measurement ceilings from 1000 to 6000 W, at, below and above the floor, for starts and rises), TestZeroStartTimeNeverStartsOnImport. Tests run green. Acknowledged scope boundary: one load. Decision: attest. No unstated gap.
+rationale: |-
+  Withdrawn by EVD-REQ-RAISE-BOUND-001.C1-ATTEST-3-WITHDRAWN: it judged the single-load scenarios only. Replaced by EVD-REQ-RAISE-BOUND-001.C1-ATTEST-4.
 links:
   - target: REQ-RAISE-BOUND-001.C1
     type: satisfies

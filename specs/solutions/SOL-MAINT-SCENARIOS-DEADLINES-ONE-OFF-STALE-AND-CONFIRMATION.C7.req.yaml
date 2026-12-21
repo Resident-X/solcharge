@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C7
+type: criterion
+title: The availability scenario cites the journey criterion it proves
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  The scenario that a load becoming available after surplus has lasted the start time starts drawing at once cites JRN-SESSION-TARGET-001.C6. Out of scope: any change to that scenario's cases.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of

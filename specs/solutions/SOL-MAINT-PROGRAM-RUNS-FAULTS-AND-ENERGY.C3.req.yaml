@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY.C3
+type: criterion
+title: A fail-safe not confirmed in time is reported and the load held at its floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A simulated charger whose fail-safe cannot be confirmed armed is commanded at no more than its floor throughout, and the program publishes the fail-safe-not-confirmed alert at the configured confirmation time after the link is established and not one second before; one that confirms one second before that time raises no alert and is released above its floor. Out of scope: new product behaviour; the run and its simulator option only.
+links:
+  - target: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY
+    type: criterion-of

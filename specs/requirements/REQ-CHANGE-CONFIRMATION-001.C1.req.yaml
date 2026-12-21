@@ -2,11 +2,11 @@ id: REQ-CHANGE-CONFIRMATION-001.C1
 type: criterion
 title: A measurement at or inside the response time does not confirm
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
-text: |
-  A load measurement received less than, or exactly, the declared response time after a change never confirms that change.
+text: |-
+  A measurement of the load's own draw received less than, or exactly, the load's response time after a change never confirms that change, where the response time is the one its installation configuration states, otherwise its device type's declared one.
 links:
   - target: REQ-CHANGE-CONFIRMATION-001
     type: criterion-of
