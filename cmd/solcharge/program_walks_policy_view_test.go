@@ -3,6 +3,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -500,5 +503,113 @@ func TestALoadAtItsTargetIsPublishedReachedAndNotBefore(t *testing.T) {
 		if ch := w.r.cp.DrawW(w.r.vclk.Now()); ch > 100 {
 			t.Errorf("a charger at its target still draws %.0f W", ch)
 		}
+	})
+}
+
+// siteLimitAmps sets the site's configured hard limit, in amps, in the
+// configuration the walk runs on and reads it back.
+func siteLimitAmps(t *testing.T, path string, amps float64) float64 {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(b), "  hard_limit_a: 63\n", "  hard_limit_a: "+strconv.FormatFloat(amps, 'g', -1, 64)+"\n", 1)
+	if text == string(b) {
+		t.Fatal("the configuration has no site hard limit of 63 A to set")
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^  hard_limit_a: (\S+)$`).FindSubmatch([]byte(text))
+	got, err := strconv.ParseFloat(string(m[1]), 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// JRN-OVERRIDE-001.C5, OBL-SAFETY-001.C8, DEF-HARD-LIMIT: a forced run in force
+// when a policy change arrives is held to the room the configured site limit
+// leaves, and its command never goes above the load's hard limit. The heater's
+// forced run of 2000 W and the charger's of 1495 W are in force, the site limit
+// leaving the charger room; a policy change then arrives and the run is read
+// across it. Positive: room one watt over the run's draw, and room exactly
+// equal to it, leave the run at its draw before and after the change.
+// Near-miss: room one watt short holds it to the step below, its 6 A floor,
+// before and after. The charger's own limit, 32 A, is never passed by any
+// command it is given, with a run at that limit in force across the change.
+func TestAForcedRunAcrossAPolicyChangeIsHeldToTheRoomTheSiteLimitLeaves(t *testing.T) {
+	if testing.Short() {
+		t.Skip(slowWalk)
+	}
+	// The charger is reckoned at its 230 V, and the heater, commanded in watts,
+	// at the lowest voltage its profile allows, 200 V, so its current is never
+	// undercounted.
+	const runW, heaterW, volts, heaterMinV = 1495.0, 2000.0, 230.0, 200.0
+	for _, k := range []struct {
+		what    string
+		roomW   float64
+		reduced bool
+	}{
+		{"room one watt over its draw", runW + 1, false},
+		{"room exactly equal to its draw", runW, false},
+		{"room one watt short of its draw", runW - 1, true},
+	} {
+		t.Run(k.what, func(t *testing.T) {
+			w := newPolicyWalk(t, filePolicy)
+			// Only the site's limit is set: the heater's current plus the run's room.
+			limit := siteLimitAmps(t, w.r.path, heaterW/heaterMinV+k.roomW/volts)
+			w.run(func() {
+				w.r.pubOn = true
+				c := newCard(w)
+				w.solarOf(0)
+				// The heater's run is in force first, taking its current of the site's.
+				if _, a := c.ask("heater", `"command":"forced_run","power_w":2000,"minutes":60`); !a.Accepted {
+					t.Fatalf("the heater's forced run was answered %+v", a)
+				}
+				if _, hh := w.drawsAfter(3 * time.Minute); !within(hh, heaterW, 50) {
+					t.Fatalf("the heater's run draws %.0f W, want %.0f W (site limit %.4f A)", hh, heaterW, limit)
+				}
+				if _, a := c.ask("charger", `"command":"forced_run","power_w":1495,"minutes":60`); !a.Accepted {
+					t.Fatalf("the forced run was answered %+v", a)
+				}
+				before, _ := w.drawsAfter(3 * time.Minute)
+				// The policy change arrives with both runs in force.
+				if pv, a := c.askPolicy(walkDoc(heaterFirst, "", "")); !pv.Accepted || !a.Accepted {
+					t.Fatalf("the policy change: preview %+v, change %+v", pv, a)
+				}
+				ch, hh := w.drawsAfter(4 * time.Minute)
+				if !within(ch, before, 15) || !within(hh, heaterW, 50) {
+					t.Errorf("the change moved the loads: the charger from %.0f W to %.0f W, the heater to %.0f W", before, ch, hh)
+				}
+				if got := ch < runW-15; got != k.reduced {
+					t.Errorf("with %s the run draws %.0f W, reduced %v, want reduced %v (site limit %.4f A)", k.what, ch, got, k.reduced, limit)
+				}
+			})
+		})
+	}
+	t.Run("the load's hard limit", func(t *testing.T) {
+		w := newPolicyWalk(t, filePolicy)
+		w.run(func() {
+			w.r.pubOn = true
+			c := newCard(w)
+			w.solarOf(0)
+			if _, a := c.ask("charger", `"command":"forced_run","power_w":7360,"minutes":60`); !a.Accepted {
+				t.Fatalf("the forced run at the load's limit was answered %+v", a)
+			}
+			if ch, _ := w.drawsAfter(3 * time.Minute); !within(ch, 7360, 100) {
+				t.Fatalf("the run at the load's limit draws %.0f W", ch)
+			}
+			if pv, a := c.askPolicy(walkDoc(heaterFirst, "", "")); !pv.Accepted || !a.Accepted {
+				t.Fatalf("the policy change: preview %+v, change %+v", pv, a)
+			}
+			w.drawsAfter(4 * time.Minute)
+			for _, a := range w.r.cp.LimitsSeen() {
+				if a > 32+1e-6 {
+					t.Errorf("the charger was given %.2f A, above its 32 A hard limit", a)
+				}
+			}
+		})
 	})
 }
