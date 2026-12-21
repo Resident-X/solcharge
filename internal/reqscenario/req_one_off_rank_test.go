@@ -172,3 +172,198 @@ func TestAOneOffTargetTakesNothingWhenTheFirstLeavesLessThanTheSecondsFloor(t *t
 		t.Errorf("the first is at %v W, want it not lowered below %v W", got, firstBefore)
 	}
 }
+
+// secondStandingSetup is two continuous chargers: the second carries a
+// surplus-only standing demand all day; the first is governed by the standing
+// policy but has no active standing demand (its only window is on a day the
+// rig's days never reach), so a request is its only demand. It is the mirror of
+// oneOffRankSetup, the one-off on the higher-ranked load.
+func secondStandingSetup() rs.Setup {
+	idle := rs.Window{Days: []string{"tue"}, From: "00:00", Until: "00:00"}
+	return rs.Setup{SecondLoad: true, SiteHardLimitA: "60",
+		StandingDemands: []rs.Window{idle}, SecondDemands: []rs.Window{allowanceAllDay(0, 0)}}
+}
+
+// secondStandingRig settles the second load at its maximum on surplus that
+// leaves the first room beyond its floor, sustained past every start time, and
+// returns the rig with the surplus in force.
+func secondStandingRig(t *testing.T, leftW func(p, q rs.Params) float64) (r *rs.Rig, p, q rs.Params) {
+	t.Helper()
+	r = rs.New(t, secondStandingSetup())
+	p, q = r.Params(), r.Second().Params()
+	r.SetSurplus(q.MaxW + leftW(p, q))
+	r.Run(giveWayTime(p, q) + p.StartTime + q.StartTime + 10*time.Minute)
+	return r, p, q
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C4, OBL-OBJECTIVE-001.C5: with the second load holding
+// an active standing demand and the first, the higher-ranked load, a one-off
+// target and no standing demand in force, the standing demand is served first:
+// the first takes only what the second leaves and the second is not lowered
+// (positive).
+func TestAOneOffTargetOnTheFirstLoadIsServedBelowTheSecondsStandingDemand(t *testing.T) {
+	r, p, q := secondStandingRig(t, func(p, q rs.Params) float64 { return p.FloorW + 2*p.StepW })
+	if got := r.LevelW(); got != 0 {
+		t.Fatalf("the first is at %v W before any request, want off", got)
+	}
+	secondBefore := r.Second().LevelW()
+	if secondBefore < q.MaxW-q.StepW {
+		t.Fatalf("the second is at %v W before the request, want it served near its maximum %v W", secondBefore, q.MaxW)
+	}
+	at := r.Elapsed()
+	if err := r.RequestTarget(100000, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	r.Run(p.StartTime + giveWayTime(p, q) + 5*time.Minute)
+	if got := r.LevelW(); got < p.FloorW {
+		t.Errorf("the first is at %v W with the request in force, want it taking the surplus the second leaves (at least its floor %v W)", got, p.FloorW)
+	}
+	if got, most := r.LevelW(), q.MaxW+p.FloorW+2*p.StepW-r.Second().LevelW(); got > most {
+		t.Errorf("the first is at %v W, want at most the %v W the second leaves", got, most)
+	}
+	for _, c := range r.Second().Changes() {
+		if c.At.Sub(r.Epoch()) > at && c.W < secondBefore {
+			t.Errorf("the second was lowered to %v W at %v after the request, want it kept at %v W", c.W, c.At.Sub(r.Epoch())-at, secondBefore)
+		}
+	}
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C4: before the request is in force the first load
+// draws nothing on its account: the same surplus and time without a request
+// leave it off (near-miss), and with less left than its floor it stays off with
+// the request in force and the second is not lowered (near-miss on the surplus
+// it can take).
+func TestAOneOffTargetOnTheFirstLoadTakesNothingBeforeItsRequestOrUnderItsFloor(t *testing.T) {
+	t.Run("near-miss: no request leaves the first off", func(t *testing.T) {
+		r, p, q := secondStandingRig(t, func(p, q rs.Params) float64 { return p.FloorW + 2*p.StepW })
+		r.Run(p.StartTime + giveWayTime(p, q) + 5*time.Minute)
+		if got := r.LevelW(); got != 0 {
+			t.Errorf("the first is at %v W with no request, want off", got)
+		}
+		if len(r.Changes()) != 0 {
+			t.Errorf("the first was commanded %v with no request, want nothing", r.Changes())
+		}
+	})
+	t.Run("near-miss: a request with less left than the floor takes nothing", func(t *testing.T) {
+		r, p, q := secondStandingRig(t, func(p, q rs.Params) float64 { return p.FloorW - 2*p.StepW })
+		secondBefore := r.Second().LevelW()
+		if err := r.RequestTarget(100000, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		r.Run(p.StartTime + giveWayTime(p, q) + 5*time.Minute)
+		if got := r.LevelW(); got != 0 {
+			t.Errorf("the first is at %v W with %v W left under its floor %v W, want off", got, p.FloorW-2*p.StepW, p.FloorW)
+		}
+		if got := r.Second().LevelW(); got < secondBefore {
+			t.Errorf("the second is at %v W, want it not lowered below %v W", got, secondBefore)
+		}
+	})
+	t.Run("boundary: the first starts at the decision its request comes into force, the second not lowered", func(t *testing.T) {
+		r, p, _ := secondStandingRig(t, func(p, q rs.Params) float64 { return p.FloorW + 2*p.StepW })
+		secondBefore := r.Second().LevelW()
+		r.Run(every)
+		if got := r.LevelW(); got != 0 {
+			t.Fatalf("the first is at %v W at the decision before the request, want off", got)
+		}
+		if err := r.RequestTarget(100000, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		r.Run(every)
+		if got := r.LevelW(); got < p.FloorW {
+			t.Errorf("the first is at %v W one decision after the request, want it started at its floor %v W or above", got, p.FloorW)
+		}
+		for i := 0; i < 20; i++ {
+			r.Run(every)
+			if got := r.Second().LevelW(); got < secondBefore {
+				t.Fatalf("the second is at %v W %d decisions after the request, want it not lowered below %v W", got, i+2, secondBefore)
+			}
+		}
+	})
+}
+
+// oneOffDeadlineRig is a rig whose load meters its energy, drawing what it is
+// commanded to the limit of its hard limit, with a cautious rate below the limit
+// (so the load really draws faster than its latest start assumes), and the
+// deadline margin given. No surplus is offered, so the grid is the only source.
+func oneOffDeadlineRig(t *testing.T, margin time.Duration) *rs.Rig {
+	t.Helper()
+	return rs.New(t, rs.Setup{CautiousRateW: "4000", Tuning: map[string]string{"deadline_margin": margin.String()},
+		Load: rs.LoadModel{EnergyMeter: true}})
+}
+
+// REQ-ONE-OFF-LIFETIME-001.C4, OBL-OBJECTIVE-001.C4, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION:
+// a one-off target with a deadline, at zero surplus, is first commanded above off
+// at the first decision at or after the latest start its progress reports, which
+// allows for the configured deadline margin, and reaches its target by the
+// deadline; the same one-off with no deadline is never commanded above off at
+// zero surplus.
+//   - Positive: the load is first commanded above off at the first decision at or
+//     after the reported latest start and the target is met by the deadline.
+//   - Near-miss: the same one-off without a deadline is never commanded above off.
+//   - Boundary: a latest start exactly on a decision draws at that decision and
+//     not the one before; one half a step after a decision draws at the next
+//     decision and one half a step before at that decision.
+func TestAOneOffTargetWithADeadlineDrawsFromTheGridFromItsLatestStartAndOneWithoutNeverDoes(t *testing.T) {
+	const targetWh = 8000.0 // two hours at the cautious rate
+	margin := rs.New(t, rs.Setup{}).Params().DeadlineMargin
+	epoch := rs.New(t, rs.Setup{}).Epoch()
+	deadline := epoch.Add(3 * time.Hour)
+	probe := oneOffDeadlineRig(t, margin)
+	probe.Run(time.Minute)
+	step := decisionStep(t, probe)
+	// drawFrom runs the one-off asked for at the first decision after a minute and
+	// says when the load was first commanded above off, the latest start the
+	// progress reported before it and the outcome at the end.
+	drawFrom := func(t *testing.T, margin time.Duration, by time.Time) (first, latest time.Time, o []rs.Outcome, r *rs.Rig) {
+		t.Helper()
+		r = oneOffDeadlineRig(t, margin)
+		r.Run(time.Minute)
+		if err := r.RequestTarget(targetWh, by); err != nil {
+			t.Fatal(err)
+		}
+		runTo(r, step, epoch.Add(3*time.Hour+10*step))
+		for _, p := range r.Progresses() {
+			if p.HasTarget && !p.LatestStart.IsZero() {
+				latest = p.LatestStart
+				break
+			}
+		}
+		if c, ok := firstRaiseFrom(r, epoch); ok {
+			first = c.At
+		}
+		return first, latest, r.Outcomes(), r
+	}
+	for _, c := range []struct {
+		name   string
+		margin time.Duration // moves the latest start from the exact decision
+	}{
+		{"boundary: a latest start exactly on a decision draws at it", margin},
+		{"boundary: a latest start half a step after a decision draws at the next", margin - step/2},
+		{"boundary: a latest start half a step before a decision draws at that decision", margin + step/2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			first, latest, outs, r := drawFrom(t, c.margin, deadline)
+			want := deadline.Add(-c.margin - 2*time.Hour)
+			if !sameTime(latest, want) {
+				t.Fatalf("the progress reports a latest start of %v, want the deadline less the margin %v and the time at the predicted rate, %v", latest.Sub(epoch), c.margin, want.Sub(epoch))
+			}
+			if wantFirst := decisionAtOrAfter(epoch, step, latest); first.IsZero() || !first.Equal(wantFirst) {
+				t.Errorf("first commanded above off at %v, want the first decision at or after the latest start %v, %v", first.Sub(epoch), latest.Sub(epoch), wantFirst.Sub(epoch))
+			}
+			for _, d := range r.Changes() {
+				if d.W > 0 && d.At.Before(latest) {
+					t.Errorf("commanded %v W at %v, before the latest start %v", d.W, d.At.Sub(epoch), latest.Sub(epoch))
+				}
+			}
+			if len(outs) != 1 || !outs[0].Met || outs[0].ReachedAt.After(deadline) {
+				t.Errorf("outcomes %+v, want the target met by the deadline %v", outs, deadline.Sub(epoch))
+			}
+		})
+	}
+	t.Run("near-miss: the same one-off with no deadline is never commanded above off at zero surplus", func(t *testing.T) {
+		first, _, _, r := drawFrom(t, margin, time.Time{})
+		if !first.IsZero() || maxLevel(r) != 0 {
+			t.Errorf("commanded above off at %v (up to %v W), want never at zero surplus", first.Sub(epoch), maxLevel(r))
+		}
+	})
+}

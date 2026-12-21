@@ -552,3 +552,83 @@ func TestAOneOffTargetsRecordIsJudgedThroughTheLoopAtItsMetMissedAndStopCases(t 
 		wantMet(t, one(t, r), reachedAt)
 	})
 }
+
+// OBL-OBJECTIVE-001.C4: a deadline target reached by its deadline when
+// achievable. The draw is bounded by the load's configured hard limit alone:
+// the simulated load takes whatever it is commanded, and the one-off target is
+// asked from zero surplus, so the load draws from the grid at the limit from
+// the decision after the request. One step is one decision step's energy at
+// that limit.
+//   - Positive: a target the limit lets the load reach several steps before the
+//     deadline is met at that step.
+//   - Near-miss: a target one step beyond what the limit allows by the deadline
+//     is missed, reached a step after it.
+//   - Boundary: a target exactly what the limit allows by the deadline's own
+//     decision is met there, and one a step before it is met at that step.
+func TestADeadlineTargetExactlyReachableWithinTheLimitIsMetAndAStepBeyondIsMissed(t *testing.T) {
+	setup := rs.Setup{LoadHardLimitA: "16", Load: rs.LoadModel{EnergyMeter: true}}
+	newRig := func(t *testing.T, wh float64) *rs.Rig {
+		t.Helper()
+		r := rs.New(t, setup)
+		r.Run(5 * time.Minute)
+		if err := r.RequestTarget(wh, r.Epoch().Add(30*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	probe := newRig(t, 1e6)
+	limitW := probe.Params().MaxW
+	if limitW >= rs.New(t, rs.Setup{}).Params().MaxW {
+		t.Fatalf("the load's limit %v W is not below the template's: the scenario's premise is the configured limit, not the simulator's", limitW)
+	}
+	dl := probe.Epoch().Add(30 * time.Minute)
+	probe.Run(time.Minute)
+	step := decisionStep(t, probe)
+	runTo(probe, step, dl.Add(2*step))
+	stepWh := limitW * step.Hours()
+	at := func(when time.Time) float64 {
+		p, ok := progressAt(probe, when)
+		if !ok {
+			t.Fatalf("the probe took no decision at %v", when)
+		}
+		return p.DeliveredWh
+	}
+	if d := at(dl) - at(dl.Add(-step)); !wi(d, stepWh, 1e-6) {
+		t.Fatalf("the load delivers %v Wh a step, want %v Wh at its limit of %v W", d, stepWh, limitW)
+	}
+	judge := func(t *testing.T, wh float64) rs.Outcome {
+		t.Helper()
+		r := newRig(t, wh)
+		runTo(r, step, dl.Add(3*step))
+		got := r.Outcomes()
+		if len(got) != 1 {
+			t.Fatalf("outcomes %+v, want one", got)
+		}
+		return got[0]
+	}
+	t.Run("positive: a target the limit allows several steps early is met at that step", func(t *testing.T) {
+		when := dl.Add(-5 * step)
+		o := judge(t, at(when))
+		if !o.Met || !o.ReachedAt.Equal(when) || o.ShortfallWh != 0 {
+			t.Errorf("outcome %+v, want met, reached at %v", o, when)
+		}
+	})
+	t.Run("boundary: a target exactly what the limit allows by the deadline's own decision is met there", func(t *testing.T) {
+		o := judge(t, at(dl))
+		if !o.Met || !o.ReachedAt.Equal(dl) || o.ShortfallWh != 0 {
+			t.Errorf("outcome %+v, want met, reached at the deadline %v", o, dl)
+		}
+	})
+	t.Run("boundary: a target one step less is met a step before", func(t *testing.T) {
+		o := judge(t, at(dl.Add(-step)))
+		if !o.Met || !o.ReachedAt.Equal(dl.Add(-step)) {
+			t.Errorf("outcome %+v, want met, reached at %v", o, dl.Add(-step))
+		}
+	})
+	t.Run("near-miss: a target one step beyond what the limit allows by the deadline is missed", func(t *testing.T) {
+		o := judge(t, at(dl)+stepWh)
+		if o.Met || !o.ReachedAt.Equal(dl.Add(step)) || !wi(o.ShortfallWh, stepWh, 1e-6) {
+			t.Errorf("outcome %+v, want missed by a step's %v Wh, reached a step after the deadline at %v", o, stepWh, dl.Add(step))
+		}
+	})
+}

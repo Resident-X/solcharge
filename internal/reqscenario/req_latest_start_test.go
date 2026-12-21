@@ -583,3 +583,74 @@ func TestLatestStartAllowsForTheLoadsOwnLimitAndACapAtThePredictedRate(t *testin
 		}
 	})
 }
+
+// OBL-OBJECTIVE-001.C4: from zero surplus a deadline target reachable within the
+// load's limit is first commanded above off at the first decision at or after
+// the latest start its progress reports, the configured deadline margin before
+// the latest moment that still allows the target, and not one decision before,
+// and is met by its deadline. The load takes what it is commanded, so the limit
+// alone bounds its draw.
+//   - Positive: a load limit above the predicted rate draws from the latest start
+//     and meets the target.
+//   - Near-miss: the decision before the first draw commands nothing above off,
+//     and no command above off comes before the reported latest start.
+//   - Boundary: a load limit exactly the predicted rate draws from the latest
+//     start and meets the target; a latest start half a step before a decision
+//     and half a step after one each draw at the first decision at or after it.
+func TestADeadlineTargetReachableWithinTheLimitIsFirstDrawnAtTheReportedLatestStartAndMet(t *testing.T) {
+	s := latestStartSetup{hours: 1, deadline: "15:00"}
+	epoch := rs.New(t, rs.Setup{}).Epoch()
+	deadline := epoch.Add(3 * time.Hour)
+	for _, c := range []struct {
+		name string
+		amps string
+	}{
+		{"positive: a load limit above the predicted rate", "20"},
+		{"boundary: a load limit exactly the predicted rate", "18"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := s.rig(t, 1, rs.Setup{CautiousRateW: "4140", LoadHardLimitA: c.amps})
+			p := r.Params()
+			if p.MaxW < p.CautiousRateW {
+				t.Fatalf("the load's limit %v W is below the predicted rate %v W: the scenario's premise is a target reachable within it", p.MaxW, p.CautiousRateW)
+			}
+			r.Run(time.Minute)
+			step := decisionStep(t, r)
+			runTo(r, step, deadline.Add(10*step))
+			var latest time.Time
+			for _, pr := range r.Progresses() {
+				if pr.HasTarget && !pr.LatestStart.IsZero() {
+					latest = pr.LatestStart
+					break
+				}
+			}
+			if want := deadline.Add(-p.DeadlineMargin - time.Hour); !sameTime(latest, want) {
+				t.Fatalf("the progress reports a latest start of %v, want the deadline less the margin and the hour the target takes at the predicted rate, %v", latest.Sub(epoch), want.Sub(epoch))
+			}
+			first, ok := firstRaiseFrom(r, epoch)
+			if want := decisionAtOrAfter(epoch, step, latest); !ok || !first.At.Equal(want) {
+				t.Errorf("first commanded above off at %v (seen %v), want the first decision at or after the latest start, %v", first.At.Sub(epoch), ok, want.Sub(epoch))
+			}
+			if before, drew := firstRaiseFrom(r, epoch); drew && before.At.Before(latest) {
+				t.Errorf("commanded above off at %v, before the latest start %v", before.At.Sub(epoch), latest.Sub(epoch))
+			}
+			if outs := r.Outcomes(); len(outs) != 1 || !outs[0].Met || outs[0].ReachedAt.After(deadline) {
+				t.Errorf("outcomes %+v, want the target met by the deadline %v", outs, deadline.Sub(epoch))
+			}
+		})
+	}
+	t.Run("near-miss: a decision before the first draw commands nothing above off", func(t *testing.T) {
+		r := s.rig(t, 1, rs.Setup{CautiousRateW: "4140"})
+		r.Run(time.Minute)
+		step := decisionStep(t, r)
+		latest := deadline.Add(-r.Params().DeadlineMargin - time.Hour)
+		runTo(r, step, decisionAtOrAfter(epoch, step, latest).Add(-step))
+		if c, drew := firstRaiseFrom(r, epoch); drew {
+			t.Errorf("commanded %v W at %v, a decision before the latest start's first decision %v", c.W, c.At.Sub(epoch), decisionAtOrAfter(epoch, step, latest).Sub(epoch))
+		}
+		runTo(r, step, decisionAtOrAfter(epoch, step, latest))
+		if c, drew := firstRaiseFrom(r, epoch); !drew || !c.At.Equal(decisionAtOrAfter(epoch, step, latest)) {
+			t.Errorf("first command above off %+v (seen %v), want it at the first decision at or after the latest start", c, drew)
+		}
+	})
+}
