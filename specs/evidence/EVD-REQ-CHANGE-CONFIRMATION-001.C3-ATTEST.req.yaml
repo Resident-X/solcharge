@@ -1,0 +1,20 @@
+id: EVD-REQ-CHANGE-CONFIRMATION-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-CHANGE-CONFIRMATION-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T11:15:35Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-CHANGE-CONFIRMATION-001.C3","synthesised_at":"2026-12-21T11:15:35.244357Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"}]}'
+attested_by: david
+text: |-
+  A site reading moving, or another load's draw moving as the change would, never confirms a load's change; the load's own measured draw does (req_raise_test.go TestSiteReadingMovingWithoutTheLoadsDrawDoesNotConfirm and TestAnotherLoadsDrawMovingAsTheChangeWouldDoesNotConfirm, with near-miss and boundary at the response time).
+links:
+  - target: REQ-CHANGE-CONFIRMATION-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

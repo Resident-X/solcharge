@@ -261,6 +261,17 @@ func (m *Simulated) RegisterWh(t time.Time) float64 {
 	return m.energyWh
 }
 
+// RestartRegister restarts the load's energy register while the load stays
+// available, as a new device transaction does: the register is brought up to
+// t first, so the energy drawn so far is not lost from the new count's
+// reference, and then reads zero.
+func (m *Simulated) RestartRegister(t time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.advanceEnergy(t)
+	m.energyWh = 0
+}
+
 // advanceEnergy integrates the true draw up to t in steps of a second, each
 // at the draw at its start.
 func (m *Simulated) advanceEnergy(t time.Time) {

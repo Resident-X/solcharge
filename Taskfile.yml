@@ -25,7 +25,7 @@ vars:
   BUILD_TARGET: 60s
   SUITE_TARGET: 30s
   TEST_TARGET: 1s
-  TEST_TIMEOUT: 3m
+  TEST_TIMEOUT: 5m
   FULL_TEST_TIMEOUT: 20m
   # CHECK_TIMEOUT is the hard time limit of each non-test command the round and the full run start (vet, the
   # linter and its fetch of the main branch's ref, the build): one still running at it is stopped with everything

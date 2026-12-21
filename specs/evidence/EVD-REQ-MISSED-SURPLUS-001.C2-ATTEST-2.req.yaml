@@ -1,0 +1,20 @@
+id: EVD-REQ-MISSED-SURPLUS-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-MISSED-SURPLUS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T11:15:35Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-MISSED-SURPLUS-001.C2","synthesised_at":"2026-12-21T11:15:35.699194Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"de1e58c2e17c01d180bebc35715934b104dc5d91"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"bf463ef568fef87c132999727e7bea9fccdfcff3"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged after the composition grew to six inputs. None counted while unavailable, faulted, stopped by request, without a permitting demand, or while site readings are stale, with the interval ending exactly at the freshness bound counting nothing and the one before counting (req_missed_surplus_test.go TestAHeldBackLoadMissesNothingFromTheInstantTheSiteReadingReachesItsFreshnessBound and TestLoadsThatCouldNotTakeSurplusCountNothing).
+links:
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

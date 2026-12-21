@@ -1,0 +1,20 @@
+id: EVD-JRN-SESSION-TARGET-001.C2-ATTEST
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T11:15:33Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C2","synthesised_at":"2026-12-21T11:15:33.746769Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven through the program's decision boundary in virtual time: a target survives an absence one step short of the configured absence, is gone at it and one step after, and carries across a new device transaction (register restart) with its session energy; positive, near-miss and boundary cases in internal/reqscenario/req_session_span_test.go and req_deadline_outcome_test.go. Refute pass found no vacuous case.
+links:
+  - target: JRN-SESSION-TARGET-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

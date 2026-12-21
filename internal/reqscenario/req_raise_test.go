@@ -686,3 +686,172 @@ func TestSiteReadingMovingWithoutTheLoadsDrawDoesNotConfirm(t *testing.T) {
 		}
 	})
 }
+
+// REQ-CHANGE-CONFIRMATION-001.C1: the response time that governs when a change
+// is confirmed is the installation's where it states one, and the device type's
+// declared one where it does not. The ladder of TestMeasurementInsideTheResponseTimeDoesNotConfirm
+// runs again with a response time stated longer than the declared one and again
+// with one stated shorter: a measurement of the load's own draw at the stated
+// time does not confirm the change and the first measurement after it does.
+//   - Positive: a load that shows its change at once is raised again once the
+//     first measurement past the stated time and the evidence the next rise
+//     needs are in.
+//   - Near-miss: one that shows it a measurement inside the stated time is.
+//   - Boundary: one that shows it exactly at the stated time is, and one that
+//     shows it at the first measurement past it is; one that has not shown it
+//     by then is raised only once it has.
+func TestMeasurementAtAStatedResponseTimeDoesNotConfirm(t *testing.T) {
+	const tick = 2500 * time.Millisecond
+	declared := rs.New(t, rs.Setup{MeterEvery: tick}).Params().ResponseTime
+	for _, c := range []struct {
+		name   string
+		stated time.Duration
+	}{{"longer than the declared", declared + 2*time.Duration(tick)}, {"shorter than the declared", declared - 2*time.Duration(tick)}} {
+		t.Run(c.name, func(t *testing.T) {
+			setup := func(lag time.Duration) rs.Setup {
+				return rs.Setup{MeterEvery: tick, ResponseTime: c.stated.String(), Load: rs.LoadModel{FollowLag: lag}}
+			}
+			p := rs.New(t, setup(0)).Params()
+			if p.ResponseTime != c.stated || p.ResponseTime == declared {
+				t.Fatalf("the response time is %v, want the %v the installation states, not the declared %v", p.ResponseTime, c.stated, declared)
+			}
+			if p.ResponseTime%tick != 0 || p.ResponseTime < 2*tick {
+				t.Fatalf("response time %v leaves no measurement inside it at %v", p.ResponseTime, tick)
+			}
+			ladder := func(t *testing.T, lag time.Duration) (gap, need time.Duration) {
+				t.Helper()
+				r := rs.New(t, setup(lag))
+				r.SetSurplus(3000)
+				r.Run(200 * time.Second)
+				r.SetSurplus(3600)
+				r.Run(15 * time.Second)
+				r.SetSurplus(5000)
+				r.Run(300 * time.Second)
+				rs := raises(r)
+				if len(rs) < 2 {
+					t.Fatalf("%d raises, want two", len(rs))
+				}
+				need = (p.RiseEvidence(rs[1].W-rs[1].From) + tick - 1) / tick * tick
+				return rs[1].At.Sub(rs[0].At), need
+			}
+			for _, l := range []struct {
+				name string
+				lag  time.Duration
+			}{
+				{"positive: shows the change at once", 0},
+				{"near-miss: shows it a measurement inside the stated time", p.ResponseTime - tick},
+				{"boundary: shows it exactly at the stated time", p.ResponseTime},
+				{"boundary: shows it at the first measurement past it", p.ResponseTime + tick},
+			} {
+				t.Run(l.name, func(t *testing.T) {
+					gap, need := ladder(t, l.lag)
+					if want := p.ResponseTime + tick + need; gap != want {
+						t.Errorf("raised again %v after the change, want %v: the first measurement past the stated response time %v and the evidence it needs %v", gap, want, p.ResponseTime, need)
+					}
+				})
+			}
+			t.Run("boundary: not shown by the first measurement past it", func(t *testing.T) {
+				_, need := ladder(t, 0)
+				lag := p.ResponseTime + tick + need + tick
+				if gap, _ := ladder(t, lag); gap != lag {
+					t.Errorf("raised again %v after the change, want %v: the measurement that first showed it", gap, lag)
+				}
+			})
+		})
+	}
+}
+
+// REQ-CHANGE-CONFIRMATION-001.C3: a change to a load is not confirmed by a
+// measurement of another load's draw moving as the change would, however long
+// after the change it arrives, including at the first measurement after the
+// response time; it is confirmed by the load's own measured draw moving as the
+// change would. The second load is raised once, by far more than the tolerance,
+// and keeps drawing what it did (its own draw never moves) while the first load
+// on the site takes on the draw the raise would have added; the site then offers
+// more surplus, as the evidence for a further raise needs.
+//   - Positive: the first's draw moving a measurement inside the response time,
+//     and a long time after the change, never raises the second again.
+//   - Near-miss: the same arrangement with the second's own draw following its
+//     raise raises it again.
+//   - Boundary: the first's draw moving at the response time and at the first
+//     measurement after it, the one the second's own draw confirms at, still does
+//     not.
+func TestAnotherLoadsDrawMovingAsTheChangeWouldDoesNotConfirm(t *testing.T) {
+	probe := rs.New(t, rs.Setup{SecondLoad: true})
+	p, q := probe.Params(), probe.Second().Params()
+	// run settles both loads on surplus that leaves the second room above its
+	// floor, raises the surplus so the second is raised by more than the
+	// tolerance, moves the first's draw by that raise after the given time, and
+	// says what the second was raised by and the raises that came after.
+	run := func(t *testing.T, follows bool, firstAfter time.Duration) (first rs.Delivery, later []rs.Delivery) {
+		t.Helper()
+		r := rs.New(t, rs.Setup{SecondLoad: true, SiteHardLimitA: "60", Tuning: map[string]string{"underdraw_time": "1h"}})
+		s0 := p.MaxW + q.FloorW + 3*q.StepW
+		r.SetSurplus(s0)
+		r.Run(10 * time.Minute)
+		base := r.Second().LevelW()
+		if base < q.FloorW || r.LevelW() < p.MaxW {
+			t.Fatalf("the loads are at %v W (first) and %v W (second), want the first at its maximum and the second running", r.LevelW(), base)
+		}
+		heldW := p.MaxW - 600
+		r.Cap(heldW) // the first draws less than it is commanded, room for its draw to move
+		r.Run(time.Minute)
+		if !follows {
+			r.Second().Ignore(base) // the second keeps drawing what it did whatever it is commanded
+		}
+		r.SetSurplus(s0 + 2*q.ToleranceW)
+		var raised []rs.Delivery
+		for i := 0; i < 60 && len(raised) == 0; i++ {
+			r.Run(every)
+			raised = raisedAfter(r.Second().Changes(), base)
+		}
+		if len(raised) == 0 || raised[0].W-base <= q.ToleranceW || raised[0].W-base > 600 {
+			t.Fatalf("the second was raised %v from %v W, want a first raise by more than the tolerance %v W and no more than the first's room", raised, base, q.ToleranceW)
+		}
+		first = raised[0]
+		runTo(r, every, first.At.Add(firstAfter))
+		r.Cap(heldW + (first.W - base)) // the first's draw moves as the second's raise would
+		r.Run(p.ResponseTime + every)
+		for _, w := range []float64{s0 + q.ToleranceW, s0 + 4*q.ToleranceW, s0 + 6*q.ToleranceW} {
+			r.SetSurplus(w)
+			r.Run(3 * time.Minute)
+		}
+		r.Run(5 * time.Minute) // far longer than the evidence a further rise needs
+		return first, raisedAfter(r.Second().Changes(), base)[1:]
+	}
+	for _, c := range []struct {
+		name  string
+		after time.Duration
+	}{
+		{"positive: the first's draw moves a measurement inside the response time", p.ResponseTime - every},
+		{"boundary: the first's draw moves exactly at the response time", p.ResponseTime},
+		{"boundary: the first's draw moves at the first measurement after the response time", p.ResponseTime + every},
+		{"positive: the first's draw moves long after the change", p.ResponseTime + 10*time.Minute},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			first, later := run(t, false, c.after)
+			for _, x := range later {
+				t.Errorf("the second was raised to %v W after the first raise to %v W, on another load's draw moving as the change would while its own did not", x.W, first.W)
+			}
+		})
+	}
+	t.Run("near-miss: the second's own draw moving as the change would raises it again", func(t *testing.T) {
+		if _, later := run(t, true, p.ResponseTime+every); len(later) == 0 {
+			t.Errorf("a load whose own draw followed its raise was never raised again, the first's draw moving alongside")
+		}
+	})
+}
+
+// raisedAfter are the commands in cs that took the level above the one before
+// them, from the load's level base on, the first of them the raise from base.
+func raisedAfter(cs []rs.Delivery, base float64) []rs.Delivery {
+	var out []rs.Delivery
+	prev := 0.0
+	for _, c := range cs {
+		if c.W > prev && c.W > base && (len(out) > 0 || prev >= base) {
+			out = append(out, c)
+		}
+		prev = c.W
+	}
+	return out
+}

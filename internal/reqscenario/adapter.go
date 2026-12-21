@@ -115,6 +115,9 @@ type Rig struct {
 	// the load's report; shown and reports what the latest decision gave out.
 	request  core.Request
 	observed core.Observed
+	// alerts is every alert the loop has raised for the first load, as of the
+	// latest decision.
+	alerts []Alert
 }
 
 // record is what a load's decision step has recorded: the binding of its
@@ -492,6 +495,12 @@ func loadFieldText(t *testing.T, text string, s Setup, anchor string) string {
 			t.Fatalf("cautious rate %q: control characters are not allowed", s.CautiousRateW)
 		}
 		text = mustReplace(text, anchor, anchor+"    cautious_rate_w: "+s.CautiousRateW+"\n")
+	}
+	if s.ResponseTime != "" {
+		if strings.ContainsFunc(s.ResponseTime, unicode.IsControl) {
+			t.Fatalf("response time %q: control characters are not allowed", s.ResponseTime)
+		}
+		text = mustReplace(text, anchor, anchor+"    response_time: "+s.ResponseTime+"\n")
 	}
 	if s.ImportValue != "" {
 		text = setValue(t, text, "import_value", s.ImportValue)
@@ -1514,6 +1523,7 @@ func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
 					StoppedAt: x.StoppedAt, EndedBy: x.EndedBy})
 			}
 			r.mu.Lock()
+			r.noteAlerts(o.At, l.Alerts)
 			r.progress = append(r.progress, Progress{At: o.At, Demand: p.Demand, HasTarget: p.HasTarget, TargetWh: p.TargetWh,
 				DeliveredWh: p.DeliveredWh, Deadline: p.Deadline, LatestStart: p.LatestStart, Urgent: p.ImportNeeded, Overdue: p.Overdue})
 			r.outcomes = outs
@@ -1634,6 +1644,53 @@ func (r *Rig) WithdrawForced() error { return r.lp.Withdraw(carName, request.For
 // RegisterWh is the load's energy register in watt-hours now, what it counts as
 // delivered since the rig began.
 func (r *Rig) RegisterWh() float64 { return r.car.RegisterWh(r.clk.Now()) }
+
+// Alert is an alert the loop publishes to the owner about the load: its kind
+// (for a deadline that will be missed, "deadline-miss"), its words, when it was
+// raised and, once its cause ended, when it was cleared (zero while it holds).
+type Alert struct {
+	Kind    string
+	Words   string
+	Raised  time.Time
+	Cleared time.Time
+}
+
+// DeadlineMissAlert is the kind of the alert that a deadline will be missed.
+const DeadlineMissAlert = string(loop.AlertDeadline)
+
+// noteAlerts keeps every alert the loop has raised for the load: those active
+// at the decision at the time at, and the earlier ones cleared by it. The
+// caller holds mu.
+func (r *Rig) noteAlerts(at time.Time, active []loop.Alert) {
+	live := map[int]bool{}
+	for _, a := range active {
+		i := slices.IndexFunc(r.alerts, func(x Alert) bool { return x.Kind == string(a.Kind) && x.Raised.Equal(a.Raised) })
+		if i < 0 {
+			r.alerts = append(r.alerts, Alert{Kind: string(a.Kind), Words: a.Words, Raised: a.Raised})
+			i = len(r.alerts) - 1
+		}
+		r.alerts[i].Words = a.Words
+		live[i] = true
+	}
+	for i := range r.alerts {
+		if !live[i] && r.alerts[i].Cleared.IsZero() {
+			r.alerts[i].Cleared = at
+		}
+	}
+}
+
+// Alerts is every alert the loop has raised for the load, in the order raised,
+// as of the latest decision.
+func (r *Rig) Alerts() []Alert {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Alert(nil), r.alerts...)
+}
+
+// RestartRegister restarts the load's energy register while the load stays
+// available, as a new device transaction does: the register counts again from
+// zero.
+func (r *Rig) RestartRegister() { r.car.RestartRegister(r.clk.Now()) }
 
 // commissionedCoverage is the real commissioning record of the load: a passed
 // check of the load as configured, its device identified, and either reaching
