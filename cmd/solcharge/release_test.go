@@ -698,6 +698,11 @@ func relFilterTakes(filter, topic string) bool {
 // copies the artefact's links will be handed, so the rig is not quiet until
 // each has arrived. A topic no link subscribes to counts none, so it cannot
 // leave the rig unquiet (PER-MAINTAINER-001.C2).
+//
+// Arrival is not the end of a card command: the artefact hands a command to a
+// worker that applies and answers it. A helper that sends a command and then
+// reads a decision-dependent value must therefore also wait for the command's
+// answer; a measurement the handler decides inline needs only the settle.
 func (r *relRig) send(topic string, payload []byte) {
 	r.subs.owe(topic, payload, r.subs.copies(topic))
 	r.b.Publish(r.t, topic, payload, false)
