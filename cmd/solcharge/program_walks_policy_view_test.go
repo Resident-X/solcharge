@@ -589,26 +589,39 @@ func TestAForcedRunAcrossAPolicyChangeIsHeldToTheRoomTheSiteLimitLeaves(t *testi
 			})
 		})
 	}
+	// A one-off or scheduled run above the load's limit is refused where it is
+	// given, so no request carries more than the limit into the program: the
+	// boundary is the limit itself. The run at the limit is held at it, and
+	// one watt over is refused, before and after the change.
 	t.Run("the load's hard limit", func(t *testing.T) {
 		w := newPolicyWalk(t, filePolicy)
 		w.run(func() {
 			w.r.pubOn = true
 			c := newCard(w)
-			w.solarOf(0)
+			w.solarOf(20000)
+			if pv, a := c.ask("charger", `"command":"forced_run","power_w":7361,"minutes":60`); pv.Accepted || a.Accepted || !strings.Contains(joined(a), "limit") {
+				t.Fatalf("a run one watt over the limit was answered %+v, %+v", pv, a)
+			}
 			if _, a := c.ask("charger", `"command":"forced_run","power_w":7360,"minutes":60`); !a.Accepted {
 				t.Fatalf("the forced run at the load's limit was answered %+v", a)
 			}
-			if ch, _ := w.drawsAfter(3 * time.Minute); !within(ch, 7360, 100) {
-				t.Fatalf("the run at the load's limit draws %.0f W", ch)
+			ch, _ := w.drawsAfter(4 * time.Minute)
+			if !within(ch, 7360, 150) {
+				t.Fatalf("with surplus far above its limit the run draws %.0f W, want its limit 7360 W", ch)
 			}
 			if pv, a := c.askPolicy(walkDoc(heaterFirst, "", "")); !pv.Accepted || !a.Accepted {
 				t.Fatalf("the policy change: preview %+v, change %+v", pv, a)
 			}
-			w.drawsAfter(4 * time.Minute)
+			ch, _ = w.drawsAfter(4 * time.Minute)
+			if !within(ch, 7360, 150) {
+				t.Errorf("across the change the run draws %.0f W, want its limit 7360 W", ch)
+			}
+			peak := 0.0
 			for _, a := range w.r.cp.LimitsSeen() {
-				if a > 32+1e-6 {
-					t.Errorf("the charger was given %.2f A, above its 32 A hard limit", a)
-				}
+				peak = max(peak, a)
+			}
+			if peak > 32+1e-6 || peak < 32-0.5 {
+				t.Errorf("the highest limit the charger was given is %.2f A, want its 32 A hard limit and no more", peak)
 			}
 		})
 	})
@@ -777,11 +790,32 @@ func TestAnAnswerIsShownWithinTheAnswerTimeOrTheRequestIsAnsweredAsNotHandled(t 
 		w.solarOf(0)
 		w.r.advance(10 * time.Second)
 
-		// Positive: answered at once, the answer is on the entity within the time.
+		// Positive: the virtual clock is moved on in steps of a tenth of the
+		// answer time while the answer entity is waited for, and the instant
+		// the answer appears is read from it.
+		before := c.view.get(answersAttrs)
 		sent := now()
-		pv := c.previewOnly(policyTopic, `"policy":`+policyJSON(chargerFirst, ""))
-		if !pv.Accepted || now().Sub(sent) > answerTime {
-			t.Errorf("a request was answered %+v, %v after it was sent, want it accepted within %v", pv, now().Sub(sent), answerTime)
+		c.n++
+		id := fmt.Sprintf("card-%d", c.n)
+		w.r.send(policyTopic, []byte(`{"id":"`+id+`","preview":true,"policy":`+policyJSON(chargerFirst, "")+`}`))
+		var shown time.Time
+		for i := 0; i <= 20 && shown.IsZero(); i++ {
+			if raw := c.view.get(answersAttrs); raw != "" && raw != before && strings.Contains(raw, `"id":"`+id+`"`) {
+				shown = now()
+				break
+			}
+			if i < 20 {
+				w.r.vclk.Advance(answerTime / 10)
+			}
+			// The program's worker answers in real time; the clock does not move while it does.
+			for end := time.Now().Add(50 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
+				if raw := c.view.get(answersAttrs); raw != "" && raw != before && strings.Contains(raw, `"id":"`+id+`"`) {
+					break
+				}
+			}
+		}
+		if pv := c.answerTo(id, before); !pv.Accepted || shown.IsZero() || shown.Sub(sent) > answerTime {
+			t.Errorf("a request was answered %+v, shown %v after it was sent (zero: never), want it accepted within %v", pv, shown.Sub(sent), answerTime)
 		}
 
 		// A request that waits behind one whose answer the broker holds.
@@ -801,8 +835,15 @@ func TestAnAnswerIsShownWithinTheAnswerTimeOrTheRequestIsAnsweredAsNotHandled(t 
 			w.r.send(policyTopic, []byte(`{"id":"`+ahead+`","preview":true,"policy":`+policyJSON(chargerFirst, "")+`}`))
 			<-held.entered
 			w.r.send(policyTopic, []byte(`{"id":"`+behind+`","preview":true,"policy":`+policyJSON(heaterFirst, "")+`}`))
-			// The request behind has been handed to the program, and waits for its worker.
-			time.Sleep(100 * time.Millisecond)
+			// The request behind has been handed to the program and its intake has
+			// taken it: every publication to the program has arrived and none is
+			// being handled, the worker alone held on the answer ahead. Polled in
+			// real time, the virtual clock not moving meanwhile.
+			for end := time.Now().Add(10 * time.Second); w.r.subs.outstanding() != 0 || w.r.inflight.Load() != 0; time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("the request behind never reached the program's intake: %s", strings.Join(w.r.unquiet(), "; "))
+				}
+			}
 			before := c.view.get(answersAttrs)
 			w.r.vclk.Advance(k.waited)
 			w.r.heldOut.Store(nil)
