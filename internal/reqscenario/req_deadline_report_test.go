@@ -75,8 +75,8 @@ func TestADeadlineALimitMakesUnmeetableIsReportedBeforeItPasses(t *testing.T) {
 		}
 		t.Run(kind.name+": a limit far below what the target needs is reported before the deadline", func(t *testing.T) {
 			alerts, outs, r := judge(t, kind.far)
-			if len(alerts) == 0 || !alerts[0].Raised.Before(deadline) {
-				t.Errorf("alerts %+v, want the deadline-will-be-missed alert raised before the deadline %v", alerts, deadline.Sub(epoch))
+			if len(alerts) == 0 || !alerts[0].Raised.Before(deadline) || !alerts[0].Raised.Equal(firstServed(r)) {
+				t.Errorf("alerts %+v, want the deadline-will-be-missed alert raised before the deadline %v, at the first decision that serves the request (%v), not once the load has drawn", alerts, deadline.Sub(epoch), firstServed(r).Sub(epoch))
 			}
 			if len(outs) != 0 || !r.Progress().Overdue {
 				t.Errorf("outcomes %+v, progress %+v, want the target still short after the deadline: the scenario's premise is a limit that leaves it unreachable", outs, r.Progress())
@@ -93,12 +93,22 @@ func TestADeadlineALimitMakesUnmeetableIsReportedBeforeItPasses(t *testing.T) {
 		})
 		t.Run(kind.name+": a limit one step short is reported before the deadline", func(t *testing.T) {
 			alerts, outs, r := judge(t, kind.short)
-			if len(alerts) == 0 || !alerts[0].Raised.Before(deadline) {
-				t.Errorf("alerts %+v, want the deadline-will-be-missed alert raised before the deadline %v", alerts, deadline.Sub(epoch))
+			if len(alerts) == 0 || !alerts[0].Raised.Before(deadline) || !alerts[0].Raised.Equal(firstServed(r)) {
+				t.Errorf("alerts %+v, want the deadline-will-be-missed alert raised before the deadline %v, at the first decision that serves the request (%v), not once the load has drawn", alerts, deadline.Sub(epoch), firstServed(r).Sub(epoch))
 			}
 			if len(outs) != 0 || !r.Progress().Overdue {
 				t.Errorf("outcomes %+v, progress %+v, want the target still short after the deadline: the scenario's premise is a limit one step short", outs, r.Progress())
 			}
 		})
 	}
+}
+
+// firstServed is the first decision at which the load's demand showed a target.
+func firstServed(r *rs.Rig) time.Time {
+	for _, p := range r.Progresses() {
+		if p.HasTarget {
+			return p.At
+		}
+	}
+	return time.Time{}
 }
