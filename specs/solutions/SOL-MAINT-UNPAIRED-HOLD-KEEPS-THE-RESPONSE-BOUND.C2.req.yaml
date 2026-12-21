@@ -1,12 +1,12 @@
 id: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND.C2
 type: criterion
-title: A hold for an unpaired measurement does not renew the command's sent time
+title: Decisions that send no new command, including a hold for an unpaired measurement, leave the response and retry timing where it was
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A hold for an unpaired measurement renews neither the time the standing command was sent nor the change count, while a genuinely changed command still does. Positive: repeated holds leave the response bound where the last real command put it. Near-miss: a changed command value renews it. Boundary: the first decision after a hold that changes the command renews it exactly once. The release walk's heater-follows case passes on linux/amd64 at the repetition bar. Out of scope: the pairing rule.
+  Decisions that send no new command (an unchanged command, including one held for an unpaired measurement) leave the load's response time and retry spacing timed from its last change or resume; a changed command or a resume restarts them once. Positive: repeated holds for an unpaired measurement leave the alert bound where the last real command or resume put it. Near-miss: a changed command value restarts the timing. Boundary: the first decision after a hold that changes the command restarts it exactly once, and the alert falls due at that restart plus the configured interval, not one decision either side. Proven through the decision boundary in virtual time. Out of scope: the pairing rule.
 links:
   - target: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND
     type: criterion-of
