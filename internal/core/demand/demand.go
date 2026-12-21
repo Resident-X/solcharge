@@ -435,6 +435,11 @@ const OwnEntry = "one-off target"
 // them covers the time or has an unmet bound: the load is off.
 func (o Outcome) None() bool { return o.Governed && o.Entry == "" }
 
+// BoundReached says a scheduled forced run's duration or energy bound is met
+// by the occurrence, so the run is released before its window ends
+// (REQ-WINDOW-ENERGY-001.C1); a run with no bound never is.
+func BoundReached(e Entry, o Occurrence) bool { return e.Kind == KindRun && met(e, o) }
+
 func met(e Entry, o Occurrence) bool {
 	switch e.Kind {
 	case KindDemand:

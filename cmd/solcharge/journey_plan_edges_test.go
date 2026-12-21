@@ -99,12 +99,14 @@ func TestAWindowIsActiveFromItsOpenMinuteAndEndedFromItsEndMinute(t *testing.T) 
 
 		// Near-miss: one step before the window opens the forced run is upcoming.
 		words, _ := run(open.Add(-2*time.Second), "free", prefix("Runs at 1.38 kW from "))
-		if want := fmt.Sprintf("Runs at 1.38 kW from %s until %s.", hhmm(open), hhmm(end)); words != want {
+		if want := fmt.Sprintf("Runs at 1.38 kW from %s until %s.", hhmm(open), hhmm(open.Add(time.Minute))); words != want {
 			t.Errorf("one step before it opens, the forced run reads %q, want %q", words, want)
 		}
 		// Positive: at the minute it opens the forced run is running.
+		// The run is bounded to one minute, so it reads when it is expected to
+		// stop, not its window's end (JRN-SET-POLICY-001.C6).
 		words, _ = run(open, "free", prefix("Runs at 1.38 kW until "))
-		if want := fmt.Sprintf("Runs at 1.38 kW until %s.", hhmm(end)); words != want {
+		if want := fmt.Sprintf("Runs at 1.38 kW until %s.", hhmm(open.Add(time.Minute))); words != want {
 			t.Errorf("at the minute it opens, the forced run reads %q, want %q", words, want)
 		}
 		// Near-miss: one step before the end the demand is still judged.

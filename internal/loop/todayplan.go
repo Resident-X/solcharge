@@ -65,6 +65,14 @@ type TodayDemand struct {
 	// neither met nor missed.
 	OutcomeStopped bool
 	OutcomeWords   string
+	// A scheduled forced run bounded by a duration or an energy: StopExpected
+	// is when it is expected to stop, never past its window's end, zero when
+	// that is not known or the run is unbounded or has ended; StopUnknown says
+	// an energy bound's time cannot be estimated; BoundMet says the bound is
+	// already met while the window is open (JRN-SET-POLICY-001.C6).
+	StopExpected time.Time
+	StopUnknown  bool
+	BoundMet     bool
 }
 
 // todayFacts are what a look at today needs of one load, all of it read, none
@@ -106,12 +114,53 @@ func todayOf(load string, entries []demand.Entry, f todayFacts) []TodayDemand {
 		default:
 			td.State = TodayUpcoming
 		}
-		if e.Kind == demand.KindDemand {
+		switch e.Kind {
+		case demand.KindDemand:
 			f.judge(&td, e, s, en, served)
+		case demand.KindRun:
+			f.runStop(&td, e, s, en)
 		}
 		out = append(out, td)
 	}
 	return out
+}
+
+// runStop is when a bounded scheduled forced run is expected to stop: the
+// duration still to run, or the time the load's learned rate (never above the
+// run's set power) needs for the energy still to draw, counted from the later
+// of now and the window's start, and never past the window's end. It reads the
+// window's record and the learner and records nothing (JRN-SET-POLICY-001.C6).
+func (f todayFacts) runStop(td *TodayDemand, e demand.Entry, s, en time.Time) {
+	if e.Bound == demand.BoundWindow || td.State == TodayEnded {
+		return
+	}
+	var occ demand.Occurrence
+	if o, ok := f.occ[e.Name]; ok && o.Start.Equal(s) && td.State == TodayActive {
+		occ = o
+	}
+	if demand.BoundReached(e, occ) {
+		td.BoundMet = true
+		return
+	}
+	from := f.now
+	if from.Before(s) {
+		from = s
+	}
+	var left time.Duration
+	if e.Bound == demand.BoundDuration {
+		left = e.Duration - occ.Ran
+	} else {
+		left = f.learner.TimeToTarget(f.cfg.Deadline, e.EnergyWh-occ.EnergyWh, e.PowerW)
+		if left >= deadline.Forever {
+			td.StopUnknown = true
+			return
+		}
+	}
+	td.StopExpected = from.Add(left)
+	if td.StopExpected.After(en) {
+		td.StopExpected = en
+	}
+	td.StopExpected = td.StopExpected.In(f.zone)
 }
 
 // judge is a demand's deadline, run time and verdict today.
