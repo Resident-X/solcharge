@@ -79,7 +79,7 @@ var walkClauses = []walkClause{
 		{Pkg: "./internal/device", Test: "TestRegistryRefusesIncomplete", Timeout: "5m"},
 		{Pkg: "./cmd/solcharge", Test: "TestProfileDeclarationItemsAreEachRequired", Timeout: "5m"},
 	}},
-	{ID: "JRN-ADD-DEVICE-TYPE-001.C4", Steps: []walkStep{
+	{ID: "JRN-ADD-DEVICE-TYPE-001 (a profile-only device is commissioned and controlled)", Steps: []walkStep{
 		{Pkg: "./internal/loop", Test: "TestProfileOnlyLoadIsAllocatedAndCutExactlyAsTheCharger", Timeout: "5m"},
 		{Pkg: "./internal/profiledev", Test: "TestProfileOnlyLoadsAreReadAndCommandedThroughTheGate", Timeout: "5m"},
 	}},
