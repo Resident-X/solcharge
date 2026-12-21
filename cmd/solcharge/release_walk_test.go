@@ -380,7 +380,14 @@ func walkOwnerReviews(t *testing.T, rel walkedRelease, seed *walkSeed) {
 func walkOutage(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	w := walkBegin(t, rel, seed, walkKeepDemands)
 	w.setSolar(4400)
-	w.until("the charger draws", 120*time.Second, func() bool { return w.chargerW() >= 1300 })
+	// A charge the program commanded: it reports the charger running with a
+	// reason, the charger's last received limit is at least its floor (6 A),
+	// and it draws.
+	w.until("the program reports the charger running and it draws its commanded limit", 120*time.Second, func() bool {
+		limits := w.cp.LimitsSeen()
+		return w.val("solcharge/load/charger/state") == "running" && w.val("solcharge/load/charger/reason") != "" &&
+			len(limits) > 0 && limits[len(limits)-1] >= 6 && w.chargerW() >= 1300
+	})
 
 	// The home-automation system fails: it announces itself gone and its
 	// connection ends; control goes on.

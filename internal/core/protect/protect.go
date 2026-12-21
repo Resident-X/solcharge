@@ -76,9 +76,9 @@ type State struct {
 	// then commands the load.
 	StopSent bool
 	// StartSent is when a start was last commanded to the load
-	// ([State.Started]); zero where none holds, as for a load found running
-	// at [Begin], one that started by itself, or one whose link was lost
-	// since. A load judged stopped while the record holds it running is
+	// ([State.Started]) or a load seen running with no command in force was
+	// taken over ([State.Taken]); zero where none holds, as for one that
+	// started by itself, or one whose link was lost since. A load judged stopped while the record holds it running is
 	// counted stopped only once that start has had the load's response time.
 	StartSent time.Time
 	// Seen is the run state last judged from the data, Unknown until one is.
@@ -161,6 +161,15 @@ func (s State) MayRun() bool { return s.Running || !s.Known }
 func (s State) Started(d Declared, now time.Time) State {
 	s = s.startedBy(d, now)
 	s.StartSent, s.SeenRunning = now, false
+	return s
+}
+
+// Taken records the takeover of a load found running with no command to run
+// of the core's in force, at the first decision: the takeover is the start the
+// load's response time runs from, so a stop read within it is no stop by itself
+// (REQ-PROTECTION-STATE-UNKNOWN-001.C1).
+func (s State) Taken(now time.Time) State {
+	s.StartSent = now
 	return s
 }
 

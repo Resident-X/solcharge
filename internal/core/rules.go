@@ -114,10 +114,17 @@ func (cfg Config) RunState(in Inputs, now time.Time) protect.Found {
 // its return from a lost stretch (lapsed) is taken as having both just started
 // and just stopped. The decision step and [Config.Track] both advance their
 // record through it.
+//
+// commanded is whether the first decision finds a command to run of the
+// core's in force at the load; a load seen running without one is taken over
+// then, and the takeover counts as the start its response time runs from.
 func (cfg Config) advance(p protect.State, found, seen protect.Found, lapsed bool, in Inputs, drawFresh bool,
-	now time.Time) protect.State {
+	now time.Time, commanded bool) protect.State {
 	if p.Begun.IsZero() {
 		p = protect.Begin(now, found, seen)
+		if seen == protect.Running && !commanded {
+			p = p.Taken(now)
+		}
 	}
 	p = cfg.reconcile(p, seen, in, drawFresh, now)
 	if lapsed && seen == protect.Unknown {
@@ -257,8 +264,9 @@ func (cfg Config) Track(prev Record, in Inputs, cmd Command, now time.Time) Reco
 	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
 	seen := cfg.observed(in, drawFresh)
 	found := seen
-	if prev.Protect.Begun.IsZero() && cmd.W() > 0 && !cmd.Keep() && !cmd.None() {
+	commanded := prev.Protect.Begun.IsZero() && cmd.W() > 0 && !cmd.Keep() && !cmd.None()
+	if commanded {
 		found = protect.Running
 	}
-	return Record{Protect: cfg.advance(prev.Protect, found, seen, prev.Lost, in, drawFresh, now), Link: link}
+	return Record{Protect: cfg.advance(prev.Protect, found, seen, prev.Lost, in, drawFresh, now, commanded), Link: link}
 }
