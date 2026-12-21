@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C3
+type: criterion
+title: A reported charge level replaces the energy estimate for a charge-level target
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A one-off target stated as a charge level is judged on the estimate from delivered energy while the load reports no level, and on the reported level once it does. Boundary cases: a reported level one step short of the target does not end it, and a reported level exactly at it does, even when the estimate would not yet have.
+links:
+  - target: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL
+    type: criterion-of

@@ -4,9 +4,11 @@ category: functional
 title: A load that draws but makes no progress toward its target is alerted
 status: active
 priority: must
-version: 1
-text: |
-  The system shall alert the site owner when a load draws as commanded but its reported progress toward its target does not advance within the configured time.
+version: 2
+text: |-
+  The system shall alert the site owner when a load that draws as commanded, and whose reported progress toward its target has passed the commissioning check, shows no advance in that progress within the configured time.
 links:
   - target: JRN-OUTAGE-001.C2
+    type: derives-from
+  - target: REQ-COMMISSIONING-CHECK-001.C9
     type: derives-from

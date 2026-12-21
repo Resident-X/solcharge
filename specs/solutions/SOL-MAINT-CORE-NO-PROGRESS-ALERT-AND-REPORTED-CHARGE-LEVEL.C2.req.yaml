@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C2
+type: criterion
+title: A load with no trusted progress, or not drawing as commanded, is never alerted as making no progress
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load with no progress input, a load whose progress input never passed commissioning, and a satisfied load at zero draw each give no no-progress alert with progress still for at least twice the configured time, while the same load drawing as commanded with commissioned progress is alerted.
+links:
+  - target: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C11
+type: criterion
+title: A target and the session's energy survive a short absence and a new device transaction
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A session's target survives an absence shorter than the configured absence time, including one measurement short of it, and is gone once the absence reaches that time; a new device transaction while the load stays available carries the target and the session's energy over.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of

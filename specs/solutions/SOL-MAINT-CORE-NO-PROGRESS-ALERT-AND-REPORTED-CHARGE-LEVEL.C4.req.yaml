@@ -1,0 +1,12 @@
+id: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C4
+type: criterion
+title: The configured no-progress time is read from the configuration or refused
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A stated positive no-progress time is used, an absent one takes the stated default, the smallest positive time is accepted, and zero or a negative time is refused with the reason.
+links:
+  - target: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL
+    type: criterion-of
