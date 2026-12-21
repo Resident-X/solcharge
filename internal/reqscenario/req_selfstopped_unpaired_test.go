@@ -88,50 +88,105 @@ func stalledThenResumed(t *testing.T, s rs.Setup) (*rs.Rig, time.Duration) {
 // interval has passed since its last resume, and is sent no further resume.
 // Inside the interval after the last resume the alert is shown exactly at the
 // end of the interval (boundary), not at the decision before (near-miss);
-// after it, at the first decision the load is judged to have left (positive).
+// after it, at the first decision strictly after the stall once the last
+// command's response time has ended (positive), and not before it (near-miss).
 func TestASecondStopInASessionIsAlertedAtTheBoundSinceTheLastResume(t *testing.T) {
 	for _, k := range loadKinds {
 		for _, off := range append([]time.Duration{-1}, unpairedOffsets...) {
 			for _, inside := range []bool{true, false} {
-				name := fmt.Sprintf("%s/offset-%v", k.name, off)
-				if off < 0 {
-					name = k.name + "/paired"
-				}
-				if inside {
-					name += "/inside-the-interval"
-				} else {
-					name += "/after-the-interval"
-				}
-				t.Run(name, func(t *testing.T) {
-					s := k.setup
-					if off >= 0 {
-						s = unpairedSetup(s, off)
+				for _, lowered := range []bool{false, true} {
+					if lowered && (inside || k.name != "continuous") {
+						continue // a changed command is shown after the interval, on a load with levels
 					}
-					r, last := stalledThenResumed(t, s)
-					p := r.Params()
+					name := fmt.Sprintf("%s/offset-%v", k.name, off)
+					if off < 0 {
+						name = k.name + "/paired"
+					}
 					if inside {
-						r.Run(last + p.RetryInterval - time.Minute - r.Elapsed())
+						name += "/inside-the-interval"
 					} else {
-						r.Run(last + p.RetryInterval + time.Minute - r.Elapsed())
+						name += "/after-the-interval"
 					}
-					again := stalls(r)
-					r.Run(3 * p.RetryInterval)
-					if got := len(r.Resumes()); got != p.RetryCount {
-						t.Errorf("%d resumes after the second stop, want the %d it had", got, p.RetryCount)
+					if lowered {
+						name += "/command-lowered-just-before"
 					}
-					alert, ok := shownAt(r, again, "not-responding")
-					if !ok {
-						t.Fatalf("a second stop in the session, its retry spent, was never alerted")
-					}
-					if inside {
-						if want := last + p.RetryInterval; alert != want {
-							t.Errorf("alerted at %v, want exactly the retry interval after the last resume %v, %v", alert, last, want)
+					t.Run(name, func(t *testing.T) {
+						s := k.setup
+						if off >= 0 {
+							s = unpairedSetup(s, off)
 						}
-						notShownBefore(t, r, again, alert)
-					} else if alert > again+p.ResponseTime+3*decisionEvery {
-						t.Errorf("alerted at %v, long after the load stopped at %v and was judged to have left", alert, again)
-					}
-				})
+						r, last := stalledThenResumed(t, s)
+						p := r.Params()
+						if inside {
+							r.Run(last + p.RetryInterval - time.Minute - r.Elapsed())
+						} else {
+							r.Run(last + p.RetryInterval + time.Minute - r.Elapsed())
+						}
+						if lowered {
+							// the response time of the lowered command is still running when
+							// the load stalls, so the alert waits for it
+							n := len(r.Changes())
+							r.SetSurplus(1500)
+							for len(r.Changes()) == n {
+								if r.Elapsed() > last+p.RetryInterval+10*time.Minute {
+									t.Fatal("the command was never lowered")
+								}
+								r.Run(100 * time.Millisecond)
+							}
+						}
+						again := stalls(r)
+						r.Run(3 * p.RetryInterval)
+						if got := len(r.Resumes()); got != p.RetryCount {
+							t.Errorf("%d resumes after the second stop, want the %d it had", got, p.RetryCount)
+						}
+						alert, ok := shownAt(r, again, "not-responding")
+						if !ok {
+							t.Fatalf("a second stop in the session, its retry spent, was never alerted")
+						}
+						if inside {
+							if want := last + p.RetryInterval; alert != want {
+								t.Errorf("alerted at %v, want exactly the retry interval after the last resume %v, %v", alert, last, want)
+							}
+							notShownBefore(t, r, again, alert)
+						} else {
+							// the retry is spent and its spacing long over, so the alert falls
+							// at the first decision strictly after the stall, once the response
+							// time of the last command has ended (REQ-CHANGE-CONFIRMATION-001.C1:
+							// a reading taken at exactly the response time does not yet count),
+							// no earlier, no later
+							ready := again
+							for _, c := range r.Changes() {
+								if at := c.At.Sub(r.Epoch()); at <= again && at+p.ResponseTime > ready {
+									ready = at + p.ResponseTime
+								}
+							}
+							// the load's own meter, where it has a cadence of its own, counts
+							// only on a reading strictly after that time
+							if every := s.Load.MeterEvery; every > 0 {
+								phase := r.LoadMeterPhase()
+								if x := ready - phase; x < 0 {
+									ready = phase
+								} else {
+									ready = phase + (x/every+1)*every
+								}
+							}
+							want := time.Duration(-1)
+							for _, d := range r.Decisions() {
+								if at := d.At.Sub(r.Epoch()); at >= ready && (s.Load.MeterEvery > 0 || at > ready) {
+									want = at
+									break
+								}
+							}
+							if want < 0 {
+								t.Fatalf("no decision after the load was judged to have left")
+							}
+							if alert != want {
+								t.Errorf("alerted at %v, want exactly the first decision after the stall at %v and the last command's response time, %v", alert, again, want)
+							}
+							notShownBefore(t, r, again, want)
+						}
+					})
+				}
 			}
 		}
 	}
