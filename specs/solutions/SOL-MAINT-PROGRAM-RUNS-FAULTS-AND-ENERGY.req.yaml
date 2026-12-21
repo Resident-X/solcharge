@@ -46,3 +46,7 @@ links:
     type: targets
   - target: JRN-REVIEW-ENERGY-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 blind brief reviewer
+  fingerprint: 9dbff045ae0500c3ce148c3e27579abc0bb73da7a5426dd499eff12fcadfbc27
+  gating_profile: ""
