@@ -176,8 +176,22 @@ func TestANewSessionRestoresTheRetryOfAStalledLoad(t *testing.T) {
 func TestHoldsForAnUnpairedMeasurementDoNotMoveTheAlertBound(t *testing.T) {
 	for _, k := range loadKinds {
 		t.Run(k.name, func(t *testing.T) {
-			var first time.Duration
-			for i, off := range unpairedOffsets {
+			// the contrast: the same load measured in step with the site, run to
+			// the same last resume, is alerted at the bound the unpaired ones are
+			pr := runningOnSurplus(t, k.setup)
+			pp := pr.Params()
+			pat := leaves(pr)
+			pr.Run(4 * pp.RetryInterval)
+			presumes := since(pr, pr.Resumes())
+			if len(presumes) != pp.RetryCount {
+				t.Fatalf("paired: resumes at %v, want %d", presumes, pp.RetryCount)
+			}
+			paired, ok := shownAt(pr, pat, "not-responding")
+			if !ok {
+				t.Fatal("paired: never alerted")
+			}
+			first := paired - presumes[len(presumes)-1]
+			for _, off := range unpairedOffsets {
 				r := runningOnSurplus(t, unpairedSetup(k.setup, off))
 				p := r.Params()
 				at := leaves(r)
@@ -196,11 +210,8 @@ func TestHoldsForAnUnpairedMeasurementDoNotMoveTheAlertBound(t *testing.T) {
 					}
 				}
 				span := alert - resumes[len(resumes)-1]
-				if i == 0 {
-					first = span
-				}
 				if span != first || span != p.RetryInterval {
-					t.Errorf("offset %v: alert %v after the resume, want the retry interval %v at every offset (%v at offset %v)", off, span, p.RetryInterval, first, unpairedOffsets[0])
+					t.Errorf("offset %v: alert %v after the last resume, want %v as with the paired measurement (%v after its)", off, span, p.RetryInterval, first)
 				}
 			}
 		})
@@ -208,13 +219,14 @@ func TestHoldsForAnUnpairedMeasurementDoNotMoveTheAlertBound(t *testing.T) {
 }
 
 // REQ-SELF-STOPPED-LOAD-001.C2: a changed command restarts the response time
-// once: a load whose command was lowered shortly before the alert falls due,
-// and which stalls then, is judged to have left only once a measurement of its
-// draw taken after the response time of that change has arrived. A change made
-// well before the bound leaves the alert at the bound (positive); one made
-// less than the response time before it holds the alert until a reading taken
-// after the response time has come, and not before (near-miss and boundary).
-// The load of the continuous kind is the one with levels to change.
+// only, and the retry spacing stays timed from the last resume: a load whose
+// command was lowered shortly before the alert falls due, and which stalls
+// then, is alerted exactly at the last resume plus the retry interval when the
+// response time of the change has ended by then (positive), and at the first
+// decision after that response time otherwise; never one decision before
+// (near-miss), with a change whose response time ends a decision before, at
+// and after the bound (boundary). The load of the continuous kind is the one
+// with levels to change.
 func TestAChangedCommandRestartsTheResponseTimeOnce(t *testing.T) {
 	// the load measured at every report as well, where a reading is taken at
 	// exactly the response time after the change and does not yet count
@@ -238,19 +250,16 @@ func changedCommandRestartsTheResponseTime(t *testing.T, setup rs.Setup) {
 		probe.Run(100 * time.Millisecond)
 	}
 	lag := probe.Changes()[n].At.Sub(probe.Epoch()) - set
-	for _, c := range []struct {
-		name   string
-		before func(resp time.Duration) time.Duration // the change, this long before the bound
-	}{
-		{"change-well-before-the-bound", func(resp time.Duration) time.Duration { return 3 * resp }},
-		{"change-within-the-response-time-before-the-bound", func(resp time.Duration) time.Duration { return resp / 2 }},
-		{"change-one-response-time-before-the-bound", func(resp time.Duration) time.Duration { return resp }},
-	} {
-		t.Run(c.name, func(t *testing.T) {
+	// the change is made at each decision from well before the bound to its
+	// last decisions, so that the change's response time ends well before the
+	// bound, a decision before it, at it and after it
+	nearBound := false
+	for steps := 10; steps >= 0; steps-- {
+		t.Run(fmt.Sprintf("change-%d-decisions-before-the-bound", steps), func(t *testing.T) {
 			r, last := stalledThenResumed(t, setup)
 			p := r.Params()
 			bound := last + p.RetryInterval
-			r.Run(bound - c.before(p.ResponseTime) - lag - r.Elapsed())
+			r.Run(bound - time.Duration(steps)*decisionEvery - lag - r.Elapsed())
 			n := len(r.Changes())
 			r.SetSurplus(1500)
 			for len(r.Changes()) == n {
@@ -267,19 +276,29 @@ func changedCommandRestartsTheResponseTime(t *testing.T, setup rs.Setup) {
 				t.Fatalf("never alerted")
 			}
 			ready := changed + p.ResponseTime // a reading taken after this shows the response
-			if alert <= ready {
-				t.Errorf("alerted at %v, not after the response time of the change at %v (%v)", alert, changed, ready)
-			}
-			if alert < bound {
-				t.Errorf("alerted at %v, before the bound %v", alert, bound)
-			}
-			if ready+3*decisionEvery < bound {
-				if alert != bound {
-					t.Errorf("alerted at %v, want exactly the bound %v for a change made well before it (at %v)", alert, bound, changed)
+			// the retry spacing runs from the last resume, so the alert falls
+			// at the bound, unless the response time of the change ends after
+			// it: then at the first decision after that
+			want := bound
+			if ready >= bound {
+				want = -1
+				for _, d := range r.Decisions() {
+					if at := d.At.Sub(r.Epoch()); at > ready && at >= bound {
+						want = at
+						break
+					}
 				}
-			} else if alert > max(bound, ready)+3*decisionEvery {
-				t.Errorf("alerted at %v, long after the bound %v and the response time of the change %v", alert, bound, ready)
+			}
+			if alert != want {
+				t.Errorf("alerted at %v, want exactly %v (bound %v, change at %v, its response time ends %v)", alert, want, bound, changed, ready)
+			}
+			notShownBefore(t, r, again, want)
+			if ready >= bound-decisionEvery && ready <= bound+decisionEvery {
+				nearBound = true
 			}
 		})
+	}
+	if !nearBound {
+		t.Error("no change was made within a decision of the response time ending at the bound")
 	}
 }

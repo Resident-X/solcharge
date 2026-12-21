@@ -983,8 +983,8 @@ func (r *Rig) Refuse(refuse bool) { r.car.Refuse(refuse) }
 // StopByItself makes the load stop with no command from the system.
 func (r *Rig) StopByItself() { r.car.StopByItself() }
 
-// Stall makes the load draw nothing while it goes on reporting running, and
-// ignore its resumes; false lets it follow its command again.
+// Stall makes the load draw nothing while it goes on reporting running,
+// whatever its commands; false lets it follow its command again.
 func (r *Rig) Stall(stalled bool) { r.car.Stall(stalled) }
 
 // SilenceLoadMeter stops the load's own meter reading.
