@@ -1,0 +1,12 @@
+id: SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION.C1
+type: criterion
+title: A self-stopped load is restarted only under its start protection, as its counted resume
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load that was seen running and then stopped by itself, and does not report itself satisfied, is restarted only as a start its declared protections hold, never before its minimum off time has passed, and that restart is its counted resume, alerted under the existing bound. Positive: an on/off load that stops by itself is not commanded to run until its minimum off time has passed, is then commanded once as its resume, and is alerted at the last resume plus the configured retry interval if it does not follow. Near-miss: one decision before the minimum off time has passed it is not commanded to run. Boundary: it is commanded exactly when the minimum off time has passed, and a load that varies its draw behaves the same. Proven through the decision boundary in virtual time, with a declared minimum off time longer than one decision. Out of scope: the repeated-stop alert and the wording of the card.
+links:
+  - target: SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION
+    type: criterion-of

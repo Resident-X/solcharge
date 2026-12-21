@@ -1,0 +1,12 @@
+id: SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION.C3
+type: criterion
+title: A load that keeps stopping by itself is alerted, or shown, in plain words
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load that stops by itself more often than the configured number of times in the configured period is alerted to the owner as stopping by itself, with when it will be restarted, when its own report tells a finished cycle from a trip; any other load shows on its card that it stopped by itself and when it will be restarted, with no alert, and the profile documentation says why. Positive: the last self-stop that reaches the configured number raises the alert, worded as stopping by itself. Near-miss: one fewer self-stop, a satisfied load, and a load with no satisfied report (card wording only) raise no alert. Boundary: a self-stop falling just outside the period is not counted, and the alert clears when the period passes with no further self-stop. Proven through the decision boundary in virtual time and by the home-automation journey walk for the alert's delivery.
+links:
+  - target: SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION
+    type: criterion-of

@@ -1,0 +1,33 @@
+id: SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION
+type: deliverable
+category: solution
+title: A load that stops by itself is restarted only under its start protection and an owner is told when it keeps doing so
+status: active
+version: 1
+text: |
+  Restores the start protection for a load that stops by itself, and tells the owner when one keeps doing so. A load that ran and then stopped by itself (a heater or compressor tripping, not a load reporting itself satisfied) is today passed its standing command to run again about two seconds after the stop, inside its declared minimum off time, because the gate treats a repeat of the system's own command as no start. Equipment is restarted straight after it tripped, no retry is counted, and the owner is never told, however often it trips. A load that reports itself satisfied is likewise kept commanded to run instead of left idle.
+
+  The fix: a repeat of a command to run still holding bypasses the load's start protection only for a load not yet seen running under it (it never followed the command) or one that reports itself satisfied (it is left idle, not switched off and on). A load seen running that then stops by itself, and is not satisfied, is restarted only as a start its declared protections hold, judged from when it stopped, and that restart is its counted resume: the core holds the standing command it stopped under while the start is held, spends no retry until the restart is sent, and then counts it and alerts it under the existing bound (not responding at the last resume plus the configured retry interval). This keeps the earlier fix's benefit (no endless off/on cycling, a load that never draws is retried then alerted) and removes its unsafe case.
+
+  The owner is told when a load keeps stopping by itself: more self-stops than the configured number within the configured period raise an alert worded as stopping by itself, with when it will be restarted. The alert is raised only for a load whose own report tells a finished cycle from a trip (it reports satisfied); for any other load the card says it stopped by itself and when it will be restarted, and the profile documentation says cycling cannot be told from tripping without a satisfied report. No new retry counter: the existing resume and retry path and the existing stop count carry it.
+
+  Scope: the gate's repeat rule, the core's held and counted restart, the repeated-self-stop alert and card wording, and the profile documentation line. Proof is at the decision boundary in virtual time for an on/off load and a load that varies its draw; the earlier fix's own unit tests that assert the opposite for a self-stopped load are re-expected, the never-drew cases are unchanged, and the daily simulated-run test is rewritten with a real minimum off time.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-SAFETY-001.C6
+    type: targets
+  - target: REQ-SELF-STOPPED-LOAD-001.C1
+    type: targets
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: targets
+  - target: REQ-SELF-STOPPED-LOAD-001.C3
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
