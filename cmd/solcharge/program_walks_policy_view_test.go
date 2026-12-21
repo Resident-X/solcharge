@@ -347,3 +347,158 @@ func TestADeadlineDemandIsOverdueUntilItsWindowOrSessionEnds(t *testing.T) {
 		}
 	})
 }
+
+// loadStates is every state a load's state entity published, in order.
+func (w *unreachableWalk) statesOf(load string) []string {
+	w.settle()
+	return w.avail["solcharge/load/"+load+"/state"]
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C3: a load that reports it has all it needs is
+// published idle, and a load that stops without that report is not; neither is
+// published faulted or not responding, and a load published idle raises no
+// fault or not-responding alert. The on/off example profile load runs on a simulated
+// device that can report it is satisfied, with the other load out of the way.
+// Positive: the satisfied load is published idle. Near-miss: the same load,
+// stopped by itself with no such report, is never published idle. Boundary: the
+// first decision after the report is the one that publishes idle, and the load
+// is off or running, not idle, at the decision before.
+func TestAnIdleLoadIsPublishedIdleAndNeverFaultedAndOneStoppedWithoutTheReportIsNot(t *testing.T) {
+	runUnreachableWalk(t, func(w *unreachableWalk) {
+		const dev = "onoff-device"
+		const alerts = "solcharge/load/" + dev + "/alerts"
+		device, other := w.fleet.Device(dev), w.fleet.Device("device")
+		other.SetUnavailable(true)
+		other.Report()
+		w.advance(20 * time.Minute)
+		w.waitFor("the on/off load runs on the surplus", func() bool { return w.v.seen["solcharge/load/"+dev+"/state"] == "running" })
+
+		// Near-miss: stopped by itself, with no report that it has all it needs.
+		device.ChangeByItself(false)
+		w.advance(3 * time.Minute)
+		for _, s := range w.statesOf(dev) {
+			if s == "idle" {
+				t.Fatalf("a load that stopped with no satisfied report was published idle: %v", w.statesOf(dev))
+			}
+		}
+
+		// Boundary: the decision before the report publishes what it did, the one
+		// after publishes idle.
+		device.Satisfy(true)
+		w.advance(0)
+		if got := w.get("solcharge/load/" + dev + "/state"); got == "idle" {
+			t.Errorf("the load is published idle before the report reached a decision")
+		}
+		device.Report()
+		w.advance(time.Second)
+		w.waitFor("the satisfied load is published idle at the first decision after its report", func() bool { return w.v.seen["solcharge/load/"+dev+"/state"] == "idle" })
+		n, a := len(w.statesOf(dev)), len(w.avail[alerts])
+		w.advance(10 * time.Minute)
+		for _, s := range w.statesOf(dev)[n-1:] {
+			if s != "idle" {
+				t.Errorf("a load published idle was also published %q: %v", s, w.statesOf(dev)[n-1:])
+			}
+		}
+		for _, c := range w.avail[alerts][a:] {
+			if c != "0" {
+				t.Errorf("an idle load raised an alert: the count read %q", c)
+			}
+		}
+		for _, s := range w.statesOf(dev) {
+			if s == "faulted" || s == "not responding" {
+				t.Errorf("the load was published %q: %v", s, w.statesOf(dev))
+			}
+		}
+		if got := w.get(alerts); got != "0" {
+			t.Errorf("an idle load shows %s alerts, want 0", got)
+		}
+	})
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C3: a load that has delivered its target is
+// published reached, never faulted or not responding, and raises no fault or
+// not-responding alert while it is. Positive: a charger charged to a target is
+// published reached at the decision its delivered energy crosses the target,
+// and stops drawing. Near-miss: at every decision before it, with the energy
+// delivered the load publishes short of the target, it is not reached, and the
+// last of them is short by no more than one decision's energy. Boundary: the
+// decision that crosses the target is the very next one, so the flip is at the
+// target and not before or after it. The delivered energy shown is the one the
+// program judges the target by; once the target is reached the load stops
+// publishing it, so the last figure shown is of the decision before.
+func TestALoadAtItsTargetIsPublishedReachedAndNotBefore(t *testing.T) {
+	if testing.Short() {
+		t.Skip(slowWalk)
+	}
+	w := newPolicyWalk(t, filePolicy)
+	w.run(func() {
+		w.r.pubOn = true
+		c := newCard(w)
+		const load = "solcharge/load/charger/"
+		w.solarOf(0)
+		w.r.advance(time.Minute)
+		// The session's energy so far is already counted, so the target is 100 Wh
+		// beyond it.
+		if _, a := c.ask("charger", fmt.Sprintf(`"command":"target","kwh":%.6f`, (w.r.cp.EnergyWh()+100)/1000)); !a.Accepted {
+			t.Fatalf("the target was answered %+v", a)
+		}
+		notFaulted := func(what string) {
+			t.Helper()
+			if s := c.view.get(load + "state"); s == "faulted" || s == "not responding" {
+				t.Errorf("%s the charger is published %q", what, s)
+			}
+			if a := c.view.get(load + "alerts/attributes"); strings.Contains(a, `"fault"`) || strings.Contains(a, `"not-responding"`) {
+				t.Errorf("%s the charger raised %s", what, a)
+			}
+		}
+		w.solarOf(6000)
+		var target, short, perDecision, last float64
+		reached := false
+		for i := 0; i < 100 && !reached; i++ {
+			w.r.advance(w.r.every)
+			c.caughtUp()
+			notFaulted("on the way to its target")
+			state, delivered := c.view.get(load+"state"), c.number(load+"delivered_wh")
+			if tg := c.number(load + "target_wh"); tg > 0 {
+				target = tg
+			}
+			if delivered > 0 && last > 0 {
+				perDecision = max(perDecision, delivered-last)
+			}
+			if delivered > 0 {
+				last = delivered
+			}
+			if state == "reached" {
+				reached = true
+				break
+			}
+			if target > 0 && delivered >= target+0.05 {
+				t.Fatalf("the charger is published %q with %.1f Wh of %.1f Wh delivered", state, delivered, target)
+			}
+			if delivered > 0 {
+				short = target - delivered
+			}
+		}
+		if !reached {
+			t.Fatalf("the charger never read reached")
+		}
+		if perDecision <= 0 || short < 0 || short > perDecision+0.1 {
+			t.Errorf("the load was published reached after a decision with %.1f Wh to go, where one decision delivers %.1f Wh", short, perDecision)
+		}
+		w.solarOf(0)
+		w.r.advance(2 * time.Minute)
+		c.caughtUp()
+		notFaulted("at its target")
+		for i := 0; i < 20; i++ {
+			w.r.advance(w.r.every)
+			c.caughtUp()
+			if s := c.view.get(load + "state"); s != "reached" {
+				t.Errorf("a charger past its target is published %q", s)
+			}
+			notFaulted("past its target")
+		}
+		if ch := w.r.cp.DrawW(w.r.vclk.Now()); ch > 100 {
+			t.Errorf("a charger at its target still draws %.0f W", ch)
+		}
+	})
+}
