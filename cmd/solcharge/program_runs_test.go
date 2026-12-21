@@ -934,8 +934,10 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 	// energy the check itself drew is inside the total
 	// (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). off is that start, one stated
 	// figure for the day: fitted at the first applied point as the register less
-	// the total, and required to equal the earliest reading the simulated register
-	// gave in the run's record, within one register step and the rounding.
+	// the total, and required to equal the register's reading at the start of the
+	// commissioning check (the ledger's first reading), within one register step
+	// and the rounding. The register's earlier 0 Wh reading predates the ledger
+	// and is outside the total.
 	run1 := p.tap1.events()[0].at
 	var ledgerFrom []energyPoint
 	for _, e := range pts {
