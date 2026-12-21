@@ -724,7 +724,7 @@ func TestACapThatLeavesADeadlineShortIsNamedInTheMissedRecord(t *testing.T) {
 				if pv, a := c.askPolicy(run.capDoc(k.capW, target)); !pv.Accepted || !a.Accepted {
 					t.Fatalf("the cap: preview %+v, change %+v", pv, a)
 				}
-				w.r.advance(run.end.Add(30*time.Second).Sub(w.r.vclk.Now()))
+				w.r.advance(run.end.Add(30 * time.Second).Sub(w.r.vclk.Now()))
 				c.caughtUp()
 				got := c.view.get("solcharge/load/charger/deadline_outcomes")
 				var attrs struct {
