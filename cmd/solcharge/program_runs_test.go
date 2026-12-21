@@ -169,7 +169,7 @@ type cutRun struct {
 	// it is as old as the bound at a decision, so a cut is judged by the span
 	// between those two.
 	t0, back time.Time
-	sends    []relEvent       // the commands the program sent the load from t0 on
+	sends    []relEvent       // what the program said of its sends from t0 on: a reason to read beside the charger's commands, never proof of one
 	cmds     []chargerCommand // the commands the simulated charger received from t0 on
 	samples  []relSample
 	marked   int // the publisher log's length when the link returned
@@ -256,7 +256,8 @@ func runCutWith(t *testing.T, kind, tuning string, spanOf func(*config.Installat
 	return c
 }
 
-// firstSend is the first command from t0 on with binding b, and its level.
+// firstSend is the first program send from t0 on with binding b: the reason the
+// program gave, read beside what the charger received, never the proof of it.
 func (c *cutRun) firstSend(b core.Binding, pick func(level float64) bool) (time.Time, bool) {
 	for _, e := range c.sends {
 		if e.p.Binding() == b && pick(e.p.Level()) {
@@ -267,6 +268,17 @@ func (c *cutRun) firstSend(b core.Binding, pick func(level float64) bool) (time.
 }
 
 func anyLevel(float64) bool { return true }
+
+// firstReceived is the first command from t0 on the simulated charger received
+// at a level for which pick is true, and when.
+func (c *cutRun) firstReceived(pick func(level float64) bool) (time.Time, bool) {
+	for _, k := range c.cmds {
+		if pick(k.level) {
+			return k.at, true
+		}
+	}
+	return time.Time{}, false
+}
 
 // JRN-OUTAGE-001.C1, OBL-SAFETY-001.C1, DEF-STALE-MEASUREMENT (positive,
 // near-miss, boundary): a surplus-only load, with the program's own broker link cut and so no
@@ -309,6 +321,9 @@ func TestARunWithTheBrokerLinkCutDropsASurplusOnlyLoadToItsFloorAtTheFreshnessBo
 			if want := c.t0.Add(fresh); !at.Equal(want) {
 				t.Errorf("the load first went onto stale data at %s after its last measurement, want %s", at.Sub(c.t0), fresh)
 			}
+			if got, ok := c.firstReceived(func(l float64) bool { return l <= programFloorA }); !ok || !got.Equal(c.t0.Add(fresh)) {
+				t.Errorf("the charger first received a command at its floor at %v (received %v), want %s after the last measurement", got.Sub(c.t0), ok, fresh)
+			}
 			var held int
 			for _, e := range c.cmds {
 				if e.at.Before(c.t0.Add(fresh)) && e.level < 16 {
@@ -342,26 +357,49 @@ func TestARunWithTheBrokerLinkCutStopsASurplusOnlyLoadOnceTheStaleGraceHasPassed
 	programRunSlow(t)
 	site := programConfig(t).Site()
 	fresh, grace := site.Grid.Freshness, site.FallbackGrace
+	// the stop is what the charger received: a command to no current
 	stoppedAt := func(c *cutRun) (time.Time, bool) {
-		return c.firstSend(core.BindingStale, func(l float64) bool { return l == 0 })
+		return c.firstReceived(func(l float64) bool { return l == 0 })
+	}
+	limitAt := func(c *cutRun, at time.Time) (float64, bool) {
+		for _, s := range c.samples {
+			if !s.at.Before(at) {
+				return s.limitA, true
+			}
+		}
+		return 0, false
 	}
 	t.Run("boundary: the cut spans the grace", func(t *testing.T) {
 		c := runCut(t, "surplus", fresh+grace, 10*time.Second)
 		at, ok := stoppedAt(c)
 		if !ok {
-			t.Fatalf("the load was not stopped by a cut of the bound %v and the stale grace %v", fresh, grace)
+			t.Fatalf("the charger received no stop for a cut of the bound %v and the stale grace %v", fresh, grace)
 		}
 		if want := c.t0.Add(fresh + grace); !at.Equal(want) {
-			t.Errorf("the load was stopped %s after its last measurement, want %s", at.Sub(c.t0), fresh+grace)
+			t.Errorf("the charger received its stop %s after the last measurement, want %s", at.Sub(c.t0), fresh+grace)
+		}
+		if l, ok := limitAt(c, c.t0.Add(fresh+grace-time.Second)); !ok || l != programFloorA {
+			t.Errorf("a second before the grace passed the charger's limit was %v A (sampled %v), want its floor %v A", l, ok, programFloorA)
+		}
+		if l, ok := limitAt(c, c.t0.Add(fresh+grace+time.Second)); !ok || l != 0 {
+			t.Errorf("a second after the grace passed the charger's limit was %v A (sampled %v), want it stopped", l, ok)
+		}
+		if _, stale := c.firstSend(core.BindingStale, func(l float64) bool { return l == 0 }); !stale {
+			t.Error("the program gave no stale-data reason for the stop")
 		}
 	})
 	t.Run("near-miss: a cut one second shorter", func(t *testing.T) {
 		c := runCut(t, "surplus", fresh+grace-time.Second, 10*time.Second)
 		if at, ok := stoppedAt(c); ok {
-			t.Fatalf("the load was stopped %s after its last measurement, inside the stale grace %v", at.Sub(c.t0), grace)
+			t.Fatalf("the charger received a stop %s after the last measurement, inside the stale grace %v", at.Sub(c.t0), grace)
 		}
-		if _, ok := c.firstSend(core.BindingStale, anyLevel); !ok {
-			t.Error("the load was never put on stale data, so the near-miss shows nothing")
+		for _, s := range c.samples {
+			if !s.at.Before(c.t0.Add(fresh+time.Second)) && s.at.Before(c.back) && s.limitA != programFloorA {
+				t.Errorf("at %s the charger's limit was %v A, want its floor %v A until the grace passes", s.at.Sub(c.t0), s.limitA, programFloorA)
+			}
+		}
+		if _, ok := c.firstReceived(func(l float64) bool { return l <= programFloorA && l > 0 }); !ok {
+			t.Error("the charger was never held at its floor, so the near-miss shows nothing")
 		}
 	})
 }
@@ -593,7 +631,6 @@ type unconfirmedRun struct {
 	// alertAt is the offset from t0 at which the alert was first published,
 	// -1 for never.
 	alertAt time.Duration
-	sends   []relEvent
 	cmds    []chargerCommand // the commands the simulated charger received on the link
 	samples []relSample
 	log     *pubLog
@@ -627,7 +664,7 @@ func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duratio
 	u.fix = fix
 	r.cp.SetClockSkew(time.Hour) // far beyond what is tolerated
 	from, callsFrom := len(r.sample), len(r.cp.Calls())
-	runCode, logOut, tap := r.control(func() {
+	runCode, logOut, _ := r.control(func() {
 		r.settle()
 		// The link is established as time first moves; the run's seconds
 		// are counted from that establishment, as the program counts the
@@ -682,11 +719,6 @@ func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duratio
 	}
 	u.samples = r.sample[from:]
 	u.cmds = chargerCommands(t, r, callsFrom)
-	for _, e := range tap.events() {
-		if e.kind == "send" {
-			u.sends = append(u.sends, e)
-		}
-	}
 	return u
 }
 
@@ -897,12 +929,13 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 	pts := energyPoints(t, log, p.r.cp)
 	restart := p.r.marks["restart"]
 	peakW := peakDrawW(p.r.sample)
-	// The first run's ledger begins at a baseline reading of the register
-	// (energy delivered before it, during the commissioning check, is outside
-	// the total, DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). off is the register's
-	// reading at that start, one stated figure for the day: fitted at the first
-	// applied point as the register less the total, and checked to be a reading
-	// the simulated register itself gave before the run's first report.
+	// The ledger persists across processes through the state file; it starts at
+	// the register's reading at the start of the commissioning check, and the
+	// energy the check itself drew is inside the total
+	// (DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). off is that start, one stated
+	// figure for the day: fitted at the first applied point as the register less
+	// the total, and required to equal the earliest reading the simulated register
+	// gave in the run's record, within one register step and the rounding.
 	run1 := p.tap1.events()[0].at
 	var ledgerFrom []energyPoint
 	for _, e := range pts {
@@ -921,17 +954,34 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 	if !found {
 		t.Fatal("the first run applied no register report")
 	}
-	// the baseline is a reading the register actually gave, before the first
-	// applied report it was followed from
-	baseline := math.Inf(1)
-	for _, m := range p.r.cp.Metered() {
-		if m.At.After(run1) {
+	readings := p.r.cp.Metered()
+	if len(readings) == 0 {
+		t.Fatal("the simulated register gave no reading")
+	}
+	// The commissioning check's start is the program's last first call on a
+	// fresh link before the first run's (the configuration read that opens a
+	// link): the register's reading at that instant is the ledger's start.
+	var checkAt time.Time
+	for _, c := range p.r.cp.Calls() {
+		if c.Action == "GetConfiguration" && c.At.Before(run1) {
+			checkAt = c.At
+		}
+	}
+	if checkAt.IsZero() {
+		t.Fatal("the simulated charger took no call of the commissioning check before the first run")
+	}
+	start, seen := 0.0, false
+	for _, m := range readings {
+		if m.At.After(checkAt) {
 			break
 		}
-		baseline = min(baseline, math.Abs(m.EnergyWh-off))
+		start, seen = m.EnergyWh, true
 	}
-	if baseline > registerStepWh+publishedRoundingWh {
-		t.Fatalf("the ledger's start fitted at %.1f Wh is no reading the simulated register gave before the first run's first report (nearest %.1f Wh away)", off, baseline)
+	if !seen {
+		t.Fatalf("the simulated register gave no reading by the start of the commissioning check at %s", checkAt)
+	}
+	if math.Abs(off-start) > registerStepWh+publishedRoundingWh+1e-9 {
+		t.Fatalf("the ledger's start fitted at %.1f Wh is not the register's reading of %.1f Wh at the start of the commissioning check (%.1f Wh apart): the check's own energy is missing from the total", off, start, off-start)
 	}
 	interval := p.tuning.StateWriteInterval
 	var before, after, acrossMidnight, applied, appliedAfterMidnight int
