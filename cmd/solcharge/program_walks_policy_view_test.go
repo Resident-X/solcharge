@@ -752,3 +752,66 @@ func TestACapThatLeavesADeadlineShortIsNamedInTheMissedRecord(t *testing.T) {
 		})
 	}
 }
+
+// REQ-HA-REQUEST-ANSWER-001.C3: with a short answer time configured, the answer
+// entity shows a request's answer within that time, and a request the program
+// cannot handle within it is answered as not handled. The program's worker is
+// kept busy by holding, at the broker, the publication of the answer to a
+// request ahead of it, so a second request waits in the program's intake while
+// the virtual clock moves on. Positive: a request answered at once is shown
+// within the answer time. Near-miss: a request that waited one second less
+// than the answer time is handled. Boundary: one that waited exactly the answer
+// time is handled, and one that waited a second more is answered as not
+// handled, changing nothing.
+func TestAnAnswerIsShownWithinTheAnswerTimeOrTheRequestIsAnsweredAsNotHandled(t *testing.T) {
+	if testing.Short() {
+		t.Skip(slowWalk)
+	}
+	w := newPolicyWalk(t, filePolicy)
+	writeTuning(t, w.r.path, "  answer_time: 3s\n")
+	answerTime := configuredDuration(t, w.r.path, "answer_time")
+	w.run(func() {
+		w.r.pubOn = true
+		c := newCard(w)
+		now := func() time.Time { return w.r.vclk.Now() }
+		w.solarOf(0)
+		w.r.advance(10 * time.Second)
+
+		// Positive: answered at once, the answer is on the entity within the time.
+		sent := now()
+		pv := c.previewOnly(policyTopic, `"policy":`+policyJSON(chargerFirst, ""))
+		if !pv.Accepted || now().Sub(sent) > answerTime {
+			t.Errorf("a request was answered %+v, %v after it was sent, want it accepted within %v", pv, now().Sub(sent), answerTime)
+		}
+
+		// A request that waits behind one whose answer the broker holds.
+		for _, k := range []struct {
+			what    string
+			waited  time.Duration
+			handled bool
+		}{
+			{"one second less than the answer time", answerTime - time.Second, true},
+			{"exactly the answer time", answerTime, true},
+			{"one second more than the answer time", answerTime + time.Second, false},
+		} {
+			held := &heldPublish{topic: "solcharge/answer", entered: make(chan struct{}, 1), release: make(chan struct{})}
+			w.r.heldOut.Store(held)
+			c.n++
+			ahead, behind := fmt.Sprintf("ahead-%d", c.n), fmt.Sprintf("behind-%d", c.n)
+			w.r.send(policyTopic, []byte(`{"id":"`+ahead+`","preview":true,"policy":`+policyJSON(chargerFirst, "")+`}`))
+			<-held.entered
+			w.r.send(policyTopic, []byte(`{"id":"`+behind+`","preview":true,"policy":`+policyJSON(heaterFirst, "")+`}`))
+			// The request behind has been handed to the program, and waits for its worker.
+			time.Sleep(100 * time.Millisecond)
+			before := c.view.get(answersAttrs)
+			w.r.vclk.Advance(k.waited)
+			w.r.heldOut.Store(nil)
+			close(held.release)
+			a := c.answerTo(behind, before)
+			late := strings.Contains(joined(a), "was not handled within")
+			if k.handled && (!a.Accepted || late) || !k.handled && (a.Accepted || !late || !strings.Contains(joined(a), "Nothing changed")) {
+				t.Errorf("a request that waited %s was answered %+v, want handled %v", k.what, a, k.handled)
+			}
+		}
+	})
+}

@@ -211,6 +211,11 @@ type relRig struct {
 	// the artefact's (PER-MAINTAINER-001.C2).
 	proxy *brokertest.Proxy
 	cut   *atomic.Bool
+	// heldOut, where a walk sets it, keeps each publication the artefact makes
+	// on one topic from reaching the broker until it is released, so a worker
+	// of the artefact's that is publishing it stays busy
+	// (REQ-HA-REQUEST-ANSWER-001.C3).
+	heldOut *atomic.Pointer[heldPublish]
 	// observe, where a walk sets it before the artefact runs, is told of each
 	// publication the artefact's links made, as it was made, at the virtual
 	// instant it was made.
@@ -293,6 +298,13 @@ func (l *relLink) Publish(topic string, payload []byte, retain bool, wait time.D
 }
 
 func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.Duration) error {
+	if h := l.r.heldOut.Load(); h != nil && h.topic == topic {
+		select {
+		case h.entered <- struct{}{}:
+		default:
+		}
+		<-h.release
+	}
 	b := l.r.bridge
 	if b == nil || !b.toDevice[topic] {
 		err := l.closer.Publish(topic, payload, retain, wait)
@@ -312,6 +324,14 @@ func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.D
 }
 
 const relHouseW = 400
+
+// heldPublish is a topic the artefact's publications on are held, the channel
+// told of the first held one, and the channel that releases them.
+type heldPublish struct {
+	topic   string
+	entered chan struct{}
+	release chan struct{}
+}
 
 // relHandledReport is how long, in real time, the rig waits for the artefact to
 // handle a published measurement before it reports that it never did. It only
@@ -347,7 +367,7 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if start.IsZero() {
 		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	}
-	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), inflight: new(atomic.Int32), subs: &relSubs{}, entered: make(chan struct{}, 1), hold: new(atomic.Pointer[chan struct{}]), adapter: new(atomic.Pointer[profiledev.Adapter]), links: &relLinks{}, cut: new(atomic.Bool), step: time.Second, every: 5 * time.Second,
+	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), inflight: new(atomic.Int32), subs: &relSubs{}, entered: make(chan struct{}, 1), hold: new(atomic.Pointer[chan struct{}]), heldOut: new(atomic.Pointer[heldPublish]), adapter: new(atomic.Pointer[profiledev.Adapter]), links: &relLinks{}, cut: new(atomic.Bool), step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
 	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settle}
 	r.b = brokertest.Start(t)
