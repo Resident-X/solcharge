@@ -3,14 +3,17 @@ type: deliverable
 category: solution
 title: The card starts a forced run for an amount of energy
 status: active
-version: 2
+version: 3
 text: |
   Restores the energy half of JRN-OVERRIDE-001 on the Home Assistant card: the forced-run command already accepts an amount of energy, but the card offers only minutes. The card offers an amount of energy beside the duration (JRN-OVERRIDE-001.C6) while the forced run stays reachable from the load's own view, with no searching (OBL-USABILITY-001.C6).
 
   Settled before building:
-  - The card's layout is verified by screenshots. Keep it obvious and with no bloat: one extra choice beside the existing duration entry, not a new panel, dialog or page.
-  - The command and its refusals are unchanged: the card sends the existing forced-run command with an energy amount instead of minutes. The standing policy's bounds still apply and a refusal is shown with its reason as today. No change to the Go side unless the command's energy field is found missing; then that is a defect to fix in this change.
-  - Proof: the card's own test for the command it sends (duration unchanged, energy sent, refused input never sent), and screenshots of the load's own view at phone and desktop width in light and dark attached as evidence for the demonstration criterion. OBL-USABILITY-001.C6 stays intact: the forced run is on the load's view, not behind another control.
+  - Placement: the card's existing forced-run row is extended with one choice between a duration and an amount of energy on the one existing input; no new panel, dialog or page, and no second sending path. The card sends through its one checked sending path and the energy field joins the card's list of documented command fields.
+  - What is sent: only the chosen bound plus the power setting as today. A duration run is sent exactly as before; an energy run carries the amount and no duration, never both.
+  - Refusal on the card: an amount that is empty, not a number, or not above zero is refused on the card in plain words in the site's terms (kWh, forced run), the way the card already refuses an over-long command, and no command is sent. The upper bound is the server's alone: the card does not copy it, and the server's range refusal is shown with its reason as today. A duration of zero is still sent and refused by the server, as before. The smallest positive amount is the input's own step.
+  - The card's layout is verified by screenshots, designed and built on Opus. Keep it obvious with no bloat: one extra choice, not a new control group.
+  - No change to the Go side; the command's energy field, its range refusal and the preview words are already built. If the field is found missing, that is a defect to fix in this change.
+  - Proof: the card's own test for the command it sends (duration unchanged, energy sent with no duration, empty, zero and negative amounts refused and never sent, the smallest positive amount sent), and the journey walked as the evidence for the demonstration criterion: against the simulator on a throwaway Home Assistant (never the deployed host), choose energy, read the preview, confirm and see the run start, the way the earlier card walk was done. The screenshots of the load's own view at phone and desktop width in light and dark come from that walk. OBL-USABILITY-001.C6 stays intact: the forced run is on the load's view, not behind another control.
 rationale: |-
   Owner decision of 2026-12-21: the card offers an energy amount for a forced run, as the command already allows. Kept as maintenance because JRN-OVERRIDE-001 named the energy form from the start.
 links:
