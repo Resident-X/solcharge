@@ -2,11 +2,11 @@ id: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND.C1
 type: criterion
 title: An unresponsive load is alerted at its last resume plus the retry interval when measurements pair on alternate decisions
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A load that does not follow its resume is alerted as not responding at its last resume plus the configured retry interval when the measurements pair only on alternate decisions. Positive: with the site measured every six seconds and the load every two seconds, offset by half a second, an unresponsive load is alerted at that bound. Near-miss: one decision before the bound it is not. Boundary: exactly at the bound it is. Proven through the decision boundary in virtual time; the same scenario fails on main today. Out of scope: the held command's value.
+  A load that does not follow its resume is alerted as not responding at its last resume plus the configured retry interval when the site and load measurements pair only on alternate decisions. Positive: with the site measured every six seconds and the load every two seconds, offset by half a second, an unresponsive load is alerted at that bound. Near-miss: one decision before the bound it is not. Boundary: exactly at the bound it is. Proven through the decision boundary in virtual time as a regression guard; it passes on today's code. Out of scope: the held command's value.
 links:
   - target: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND
     type: criterion-of
