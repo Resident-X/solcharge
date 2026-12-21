@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -193,6 +194,34 @@ type relRig struct {
 type relLinks struct {
 	mu  sync.Mutex
 	all []*relLink
+	// out is every message the artefact published through them, in order.
+	out []relOut
+}
+
+// relOut is one message the artefact published.
+type relOut struct {
+	topic, payload string
+	retain         bool
+}
+
+// published is what the artefact left published: for each topic, its last
+// message, in topic order. The messages in between, and how many times a
+// topic was published, follow the real broker link's timing, which the virtual
+// clock does not hold; the last message of a topic is what a subscriber is
+// left holding.
+func (l *relLinks) published() []relOut {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	last := map[string]relOut{}
+	for _, m := range l.out {
+		last[m.topic] = m
+	}
+	out := make([]relOut, 0, len(last))
+	for _, m := range last {
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].topic < out[j].topic })
+	return out
 }
 
 // relLink is one broker link the artefact made: whether a connection of it
@@ -230,7 +259,13 @@ func (l *relLink) Close() {
 func (l *relLink) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
 	b := l.r.bridge
 	if b == nil || !b.toDevice[topic] {
-		return l.closer.Publish(topic, payload, retain, wait)
+		err := l.closer.Publish(topic, payload, retain, wait)
+		if err == nil {
+			l.r.links.mu.Lock()
+			l.r.links.out = append(l.r.links.out, relOut{topic, string(payload), retain})
+			l.r.links.mu.Unlock()
+		}
+		return err
 	}
 	b.cmdOut.Add(1)
 	err := l.closer.Publish(topic, payload, retain, wait)
