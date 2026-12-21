@@ -216,6 +216,20 @@ func TestAProfileDeviceConfirmedInTimeRaisesNoAlertAndIsReleased(t *testing.T) {
 		u.judgeHeld(t, func(rel time.Duration) bool { return rel < u.arm })
 		u.judgeReleased(t, func(rel time.Duration) bool { return rel >= u.arm })
 	})
+	// The run's offsets are counted so that a report put at arm lands one
+	// second before arm on the program's clock: arm == the confirmation time is
+	// the last report before the program counts the confirmation time, and arm
+	// one second past it lands exactly at it, after the program has judged that
+	// instant (the boundary case below).
+	t.Run("boundary: armed on the last report before the program counts the time", func(t *testing.T) {
+		u := runUnconfirmedHeater(t, func(d *simprofile.Device) { d.NeverArmed(true) }, func(d *simprofile.Device) { d.NeverArmed(false) },
+			func(c time.Duration) time.Duration { return c }, func(c time.Duration) time.Duration { return c + 60*time.Second })
+		if u.alertAt >= 0 {
+			t.Errorf("the alert was published %v after the link, though the fail-safe was reported armed before %v", u.alertAt, u.confirm)
+		}
+		u.judgeHeld(t, func(rel time.Duration) bool { return rel < u.arm })
+		u.judgeReleased(t, func(rel time.Duration) bool { return rel >= u.arm })
+	})
 	t.Run("boundary: armed one second past the time, held through it and cleared after", func(t *testing.T) {
 		u := runUnconfirmedHeater(t, func(d *simprofile.Device) { d.NeverArmed(true) }, func(d *simprofile.Device) { d.NeverArmed(false) },
 			func(c time.Duration) time.Duration { return c + time.Second }, func(c time.Duration) time.Duration { return c + 60*time.Second })
