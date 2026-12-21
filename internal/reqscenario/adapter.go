@@ -373,7 +373,7 @@ func shown(c core.Conditions) []string {
 	for _, x := range []struct {
 		on   bool
 		name string
-	}{{c.Lost, "lost"}, {c.Fault, "fault"}, {c.Idle, "idle"}, {c.NotResponding, "not-responding"}, {c.FailSafeUnconfirmed, "fail-safe-unconfirmed"}} {
+	}{{c.Lost, "lost"}, {c.Fault, "fault"}, {c.Idle, "idle"}, {c.NotResponding, "not-responding"}, {c.KeepsStopping, "keeps-stopping"}, {c.FailSafeUnconfirmed, "fail-safe-unconfirmed"}} {
 		if x.on {
 			out = append(out, x.name)
 		}

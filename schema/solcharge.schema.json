@@ -650,6 +650,13 @@
           "type": "integer",
           "minimum": 0
         },
+        "self_stop_count": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "self_stop_period": {
+          "$ref": "#/$defs/duration"
+        },
         "report_interval": {
           "$ref": "#/$defs/duration"
         },

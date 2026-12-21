@@ -18,7 +18,7 @@ import (
 // connected tick, and on a lost one. Every other field is carried forward.
 var (
 	connectedResets = []string{"Command", "Run", "Window", "Control", "Protect", "LimitCap", "PeakCap", "StepW", "CommandedAt",
-		"Available", "AbsentSince", "LostSince", "LostCountedW", "SentAt"}
+		"Available", "AbsentSince", "LostSince", "LostCountedW", "SentAt", "SelfStopped", "SelfStops"}
 	lostResets = []string{"LimitCap", "PeakCap", "LostSince", "Protect", "Restart", "Control", "LostCountedW"}
 	// On a connected tick from a load that runs, confirmed on fresh data, the
 	// rules of the rule-specific fields can fire, so each of these is set
@@ -56,6 +56,7 @@ func everyFieldSet(t *testing.T, now time.Time) core.State {
 		Available: true, SessionStart: coretest.T0, AbsentSince: now.Add(-time.Second),
 		SentAt:  now.Add(-2 * time.Minute),
 		Retries: 1, RetriedAt: now.Add(-3 * time.Minute), NotResponding: true,
+		SelfStopped: true, SelfStops: []time.Time{now.Add(-time.Minute)},
 		DrawW: 1900, DrawSeen: true,
 		Link: coretest.T0,
 	}

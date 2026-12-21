@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/load"
 )
@@ -22,6 +23,7 @@ const (
 	AlertMissingCapability   AlertKind = "missing-capability"
 	AlertFailSafeUnconfirmed AlertKind = "fail-safe-unconfirmed"
 	AlertNotResponding       AlertKind = "not-responding"
+	AlertKeepsStopping       AlertKind = "keeps-stopping"
 	AlertUncommissioned      AlertKind = "uncommissioned"
 	AlertDeadline            AlertKind = "deadline-miss"
 	AlertStaleSite           AlertKind = "stale-site"
@@ -147,7 +149,7 @@ func (l *Loop) Alerts() Alerts { return l.alerts.view(l.o.Loads.Zone()) }
 
 // loadJudged are the kinds of alert a decision judges of a load.
 var loadJudged = []AlertKind{AlertFault, AlertUnreadable, AlertMissingCapability, AlertFailSafeUnconfirmed,
-	AlertNotResponding, AlertUncommissioned, AlertDeadline}
+	AlertNotResponding, AlertKeepsStopping, AlertUncommissioned, AlertDeadline}
 
 // judgeable is whether the decision can judge the causes of a load's alerts: it
 // has a report, no commissioning check commands it, and it is not lost. For a
@@ -192,6 +194,9 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 		if p.d.Conditions.NotResponding {
 			holds[AlertNotResponding] = plain.Stop(p.name + " should be drawing but is not responding to its commands")
 		}
+		if p.d.Conditions.KeepsStopping {
+			holds[AlertKeepsStopping] = keepsStoppingWords(p.name, p.d, now, l.o.Loads.Zone())
+		}
 		if l.uncomm[p.name] {
 			holds[AlertUncommissioned] = plain.Sentences(p.name+" is not commissioned", "It is not started or raised until it is", fmt.Sprintf("Run solcharge commission %s %s to commission it", l.o.ConfigFile, p.name))
 		}
@@ -214,6 +219,19 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 // says it, with no year or ISO date (OBL-USABILITY-001.C1).
 func failSafeWords(name, cause string) string {
 	return plain.Sentences(name+"'s device fail-safe is not confirmed armed", plain.Sentence(cause), "It is held at no more than its floor until it is")
+}
+
+// keepsStoppingWords says that a load keeps stopping by itself, and, while it
+// awaits its restart, when it will be restarted (REQ-SELF-STOPPED-LOAD-001.C3).
+func keepsStoppingWords(name string, d core.Decision, now time.Time, zone *time.Location) string {
+	words := plain.Stop(name + " keeps stopping by itself")
+	if !d.StoppedByItself {
+		return words
+	}
+	if zone != nil {
+		now = now.In(zone)
+	}
+	return plain.Sentences(words, core.RestartWords(d, now))
 }
 
 // deadlineAlert says that a load will miss its deadline, or once the deadline

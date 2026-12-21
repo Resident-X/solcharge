@@ -1,6 +1,7 @@
 package reqscenario_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -131,6 +132,92 @@ func TestASatisfiedLoadIsNeitherSwitchedOffAndOnNorStarted(t *testing.T) {
 			}
 			if alert, ok := shownAt(r, at, "not-responding"); ok {
 				t.Errorf("alerted at %v for a satisfied load", alert)
+			}
+		})
+	}
+}
+
+// flaps makes the load stop by itself the given number of times, each time run
+// until it draws again (restarted by its counted resume after its minimum off
+// time) and a while longer; it returns when each self-stop was made, from the
+// rig's epoch. The rig's load has no sessions, so following gives its count
+// back and each restart is a counted resume.
+func flaps(t *testing.T, r *rs.Rig, n int) []time.Duration {
+	t.Helper()
+	var at []time.Duration
+	for i := 1; i <= n; i++ {
+		at = append(at, r.Elapsed())
+		r.StopByItself()
+		for waited := time.Duration(0); r.DrawW() == 0; waited += time.Second {
+			if waited > 30*time.Minute {
+				t.Fatalf("the load stopped by itself the %d time was not restarted", i)
+			}
+			r.Run(time.Second)
+		}
+		r.Run(2 * time.Minute)
+	}
+	return at
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C3: a load that stops by itself the configured
+// number of times within the configured period (three in 40 minutes here), and
+// whose own report tells a finished cycle from a trip, is shown as keeping
+// stopping at the decision that finds the last self-stop that reaches the
+// number and not one before; the same load stopping one time fewer, or a load
+// reporting itself satisfied as it stops, is not. It clears at the end of the
+// period counted from the first self-stop, the step under it still counting.
+func TestALoadThatKeepsStoppingByItselfIsShownAtTheLastSelfStopAndClearsWithThePeriod(t *testing.T) {
+	const period = 40 * time.Minute
+	for _, k := range restartKinds() {
+		t.Run(k.name, func(t *testing.T) {
+			setup := k.setup
+			setup.Sessionless = true
+			setup.Tuning = map[string]string{"self_stop_count": "3", "self_stop_period": period.String()}
+			r := runUp(t, setup)
+			at := flaps(t, r, 3)
+			shown, ok := shownAt(r, at[0], "keeps-stopping")
+			if !ok || shown < at[2] || shown >= at[2]+2*decisionEvery {
+				t.Fatalf("shown at %v (%v), want at the third self-stop, %v", shown, ok, at[2])
+			}
+			// one short of the number: only the first two self-stops, no alert.
+			for _, d := range r.Decisions() {
+				if x := d.At.Sub(r.Epoch()); x < at[2] && slices.Contains(d.Shown, "keeps-stopping") {
+					t.Fatalf("shown at %v, before the third self-stop at %v", x, at[2])
+				}
+			}
+			r.Run(at[0] + period + 5*time.Minute - r.Elapsed())
+			var cleared time.Duration
+			for _, d := range r.Decisions() {
+				if x := d.At.Sub(r.Epoch()); x > shown && !slices.Contains(d.Shown, "keeps-stopping") {
+					cleared = x
+					break
+				}
+			}
+			// the first self-stop is found by the next decision after it
+			if cleared < at[0]+period || cleared >= at[0]+period+2*decisionEvery {
+				t.Errorf("cleared at %v, want it %v after the first self-stop at %v, within a decision", cleared, period, at[0])
+			}
+		})
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C3: a load that reports itself satisfied as it
+// stops is a finished cycle: stopping that way as often as the configured
+// number raises nothing.
+func TestASatisfiedLoadThatStopsOftenIsNeverShownKeepingStopping(t *testing.T) {
+	for _, k := range restartKinds() {
+		t.Run(k.name, func(t *testing.T) {
+			setup := k.setup
+			setup.Tuning = map[string]string{"self_stop_count": "2"}
+			r := runUp(t, setup)
+			for range 4 {
+				r.Satisfy(true)
+				r.Run(10 * time.Minute)
+				r.Satisfy(false)
+				r.Run(10 * time.Minute)
+			}
+			if x, ok := shownAt(r, 0, "keeps-stopping"); ok {
+				t.Errorf("shown keeping stopping at %v for a load that finished its cycles", x)
 			}
 		})
 	}

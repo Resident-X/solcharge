@@ -132,6 +132,13 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		RetryInterval: t.RetryInterval,
 		RetryCount:    t.RetryCount,
 
+		SelfStopCount:  t.SelfStopCount,
+		SelfStopPeriod: t.SelfStopPeriod,
+		// A load can tell a finished cycle from a trip when it reports itself
+		// satisfied: a compiled driver's device always does, a profile's only
+		// when the profile maps that role (REQ-SELF-STOPPED-LOAD-001.C3).
+		ReportsSatisfied: l.Declaration.Source == device.CompiledDriver || hasRole(l.Roles, "satisfied"),
+
 		SessionAbsence: t.SessionAbsence,
 
 		// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: until a load's own rate is
@@ -155,6 +162,12 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 			FloorHoldTime: t.FloorHoldTime}
 	}
 	return cfg
+}
+
+// hasRole reports whether the profile roles bind the named one.
+func hasRole(roles map[string]Role, name string) bool {
+	_, ok := roles[name]
+	return ok
 }
 
 // cautiousRateW is the rate a load is predicted to need until its own is known:

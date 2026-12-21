@@ -78,6 +78,31 @@ func reason(b Binding, h *ProtectionHold, now time.Time) string {
 	return s + " The device's protection also holds the load as it is. " + when
 }
 
+// selfStopWords is what a reason says first of a load that stopped by itself
+// and awaits its restart: that it stopped by itself, and when it is restarted,
+// where the reason does not already say it by the protection that holds the
+// start (REQ-SELF-STOPPED-LOAD-001.C3).
+func selfStopWords(d Decision, now time.Time) string {
+	s := "The load stopped by itself. "
+	if d.Hold != nil && d.Binding == BindingProtection {
+		return s // the protection's own words give when
+	}
+	return s + RestartWords(d, now) + " "
+}
+
+// RestartWords says when a load that stopped by itself is restarted: no
+// earlier than the time its protection and retry spacing allow, as soon as it
+// may be where neither holds it, or not again once its resumes are spent.
+func RestartWords(d Decision, now time.Time) string {
+	switch {
+	case d.RestartSpent:
+		return "It is not restarted again."
+	case !d.RestartAt.IsZero():
+		return "It is restarted no earlier than " + holdEnd(ProtectionHold{Ends: d.RestartAt}, now) + "."
+	}
+	return "It is restarted as soon as it may be started."
+}
+
 // holdEnd is the time a protection ends, as a reason says it.
 func holdEnd(h ProtectionHold, now time.Time) string {
 	return h.Ends.In(now.Location()).Format("15:04:05 MST on 2 Jan")

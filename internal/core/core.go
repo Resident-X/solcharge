@@ -459,6 +459,13 @@ type Config struct {
 	// left its commanded state, and RetryCount the most resumes it is sent.
 	RetryInterval time.Duration
 	RetryCount    int
+	// SelfStopCount self-stops within SelfStopPeriod are a load that keeps
+	// stopping by itself; ReportsSatisfied is whether the load's own report
+	// tells a finished cycle from a trip, so it can be alerted on
+	// (REQ-SELF-STOPPED-LOAD-001.C3).
+	SelfStopCount    int
+	SelfStopPeriod   time.Duration
+	ReportsSatisfied bool
 	// SessionAbsence is how long a load must be unavailable before its session
 	// has ended; zero ends it at once (REQ-ONE-OFF-LIFETIME-001.C1, DEF-SESSION).
 	SessionAbsence time.Duration
@@ -688,6 +695,12 @@ type State struct {
 	Retries       int
 	RetriedAt     time.Time
 	NotResponding bool
+	// SelfStopped is whether the load was stopped by itself at the last
+	// decision, and SelfStops the times of its latest self-stops within the
+	// configured period, at most the configured number of them
+	// (REQ-SELF-STOPPED-LOAD-001.C3). They are kept in memory only.
+	SelfStopped bool
+	SelfStops   []time.Time
 	// DrawW is the load's latest plausible measured draw, fresh or not, and
 	// DrawSeen whether there has been one.
 	DrawW    float64
@@ -713,6 +726,10 @@ type Conditions struct {
 	// NotResponding: the load left its commanded state and the resumes sent
 	// to it have failed.
 	NotResponding bool
+	// KeepsStopping: the load stopped by itself the configured number of times
+	// within the configured period, and its own report tells a finished cycle
+	// from a trip (REQ-SELF-STOPPED-LOAD-001.C3).
+	KeepsStopping bool
 	// FailSafeUnconfirmed: the load's device fail-safe is not confirmed armed.
 	FailSafeUnconfirmed bool
 }
@@ -739,6 +756,14 @@ type Decision struct {
 	// left its commanded state, distinct from the routine refresh of the same
 	// command.
 	Resume bool
+	// StoppedByItself is set while a load seen running that stopped by itself
+	// awaits its restart; RestartAt is the earliest time that restart is due
+	// where one is known (zero where it waits on surplus alone), and
+	// RestartSpent whether the resumes it is allowed are used up
+	// (REQ-SELF-STOPPED-LOAD-001.C3).
+	StoppedByItself bool
+	RestartAt       time.Time
+	RestartSpent    bool
 }
 
 // Decide is the decision step. It first brings its memory up to date with
@@ -1415,7 +1440,14 @@ func (t *tick) record() {
 		entitled = t.entitled
 	}
 	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, entitled, now)
+	cfg.countSelfStops(prev, next, t.selfStopped, now)
+	if t.selfStopped && !t.resumed {
+		d.StoppedByItself = true
+		d.RestartAt, d.RestartSpent = cfg.restartDue(next, now)
+		d.Reason = selfStopWords(d, now) + d.Reason
+	}
 	d.Conditions = Conditions{Fault: in.Fault, Idle: in.Satisfied, NotResponding: next.NotResponding,
+		KeepsStopping:       cfg.keepsStopping(next.SelfStops),
 		FailSafeUnconfirmed: !in.FailSafeConfirmed}
 	// REQ-LOST-LOAD-001.C4: the higher of the command in force and the latest
 	// plausible measured draw.
@@ -1497,6 +1529,58 @@ func (cfg Config) leftCommand(ctl continuous.Config, in Inputs, cmd Command, sen
 // stopped by a command (REQ-SELF-STOPPED-LOAD-001.C1, .C2).
 func (cfg Config) selfStopped(p protect.State, in Inputs) bool {
 	return p.SeenRunning && p.Known && !p.Running && !p.StopSent && in.Available && !in.Fault && !in.Satisfied
+}
+
+// countSelfStops keeps the times the load has stopped by itself: one is
+// counted when the load is first found stopped by itself, kept while it is
+// within the configured period and no more than the configured number of the
+// latest (REQ-SELF-STOPPED-LOAD-001.C3). A self-stop exactly the period old is
+// outside it.
+func (cfg Config) countSelfStops(prev State, next *State, selfStopped bool, now time.Time) {
+	next.SelfStopped = selfStopped
+	var keep []time.Time
+	for _, at := range prev.SelfStops {
+		if now.Sub(at) < cfg.SelfStopPeriod {
+			keep = append(keep, at)
+		}
+	}
+	if selfStopped && !prev.SelfStopped {
+		keep = append(keep, now)
+	}
+	if n := cfg.SelfStopCount; n > 0 && len(keep) > n {
+		keep = keep[len(keep)-n:]
+	}
+	next.SelfStops = keep
+}
+
+// keepsStopping reports whether the self-stops reach the configured number,
+// for a load whose own report tells a finished cycle from a trip
+// (REQ-SELF-STOPPED-LOAD-001.C3).
+func (cfg Config) keepsStopping(stops []time.Time) bool {
+	return cfg.ReportsSatisfied && cfg.SelfStopCount > 0 && len(stops) >= cfg.SelfStopCount
+}
+
+// restartDue is the earliest time the restart of a self-stopped load is due,
+// the later of its protection's end and the retry spacing, zero where neither
+// is later than now (it waits on surplus alone); and whether its resumes are
+// spent, so it is not restarted again.
+func (cfg Config) restartDue(s *State, now time.Time) (time.Time, bool) {
+	if s.Retries >= cfg.RetryCount {
+		return time.Time{}, true
+	}
+	var at time.Time
+	if h, ok := cfg.Load.Protections.StartHold(s.Protect, now); ok {
+		at = h.Ends
+	}
+	if !s.RetriedAt.IsZero() {
+		if next := s.RetriedAt.Add(cfg.RetryInterval); next.After(at) {
+			at = next
+		}
+	}
+	if !at.After(now) {
+		return time.Time{}, false
+	}
+	return at, false
 }
 
 // spaced reports whether a resume may be sent at now: none has been sent in
