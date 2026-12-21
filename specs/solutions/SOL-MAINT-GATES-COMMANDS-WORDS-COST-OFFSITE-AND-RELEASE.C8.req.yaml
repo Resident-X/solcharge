@@ -1,12 +1,12 @@
 id: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C8
 type: criterion
-title: Trace comments cite the criterion their test proves
+title: The card prose, sentence scan and policy-entry tests cite only what they prove
 status: active
 version: 1
 measurement_type: binary
 verification: inspection
 text: |-
-  The card prose test cites OBL-USABILITY-001.C1 instead of .C6, the sentence scan cites no .C6, and no test cites REQ-BATTERY-DRAW-001.C5 without a case that sends a policy leaving the battery setting unset. Out of scope: any change to those tests' cases.
+  The card prose test cites OBL-USABILITY-001.C1 instead of .C6, the sentence scan cites no .C6, and the program test TestPolicyChangeIsCheckedAnsweredAndPublished either drops its REQ-BATTERY-DRAW-001.C5 citation or gains a case sending a policy that leaves the battery setting unset. Out of scope: any other change to those tests' cases.
 links:
   - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE
     type: criterion-of

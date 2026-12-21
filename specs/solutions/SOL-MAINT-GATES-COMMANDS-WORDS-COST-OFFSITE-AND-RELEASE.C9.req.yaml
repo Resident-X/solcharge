@@ -1,0 +1,12 @@
+id: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C9
+type: criterion
+title: Every command kind is answered with its acceptance or each refusal reason
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  For each row of the command-kind gate, the kind sent valid is answered with its acceptance and each refusal reason it can meet is answered with that reason. Out of scope: new product behaviour; the gate only.
+links:
+  - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE
+    type: criterion-of

@@ -1,12 +1,12 @@
 id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C4
 type: criterion
-title: A reachable deadline target is met with grid draw no earlier than the margin allows
+title: A reachable deadline target's grid draw starts at its reported latest start
 status: active
 version: 1
 measurement_type: binary
 verification: test
 text: |-
-  From zero surplus, a target exactly reachable within the load's limit is met by its deadline, with its first grid draw at the latest start its progress reports, the configured deadline margin before the latest moment that still allows the target, and not before; a target one step beyond what the limit allows is missed. Out of scope: new product behaviour; the scenario only.
+  From zero surplus, a deadline target reachable within the load's limit is first commanded above off at the first decision at or after the latest start its progress reports, the configured deadline margin before the latest moment that still allows the target, and not one decision before. Out of scope: new product behaviour; the scenario only.
 links:
   - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
     type: criterion-of

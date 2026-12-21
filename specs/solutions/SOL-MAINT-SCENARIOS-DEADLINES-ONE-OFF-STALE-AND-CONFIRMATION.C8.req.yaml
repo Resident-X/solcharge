@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C8
+type: criterion
+title: A target exactly reachable within the limit is met and one step beyond is missed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  From zero surplus, a deadline target exactly reachable within the load's limit is met by its deadline, and one a step beyond what the limit allows is missed. Out of scope: new product behaviour; the scenario only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of
