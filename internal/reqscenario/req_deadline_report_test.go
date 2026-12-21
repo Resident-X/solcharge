@@ -44,7 +44,7 @@ func TestADeadlineALimitMakesUnmeetableIsReportedBeforeItPasses(t *testing.T) {
 	step := rs.New(t, base).Params().StepW
 	withCap := func(w float64) limit { return limit{setup: base, capW: w} }
 	for _, kind := range []struct {
-		name                string
+		name                 string
 		suffices, short, far limit
 	}{
 		{"the load's hard limit", withLoad("16"), withLoad("15"), withLoad("8")},
