@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  Through the program, a peak-import cap too low for a deadline target, or one power step short of enough, publishes the deadline-will-be-missed alert before the deadline; a cap that just suffices publishes no such alert and the target is met. Out of scope: new product behaviour; the walk only.
+  Through the program, a peak-import cap too low for a deadline target, or one power step short of enough, publishes the deadline-will-be-missed alert before the deadline. A cap with room to spare, enough that the program's own forecast reaches the target, publishes no such alert and the target is met. The forecast is the program's configured conservative one, so a cap that only just suffices may still raise the alert: that margin is not a clause here. Out of scope: new product behaviour; the walk only.
 links:
   - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
     type: criterion-of
