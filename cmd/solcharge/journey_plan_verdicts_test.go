@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,4 +272,165 @@ func TestTodaysPlanSummarySaysWhenNoDemandIsLeftToJudge(t *testing.T) {
 			}
 		}
 	})
+}
+
+// verdictWindowFromNow is a window on every day that opened at the start of the
+// rig's current minute and ends at 23:00, so the demand is active now and no
+// energy delivered before it counts toward it.
+func verdictWindowFromNow(w *policyWalk) string {
+	return edgeAllDays + `,"from":"` + w.r.vclk.Now().Truncate(time.Minute).Format("15:04") + `","until":"23:00"`
+}
+
+// verdictDelivered is the energy, in Wh, the program announces a load has
+// delivered to its demand.
+func verdictDelivered(t *testing.T, w *policyWalk, load string) float64 {
+	t.Helper()
+	raw := w.view.get("solcharge/load/" + load + "/delivered_wh")
+	if raw == "" {
+		return 0 // nothing delivered yet: the program has not announced it
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		t.Fatalf("the delivered energy of %s is not announced: %v", load, err)
+	}
+	return v
+}
+
+// JRN-SET-POLICY-001.C6: a demand reads "Target reached." from the first
+// decision step whose announced delivered energy is at or past its target.
+// Near-miss: every step whose delivered energy is still under the target reads
+// an expected time, and the step just under the target is one of them.
+func TestTodaysPlanReadsTheTargetReachedAtItsExactEdge(t *testing.T) {
+	verdictSlow(t)
+	const targetWh = 20.0
+	w := newPolicyWalk(t, filePolicy)
+	w.run(func() {
+		w.r.pubOn, w.r.every = true, w.r.step
+		c := newCard(w)
+		doc := clauseDoc("", rank("charger", "charge")+","+rank("heater", "hot"),
+			clauseDemand("charge", "charger", verdictWindowFromNow(w)+`,"minimum_power_w":1380,"target_kwh":0.02`),
+			clauseDemand("hot", "heater", everyDay))
+		verdictPolicy(t, c, doc)
+		// The program announces a load's delivered energy at its report interval,
+		// so the figure read is the last announced, never ahead of the plan.
+		var last float64
+		reached := false
+		for i := 0; i < 200 && !reached; i++ {
+			w.r.advance(w.r.step)
+			words, verdict := edgeRead(t, c, "charge", func(s string) bool { return s != "" })
+			if words == "Target reached." {
+				reached = true
+				if verdict != "met" {
+					t.Errorf("the target reached reads verdict %q, want met", verdict)
+				}
+				break
+			}
+			if !strings.Contains(words, "expected by") {
+				t.Fatalf("under the target the plan reads %q, want an expected time", words)
+			}
+			if last = verdictDelivered(t, w, "charger"); last >= targetWh {
+				t.Fatalf("%.1f Wh delivered is announced at or past the target of %.1f, yet the plan still reads %q", last, targetWh, words)
+			}
+		}
+		if !reached || last <= 0 {
+			t.Fatalf("the walk saw the target reached (%v) after announced progress under it (%.1f Wh), want both", reached, last)
+		}
+	})
+}
+
+// JRN-SET-POLICY-001.C6, REQ-DEMAND-WINDOWS-001.C1: a forced run with no bound
+// is judged by its window: one step before the window ends it reads "Runs at
+// ... until END.", and from the minute it ends it reads "Ran at ... until
+// END." with no verdict, left out of the summary, in the plan and a preview.
+func TestTodaysPlanReadsAForcedRunWhoseWindowHasEnded(t *testing.T) {
+	verdictSlow(t)
+	w := newPolicyWalk(t, filePolicy)
+	w.run(func() {
+		w.r.pubOn, w.r.every = true, w.r.step
+		c := newCard(w)
+		hhmm := func(x time.Time) string { return x.Format("15:04") }
+		open := w.r.vclk.Now().Truncate(time.Minute).Add(time.Minute)
+		end := open.Add(3 * time.Minute)
+		win := edgeAllDays + `,"from":"` + hhmm(open) + `","until":"` + hhmm(end) + `"`
+		doc := clauseDoc(`"forced_runs":[`+clauseDemand("free", "charger", win+`,"power_w":1380`)+`],`,
+			rank("charger", "free")+","+rank("heater", "hot"),
+			clauseDemand("hot", "heater", everyDay))
+		verdictPolicy(t, c, doc)
+		at := func(x time.Time) { w.r.advance(x.Sub(w.r.vclk.Now())) }
+		running := "Runs at 1.38 kW until " + hhmm(end) + "."
+		ran := "Ran at 1.38 kW until " + hhmm(end) + "."
+		at(end.Add(-2 * time.Second))
+		words, verdict := edgeRead(t, c, "free", func(s string) bool { return s == running })
+		if words != running || verdict != "" {
+			t.Errorf("one step before its window ends the forced run reads %q with verdict %q, want %q", words, verdict, running)
+		}
+		for _, r := range []struct {
+			label string
+			x     time.Time
+		}{{"at the minute its window ends", end}, {"a step after it", end.Add(2 * time.Second)}, {"a minute after it", end.Add(time.Minute)}} {
+			at(r.x)
+			words, verdict = edgeRead(t, c, "free", func(s string) bool { return s == ran })
+			if words != ran || verdict != "" {
+				t.Errorf("%s the forced run reads %q with verdict %q, want %q and no verdict", r.label, words, verdict, ran)
+			}
+		}
+		if got := w.view.get("solcharge/site/plan/summary"); got != "no demand to judge today" {
+			t.Errorf("with only an ended forced run the summary reads %q, want that no demand is judged", got)
+		}
+		d := previewPlan(c.previewOnly(policyTopic, `"policy":`+doc)).demand("free")
+		if d == nil || d["today"] != ran || d["verdict"] != nil {
+			t.Errorf("a preview after the window ended reads %+v, want %q and no verdict", d, ran)
+		}
+	})
+}
+
+// JRN-SET-POLICY-001.C6: a surplus-only demand with a target reads that it
+// depends on surplus and is not counted until delivery reaches the target, then
+// reads "Target reached." with the verdict met and is counted. Near-miss: the
+// same demand with no target, under the same surplus, keeps the surplus words
+// and the summary says no demand is left to judge.
+func TestTodaysPlanJudgesASurplusOnlyDemandWithATarget(t *testing.T) {
+	verdictSlow(t)
+
+	for _, k := range []struct{ name, target, words, verdict, summary string }{
+		{"target", `,"target_kwh":0.05`, "Target reached.", "met", "none of 1 expected to miss"},
+		{"no target", ``, "", "", "no demand to judge today"},
+	} {
+		t.Run(k.name, func(t *testing.T) {
+			w := newPolicyWalk(t, filePolicy)
+			w.run(func() {
+				w.r.pubOn = true
+				c := newCard(w)
+				doc := clauseDoc("", rank("charger", "sun")+","+rank("heater", "hot"),
+					clauseDemand("sun", "charger", verdictWindowFromNow(w)+k.target),
+					clauseDemand("hot", "heater", everyDay))
+				verdictPolicy(t, c, doc)
+				w.r.advance(10 * time.Second)
+				surplus := "May run from " + w.r.vclk.Now().Truncate(time.Minute).Format("15:04") + " until 23:00. Whether it is met depends on surplus."
+				words, verdict := edgeRead(t, c, "sun", func(s string) bool { return s != "" })
+				if words != surplus || verdict != "" || w.view.get("solcharge/site/plan/summary") != "no demand to judge today" {
+					t.Errorf("before any surplus the demand reads %q with verdict %q and summary %q, want the surplus words, no verdict and none judged",
+						words, verdict, w.view.get("solcharge/site/plan/summary"))
+				}
+				w.solarOf(7000)
+				want := k.words
+				if want == "" {
+					want = surplus
+				}
+				for i := 0; i < 60 && words != want; i++ {
+					w.r.advance(10 * time.Second)
+					words, verdict = edgeRead(t, c, "sun", func(s string) bool { return s != "" })
+					if k.target == "" && i == 20 {
+						break
+					}
+				}
+				if words != want || verdict != k.verdict {
+					t.Errorf("under surplus the demand reads %q with verdict %q, want %q and %q", words, verdict, want, k.verdict)
+				}
+				if got := w.view.get("solcharge/site/plan/summary"); got != k.summary {
+					t.Errorf("under surplus the summary reads %q, want %q", got, k.summary)
+				}
+			})
+		})
+	}
 }
