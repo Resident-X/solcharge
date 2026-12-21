@@ -24,3 +24,7 @@ links:
     type: justified-by
   - target: JRN-SET-POLICY-001.C6
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: f43d813697b2eaec2193f79c3ee11fb421f2e5bc97d111f2aa0b58fe719ff001
+  gating_profile: ""
