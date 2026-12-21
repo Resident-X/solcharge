@@ -25,6 +25,12 @@ type flapRig struct {
 	stops []time.Duration // when each self-stop was first found
 	// satisfied makes each stop one the load reports as a finished cycle.
 	satisfied bool
+	// mod, where set, changes each input after the standard ones; k counts the
+	// ticks since the cycle began; alerted is whether any decision raised the
+	// keeps-stopping condition.
+	mod     func(k int, in *core.Inputs)
+	k       int
+	alerted bool
 }
 
 func newFlap(t *testing.T, reportsSatisfied bool) *flapRig {
@@ -55,7 +61,12 @@ func (r *flapRig) tick(runs bool) core.Decision {
 	} else if r.satisfied {
 		in.Satisfied = true
 	}
+	if r.mod != nil {
+		r.mod(r.k, &in)
+	}
+	r.k++
 	r.d, r.st = r.chk.Decide(r.cfg, in, r.st, now)
+	r.alerted = r.alerted || r.d.Conditions.KeepsStopping
 	return r.d
 }
 
@@ -63,8 +74,11 @@ func (r *flapRig) tick(runs bool) core.Decision {
 // then has it follow the restart; it returns the decision on which the
 // self-stop was found.
 func (r *flapRig) selfStop() core.Decision {
-	found := r.tick(false)
+	r.tick(false)
 	r.stops = append(r.stops, r.at)
+	// A self-stop counts toward the alert once it has stood for one decision
+	// (REQ-SELF-STOPPED-LOAD-001.C3): the decision after the finding names it.
+	found := r.tick(false)
 	for i := 0; i < 400 && !r.d.Resume; i++ {
 		r.tick(false)
 	}
@@ -80,8 +94,8 @@ func (r *flapRig) selfStop() core.Decision {
 // REQ-SELF-STOPPED-LOAD-001.C3: a load that stops by itself the configured
 // number of times within the configured period, and whose own report tells a
 // finished cycle from a trip, is a load that keeps stopping, raised at the last
-// self-stop that reaches the number and not one before. The decision that finds
-// the last self-stop names it; the earlier ones do not.
+// self-stop that reaches the number and not one before. The decision after the one
+// that finds the last self-stop names it; the earlier ones do not.
 func TestALoadThatKeepsStoppingIsFoundAtTheSelfStopThatReachesTheNumber(t *testing.T) {
 	r := newFlap(t, true)
 	for i := 1; i <= 3; i++ {
@@ -149,5 +163,82 @@ func TestASelfStopFallsOutOfTheCountAtTheEndOfThePeriod(t *testing.T) {
 	}
 	if r.tick(true); r.at != first+time.Hour || r.d.Conditions.KeepsStopping {
 		t.Errorf("at %v, the period after the first self-stop: %+v, want it outside the count", r.at-first, r.d.Conditions)
+	}
+}
+
+// excluded runs one cycle of a stop that is no self-stop: the cause is applied
+// from tick one of running (runMod) and on the stopped ticks (stopMod), as k
+// counts them, then lifted until the load is restarted and follows.
+func (r *flapRig) excluded(mod func(k int, in *core.Inputs)) {
+	r.k = 0
+	r.mod = mod
+	r.tick(true)
+	for range 3 {
+		r.tick(false)
+	}
+	r.mod = nil
+	for i := 0; i < 400 && !r.d.Resume; i++ {
+		r.tick(false)
+	}
+	if !r.d.Resume {
+		r.t.Fatal("the load was not restarted after an excluded stop")
+	}
+	for range 8 {
+		r.tick(true)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C3: a stop the system commanded, a fault, an
+// unplug, and a stop reported satisfied one decision late are not self-stops to
+// count: the configured number less one of them and one genuine self-stop raise
+// nothing, and only the genuine one is counted.
+func TestStopsThatAreNoSelfStopAreNotCountedTowardTheAlert(t *testing.T) {
+	causes := map[string]func(k int, in *core.Inputs){
+		"commanded stop": func(k int, in *core.Inputs) {
+			if k < 4 {
+				in.Request = core.Request{Kind: core.RequestStop}
+			}
+		},
+		"fault":  func(k int, in *core.Inputs) { in.Fault = k > 0 && k < 4 },
+		"unplug": func(k int, in *core.Inputs) { in.Available = !(k > 0 && k < 4) },
+		// reported satisfied a decision after the stop, then no longer
+		"satisfied after a tick's lag": func(k int, in *core.Inputs) { in.Satisfied = k == 2 || k == 3 },
+	}
+	for name, mod := range causes {
+		t.Run(name, func(t *testing.T) {
+			r := newFlap(t, true)
+			for range r.cfg.SelfStopCount - 1 {
+				r.excluded(mod)
+			}
+			if len(r.st.SelfStops) != 0 {
+				t.Fatalf("%v counted as self-stops: %v", name, r.st.SelfStops)
+			}
+			r.selfStop()
+			for range 3 {
+				r.tick(true)
+			}
+			if r.alerted {
+				t.Errorf("keeps stopping raised with %d stops that are no self-stop and one genuine", r.cfg.SelfStopCount-1)
+			}
+			if got := len(r.st.SelfStops); got != 1 {
+				t.Errorf("%d self-stops counted (%v), want only the genuine one", got, r.st.SelfStops)
+			}
+		})
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C3: a satisfied report that arrives a decision after
+// the stop withdraws the stop it would have counted, and the alert is not raised
+// for it even at the decision that found it.
+func TestALateSatisfiedReportWithdrawsTheStopItFinished(t *testing.T) {
+	r := newFlap(t, true)
+	r.cfg.SelfStopCount = 1
+	r.mod = func(k int, in *core.Inputs) { in.Satisfied = k >= 1 }
+	r.k = 0
+	for range 4 {
+		r.tick(false)
+	}
+	if r.alerted || len(r.st.SelfStops) != 0 {
+		t.Errorf("alerted %v, self-stops %v, want a stop later reported satisfied not counted", r.alerted, r.st.SelfStops)
 	}
 }

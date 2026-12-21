@@ -701,6 +701,12 @@ type State struct {
 	// (REQ-SELF-STOPPED-LOAD-001.C3). They are kept in memory only.
 	SelfStopped bool
 	SelfStops   []time.Time
+	// SelfStopPending is whether the latest of SelfStops was counted at the last
+	// decision and has not yet stood for one decision, and StopSatisfied whether
+	// the load's current stop was reported satisfied at some decision, so it is a
+	// finished cycle and no self-stop to count (REQ-SELF-STOPPED-LOAD-001.C3).
+	SelfStopPending bool
+	StopSatisfied   bool
 	// DrawW is the load's latest plausible measured draw, fresh or not, and
 	// DrawSeen whether there has been one.
 	DrawW    float64
@@ -1214,7 +1220,10 @@ func (t *tick) planResume() {
 	cfg, in := t.cfg, t.in
 	t.standW = t.cmdW
 	t.left = cfg.left(t.ctl, in, t.prev, t.drawFresh)
-	if t.selfStopped = cfg.selfStopped(t.next.Protect, in); t.selfStopped {
+	// A stop that was reported satisfied is a finished cycle: the load's return
+	// to need is a start like any other, held by its protection at the load gate
+	// and no resume to count (REQ-SELF-STOPPED-LOAD-001.C1, .C3).
+	if t.selfStopped = cfg.selfStopped(t.next.Protect, in) && !t.prev.StopSatisfied; t.selfStopped {
 		// DEC-LAYERED-PURE-DECISION-CORE: it is not held running by the
 		// system, whatever command it stopped under: its resume is a start
 		// from off, and until that is due it stays off.
@@ -1440,14 +1449,14 @@ func (t *tick) record() {
 		entitled = t.entitled
 	}
 	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, entitled, now)
-	cfg.countSelfStops(prev, next, t.selfStopped, now)
+	cfg.countSelfStops(prev, next, t.selfStopped, cfg.stoppedAfterRunning(next.Protect, in), in, now)
 	if t.selfStopped && !t.resumed {
 		d.StoppedByItself = true
 		d.RestartAt, d.RestartSpent = cfg.restartDue(next, now)
 		d.Reason = selfStopWords(d, now) + d.Reason
 	}
 	d.Conditions = Conditions{Fault: in.Fault, Idle: in.Satisfied, NotResponding: next.NotResponding,
-		KeepsStopping:       cfg.keepsStopping(next.SelfStops),
+		KeepsStopping:       cfg.keepsStopping(next.SelfStops, next.SelfStopPending),
 		FailSafeUnconfirmed: !in.FailSafeConfirmed}
 	// REQ-LOST-LOAD-001.C4: the higher of the command in force and the latest
 	// plausible measured draw.
@@ -1528,7 +1537,15 @@ func (cfg Config) leftCommand(ctl continuous.Config, in Inputs, cmd Command, sen
 // a load told to start that never ran is no such load, and neither is one
 // stopped by a command (REQ-SELF-STOPPED-LOAD-001.C1, .C2).
 func (cfg Config) selfStopped(p protect.State, in Inputs) bool {
-	return p.SeenRunning && p.Known && !p.Running && !p.StopSent && in.Available && !in.Fault && !in.Satisfied
+	return cfg.stoppedAfterRunning(p, in) && !in.Satisfied
+}
+
+// stoppedAfterRunning reports whether the load was seen running under its
+// command and has stopped without a stop of the system's own, whether or not it
+// reports itself satisfied: its protection against starts holds a start
+// whatever its report says (REQ-SELF-STOPPED-LOAD-001.C1, .C2).
+func (cfg Config) stoppedAfterRunning(p protect.State, in Inputs) bool {
+	return p.SeenRunning && p.Known && !p.Running && !p.StopSent && in.Available && !in.Fault
 }
 
 // countSelfStops keeps the times the load has stopped by itself: one is
@@ -1536,16 +1553,28 @@ func (cfg Config) selfStopped(p protect.State, in Inputs) bool {
 // within the configured period and no more than the configured number of the
 // latest (REQ-SELF-STOPPED-LOAD-001.C3). A self-stop exactly the period old is
 // outside it.
-func (cfg Config) countSelfStops(prev State, next *State, selfStopped bool, now time.Time) {
+//
+// A stop reported satisfied is a finished cycle, not a trip: it is not counted,
+// whether the report comes with the stop or after it. A satisfied report may lag
+// the stop by a decision, so a self-stop is counted when first found and
+// withdrawn if the next decision reports the load satisfied; it counts toward
+// the alert only once it has stood for that one decision ([Config.keepsStopping]).
+func (cfg Config) countSelfStops(prev State, next *State, selfStopped, stopped bool, in Inputs, now time.Time) {
 	next.SelfStopped = selfStopped
+	next.StopSatisfied = stopped && (prev.StopSatisfied || in.Satisfied)
 	var keep []time.Time
 	for _, at := range prev.SelfStops {
 		if now.Sub(at) < cfg.SelfStopPeriod {
 			keep = append(keep, at)
 		}
 	}
-	if selfStopped && !prev.SelfStopped {
+	if prev.SelfStopPending && in.Satisfied && len(keep) > 0 {
+		keep = keep[:len(keep)-1]
+	}
+	next.SelfStopPending = false
+	if selfStopped && !prev.SelfStopped && !next.StopSatisfied {
 		keep = append(keep, now)
+		next.SelfStopPending = true
 	}
 	if n := cfg.SelfStopCount; n > 0 && len(keep) > n {
 		keep = keep[len(keep)-n:]
@@ -1556,8 +1585,12 @@ func (cfg Config) countSelfStops(prev State, next *State, selfStopped bool, now 
 // keepsStopping reports whether the self-stops reach the configured number,
 // for a load whose own report tells a finished cycle from a trip
 // (REQ-SELF-STOPPED-LOAD-001.C3).
-func (cfg Config) keepsStopping(stops []time.Time) bool {
-	return cfg.ReportsSatisfied && cfg.SelfStopCount > 0 && len(stops) >= cfg.SelfStopCount
+func (cfg Config) keepsStopping(stops []time.Time, pending bool) bool {
+	n := len(stops)
+	if pending {
+		n-- // not yet stood for one decision
+	}
+	return cfg.ReportsSatisfied && cfg.SelfStopCount > 0 && n >= cfg.SelfStopCount
 }
 
 // restartDue is the earliest time the restart of a self-stopped load is due,

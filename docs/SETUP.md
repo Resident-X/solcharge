@@ -110,7 +110,8 @@ tested.
 A device without a `satisfied` role cannot be alerted on repeated self-stops: its own report cannot tell a finished cycle
 from a trip, so a load that stops by itself over and over only shows on its card that it stopped by itself and when it
 will be restarted, and no `keeps-stopping` alert is raised for it. A load restarted after it stopped by itself waits for
-its declared minimum off time first.
+its declared minimum off time first. A load with no declared minimum off time and no satisfied report that trips and restarts is
+shown as stopped by itself but not alerted.
 
 A profile may also give an `identity` role: the topic (and field) where the device reports its own serial or
 identifier. A commissioning pass is for the device that earned it, so a different value there withdraws the pass. A

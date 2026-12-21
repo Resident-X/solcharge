@@ -176,8 +176,8 @@ func TestALoadThatKeepsStoppingByItselfIsShownAtTheLastSelfStopAndClearsWithTheP
 			r := runUp(t, setup)
 			at := flaps(t, r, 3)
 			shown, ok := shownAt(r, at[0], "keeps-stopping")
-			if !ok || shown < at[2] || shown >= at[2]+2*decisionEvery {
-				t.Fatalf("shown at %v (%v), want at the third self-stop, %v", shown, ok, at[2])
+			if !ok || shown < at[2] || shown >= at[2]+4*decisionEvery {
+				t.Fatalf("shown at %v (%v), want at the third self-stop, %v, once it has stood one decision", shown, ok, at[2])
 			}
 			// one short of the number: only the first two self-stops, no alert.
 			for _, d := range r.Decisions() {
@@ -218,6 +218,45 @@ func TestASatisfiedLoadThatStopsOftenIsNeverShownKeepingStopping(t *testing.T) {
 			}
 			if x, ok := shownAt(r, 0, "keeps-stopping"); ok {
 				t.Errorf("shown keeping stopping at %v for a load that finished its cycles", x)
+			}
+		})
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C1, .C2, OBL-SAFETY-001.C6: a load seen running that
+// stops by itself is held to its minimum off time whatever its satisfied report
+// does after: one that reports itself satisfied as it stops, and no longer one
+// decision later, is not commanded to run inside its minimum off time. Near-miss:
+// no command to run reaches it before the minimum off time has passed since it
+// stopped; boundary: the first reaches it within one decision of it passing, and
+// it is a start of a finished cycle. The satisfied report neither counts the stop as a
+// self-stop nor raises the alert.
+func TestASatisfiedReportThatClearsAfterOneDecisionDoesNotReopenTheRestart(t *testing.T) {
+	for _, k := range restartKinds() {
+		t.Run(k.name, func(t *testing.T) {
+			setup := k.setup
+			setup.Tuning = map[string]string{"self_stop_count": "1"}
+			r := runUp(t, setup)
+			p := r.Params()
+			at := leaves(r) // the load refuses a restart, so the command is not followed
+			r.Satisfy(true)
+			r.Run(decisionEvery)
+			r.Satisfy(false)
+			// The command held while it reported satisfied is left idle, no start.
+			cleared := r.Elapsed()
+			r.Run(3 * p.RetryInterval)
+			first, ok := firstRunAfter(r, cleared+time.Millisecond)
+			if !ok {
+				t.Fatalf("no command to run in %v after the load stopped", 3*p.RetryInterval)
+			}
+			if first < at+p.MinOff {
+				t.Errorf("commanded to run %v after it stopped, inside its minimum off time %v", first-at, p.MinOff)
+			}
+			if first >= at+p.MinOff+2*decisionEvery {
+				t.Errorf("commanded to run %v after it stopped, later than the minimum off time %v and a decision", first-at, p.MinOff)
+			}
+			if x, ok := shownAt(r, at, "keeps-stopping"); ok {
+				t.Errorf("shown keeping stopping at %v for a stop reported satisfied", x)
 			}
 		})
 	}

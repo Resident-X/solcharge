@@ -146,10 +146,12 @@ func (cfg Config) reconcile(p protect.State, seen protect.Found, in Inputs, draw
 		seen, settled = protect.Stopped, true
 	}
 	p = p.Reconcile(cfg.Load.Protections, seen, settled, now)
-	if in.Fault || !in.Available || in.Satisfied {
-		// A fault, an unavailable load and a satisfied one are not a stop by
-		// itself: its return is a start like any other and no resume
-		// (OBL-SAFETY-001.C13, REQ-SELF-STOPPED-LOAD-001.C1).
+	if in.Fault || !in.Available {
+		// A fault and an unavailable load are not a stop by itself: its return
+		// is a start like any other and no resume (OBL-SAFETY-001.C13,
+		// REQ-SELF-STOPPED-LOAD-001.C1). A satisfied report does not clear it: the
+		// protection against starts holds a start whatever made the load stop, and
+		// a satisfied load is only not commanded.
 		p.SeenRunning = false
 	}
 	return p
