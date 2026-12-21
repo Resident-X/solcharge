@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY-C4-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T15:26:31.225634Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/program_runs_test.go::TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightAndARestart,TestRegisterAgreementIsJudgedAtOneStepAndTheRounding
+  artifact_version: a9b8af3ff7ce74c50ea11eac6111c8e5f2825f3c
+attested_by: crun-f9db174306a4b3b5
+links:
+  - target: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY.C4
+    type: satisfies

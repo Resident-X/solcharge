@@ -8,6 +8,7 @@
 //	checks daily -workflow <workflow file>
 //	checks release -workflow <workflow file> -step patch|minor|major -notes <file>
 //	checks release-card -release <dir> -card <repository card>
+//	checks release-contents -release <dir> -card <repository card>
 //	checks repo-settings apply -confirm <owner/name> -recency <duration>
 //	checks repo-settings check
 //
@@ -95,7 +96,7 @@ type Targets struct {
 // with exit code 2 before any check starts.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		sayln(stderr, "usage: checks round|full|daily|release|release-card|maintainer-walk|repo-settings|reports|lint-pin|pin-times|publicclean [flags]")
+		sayln(stderr, "usage: checks round|full|daily|release|release-card|release-contents|maintainer-walk|repo-settings|reports|lint-pin|pin-times|publicclean [flags]")
 		return 2
 	}
 	switch args[0] {
@@ -133,6 +134,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return maintainerWalkCmd(args[1:], runGit, runCmd, stdout, stderr)
 	case "release-card":
 		return releaseCardCmd(args[1:], stdout, stderr)
+	case "release-contents":
+		return releaseContentsCmd(args[1:], stdout, stderr)
 	case "repo-settings":
 		return repoSettings(args[1:], gh, time.Now(), stdout, stderr)
 	case "reports":

@@ -201,7 +201,7 @@ func TestSetupDocumentationNamesOnlyRealCommandsAndSettings(t *testing.T) {
 	}
 }
 
-// OBL-LOCAL-CORE-001.C2, OBL-LOCAL-CORE-001.C3: no code of the artefact
+// OBL-LOCAL-CORE-001.C1, OBL-LOCAL-CORE-001.C2, OBL-LOCAL-CORE-001.C3: no code of the artefact
 // contacts a peer the configuration does not name. Outside tests, the only
 // dials are the message broker link (the broker address the file names), the
 // simulated charge point, which dials the loopback address the simulation mode

@@ -42,6 +42,9 @@ func relDigest(p *playedDay) string {
 			}
 		}
 	}
+	for _, m := range p.r.links.published() {
+		fmt.Fprintf(&b, "P %s %v %s\n", m.topic, m.retain, m.payload)
+	}
 	for _, l := range []core.Ledger{p.mid, p.end} {
 		fmt.Fprintf(&b, "L %+v\n", l)
 	}

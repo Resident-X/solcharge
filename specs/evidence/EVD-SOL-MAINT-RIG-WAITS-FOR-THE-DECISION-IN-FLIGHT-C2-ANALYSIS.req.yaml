@@ -1,0 +1,22 @@
+id: EVD-SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT-C2-ANALYSIS
+type: evidence
+title: analysis evidence for SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T14:36:43Z"
+artifact:
+  kind: external
+  reference: specs/evidence/EVD-SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT-C2-ANALYSIS.req.yaml
+  artifact_version: fe4ae072cfd3d6b8ebd81c94249be80fcbb3cca3
+rationale: |
+  Findings for the 2026-12-21 daily-run failures that C1 does not clear, recorded under C2's "a fix or a recorded finding". All runs on darwin/arm64 at the merged tree; linux/amd64 is covered only by the next daily run.
+  Not reproduced, cause not named:
+  (1) The target-reached edge reading a step early (TestTodaysPlanReadsTheTargetReachedAtItsExactEdge): green on the unfixed rig under the race detector for 4 runs, and on the fixed rig for 30 runs at each of 1, 2 and 4 processors and 5 runs under the race detector. If the next daily run fails it, that failure is a further criterion of this solution.
+  (2) The darwin preview-equals-real test, the 6-second drift of an expected completion (TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame in internal/loop): green for 30 runs at each of 1, 2 and 4 processors under the race detector. internal/loop was not changed. The same test was fixed once before by an earlier maintenance solution; if the next daily run fails it again, that failure is a further criterion of this solution.
+  Cleared by the rig fix, cause named: the heater card reason and the forced-run plan against its preview (the rig counted every message as handled, including card commands, so a read ran before the decision on a new site reading); the forced-run hold of 4600 W at the minutes' end; and the heater alert shown while the heater reads running (state and alerts were read at two moments, now one settled view).
+  Three test expectations moved one step (forced-run duration bound, heater protection minimum-off, the home-automation walk's forced-run read). Old rig against new rig under the race detector showed the old reads were skewed by the missing wait: the plan was read before the decision and the preview at read time. The program's boundaries did not move.
+links:
+  - target: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT.C2
+    type: satisfies

@@ -3,13 +3,15 @@ type: deliverable
 category: solution
 title: The walk rig waits for the control decision in flight before a test reads the card, plan, preview or alerts
 status: active
-version: 1
+version: 2
 text: |
   Makes the walk tests that read the card, the plan and the preview judge a settled decision instead of a moment in the middle of one. The release rig advances the virtual clock and waits for the broker, charger, link and publisher to go quiet, but not for a control decision still running, so a test can read the plan before the decision and the preview after it, read the heater card on a decision made from the site reading alone, or read a load's state and its alerts at different moments. On a loaded runner this shows as wrong words and off-by-one edges (the daily full run of 2026-12-21: the heater card reason, the forced-run plan against its preview, the HA walk alert, the target-reached edge); the same tests pass on a fast machine and fail under the race detector. The product behaviour is right: the preview and the plan read the same records.
 
-  Scope: a rig-side signal that no decision is running or queued and that the publisher has been handed its result, awaited by the rig's settle step with no sleeps; the walk helpers that read a decision-dependent value wait on it; state and alerts are read from one settled view. Out of scope: any change to what the program decides or publishes.
+  Scope: the rig's settle step, and the walk helpers that read a decision-dependent value, judge a settled view: they wait, with no sleeps, for every control decision the rig has caused to have run and for the publisher and the card to have received its result, and state and alerts are read from one settled view. Which uncounted path leaves a decision unsettled is not assumed: the code shows timer-fired decisions and site-reading decisions already counted, so the candidates are card commands and policy changes the test sends and the card's receipt of what the program published. The cause is confirmed (with the broker history at the failing step) before the fix. Out of scope: any change to what the program decides or publishes.
 
-  Cause first: the mechanism is confirmed (a timer-fired decision in flight at a failing step) before the fix. The remaining failures of the same run not yet explained (the target-reached edge reading a step early, the 6-second drift of an expected completion across a preview, the darwin preview test) are each reproduced and either shown fixed by the signal or given a named cause of their own. The earlier solutions on the release rig (SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX, SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME) fixed other waits; this one adds the decision.
+  Cause first: the mechanism is confirmed before the fix. The failing tests reproduce on darwin/arm64 under the race detector and not at one processor, so the repetition bar below is the proof. The remaining failures of the same run not yet explained (the target-reached edge reading a step early, the preview-equals-real test on darwin, which is the 6-second drift of an expected completion across a preview and lives in the loop package's test harness, not the release rig, and the heater alert shown while the heater still reads running) are each reproduced and either shown fixed by the signal or given a named cause of their own. The earlier solutions on the release rig (SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX, SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME) fixed other waits; this one adds the decision.
+
+  Placement: extend the rig's existing settle seam (the quiet check every walk already goes through, in the release rig) with the missing count, rather than add a second barrier or per-test waits; the walk helpers that read the card (the caught-up marker, the pairing and publish helpers) wait on the same settled view. The darwin preview test is in the loop package's own test harness, so its fix is made there. A count the loop reports for tests only is allowed where the rig cannot otherwise see a decision, and must change nothing the program decides or publishes.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -25,3 +27,11 @@ links:
     type: targets
   - target: OBL-USABILITY-001.C3
     type: targets
+  - target: JRN-SESSION-TARGET-001.C5
+    type: targets
+  - target: JRN-OVERRIDE-001.C4
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 91227e75200352012759bc086e7cc39147f7fb790b6192ad5c0c1a0433a75995
+  gating_profile: ""

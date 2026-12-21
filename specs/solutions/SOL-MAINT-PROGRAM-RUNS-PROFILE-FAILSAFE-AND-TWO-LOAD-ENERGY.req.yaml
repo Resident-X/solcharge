@@ -1,0 +1,25 @@
+id: SOL-MAINT-PROGRAM-RUNS-PROFILE-FAILSAFE-AND-TWO-LOAD-ENERGY
+type: deliverable
+category: solution
+title: A profile device's unconfirmed fail-safe and each load's published energy are proven through the running program with two loads
+status: active
+version: 1
+text: |-
+  Closes the two clauses the attestation of the program-run slice left open. OBL-SAFETY-001.C10 says each load's fail-safe is confirmed armed, but the program runs prove only the charger path (a charger whose clock is skewed); the profile device's armed report is proven below the program (the loop's alert test and the profile-adapter tests). JRN-REVIEW-ENERGY-001.C2 says load-caused import is reported per load, but the published-energy program run has one load; the per-load separation is proven at the allocator and ledger level. The work is program runs on the virtual-time release rig: a heater over the broker with an armed report that is absent or not-armed, and a two-load day, with the failure and the meters read from outside the program. Locus: cmd/solcharge program tests on the release rig, extending the helpers of the program-run tests already there (the charger-received-commands helper, the register-judging helper); test support only. A defect a run exposes in delivered behaviour is fixed in the same change. Thresholds are read from the configuration the run writes. Slow-marked as the existing program runs are.
+rationale: |-
+  Two clauses were not attested on the program-run slice because their proof stopped below the program or at one load; recorded as a node so the next session finds it.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR
+    type: justified-by
+  - target: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY
+    type: depends-on
+  - target: OBL-SAFETY-001.C10
+    type: targets
+  - target: JRN-REVIEW-ENERGY-001.C2
+    type: targets

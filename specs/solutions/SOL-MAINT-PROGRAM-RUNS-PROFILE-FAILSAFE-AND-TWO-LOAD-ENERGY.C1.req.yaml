@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-RUNS-PROFILE-FAILSAFE-AND-TWO-LOAD-ENERGY.C1
+type: criterion
+title: A profile device whose fail-safe is not confirmed armed is held at its floor and reported through the running program
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  In a run of the whole program over a test broker and a simulated profile device (a heater carried over the broker) in virtual time, a device that reports its fail-safe not armed, or never reports it, is commanded at no more than its floor from the start and the fail-safe-unconfirmed alert is published at the configured fail-safe confirmation time after the link is established and not one second before; a device that reports armed one second before that time raises no alert and is released above its floor on surplus. Judged from what the simulated device received and what the program publishes. Boundary: a confirmation arriving exactly at the confirmation time is judged at the instant the program counts it. Out of scope: new product behaviour; the run only.
+links:
+  - target: SOL-MAINT-PROGRAM-RUNS-PROFILE-FAILSAFE-AND-TWO-LOAD-ENERGY
+    type: criterion-of

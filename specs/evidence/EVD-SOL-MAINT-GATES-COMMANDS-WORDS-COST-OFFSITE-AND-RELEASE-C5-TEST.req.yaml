@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE-C5-TEST
+type: evidence
+title: test evidence for SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T14:33:30.754042Z"
+artifact:
+  kind: external
+  reference: internal/bench/bench_test.go::TestRankingOfTwoBehavioursFollowsTheConfiguredValuesAndReverses
+  artifact_version: e713691cda079960eaff8969c43cc33ea2e0b824
+attested_by: crun-fcfafc41b07124f8
+links:
+  - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C5
+    type: satisfies

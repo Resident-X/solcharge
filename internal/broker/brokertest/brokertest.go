@@ -121,6 +121,10 @@ type Proxy struct {
 	ln  net.Listener
 	mu  sync.Mutex
 	cs  []net.Conn
+	// refusing is set while the path is down: a connection made to it ends
+	// at once, so a client that retries finds the path gone for as long as it
+	// stays down, not open again the moment it is cut.
+	refusing bool
 }
 
 // NewProxy runs a proxy to b until the test ends.
@@ -137,6 +141,13 @@ func NewProxy(tb testing.TB, b *Broker) *Proxy {
 			c, err := ln.Accept()
 			if err != nil {
 				return
+			}
+			p.mu.Lock()
+			refuse := p.refusing
+			p.mu.Unlock()
+			if refuse {
+				_ = c.Close()
+				continue
 			}
 			up, err := net.Dial("tcp", target)
 			if err != nil {
@@ -162,4 +173,22 @@ func (p *Proxy) Cut() {
 		_ = c.Close()
 	}
 	p.cs = nil
+}
+
+// Down takes the path down: every connection through it ends at once, as
+// [Proxy.Cut] does, and each new one is refused until [Proxy.Up], so a client
+// that retries finds it down for as long as the test keeps it so.
+func (p *Proxy) Down() {
+	p.mu.Lock()
+	p.refusing = true
+	p.mu.Unlock()
+	p.Cut()
+}
+
+// Up brings the path back after [Proxy.Down]: a connection made now reaches the
+// broker.
+func (p *Proxy) Up() {
+	p.mu.Lock()
+	p.refusing = false
+	p.mu.Unlock()
 }

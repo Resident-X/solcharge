@@ -2,11 +2,11 @@ id: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY.C1
 type: criterion
 title: Control continues by configuration while the program's broker link is down
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  With the program's own broker link cut mid-run, a load with a grid allowance and a forced run in force keep their draw and a surplus-only load falls to its floor, the change coming at the configured site freshness bound and not for a cut one second shorter. Out of scope: new product behaviour; the run and its rig hook only.
+  With the program's own broker link cut mid-run, a load with a grid allowance and a forced run in force keep their draw and a surplus-only load falls to its floor at the configured site freshness bound (and is stopped once the configured stale grace has passed), and not for a cut one second shorter than the bound. Out of scope: new product behaviour; the run and its rig hook only.
 links:
   - target: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY
     type: criterion-of

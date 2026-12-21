@@ -19,10 +19,10 @@ const (
 	// limitsMinOff is the heater's minimum off time as tightened on its entry:
 	// longer than the sustained-surplus wait and the 20 s response time, and
 	// ending within a second before a decision paired with the loads' own measurements.
-	limitsMinOff = 10*time.Minute + 11*time.Second
+	limitsMinOff = 10*time.Minute + 10*time.Second
 	// limitsPairedAt is when, after the program began, the decision paired with
 	// the loads' own measurements falls.
-	limitsPairedAt = 10*time.Minute + 12*time.Second
+	limitsPairedAt = 10*time.Minute + 11*time.Second
 )
 
 // JRN-REVIEW-ENERGY-001.C1, DEF-BINDING-CONSTRAINT: the charger at its maximum
@@ -81,7 +81,7 @@ var untilClock = regexp.MustCompile(`until (\d\d):(\d\d):(\d\d) `)
 // outlast the sustained-surplus and response-time waits, reads that the
 // protection holds it, and when it ends, at a decision paired with the loads'
 // own measurements. The loads report on their own cadence, so the paired
-// decision falls at one moment, 612 s after the program began, and the
+// decision falls at one moment, 611 s after the program began, and the
 // protection's end is placed either side of it: ending just after it (the
 // near-miss) the decision still reads the protection until a time, ending just
 // before it (the boundary) the decision does not, whatever the second the
