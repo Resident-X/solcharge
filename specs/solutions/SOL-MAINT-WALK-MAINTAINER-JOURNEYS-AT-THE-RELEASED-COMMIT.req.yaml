@@ -3,9 +3,19 @@ type: deliverable
 category: solution
 title: The maintainer journeys are walked from the repository at the released commit
 status: active
-version: 1
-text: |-
+version: 2
+text: |
   The tuning and add-a-device-type journeys are walked at the released commit through the benchmark and check tools, reusing the existing walks, and the evidence names that commit as the maintainer's artefact.
+
+  Placement (settled): a new `maintainer-walk` subcommand of the checks tool (internal/tools/checks, beside the release subcommands), wrapped by a Taskfile task, extends the existing release-tag resolution; it is not a shell script, and not a slow Go test. The walk takes the release tag and the published archive explicitly (the maintainer names them; it never guesses the latest tag).
+
+  Behaviour (settled):
+  - The checkout must be the released commit: HEAD equals the commit the tag names and no tracked file is modified (untracked files are ignored). A checkout one commit after the tag, or at the tag with a tracked edit, is refused.
+  - The walk reads the named published archive, checks it against its checksum file, and requires that its only executable is the daemon: an archive holding the benchmark tool, or with a missing or mismatched checksum, is refused. It never executes the archive.
+  - It runs, at that commit, the existing tests that prove each targeted journey clause (benchmark reproducibility and scoring, device fail-safe refusal, commissioning of a profile-only device), and the benchmark once with a candidate equal to its baseline (no change). A clause with no such outside proof is reported as unproven, not skipped.
+  - It prints plain text and exits 0 or 1: the tag, the full commit, the archive checksum, the no-benchmark-tool line, and one line per journey clause naming the test or run that proved it.
+  - The guard logic (commit match, clean tree, archive refusal, report) is fast-tested against temporary repositories and archives; the walk itself runs on demand and never in a build.
+  - The walk's evidence can only come from a release cut after this change merges; the demonstration criterion is closed at that release.
 links:
   - target: RM-FIRST-RELEASE.C5
     type: derives-from
