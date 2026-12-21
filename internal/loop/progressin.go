@@ -23,6 +23,14 @@ type levelReading struct {
 // missing or outside the unit's range. A reading is fresh by the load's own
 // reading freshness; a stale or missing one is no progress, never a reason to
 // raise a load (OBL-SAFETY-001).
+//
+// Progress shares the draw's freshness bound (cfg.Load.Draw.MaxAge): it is a
+// reading the load itself reports, so it ages as the load's own draw does and
+// no limit of its own is configured. The bound is exclusive, as every reading's
+// is: a reading exactly that old is stale (REQ-NO-PROGRESS-001.C1,
+// REQ-CHARGE-LEVEL-TARGET-001.C2). A percent progress is a level, so only 0 to
+// 100 inclusive is a reading; one outside it is none, and the alert and the
+// level both fall quiet or to the estimate on it. Another unit has no range.
 func (l *Loop) progressReading(name string, snap load.Snapshot, cfg core.Config, now time.Time) (v float64, unit string, ok bool) {
 	r, found := snap.Report(name)
 	if !found {
@@ -45,7 +53,10 @@ func (l *Loop) progressReading(name string, snap load.Snapshot, cfg core.Config,
 
 // reportedLevel is the charge level the load reports, only where its progress
 // is in percent: a progress in another unit keeps the estimate
-// (REQ-CHARGE-LEVEL-TARGET-001.C2).
+// (REQ-CHARGE-LEVEL-TARGET-001.C2). A reported level that is available (fresh
+// and in range) is used whether or not the progress passed the commissioning
+// check: only the no-progress alert needs the trust, since a wrong level can
+// only end a target early or hold it to its hard limits while fresh.
 func (l *Loop) reportedLevel(name string, snap load.Snapshot, cfg core.Config, now time.Time) levelReading {
 	v, unit, ok := l.progressReading(name, snap, cfg, now)
 	if !ok || unit != "percent" {
@@ -121,19 +132,32 @@ func (l *Loop) noProgressAlert(p pending, snap load.Snapshot, r load.Report, now
 		return "", noProgressQuiet
 	}
 	s, held := l.noProg[p.name]
+	t := l.o.Loads.Tuning().NoProgressTime
+	s, verdict := stepSpell(s, held, v, now, t)
+	l.noProg[p.name] = s
+	if verdict == noProgressRaised {
+		return plain.Stop(p.name + " is drawing power but its reported progress has not moved for " + plain.Duration(t)), verdict
+	}
+	return "", verdict
+}
+
+// stepSpell takes the spell on one more decision's reading v and gives it and
+// the verdict. If the clock steps back while a spell is open, now falls before
+// the spell's start, the time held is negative and no alert is raised until the
+// clock catches up, and a raised one clears: the quiet direction, which never
+// raises an alert or a load (REQ-NO-PROGRESS-001.C1).
+func stepSpell(s noProgressSpell, held bool, v float64, now time.Time, t time.Duration) (noProgressSpell, noProgressVerdict) {
 	switch {
 	case !held, v > s.Last:
 		s = noProgressSpell{Last: v, Since: now}
 	case v < s.Last:
 		s = noProgressSpell{Last: v, Since: now, Fallen: true}
 	}
-	l.noProg[p.name] = s
-	t := l.o.Loads.Tuning().NoProgressTime
 	switch {
 	case now.Sub(s.Since) >= t:
-		return plain.Stop(p.name + " is drawing power but its reported progress has not moved for " + plain.Duration(t)), noProgressRaised
+		return s, noProgressRaised
 	case s.Fallen:
-		return "", noProgressKept
+		return s, noProgressKept
 	}
-	return "", noProgressQuiet
+	return s, noProgressQuiet
 }
