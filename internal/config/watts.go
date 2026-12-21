@@ -46,18 +46,14 @@ func (in *Installation) CoreConfig(i int, reported site.Reading, now time.Time) 
 	return in.coreAt(i, in.Voltage(i, reported, now))
 }
 
-// coreAt is the decision core's configuration for load i at voltage v. It is
-// the one place a load's limits, step and voltage are combined, so the guard
-// against a load that could never run judges what it builds.
-func (in *Installation) coreAt(i int, v float64) core.Config {
-	l, t := in.loads[i], in.tuning
+// levelsAt is load i's floor, maximum, step and fail-safe level in watts at
+// voltage v: one level for an on/off load (its on draw), the load's own
+// figures for one commanded in watts, and its currents times v otherwise.
+func (in *Installation) levelsAt(i int, v float64) (floorW, maxW, stepW, failSafeW float64) {
+	l := in.loads[i]
 	d := l.Declaration
-	limitA := math.Min(l.HardLimitA, in.site.HardLimitA)
-
-	var floorW, maxW, stepW, failSafeW float64
-	discrete := d.Shape == device.Discrete
 	switch {
-	case discrete:
+	case d.Shape == device.Discrete:
 		// One level, the on draw: its floor, its maximum and its step.
 		floorW, maxW, stepW = l.Floor, l.Floor, l.Floor
 		failSafeW = d.FailSafe.MaxLevel
@@ -71,6 +67,19 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		floorW, maxW, stepW = l.Floor*v, maxA*v, l.StepA*v
 		failSafeW = d.FailSafe.MaxLevel * v
 	}
+	return
+}
+
+// coreAt is the decision core's configuration for load i at voltage v. It is
+// the one place a load's limits, step and voltage are combined, so the guard
+// against a load that could never run judges what it builds.
+func (in *Installation) coreAt(i int, v float64) core.Config {
+	l, t := in.loads[i], in.tuning
+	d := l.Declaration
+	limitA := math.Min(l.HardLimitA, in.site.HardLimitA)
+
+	discrete := d.Shape == device.Discrete
+	floorW, maxW, stepW, failSafeW := in.levelsAt(i, v)
 
 	sc := site.Config{
 		Grid:   site.Bounds{MaxAge: in.site.Grid.Freshness, Min: in.site.Grid.MinW, Max: in.site.Grid.MaxW},

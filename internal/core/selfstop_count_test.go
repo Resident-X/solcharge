@@ -242,3 +242,20 @@ func TestALateSatisfiedReportWithdrawsTheStopItFinished(t *testing.T) {
 		t.Errorf("alerted %v, self-stops %v, want a stop later reported satisfied not counted", r.alerted, r.st.SelfStops)
 	}
 }
+
+// OBL-SAFETY-001.C2, REQ-SELF-STOPPED-LOAD-001.C1: a load that stopped by
+// itself and is then found running again by itself, while the grid measurement
+// is missing, is not taken over at its floor: a command to run it from off is
+// a raise on missing data, so it is judged from off and commanded off, and the
+// safety check, which judges the same commands, finds nothing to refuse.
+func TestSelfStartedLoadIsNotTakenOverWhileTheGridMeasurementIsMissing(t *testing.T) {
+	r := newFlap(t, false)
+	r.tick(false) // stops by itself: found
+	r.tick(false)
+	r.mod = func(_ int, in *core.Inputs) { in.Site.Grid = coretest.R(0, time.Time{}) } // no grid measurement
+	for range 6 {
+		if d := r.tick(true); d.Command.W() > 0 && !d.Command.Keep() {
+			t.Fatalf("the load that started by itself with no grid measurement is commanded to run: %+v", d)
+		}
+	}
+}
