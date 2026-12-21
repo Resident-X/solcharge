@@ -546,6 +546,13 @@ type unconfirmedRun struct {
 	log     *pubLog
 }
 
+// alertedAtConfirm: the alert came at the confirmation time from the charger's
+// first call, to within the virtual clock's first step (the run's origin is that
+// call; the program counts from its own, slightly later, link report).
+func (u *unconfirmedRun) alertedAtConfirm() bool {
+	return u.alertAt >= u.confirm && u.alertAt < u.confirm+time.Millisecond
+}
+
 func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duration, total func(confirm time.Duration) time.Duration) *unconfirmedRun {
 	t.Helper()
 	r := newRelRig(t, shortDay().tuning, time.Time{})
@@ -565,7 +572,7 @@ func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duratio
 	u.confirm = inst.Load(0).FailSafeConfirmTime
 	fix, end := fixAt(u.confirm), total(u.confirm)
 	r.cp.SetClockSkew(time.Hour) // far beyond what is tolerated
-	from := len(r.sample)
+	from, callsFrom := len(r.sample), len(r.cp.Calls())
 	runCode, logOut, tap := r.control(func() {
 		r.settle()
 		// The link is established as time first moves; the run's seconds
@@ -584,7 +591,16 @@ func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duratio
 		if d := link.Sub(r.vclk.Now()); d > 0 {
 			r.advance(d)
 		}
-		u.t0 = link
+		// The origin is the charger's own side of it: the instant of the first
+		// call the simulated charger took from the program on this link.
+		calls := r.cp.Calls()
+		if len(calls) <= callsFrom {
+			t.Fatal("the simulated charger took no call from the program once the link was up")
+		}
+		if d := calls[callsFrom].At.Sub(link); d < -time.Second || d > time.Second {
+			t.Fatalf("the charger's first call (%s) is not at the link's establishment (%s)", calls[callsFrom].At, link)
+		}
+		u.t0 = calls[callsFrom].At
 		if r.vclk.Now().After(link) {
 			t.Fatalf("the clock (%s) is past the link's establishment (%s)", r.vclk.Now(), link)
 		}
@@ -627,7 +643,7 @@ func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duratio
 func TestAnUnconfirmedFailSafeIsReportedAtTheConfirmationTimeAndTheLoadHeldAtItsFloor(t *testing.T) {
 	programRunSlow(t)
 	u := runUnconfirmed(t, func(time.Duration) time.Duration { return -1 }, func(c time.Duration) time.Duration { return c + 30*time.Second })
-	if u.alertAt != u.confirm {
+	if !u.alertedAtConfirm() {
 		t.Errorf("the alert was published %v after the link was established, want %v", u.alertAt, u.confirm)
 	}
 	if len(u.sends) == 0 {
@@ -671,7 +687,7 @@ func TestAFailSafeConfirmedInTimeRaisesNoAlertAndReleasesTheLoad(t *testing.T) {
 	})
 	t.Run("boundary: confirmed one second after the time", func(t *testing.T) {
 		u := runUnconfirmed(t, func(c time.Duration) time.Duration { return c + time.Second }, func(c time.Duration) time.Duration { return c + 60*time.Second })
-		if u.alertAt != u.confirm {
+		if !u.alertedAtConfirm() {
 			t.Errorf("confirmed one second after the time, the alert was published at %v, want %v", u.alertAt, u.confirm)
 		}
 		for _, e := range u.sends {
@@ -849,7 +865,7 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 		t.Fatal("the first run applied no register report")
 	}
 	interval := p.tuning.StateWriteInterval
-	var before, after, acrossMidnight, applied int
+	var before, after, acrossMidnight, applied, appliedAfterMidnight int
 	var pre, post *energyPoint    // the last point before the restart, the first at it
 	runStarted := map[bool]bool{} // by "after the restart": its first applied report has come
 	postApplied := false
@@ -883,6 +899,7 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 			}
 			// today's figures against the register's rise since local midnight
 			if midnight := time.Date(2027, 3, 28, 0, 0, 0, 0, time.UTC); e.at.After(midnight) {
+				appliedAfterMidnight++
 				// the register's last reading before midnight is up to its
 				// reporting period old, so the rise since then overstates the
 				// day's by at most what the load could draw in that time
@@ -915,6 +932,9 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 	}
 	if applied < 20 || before < 10 || after < 10 || acrossMidnight < 3 {
 		t.Errorf("the day has %d applied reports, %d points judged before the restart, %d after it and %d about midnight", applied, before, after, acrossMidnight)
+	}
+	if appliedAfterMidnight < 5 {
+		t.Errorf("only %d applied register reports after local midnight were checked against today's figure", appliedAfterMidnight)
 	}
 	// the restart may lose no more than the interval's draw, and the lost
 	// energy does not come back as solar
