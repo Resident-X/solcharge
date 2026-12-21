@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  The exception-list file, its reader, its stale-entry rule and its shrink-against-main comparison no longer exist, and no list naming criteria in or out of the gate replaces them; the gate run over the repository's own graph and tests passes. The stale-citation check still fails a citation of a node that does not exist or is no longer in force, and both requirement-scenario import guards still pass unchanged. Out of scope: editing the stale-citation check or the import guards.
+  The exception-list file, its reader, its stale-entry rule, its shrink-against-main comparison and that comparison's test no longer exist, the main gate test no longer names an exception, and no list naming criteria in or out of the gate replaces them; the gate run over the repository's own graph and tests passes. The stale-citation check still fails a citation of a node that does not exist or is no longer in force, and both requirement-scenario import guards still pass unchanged. Out of scope: editing the stale-citation check or the import guards.
 links:
   - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR
     type: criterion-of

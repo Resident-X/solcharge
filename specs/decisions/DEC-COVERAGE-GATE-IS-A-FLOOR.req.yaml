@@ -19,7 +19,7 @@ rationale: |
   ## Trade-offs
   A floor catches the cheap, mechanical failure (a control criterion with no test at all, or one whose only test lost its citation) on every build, at no judgement cost. It cannot tell a good test from a weak one; attestation does that, once per criterion, against the outside-of-the-behaviour rule, and withdraws an attestation that rests on weak proof. Judging quality in the gate would need a content check that reads what a test asserts, which is heavy and still weaker than an attestor's judgement.
   ## Consequences
-  The requirement-scenario package keeps its import guards for its own purpose, isolating scenarios from the core's internals (DEC-REQUIREMENT-SCENARIO-HARNESS); it no longer doubles as the coverage rule. A test outside it that cites a control criterion now counts for the floor; whether it proves the criterion is still attestation's question.
+  The requirement-scenario package keeps its import guards for its own purpose, isolating scenarios from the core's internals (DEC-REQUIREMENT-SCENARIO-HARNESS); it no longer doubles as the coverage rule. A test outside it that cites a control criterion now counts for the floor; whether it proves the criterion is still attestation's question. The earlier scenario-only gate with its exception list, as described in the delivered work that built it, is replaced by this rule.
   ## Reversibility
   The gate is one fast test; tightening it again would be a change to that test and this decision.
 options_considered:
