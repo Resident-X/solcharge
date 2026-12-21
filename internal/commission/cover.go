@@ -64,6 +64,22 @@ func (c *Coverage) Covers(name string, rep load.Report) (bool, string) {
 	return true, ""
 }
 
+// ProgressTrusted is whether the named load's reported progress passed the
+// commissioning check: the load is covered by a passed check recorded with a
+// progress unit the load's device type still declares, and no limit held the
+// sweep short of the top of the range, where the progress check is held
+// (REQ-NO-PROGRESS-001.C1, REQ-COMMISSIONING-CHECK-001.C9).
+func (c *Coverage) ProgressTrusted(name string, rep load.Report) bool {
+	if covered, _ := c.Covers(name, rep); !covered {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	r := c.sec.Loads[name]
+	unit := r.Entry.Declared.ProgressUnit
+	return r.Unreached == nil && unit != "" && unit == c.entries[name].Declared.ProgressUnit
+}
+
 // Record takes the latest check of the named load in place of the one before,
 // so the load is covered from the next decision only if this check passed, and
 // gives the whole section as it now stands, for the state record

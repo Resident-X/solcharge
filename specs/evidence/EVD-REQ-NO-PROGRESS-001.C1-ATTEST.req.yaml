@@ -1,0 +1,20 @@
+id: EVD-REQ-NO-PROGRESS-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-NO-PROGRESS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T10:33:57Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-NO-PROGRESS-001.C1","synthesised_at":"2026-12-21T10:33:57.50716Z","entries":[{"input_id":"SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"f9f918ece48d25b45ac0c11853ad92428ad624b6"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven through the decision boundary in virtual time (readings in, alerts out): alert at the configured time and not one decision earlier, advance just inside restarts, a fall restarts and holds a raised alert, a rise clears, freshness and percent-range bounds at/inside/past, trusted progress judged against the real commissioning record; the configured time through the configuration given (default, stated, zero/negative refused, smallest positive accepted). Blind refute pass found no clause passing while wrong.
+links:
+  - target: REQ-NO-PROGRESS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

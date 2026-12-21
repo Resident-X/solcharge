@@ -1,13 +1,15 @@
 id: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER
 type: deliverable
 category: solution
-title: The charger keeps its draw through a home-automation outage in the release walk
+title: The cause of the charger dropping in the outage subtest of the release walk is diagnosed
 status: active
-version: 1
+version: 3
 text: |
-  Finds and fixes why control does not go on without the home-automation system in the release walk: the first outage subtest (JRN-OUTAGE-001) failed in the daily full run of 2026-12-21 with the charger below 1300 W during the 20-second home-automation outage ("control goes on without the home-automation system: stopped holding"). It was not red in the two earlier dailies, so it may be new with the self-stop change (a load seen running again is held at its floor) or a timing failure of a loaded runner. The log carries no history dump for it, and the walk runs only on linux/amd64, so nothing is known yet beyond the failing line.
+  Diagnoses why control does not go on without the home-automation system in the release walk: the first outage subtest (JRN-OUTAGE-001) failed in the daily full run of 2026-12-21 with the charger below 1300 W ("control goes on without the home-automation system: stopped holding"). The failing log showed the draw falling to zero about 2.8 s into the subtest, before the 20-second outage could have any effect, and carried no broker history because the walk's hold check never dumped one, and the walk runs only on linux/amd64.
 
-  Scope: reproduce on linux/amd64 (a hosted runner through a temporary branch-only workflow, as the earlier release-rig work did) with the broker history dumped; name the cause as program, rig or test script; fix it or record why it is a timing flake of the rig and give it the barrier of the decision-signal solution. If the cause is the program, a decision-boundary scenario in virtual time fails first. Out of scope: the heater-follows alert (its own solution).
+  Scope: make the hold check dump the broker history and the simulated charger's received limits and charge starts when it fails; reproduce on linux/amd64 on a hosted runner through a temporary branch-only job with the other journeys walking beside it (the job never reaches main); name the cause as program, rig or test script and record it. Out of scope, and owned by the fix solution authored from this diagnosis (the maintenance solution that keeps a charger found running at its floor): the program change, the walk's wait for a charge the program commanded, and the repetition bar. The heater-follows alert is its own solution.
+
+  Outcome: the program is the cause. The reproduction showed the program commanding the charger to 0 A for 16 s about two seconds after start, while 4400 W of surplus was available, and the walk's "the charger draws" wait had already accepted the 6 A floor draw. The fix solution records the finding in full.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -17,3 +19,7 @@ links:
     type: justified-by
   - target: JRN-OUTAGE-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 2b57818c83fd3b58822d5b7c784362619ccd19649005e5712def61ebd9b9fb7b
+  gating_profile: ""

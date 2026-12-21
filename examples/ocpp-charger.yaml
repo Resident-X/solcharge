@@ -374,6 +374,11 @@ loads:
 #   self_stop_count: 3
 #   # The period those self-stops are counted in.
 #   self_stop_period: 1h
+#   # How long a load drawing as commanded may report no advance of its
+#   # commissioned progress before the owner is alerted that it makes none. It
+#   # must exceed the time one step of the progress takes at the load's slowest
+#   # draw.
+#   no_progress_time: 2h
 #   # How often the charger reports its draw.
 #   report_interval: 10s
 #   # How soon after a new site reading, or a timer falling due, a decision

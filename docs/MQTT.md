@@ -340,7 +340,13 @@ by itself `tuning.self_stop_count` times, 3 by default, within
 `tuning.self_stop_period`, an hour by default, and says when it will be
 restarted; raised only for a load whose own report tells a finished cycle from a
 trip, one that reports itself satisfied, and cleared once the period passes with
-no further self-stop), a load without a covering commissioning pass, stale site
+no further self-stop), a load that makes no progress (`no-progress`: it draws
+as commanded and reports progress that passed its commissioning check, but the
+progress has not advanced for `tuning.no_progress_time`, two hours by default,
+which must exceed the time one step of the progress takes at the load's slowest
+draw; quiet for a load that reports no progress, whose progress did not pass
+commissioning, or that is not drawing as commanded, and cleared once the progress
+advances), a load without a covering commissioning pass, stale site
 measurements, a deadline expected to be missed, a state file that cannot be
 written, and a stall in deciding. A lost link to a load is not itself an alert.
 

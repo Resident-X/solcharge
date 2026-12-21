@@ -406,6 +406,9 @@ type Declared struct {
 	ResponseTime Duration `json:"response_time"`
 	FailSafeTime Duration `json:"fail_safe_time"`
 	FailSafeMax  float64  `json:"fail_safe_max"`
+	// ProgressUnit is the unit of the progress the device type declares it
+	// reports, empty for a device that reports none.
+	ProgressUnit string `json:"progress_unit,omitempty"`
 }
 
 // EntryOf is the entry of a load as the installation configuration describes
@@ -420,7 +423,7 @@ func EntryOf(l config.Load) Entry {
 		MaxStops: l.Protections.MaxStops, StopPeriod: Duration(l.Protections.StopPeriod),
 		ChargePointID: l.ChargePointID, PauseMethod: string(l.PauseMethod),
 		Declared: Declared{Min: l.Declaration.Min, Max: l.Declaration.Max, Resolution: l.Declaration.Resolution,
-			ResponseTime: Duration(l.Declaration.ResponseTime)},
+			ResponseTime: Duration(l.Declaration.ResponseTime), ProgressUnit: l.Declaration.ProgressUnit},
 		Profile: profileOf(l),
 	}
 	if f := l.Declaration.FailSafe; f != nil {

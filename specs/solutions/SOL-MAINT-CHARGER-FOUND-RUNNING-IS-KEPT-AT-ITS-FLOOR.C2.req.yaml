@@ -1,0 +1,12 @@
+id: SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR.C2
+type: criterion
+title: The outage subtest of the release walk judges a charge the program commanded, and passes at the repetition bar
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The outage subtest waits until the program reports the charger running with a reason, and its draw matches what the program commanded, before it judges that control goes on without the home-automation system, and it passes in at least 30 repeated runs at each of one, two and four processors on linux/amd64 with the other journeys walking beside it, with zero failures and the counts recorded. No assertion or tolerance is weakened, no sleep is added, no wait or deadline is made longer, no test retries, and a deadline in the rig only ever reports a failure, never decides a pass. The temporary reproduction job does not reach the main branch.
+links:
+  - target: SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR
+    type: criterion-of

@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T10:31:17.729596Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_no_progress_test.go::TestNoProgressIsNotAlertedWithoutTrustedProgressOrDrawing
+    - internal/reqscenario/req_no_progress_edges_test.go::TestNoProgressIsNotAlertedForALoadNotDrawingAsCommanded
+    - internal/loop/progress_conditions_internal_test.go::TestALoadDrawsAsCommandedOnlyWhenEveryConditionHolds
+  artifact_version: f9f918ece48d25b45ac0c11853ad92428ad624b6
+attested_by: crun-ff223040a3d75af3
+links:
+  - target: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C2
+    type: satisfies
