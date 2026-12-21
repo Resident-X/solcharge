@@ -77,6 +77,7 @@ func TestEveryEndedDeadlineOccurrenceLeavesAMetOrMissedRecord(t *testing.T) {
 			t.Fatalf("outcomes %+v, want one missed at the window's end %v, short %v Wh at the deadline, never reached", got, end, 100000-atDeadline)
 		}
 	})
+	// JRN-SESSION-TARGET-001.C2: a load away for the configured absence keeps its session and its one-off target, a step more ends both.
 	t.Run("near-miss: a one-off load away for the configured absence keeps its session and leaves no record, a step more ends it", func(t *testing.T) {
 		for _, c := range []struct {
 			name  string

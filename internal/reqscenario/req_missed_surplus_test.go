@@ -305,3 +305,49 @@ func TestLoadsThatCouldNotTakeSurplusCountNothing(t *testing.T) {
 		})
 	})
 }
+
+// REQ-MISSED-SURPLUS-001.C2, DEF-STALE-MEASUREMENT: a load that could take
+// surplus accrues missed surplus while the site reading is fresh and while it
+// is just inside its freshness bound, none from the instant the reading reaches
+// that bound, a reading exactly at its bound being stale, and none while it is
+// older than the bound. Missed surplus is judged at the end of each interval, so
+// the interval ending at the decision where the reading's age equals the bound
+// accrues nothing. The site goes quiet after a reading is delivered and the
+// load, held back from starting on plentiful export, is judged decision by
+// decision to the end.
+//   - Positive: every interval ending with the reading older than the bound
+//     accrues nothing.
+//   - Near-miss: every interval ending with the reading inside the bound, the
+//     last a decision short of it, accrues missed surplus.
+//   - Boundary: the interval ending exactly as the reading's age equals the
+//     bound accrues nothing, and the one before it does.
+func TestAHeldBackLoadMissesNothingFromTheInstantTheSiteReadingReachesItsFreshnessBound(t *testing.T) {
+	p := rs.New(t, rs.Setup{}).Params()
+	r := rs.New(t, rs.Setup{})
+	r.SetSurplus(6000)
+	r.Run(warmup * every)
+	if r.LevelW() != 0 {
+		t.Fatalf("the load is commanded at %v W: the scenario's premise is that it is held back", r.LevelW())
+	}
+	last := r.Elapsed() // the reading was delivered at this instant, the tick that ended the run
+	r.SiteSilent(true)
+	for r.Elapsed() < last+p.SiteFreshness+8*decisionEvery {
+		r.Run(decisionEvery)
+	}
+	judged := map[time.Duration]float64{} // by the reading's age at the interval's end
+	for _, s := range intervalsOf(r) {
+		if age := s.at() - last; age > 0 {
+			judged[age] = s.To.Load.TotalMissedWh - s.From.Load.TotalMissedWh
+		}
+	}
+	for _, age := range []time.Duration{decisionEvery, p.SiteFreshness / 2, p.SiteFreshness - decisionEvery} {
+		if got, ok := judged[age]; !ok || got <= 0 {
+			t.Errorf("the interval ending with the reading %v old, inside its bound %v, accrued %v Wh (judged %v), want some", age, p.SiteFreshness, got, ok)
+		}
+	}
+	for _, age := range []time.Duration{p.SiteFreshness, p.SiteFreshness + decisionEvery, p.SiteFreshness + 4*decisionEvery} {
+		if got, ok := judged[age]; !ok || got != 0 {
+			t.Errorf("the interval ending with the reading %v old, at or past its bound %v, accrued %v Wh (judged %v), want none", age, p.SiteFreshness, got, ok)
+		}
+	}
+}
