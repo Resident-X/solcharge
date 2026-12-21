@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,6 +39,56 @@ type relBridge struct {
 	// handled of it; cmdOut counts what the program published to a device and
 	// cmdIn what the devices took of it. The rig is quiet when each pair is.
 	sent, handled, cmdOut, cmdIn atomic.Int64
+	// heard is what the devices published and told what the program published
+	// to them, each at the virtual instant the rig's clock stood at: the
+	// record the program-level runs judge a device's meter and what it was
+	// told from.
+	logMu       sync.Mutex
+	heard, told []bridgeMsg
+}
+
+// bridgeMsg is one message the bridge carried, with the virtual instant.
+type bridgeMsg struct {
+	at       time.Time
+	topic    string
+	payload  string
+	retained bool
+}
+
+// note records one carried message, where the rig's clock is known.
+func (b *relBridge) note(into *[]bridgeMsg, topic string, payload []byte, retained bool) {
+	if b.r == nil {
+		return
+	}
+	b.logMu.Lock()
+	*into = append(*into, bridgeMsg{at: b.r.vclk.Now(), topic: topic, payload: string(payload), retained: retained})
+	b.logMu.Unlock()
+}
+
+// toldOn is what the program published to the device on the topic, in order.
+func (b *relBridge) toldOn(topic string) []bridgeMsg {
+	b.logMu.Lock()
+	defer b.logMu.Unlock()
+	var out []bridgeMsg
+	for _, m := range b.told {
+		if m.topic == topic {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// heardOn is what the device published on the topic, in order.
+func (b *relBridge) heardOn(topic string) []bridgeMsg {
+	b.logMu.Lock()
+	defer b.logMu.Unlock()
+	var out []bridgeMsg
+	for _, m := range b.heard {
+		if m.topic == topic {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func newRelBridge(r *relRig) *relBridge {
@@ -75,6 +126,7 @@ func startBridge(t testing.TB, path string, clk clock.Clock, s *simsite.Site, ur
 	t.Cleanup(func() { c.Disconnect(100); b.fleet.Close() })
 	for topic := range b.toDevice {
 		tok := c.Subscribe(topic, 1, func(_ mqtt.Client, m mqtt.Message) {
+			b.note(&b.told, m.Topic(), m.Payload(), m.Retained())
 			_ = b.fleet.Publish(m.Topic(), m.Payload(), false, 0)
 			b.cmdIn.Add(1)
 		})
@@ -92,6 +144,7 @@ func (b *relBridge) Receive(m broker.Message) {
 		return
 	}
 	b.sent.Add(1)
+	b.note(&b.heard, m.Topic, m.Payload, false)
 	b.publish(m.Topic, m.Payload)
 }
 
