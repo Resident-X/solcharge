@@ -351,8 +351,13 @@ func (d *Driver) readLocked(role string, h *held, m broker.Message, now time.Tim
 			}
 		case "fail_safe_armed":
 			if meaning == "not-armed" {
+				// Only a device that lost an arming it was confirmed to have
+				// on this establishment begins a new one; while unconfirmed,
+				// the confirmation time keeps running from the establishment
+				// it belongs to (OBL-SAFETY-001.C10).
+				lost := d.armed
 				d.armed = false
-				return !d.link.IsZero()
+				return lost && !d.link.IsZero()
 			}
 			d.armed = !d.link.IsZero() && d.refreshSent
 		}

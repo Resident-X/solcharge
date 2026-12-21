@@ -1,0 +1,20 @@
+id: EVD-OBL-SAFETY-001.C10-ATTEST
+type: evidence
+title: Attestation of OBL-SAFETY-001.C10
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T22:11:06Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C10","synthesised_at":"2026-12-21T22:11:06.802578Z","entries":[{"input_id":"SOL-HA-ALERTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"485d336a3181ef9f4ed541c995b035b7598d8e2f"},{"input_id":"SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a9b8af3ff7ce74c50ea11eac6111c8e5f2825f3c"},{"input_id":"SOL-MAINT-PROGRAM-RUNS-PROFILE-FAILSAFE-AND-TWO-LOAD-ENERGY","kind":"solution","state":"satisfied","status":"active","artifact_version":"d2f3d2cdf02f77185d97068e8a3692563c3093cd"},{"input_id":"SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE","kind":"solution","state":"satisfied","status":"active","artifact_version":"f7937078e9435b9d2c02747e7667d672fa47650f"},{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"SOL-RUN-CONTROL-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"ee0d0899e47a2d89feb2811cd245d2d28962d888"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Every clause proven through the running program on the virtual-time release rig for both load kinds, with positive, near-miss and boundary cases; judged by an independent refute pass against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY.
+links:
+  - target: OBL-SAFETY-001.C10
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

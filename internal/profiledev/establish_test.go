@@ -397,3 +397,54 @@ func TestACommandPassedBeforeAValueWentMissingIsNotSentAboveTheFloor(t *testing.
 		}
 	})
 }
+
+// OBL-SAFETY-001.C10, DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES: a not-armed report
+// begins a new establishment only once the fail-safe was confirmed armed on the
+// current one. A device never confirmed that keeps reporting not armed starts
+// nothing: the load stays held, the confirmation time keeps running from the
+// establishment it belongs to, no further refresh is sent, and the unconfirmed
+// condition is reported when that time has passed, not one second before.
+func TestANotArmedReportBeforeAnyConfirmationStartsNoNewEstablishment(t *testing.T) {
+	r := connected(t)
+	r.readable("dev/a/")
+	r.prime("wa")
+	began := r.report("wa").Link
+	refreshed := len(r.refreshes("dev/a/"))
+	step := 10 * time.Second
+	// the establishment is six seconds old (one in connected, five in prime);
+	// not-armed reports come every 10 s
+	elapsed := 6 * time.Second
+	for elapsed+step < confirmTime {
+		r.advance(step)
+		elapsed += step
+		r.msg("dev/a/armed", "0")
+		rep := r.report("wa")
+		if !rep.Link.Equal(began) {
+			t.Fatalf("a not-armed report at %s began a new establishment (link %v -> %v)", elapsed, began, rep.Link)
+		}
+		if _, ok := has(rep, load.FailSafeUnconfirmed); ok {
+			t.Fatalf("the unconfirmed fail-safe is reported at %s, before the confirmation time", elapsed)
+		}
+	}
+	r.advance(confirmTime - elapsed - time.Second)
+	r.msg("dev/a/armed", "0")
+	if _, ok := has(r.report("wa"), load.FailSafeUnconfirmed); ok {
+		t.Error("the unconfirmed fail-safe is reported one second before the confirmation time")
+	}
+	r.advance(time.Second)
+	r.msg("dev/a/armed", "0")
+	rep := r.report("wa")
+	if cause, ok := has(rep, load.FailSafeUnconfirmed); !ok || cause == "" {
+		t.Error("the unconfirmed fail-safe is not reported at the confirmation time while the device keeps reporting not armed")
+	}
+	if !rep.Link.Equal(began) {
+		t.Errorf("the link moved (%v -> %v) with nothing confirmed", began, rep.Link)
+	}
+	if got := len(r.refreshes("dev/a/")); got > refreshed+int(confirmTime/(30*time.Second))+1 {
+		t.Errorf("%d refreshes after %d, more than the repeat at half the fail-safe time allows", got, refreshed)
+	}
+	r.bus.forget()
+	if p := r.pass("wa", load.Command{Kind: load.Level, W: 3000}); p.Command().W > 1000 {
+		t.Errorf("passed %+v with the fail-safe never confirmed", p.Command())
+	}
+}

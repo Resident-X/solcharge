@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-PROGRAM-RUNS-PROFILE-FAILSAFE-AND-TWO-LOAD-ENERGY-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROGRAM-RUNS-PROFILE-FAILSAFE-AND-TWO-LOAD-ENERGY.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T22:08:55.075453Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/program_runs_profile_test.go::TestAProfileDeviceWhoseFailSafeIsNotConfirmedIsHeldOffAndReportedAtTheConfirmationTime,TestAProfileDeviceConfirmedInTimeRaisesNoAlertAndIsReleased
+    - internal/profiledev/establish_test.go::TestANotArmedReportBeforeAnyConfirmationStartsNoNewEstablishment
+  artifact_version: d2f3d2cdf02f77185d97068e8a3692563c3093cd
+attested_by: crun-356b660e831bb182
+links:
+  - target: SOL-MAINT-PROGRAM-RUNS-PROFILE-FAILSAFE-AND-TWO-LOAD-ENERGY.C1
+    type: satisfies

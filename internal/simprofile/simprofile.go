@@ -157,6 +157,7 @@ type deviation struct {
 	ignoreSafe  bool          // the fail-safe never engages
 	safeDelay   time.Duration // extra delay before the fail-safe engages
 	neverArmed  bool          // the fail-safe is never reported armed
+	noArmed     bool          // nothing is published on the fail-safe role
 	silent      bool          // nothing is reported
 	faulted     bool
 	unavailable bool
@@ -483,7 +484,7 @@ func (d *Device) meaningLocked(role string) string {
 // such role.
 func (d *Device) stateLocked(role string) []broker.Message {
 	r, ok := d.l.Roles[role]
-	if !ok || d.dv.silent {
+	if !ok || d.dv.silent || role == "fail_safe_armed" && d.dv.noArmed {
 		return nil
 	}
 	if d.dv.garble[role] {
@@ -600,6 +601,10 @@ func (d *Device) SetFailSafeDelay(extra time.Duration) {
 
 // NeverArmed makes the device never report its fail-safe armed.
 func (d *Device) NeverArmed(on bool) { d.with(func(v *deviation) { v.neverArmed = on }) }
+
+// WithholdArmed makes the device publish nothing on its fail-safe role, while
+// everything else is reported: a device that never says whether it is armed.
+func (d *Device) WithholdArmed(on bool) { d.with(func(v *deviation) { v.noArmed = on }) }
 
 // Silence makes the device report nothing, while its link stays up.
 func (d *Device) Silence(on bool) { d.with(func(v *deviation) { v.silent = on }) }
