@@ -1,0 +1,33 @@
+id: EVD-SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY-C2-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY.C2
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-21T08:30:21.603668Z"
+artifact:
+  kind: inline
+  artifact_version: 046025d7af4c0938530486c74b32151a01f916e7
+attested_by: crun-e99b912d7da2906e
+text: |-
+  Walk on a throwaway Home Assistant 2026.12 (local podman containers: HA plus a Mosquitto broker, onboarded by script, never the deployed host), against `solcharge simulate` on the example single-charger configuration (examples/ocpp-charger.yaml, broker pointed at the local container). The simulated charger was commissioned (check PASSED) before control. Card build: commit ebfbfbf4. The browser was installed Chrome, driven by Playwright and logged in as a non-admin Home Assistant user ("Member"). Each observation below is the card's own text, read back from the page.
+
+  Questions and controls: does the load's own view show the forced run with a choice of duration or energy, without opening anything else, with at most one extra control and no other action moved, at phone (390 px) and desktop (1280 px) width in light and dark? Control: the same view with the duration chosen (image 17), the layout the earlier walk recorded.
+
+  Per-run results:
+  | # | Step | Observed | Image |
+  | 18 | Open the charger row | Session target; Forced run "for 60 min [min/kWh choice] at … kW, Start"; Stop | 17 |
+  | 19 | Choose kWh | The same field takes kWh, empty. Session target and Stop are unmoved | 18 |
+  | 20 | Start with no amount at 7 kW | "A forced run for energy needs an amount above 0 kWh, so it was not sent." | 19 |
+  | 21 | 5 kWh at 7 kW, Start | Preview "Runs at 7 kW until 5 kWh is delivered." with Cancel and Confirm | 20 |
+  | 22 | Confirm | "Forced run started."; the row offers Cancel forced run | 21 |
+  | 23 | Cancel forced run, Confirm | "Forced run cancelled." | - |
+  | 24 | View with kWh chosen at phone/desktop, light/dark | The forced run is on the load's view with its min/kWh choice in the unit's place: one added control (a native select), with Session target, Forced run and Stop in their order. Dark theme: the choice uses the theme's primary colour and stays legible | 22-25 |
+
+  Reviewer verdict (the implementing model, claude-opus-5-5, reviewing its own screenshots; no independent validator was run): pass. The choice is visible where the unit was and reads as one sentence ("for 5 kWh at 7 kW"). No panel, dialog or extra row was added. The only visual issue was the browser's own focus ring on a focused number field overlapping the "for" prefix; the existing fields share it, so the shots were taken with the field blurred.
+
+  The images and the walk table are in evidence/ha-card-walk/ (17-25, README section "Forced run for an amount of energy").
+links:
+  - target: SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY.C2
+    type: satisfies
