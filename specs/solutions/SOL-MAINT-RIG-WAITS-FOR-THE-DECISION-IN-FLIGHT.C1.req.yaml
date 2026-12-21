@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |
-  The rig's settle step returns only when no control decision is running or queued and the publisher holds that decision's result, and every walk read of a decision-dependent value (card reason, plan, preview, alerts, a one-step edge) is taken after it. Positive: the named walk tests pass at the repetition bar under the race detector and at one processor, which fail today. Near-miss: a read taken while a decision is deliberately held in flight is refused as not settled, so the barrier is shown to bite. Boundary: the step at which a duration or energy bound is exactly met reads the same plan and preview. No sleeps or elapsed-time waits are added. Out of scope: program behaviour.
+text: |-
+  A walk test reads a decision-dependent value (card reason, plan, preview, alerts, a one-step edge) only after every control decision the rig has caused has settled and its result has reached the card, and state and alerts are read from one settled view. Positive: the named walk tests (the heater card reason, the forced-run plan against its preview, the home-automation walk alert, the target-reached edge) pass at the repetition bar of SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX.C1 (at least 30 repeated runs at each of one, two and four processors, on linux/amd64 and darwin/arm64, with zero failures) and also under the race detector, where the heater card and forced-run tests fail today. Near-miss: a read taken while a decision is deliberately held in flight is refused as not settled, so the barrier is shown to bite. Boundary: the step at which a duration or energy bound is exactly met reads the same plan and preview. When the rig's settle fails, its report names every count that was not quiet. No sleeps or elapsed-time waits are added, no assertion or tolerance is weakened, and no wait is made longer. Out of scope: program behaviour.
 links:
   - target: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT
     type: criterion-of

@@ -5,8 +5,8 @@ status: active
 version: 1
 measurement_type: binary
 verification: test
-text: |
-  Each failure of the daily full run of 2026-12-21 not explained by the missing decision signal is reproduced, and given a named cause (rig, test script or program) and a fix or a recorded finding: the target-reached edge reading a step early at an announced figure, the preview changing an expected completion by about 6 seconds, the darwin preview-equals-real test, and the forced-run hold of 4600 W at the minutes' end. Positive: each runs green at the repetition bar. Out of scope: failures that the decision signal alone clears.
+text: |-
+  Each failure of the daily full run of 2026-12-21 not cleared by C1 is reproduced and given a named cause (rig, test script or program) and a fix or a recorded finding: the target-reached edge reading a step early at an announced figure, the forced-run hold of 4600 W at the minutes' end, the heater alert shown while the heater still reads running, and the darwin preview-equals-real test (the preview changing an expected completion by about 6 seconds, in the loop package's test harness). Positive: each runs green at the repetition bar of C1. A failure that cannot be reproduced locally is recorded as a finding naming what was tried, not closed as fixed. Out of scope: failures that C1 alone clears.
 links:
   - target: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT
     type: criterion-of
