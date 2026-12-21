@@ -1178,10 +1178,11 @@ func (t *tick) protection() {
 	// commanded it: it has started, and a command to off is a stop the
 	// protections hold (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 	found := t.seen
-	if prev.Protect.Begun.IsZero() && t.cmdW > 0 && !prev.Command.Keep() {
+	commanded := prev.Protect.Begun.IsZero() && t.cmdW > 0 && !prev.Command.Keep()
+	if commanded {
 		found = protect.Running
 	}
-	next.Protect = cfg.advance(prev.Protect, found, t.seen, t.lapsed, in, t.drawFresh, now)
+	next.Protect = cfg.advance(prev.Protect, found, t.seen, t.lapsed, in, t.drawFresh, now, commanded)
 	// A load that had stopped by itself and runs again by itself, with no
 	// command to run of the core's holding at it, is found so too, by one rule
 	// with the first decision and the return: whatever the state of site and

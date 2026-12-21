@@ -1,0 +1,20 @@
+id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C1-ATTEST-3
+type: evidence
+title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T15:02:27Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C1","synthesised_at":"2026-12-21T15:02:27.005173Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"39ffa839a252ce7b0f191308f98c491dcdff0a34"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged with the found-running takeover scenarios added as an input (SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR): every clause is proven through the decision boundary in virtual time with a positive, a near-miss and a boundary case; a fresh refute judge found no clause left without one.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

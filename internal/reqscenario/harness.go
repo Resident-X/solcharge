@@ -388,6 +388,9 @@ type LoadModel struct {
 	MeterEvery, MeterOffset time.Duration
 	// SelfW is what it draws on its own while commanded off.
 	SelfW float64
+	// DipAfter and DipFor make its meter read nothing drawn for DipFor from
+	// DipAfter after the start, whatever it is commanded.
+	DipAfter, DipFor time.Duration
 	// AlternativeW is what it draws once its alternative means of reducing
 	// its draw is engaged.
 	AlternativeW float64

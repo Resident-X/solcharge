@@ -2,11 +2,11 @@ id: SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR.C1
 type: criterion
 title: A charger found running with ample fresh surplus is kept at its floor through the first decisions after start
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A load the program finds drawing power on its first decisions after start, with fresh surplus that justifies its draw, is kept at no less than its floor through the start-protection period and until its draw is no longer justified for the configured grace. Positive: a charger found drawing at its floor with ample fresh surplus is never commanded to 0 A on any of the first decisions, whatever the offsets of the site and load readings. Near-miss: when the surplus no longer justifies its draw, it still falls only after the configured grace, and not before. Boundary: at exactly the grace it goes off, and one control step earlier it does not. Proven through the decision boundary in virtual time; the same scenario fails on main today. Out of scope: the restart of a load that stopped by itself.
+  A load the program finds drawing power on its first decisions after start, with fresh surplus that justifies its draw, is kept at no less than its floor through the start-protection period, the takeover counting as the start the minimum on time and the response time run from, so that a stop is judged a self-stop only when seen more than the response time after the takeover. Positive: a charger found drawing at its floor with ample fresh surplus is never commanded to 0 A on any of the first decisions, whatever the offsets of the site and load readings, and its published state carries a non-empty reason on each of them. Near-miss: a found load whose fresh draw shows it stopped more than its response time after the takeover is a self-stop, handled as the self-stopped load requirement says, and is not held at its floor by this criterion. Boundary: a stop seen at exactly the response time after the takeover is not counted, and one control step later it is. Proven through the decision boundary in virtual time; the same scenario fails on main today. Out of scope: the restart of a load that stopped by itself, and the end of a floor hold when surplus is withdrawn, which the floor-hold decision already governs.
 links:
   - target: SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR
     type: criterion-of

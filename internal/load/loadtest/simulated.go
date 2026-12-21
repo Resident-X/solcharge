@@ -21,6 +21,10 @@ type Behaviour struct {
 	MeterEvery, MeterOffset time.Duration
 	// SelfW is what the load draws on its own while commanded off.
 	SelfW float64
+	// DipAfter and DipFor make the load's meter read nothing drawn for DipFor
+	// from DipAfter after its start, whatever it is commanded; zero DipFor is
+	// no dip.
+	DipAfter, DipFor time.Duration
 	// Unavailable starts the load unavailable (for example no car plugged in).
 	Unavailable bool
 	// ActualOnW is what an on/off load really draws while it is commanded on,
@@ -135,6 +139,9 @@ func (m *Simulated) Send(p load.Passed) error {
 // drawAt is what the load draws at t.
 func (m *Simulated) drawAt(t time.Time) float64 {
 	if !m.avail || m.satisfied {
+		return 0
+	}
+	if m.b.DipFor > 0 && !t.Before(m.start.Add(m.b.DipAfter)) && t.Before(m.start.Add(m.b.DipAfter+m.b.DipFor)) {
 		return 0
 	}
 	if m.alt {

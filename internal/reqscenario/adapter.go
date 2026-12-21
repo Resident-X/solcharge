@@ -544,7 +544,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.sim.SetBatteryThreshold(r.inst.Policy().Battery.Threshold())
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
 	r.car = loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
-		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
+		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, DipAfter: s.Load.DipAfter, DipFor: s.Load.DipFor, Unavailable: s.Unplugged,
 		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield})
 	r.sim.Register(r.car)
 	r.progressTrusted.Store(s.ProgressUnit != "")

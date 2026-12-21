@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR-C2-DEMONSTRATION
+type: evidence
+title: Hosted repetition of the outage subtest, C2
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-21T14:55:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/50821435654
+  artifact_version: 39ffa839a252ce7b0f191308f98c491dcdff0a34
+text: |
+  Demonstration on a GitHub-hosted linux/amd64 runner (hosted run 50821435654, a temporary branch-only job that never reaches the main branch and whose branch is deleted). The outage subtest of the release walk, with the other journeys walking beside it in a background loop, passed 90 of 90 runs: 30 at each of 1, 2 and 4 processors, zero failures, counts per configuration pass=30 fail=0 (five shards of six runs each, every shard line reading pass=6 fail=0). The tested commit is the branch commit named in the artifact version; the throwaway branch added only the temporary workflow file. The walk's wait now judges a charge the program commanded (running with a reason and the charger's last received limit at or above its floor, as well as its draw), with no assertion or tolerance weakened, no sleep added, no wait or deadline lengthened and no retry. The decision-boundary proof of C1 is separate evidence.
+links:
+  - target: SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR.C2
+    type: satisfies
