@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION-C5-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T11:11:52.765216Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_battery_surplus_test.go::TestARunningLoadIsNotRaisedWhileTheBatteryReadingIsAsOldAsItsBound
+  artifact_version: 25f5807ef013e9c41079d9460b28c3150f43f266
+attested_by: crun-c46be3bbc906b252
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C5
+    type: satisfies
