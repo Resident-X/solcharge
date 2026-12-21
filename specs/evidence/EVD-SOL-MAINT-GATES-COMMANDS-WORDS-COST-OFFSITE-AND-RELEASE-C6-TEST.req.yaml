@@ -1,0 +1,15 @@
+id: EVD-SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE-C6-TEST
+type: evidence
+title: test evidence for SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C6
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T14:44:36Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/offsite_differential_test.go::TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt
+  artifact_version: d4ad61358b563d3539a8375699384e0326603805
+links:
+  - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C6
+    type: satisfies
