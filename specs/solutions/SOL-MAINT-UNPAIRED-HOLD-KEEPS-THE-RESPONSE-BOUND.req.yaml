@@ -1,0 +1,21 @@
+id: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND
+type: deliverable
+category: solution
+title: A hold for an unpaired measurement does not defer the not-responding alert
+status: active
+version: 1
+text: |
+  Makes a load that does not follow its resume get its not-responding alert at the last resume plus the configured retry interval even when the site and load measurements pair only on alternate decisions. In the release walk (daily full run of 2026-12-21, and the dailies of 2026-12-19 and 2026-12-20) the heater follows its resume about 35 seconds late and the alert expected within 50 seconds never comes. The heater reports off while the program re-publishes its command on nearly every decision, and the decision after each site reading, taken before the load's own reading is newer, holds the command with the reason that it is waiting for every load's own measurement. The leading hypothesis (not yet reproduced; the walk runs only on linux/amd64) is that this hold reads as a changed command, so the time the command was sent is renewed about every three seconds and the response and retry bookkeeping never reaches the bound. The core tests in virtual time pass because they pair the readings on every decision.
+
+  Scope: the core's response and retry bookkeeping across a hold for unpaired measurements; a virtual-time scenario with the site every six seconds and the load every two seconds offset by half a second; the walk's heater-follows case. Out of scope: the held command's value, and the pairing rule itself (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+
+  Cause first: the hypothesis is confirmed by a failing virtual-time scenario (or per-decision command and sent-time output from a linux run) before the fix; if it does not reproduce, the actual cause is named and the criteria are corrected, not forced.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-OUTAGE-001.C2
+    type: targets

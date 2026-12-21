@@ -1,0 +1,12 @@
+id: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT.C1
+type: criterion
+title: A walk test reads a decision-dependent value only after the decision in flight has settled
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The rig's settle step returns only when no control decision is running or queued and the publisher holds that decision's result, and every walk read of a decision-dependent value (card reason, plan, preview, alerts, a one-step edge) is taken after it. Positive: the named walk tests pass at the repetition bar under the race detector and at one processor, which fail today. Near-miss: a read taken while a decision is deliberately held in flight is refused as not settled, so the barrier is shown to bite. Boundary: the step at which a duration or energy bound is exactly met reads the same plan and preview. No sleeps or elapsed-time waits are added. Out of scope: program behaviour.
+links:
+  - target: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT
+    type: criterion-of
