@@ -3,13 +3,13 @@ type: deliverable
 category: solution
 title: Policy caps, previews, answers and each load's published progress are proven through the running program
 status: active
-version: 1
+version: 2
 text: |
   Restores eight requirement-chain criteria about what the owner and household see and set through home automation: JRN-SET-POLICY-001.C4 and .C7, JRN-OVERRIDE-001.C5, OBL-USABILITY-001.C3, REQ-HA-REQUEST-ANSWER-001.C3, and REQ-HA-LOAD-PROGRESS-001.C1, .C3 and .C4. The behaviour is delivered. The 2026-12-21 sweep found the proof either inside the home-automation, loop or core packages only, or positive-only through the program. The work is program walks: the whole program over a test broker and a simulated device in virtual time, driven by the messages a person's home-automation sends and judged by what the program publishes.
 
   Scope boundary: program tests, their rig's test support and trace comments only; no new product behaviour. A defect a walk exposes in delivered behaviour is fixed in the same change.
 
-  Build order: build this after the daily full run on main is green again. The walks share the policy-walk and home-automation-walk rigs with tests that fail there today (TestHomeAutomationJourneysAreWalkedThroughTheContract, TestEachLoadShowsItsStateDrawAndReasonInWords, TestASatisfiedProfileDeviceIsNotResumedButASelfStoppedOneIs). Another session is fixing them, and no graph node yet holds that fix. The 'reached' and 'idle' publications (REQ-HA-LOAD-PROGRESS-001.C3) in particular rest on the satisfied-load fix. Until it lands, those cases are not written around it.
+  Build order: build this after the daily full run on main is green again. The walks share the policy-walk and home-automation-walk rigs with tests that fail there today (TestHomeAutomationJourneysAreWalkedThroughTheContract, TestEachLoadShowsItsStateDrawAndReasonInWords, TestASatisfiedProfileDeviceIsNotResumedButASelfStoppedOneIs). The rig fix for the first two is a prerequisite of this solution; the satisfied-load fix has no graph node yet. The 'reached' and 'idle' publications (REQ-HA-LOAD-PROGRESS-001.C3) in particular rest on the satisfied-load fix. Until it lands, those cases are not written around it.
 
   Settled before building:
   - Locus: cmd/solcharge program tests on the virtual-time policy walk (newPolicyWalk and its card client newCard), reusing the edge-stepping pattern of the window-edge walk (TestAWindowIsActiveFromItsOpenMinuteAndEndedFromItsEndMinute) for window opening and closing. The card part of OBL-USABILITY-001.C3 runs the card's own code under the runner the card logic tests already use. Package tests in internal/ha, internal/loop and internal/core do not attest these clauses, so no case goes there.
@@ -53,3 +53,5 @@ links:
     type: targets
   - target: REQ-HA-LOAD-PROGRESS-001.C4
     type: targets
+  - target: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT
+    type: depends-on
