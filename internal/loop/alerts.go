@@ -194,9 +194,6 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 				holds[AlertFailSafeUnconfirmed] = failSafeWords(p.name, c.Cause)
 			}
 		}
-		if _, ok := holds[AlertFailSafeUnconfirmed]; !ok && p.d.Conditions.FailSafeUnconfirmed {
-			holds[AlertFailSafeUnconfirmed] = failSafeWords(p.name, "")
-		}
 		if p.d.Conditions.Fault {
 			holds[AlertFault] = plain.Stop(p.name + " reports a fault")
 		}

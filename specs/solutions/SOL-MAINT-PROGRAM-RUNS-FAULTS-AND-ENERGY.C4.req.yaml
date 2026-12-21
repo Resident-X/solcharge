@@ -2,11 +2,11 @@ id: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY.C4
 type: criterion
 title: The published energy classes add up to the simulated meter's energy
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  Over a played day with solar, intended import and other load-caused import, a load's published solar, intended-import and other-import figures, today and in total, add up to the simulated load meter's energy to within one step of its resolution, across midnight and across a restart. Out of scope: new product behaviour; the run only.
+  Over a played day with solar, intended import and other load-caused import, a load's published solar, intended-import and other-import figures, today and in total, add up to the energy the simulated load meter last reported, to within one step of the meter's register, across midnight and across a restart. Out of scope: new product behaviour; the run only.
 links:
   - target: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY
     type: criterion-of

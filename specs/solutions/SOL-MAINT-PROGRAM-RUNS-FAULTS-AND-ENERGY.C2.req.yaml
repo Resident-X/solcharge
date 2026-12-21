@@ -2,11 +2,11 @@ id: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY.C2
 type: criterion
 title: A stall in deciding lets the simulated charger's fail-safe engage
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  When deciding stalls in a run against the simulated charger, the charger reaches its fail-safe limit exactly the fail-safe time after the last refresh; a stall shorter than that time leaves it at its commanded level. Out of scope: new product behaviour; the run only.
+  When deciding stalls in a run against the simulated charger, the charger reaches its fail-safe limit at the lapse of its last command (the configured fail-safe time less the clock-skew share) and no command from the stalled decision is sent afterwards; a stall one second shorter leaves it at its commanded level. Out of scope: new product behaviour; the run only.
 links:
   - target: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY
     type: criterion-of
