@@ -353,7 +353,11 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 			fail("the forced run is not shown held")
 		}
 		// Just before its 10 minutes end it still draws; at them it has stopped.
-		w.r.advance(7*time.Minute - r.step)
+		// The program counts the minutes from the decision that first runs it, a
+		// step after the request, and reads the stop at the decision of the step
+		// in which they are met, so the step after the tenth minute since the
+		// request is the one at which it has stopped (PER-MAINTAINER-001.C2).
+		w.r.advance(7 * time.Minute)
 		if ch, _ := w.drawsAfter(0); !atWatts(ch, 4600) {
 			fail("a forced run of 10 min has the charger at %.0f W one step before its minutes end", ch)
 		}
@@ -580,10 +584,18 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		// reads as following, and the alert is shown no later than the configured
 		// alert time (an upper bound on its presentation) after it reads not responding.
 		alertTime := configuredAlertTime(t, r.path)
-		for i := 0; i < 400 && c.view.get("solcharge/load/heater/state") != "not responding"; i++ {
+		// The state and the alerts are read together from the card's view once it
+		// has everything the step's decision published, never one now and the
+		// other later (PER-MAINTAINER-001.C2).
+		for i := 0; i < 400; i++ {
 			w.r.advance(r.step)
-			if c.view.get("solcharge/load/heater/state") != "not responding" && c.view.get("solcharge/load/heater/alerts") != "0" {
-				fail("the heater's alert is shown while it still reads %q", c.view.get("solcharge/load/heater/state"))
+			c.caughtUp()
+			state, alerts := c.view.pair("solcharge/load/heater/state", "solcharge/load/heater/alerts")
+			if state == "not responding" {
+				break
+			}
+			if alerts != "0" {
+				fail("the heater's alert is shown while it still reads %q", state)
 				break
 			}
 		}

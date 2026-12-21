@@ -179,6 +179,15 @@ type relRig struct {
 	pub *atomic.Pointer[ha.Publisher]
 	// lp is the artefact's control loop, once it exists.
 	lp *atomic.Pointer[loop.Loop]
+	// inflight counts the messages the artefact is handling now, on any link: a
+	// site measurement's decision runs inside its handler, and a card command's
+	// change takes hold in its own, so a read is not of a settled view until
+	// none is (PER-MAINTAINER-001.C2).
+	inflight *atomic.Int32
+	// hold, where set, keeps each message the artefact is handed in flight until
+	// it is closed, so a test can show the settle refuse a read taken while a
+	// decision is held.
+	hold *atomic.Pointer[chan struct{}]
 	// links are the broker links the artefact made.
 	links *relLinks
 	// adapter is the artefact's profile adapter, once it exists.
@@ -273,7 +282,7 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 	if start.IsZero() {
 		start = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	}
-	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), adapter: new(atomic.Pointer[profiledev.Adapter]), links: &relLinks{}, step: time.Second, every: 5 * time.Second,
+	r := &relRig{t: t, pub: new(atomic.Pointer[ha.Publisher]), lp: new(atomic.Pointer[loop.Loop]), inflight: new(atomic.Int32), hold: new(atomic.Pointer[chan struct{}]), adapter: new(atomic.Pointer[profiledev.Adapter]), links: &relLinks{}, step: time.Second, every: 5 * time.Second,
 		dial: true, marks: map[string]time.Time{}}
 	r.vclk = &relClock{Virtual: simsite.NewVirtual(start), settle: r.settle}
 	r.b = brokertest.Start(t)
@@ -379,14 +388,25 @@ func newRelRig(t *testing.T, tuning string, start time.Time, opts ...relOpt) *re
 		}
 		c, err := wasConnect(o, func(m broker.Message) {
 			tap.add(relEvent{kind: "msg", at: r.vclk.Now(), msg: m})
+			r.inflight.Add(1)
+			defer r.inflight.Add(-1)
+			if h := r.hold.Load(); h != nil {
+				<-*h
+			}
 			handle(m)
 			if r.bridge != nil && r.bridge.fromDevice[m.Topic] {
 				r.bridge.handled.Add(1)
 				return
 			}
-			tap.mu.Lock()
-			tap.handled++
-			tap.mu.Unlock()
+			// A measurement is counted once it is handled, and only a
+			// measurement: the card's own commands are handled too, and counted
+			// against the measurements published they would let a publish
+			// return before its decision had run (PER-MAINTAINER-001.C2).
+			if m.Topic == "site/grid" {
+				tap.mu.Lock()
+				tap.handled++
+				tap.mu.Unlock()
+			}
 		})
 		if err != nil {
 			return c, err
@@ -505,8 +525,9 @@ func (r *relRig) quiet() bool { return len(r.unquiet()) == 0 }
 // is not quiet: the charge point has answered every call it sent, the driver
 // holds no command, every frame the driver wrote has landed, a link the charge
 // point dropped has ended at the driver too, the publisher has no round
-// pending, every broker link the artefact made is connected, and nothing handed
-// to the state file is still to be written. Each is a count that moves on an
+// pending, every broker link the artefact made is connected, nothing handed
+// to the state file is still to be written, and the artefact is handling no
+// message (the decision a measurement or a card command causes runs inside it). Each is a count that moves on an
 // event, never on elapsed time (PER-MAINTAINER-001.C2).
 func (r *relRig) unquiet() []string {
 	var not []string
@@ -530,6 +551,9 @@ func (r *relRig) unquiet() []string {
 	}
 	if r.writePending() {
 		not = append(not, "the state file has a write pending")
+	}
+	if n := r.inflight.Load(); n != 0 {
+		not = append(not, fmt.Sprintf("the artefact is handling %d messages, so a decision may be in flight", n))
 	}
 	if r.bridge != nil {
 		not = append(not, r.bridge.unquiet(r.adapter.Load())...)

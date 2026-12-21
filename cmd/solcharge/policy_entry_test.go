@@ -56,6 +56,13 @@ func watchTopicsAs(t *testing.T, b *brokertest.Broker, clientID string, filters 
 	return l
 }
 
+// pair is the newest payload on two topics, taken together.
+func (l *latest) pair(a, b string) (string, string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.m[a], l.m[b]
+}
+
 func (l *latest) get(topic string) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
