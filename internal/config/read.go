@@ -127,9 +127,9 @@ func (r *reader) section(n, parent *yaml.Node, path string, known []string) *sec
 		name := k.Value
 		switch {
 		case !slices.Contains(known, name):
-			r.add(k, join(path, name), "unknown item; the items allowed here are %s", strings.Join(known, ", "))
+			r.add(k, join(path, name), "unknown item. The items allowed here are %s", strings.Join(known, ", "))
 		case s.keys[name] != nil:
-			r.add(k, join(path, name), "repeated; it is already set at line %d", s.keys[name].Line)
+			r.add(k, join(path, name), "repeated. It is already set at line %d", s.keys[name].Line)
 		default:
 			s.keys[name], s.vals[name] = k, v
 		}
@@ -274,7 +274,7 @@ func (s *section) oneOf(key string, words ...string) (string, bool) {
 		return "", false
 	}
 	if !slices.Contains(words, v) {
-		s.r.add(s.vals[key], join(s.path, key), "%q is not allowed; it must be one of %s", v, strings.Join(words, ", "))
+		s.r.add(s.vals[key], join(s.path, key), "%q is not allowed. It must be one of %s", v, strings.Join(words, ", "))
 		return "", false
 	}
 	return v, true

@@ -1,0 +1,20 @@
+id: EVD-REQ-BATTERY-DRAW-001.C5-ATTEST
+type: evidence
+title: Attestation of REQ-BATTERY-DRAW-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T14:44:11Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-DRAW-001.C5","synthesised_at":"2026-12-21T14:44:11.522098Z","entries":[{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE","kind":"solution","state":"partial","breakdown":[{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C1","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C2","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C3","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C4","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C5","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C6","state":"unsatisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C7","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C8","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C9","state":"satisfied"}],"status":"active","artifact_version":"e713691cda079960eaff8969c43cc33ea2e0b824"},{"input_id":"SOL-MULTI-LOAD-BATTERY-RANK","kind":"solution","state":"satisfied","status":"active","artifact_version":"94dfec74ef070e559dc6d097861495fae223d6e8"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven through the configuration given, the bench ranking or the release check, with positive, near-miss and boundary cases, by the gates solution's tests; a blind refute pass found no unproven clause.
+links:
+  - target: REQ-BATTERY-DRAW-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

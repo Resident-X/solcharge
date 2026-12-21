@@ -298,10 +298,10 @@ The policy is checked by the very checks the installation configuration's own `s
 | Reason | When |
 | --- | --- |
 | `priority[<n>].group[<m>].weight: 0 is out of range: it must be above 0` | a weight that is not above 0 |
-| `priority[<n>]: "<demand>" of "<load>" is listed twice; each is listed once` / `"<demand>" of "<load>" is not listed: every demand and forced run is listed once, in priority order, highest first` | a demand listed twice, or left out of the priority list |
+| `priority[<n>]: "<demand>" of "<load>" is listed twice. List each once` / `"<demand>" of "<load>" is not listed: list every demand and forced run once, highest first` | a demand listed twice, or left out of the priority list |
 | `priority[<n>].group: a share group is a list of at least two members, each naming a load and a demand` | a share group of fewer than two |
 | `priority[<n>].weight: a weight is for a member of a share group: put the entry in a group, or remove the weight`, and `demands: load <load>: entry <n> ("<demand>"): weight <w>: a weight is for a member of a share group` | a weight on an entry outside a group |
-| `demands[<n>].load: "<load>" is not a load in this file; the loads are ...` | an unknown load |
+| `demands[<n>].load: "<load>" is not a load in this file. The loads are ...` | an unknown load |
 | `demands[<n>]: minimum power <W> W is outside the load's limits, <W> W to <W> W` | a power (or a target) beyond the load's hard limits |
 | `one_off_requests[<n>].forced_run_max_w: the forced-run limit <W> W for "<load>" is above the load's hard limit of <W> W; the most a one-off forced run of it may draw is <W> W` | a forced-run limit above the load's hard limit |
 | `demands[<n>].from_battery: missing: whether the demand "<demand>" may draw from the battery ...` | on a site with a battery, a demand entitled to grid draw that leaves `from_battery` unset (each such demand is named) |
