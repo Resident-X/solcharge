@@ -1,0 +1,20 @@
+id: EVD-REQ-HA-LOAD-PROGRESS-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-HA-LOAD-PROGRESS-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T22:48:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-LOAD-PROGRESS-001.C3","synthesised_at":"2026-12-21T22:48:02.657775Z","entries":[{"input_id":"SOL-HA-LOAD-STATE-AND-REASON","kind":"solution","state":"satisfied","status":"active","artifact_version":"f5bfaf93086522fcf1609e0e84067ab003ffd3f9"},{"input_id":"SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"cd4fb118b271f460a134fd2792861ff9b5aa45ab"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Judged through the outside of the behaviour by a fresh refute pass over the program walks and the card's own code; clauses, positive, near-miss and boundary cases are proven by the walks in cmd/solcharge/program_walks_policy_view_test.go and internal/ha/card_logic_test.go (card flow runs on macOS only) with the existing tests the criterion's other solutions cite.
+links:
+  - target: REQ-HA-LOAD-PROGRESS-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

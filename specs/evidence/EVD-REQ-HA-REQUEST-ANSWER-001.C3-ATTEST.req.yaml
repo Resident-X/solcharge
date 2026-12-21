@@ -1,0 +1,20 @@
+id: EVD-REQ-HA-REQUEST-ANSWER-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-HA-REQUEST-ANSWER-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T22:48:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-REQUEST-ANSWER-001.C3","synthesised_at":"2026-12-21T22:48:02.370892Z","entries":[{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-HA-REQUEST-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"e4bd0bf392439064aadfbd202933f1899a72d900"},{"input_id":"SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"5aa7ebbe5e421f89fc64bb15fba31dc225fa2d16"},{"input_id":"SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"cd4fb118b271f460a134fd2792861ff9b5aa45ab"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Judged through the outside of the behaviour by a fresh refute pass over the program walks and the card's own code; clauses, positive, near-miss and boundary cases are proven by the walks in cmd/solcharge/program_walks_policy_view_test.go and internal/ha/card_logic_test.go (card flow runs on macOS only) with the existing tests the criterion's other solutions cite.
+links:
+  - target: REQ-HA-REQUEST-ANSWER-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

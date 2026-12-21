@@ -37,7 +37,8 @@ type unreachableWalk struct {
 	vclk  *simsite.Virtual
 	a     *profiledev.Adapter
 	fleet *simprofile.Fleet
-	// avail is every availability payload seen for each load topic, in order.
+	// avail is every availability, state and alert-count payload seen for each
+	// load topic, in order.
 	avail map[string][]string
 }
 
@@ -58,7 +59,7 @@ func (w *unreachableWalk) settle() {
 		select {
 		case m := <-w.v.msgs:
 			w.v.seen[m[0]] = m[1]
-			if strings.HasSuffix(m[0], "/availability") {
+			if strings.HasSuffix(m[0], "/availability") || strings.HasSuffix(m[0], "/state") || strings.HasSuffix(m[0], "/alerts") {
 				w.avail[m[0]] = append(w.avail[m[0]], m[1])
 			}
 		default:
