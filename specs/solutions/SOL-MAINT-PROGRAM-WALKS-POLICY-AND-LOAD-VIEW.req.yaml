@@ -53,3 +53,7 @@ links:
     type: targets
   - target: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT
     type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: 1f67e79c2f4b56350be83529b388583c0a834afba2bd0fc046bc4262a5489bf3
+  gating_profile: ""
