@@ -1,0 +1,23 @@
+id: SOL-MAINT-ONE-OFF-FORCED-RUN-SOURCE-IS-ONE-OFF-REQUEST
+type: deliverable
+category: solution
+title: A household's one-off forced run is published as a one-off request
+status: active
+version: 1
+text: |
+  Restores REQ-HA-LOAD-PROGRESS-001.C1 for the one-off forced run: the presentation states whether the demand in force comes from the standing policy, a scheduled forced run or a one-off request, and a household's one-off forced run (started from the card or home automation, not from a schedule) is a one-off request.
+
+  Found while attesting SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW: its walk proves the published demand source for a one-off target, a scheduled forced run and standing policy, with the window edges, but no walk starts a one-off forced run and reads the published source. The delivered judgement (internal/loop/progress.go, the demand-kind switch) labels a run-kind demand "scheduled forced run"; a one-off forced run may read that, or standing policy (the earlier walk saw standing policy for a one-off forced run). Neither reads "one-off request". What the program publishes for it is to be determined first by a walk; if it is not "one-off request", fix the source judgement so it is, and keep the scheduled forced run, one-off target and standing policy readings unchanged.
+
+  Scope: the loop's source judgement and one program walk (positive: a one-off forced run reads one-off request; near-miss: a scheduled forced run in the same policy still reads scheduled forced run; boundary: the decision the one-off run starts and the decision it ends). Out of scope: wording of the source, other presentation fields.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-HA-LOAD-PROGRESS-001.C1
+    type: targets
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: depends-on
