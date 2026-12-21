@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND-C4-TEST
+type: evidence
+title: test evidence for SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T22:42:37.587846Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_selfstopped_unpaired_test.go::TestASecondStopInASessionIsAlertedAtTheBoundSinceTheLastResume,TestANewSessionRestoresTheRetryOfAStalledLoad
+  artifact_version: dbc75fde9523be81e0ec097cb006ff8817cc30bf
+attested_by: crun-f967e9565d2ea963
+links:
+  - target: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND.C4
+    type: satisfies
