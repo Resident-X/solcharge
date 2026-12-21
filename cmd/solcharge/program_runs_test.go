@@ -66,10 +66,18 @@ func (l *pubLog) n() int {
 
 // live is what was published on the topic from the mark on.
 func (l *pubLog) live(from int, topic string) []pubEntry {
+	return l.liveTo(from, -1, topic)
+}
+
+// liveTo is live up to publication number to (the whole log when negative).
+func (l *pubLog) liveTo(from, to int, topic string) []pubEntry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if to < 0 {
+		to = len(l.es)
+	}
 	var out []pubEntry
-	for _, e := range l.es[from:] {
+	for _, e := range l.es[from:to] {
 		if e.topic == topic {
 			out = append(out, e)
 		}
@@ -85,6 +93,18 @@ func (l *pubLog) topicsLive(from int) map[string]int {
 		out[e.topic]++
 	}
 	return out
+}
+
+// lastTo is the last payload on the topic among the first n publications.
+func (l *pubLog) lastTo(n int, topic string) (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := n - 1; i >= 0; i-- {
+		if l.es[i].topic == topic {
+			return l.es[i].payload, true
+		}
+	}
+	return "", false
 }
 
 func (l *pubLog) last(topic string) (string, bool) {
@@ -153,6 +173,7 @@ type cutRun struct {
 	samples  []relSample
 	marked   int // the publisher log's length when the link returned
 	cutAt    int // the publisher log's length when the link was cut
+	backAt   int // the publisher log's length once the link returned and nothing was in transit, before time moved on
 	logOut   string
 	// before is what the program had published live by the cut, by topic.
 	before map[string]int
@@ -208,6 +229,7 @@ func runCutWith(t *testing.T, kind, tuning string, spanOf func(*config.Installat
 			t.Errorf("%d publications were made while the broker link was cut", c.marked-c.cutAt)
 		}
 		r.restoreBroker()
+		c.backAt = c.log.n()
 		r.advance(tail)
 	})
 	if runCode != exitOK {
@@ -240,8 +262,8 @@ func (c *cutRun) firstSend(b core.Binding, pick func(level float64) bool) (time.
 
 func anyLevel(float64) bool { return true }
 
-// JRN-OUTAGE-001.C1, REQ-FRESHNESS-001.C2 (positive, near-miss, boundary): a
-// surplus-only load, with the program's own broker link cut and so no
+// JRN-OUTAGE-001.C1, OBL-SAFETY-001.C1, DEF-STALE-MEASUREMENT (positive,
+// near-miss, boundary): a surplus-only load, with the program's own broker link cut and so no
 // measurement arriving, falls to its floor when the last measurement is as old
 // as the configured site freshness bound, at that decision and not before; a
 // cut one second shorter leaves it as it was, and its command is never held
@@ -296,7 +318,7 @@ func TestARunWithTheBrokerLinkCutDropsASurplusOnlyLoadToItsFloorAtTheFreshnessBo
 	}
 }
 
-// JRN-OUTAGE-001.C1, REQ-FRESHNESS-001.C2 (positive, near-miss, boundary): the
+// JRN-OUTAGE-001.C1, OBL-SAFETY-001.C12 (positive, near-miss, boundary): the
 // surplus-only load at its floor on stale data is stopped when the data has been
 // stale for the configured grace, counted from the bound being reached, at that
 // decision and not before; a cut one second shorter never stops it.
@@ -328,7 +350,7 @@ func TestARunWithTheBrokerLinkCutStopsASurplusOnlyLoadOnceTheStaleGraceHasPassed
 	})
 }
 
-// JRN-OUTAGE-001.C1, OBL-SAFETY-001.C12 (positive, near-miss, boundary): a load
+// JRN-OUTAGE-001.C1, OBL-OBJECTIVE-001.C7 (positive, near-miss, boundary): a load
 // with a grid allowance, and a load with a forced run in force, keep their draw
 // with the program's link cut, through the freshness bound and past the stale
 // grace; a cut one second under the bound never puts them on stale data.
@@ -391,15 +413,6 @@ type stallOf struct {
 	commanded    float64
 	after        []simcp.Call
 	resumed      time.Time
-}
-
-func (c *stallOf) callsAfter(t time.Time) (n int) {
-	for _, k := range c.after {
-		if k.Action == "SetChargingProfile" {
-			n++
-		}
-	}
-	return n
 }
 
 type profileCall struct {
@@ -538,6 +551,7 @@ type unconfirmedRun struct {
 	r       *relRig
 	t0      time.Time // the instant the link was established
 	confirm time.Duration
+	fix     time.Duration // the offset from t0 at which the charger confirmed, -1 for never
 	// alertAt is the offset from t0 at which the alert was first published,
 	// -1 for never.
 	alertAt time.Duration
@@ -571,6 +585,7 @@ func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duratio
 	}
 	u.confirm = inst.Load(0).FailSafeConfirmTime
 	fix, end := fixAt(u.confirm), total(u.confirm)
+	u.fix = fix
 	r.cp.SetClockSkew(time.Hour) // far beyond what is tolerated
 	from, callsFrom := len(r.sample), len(r.cp.Calls())
 	runCode, logOut, tap := r.control(func() {
@@ -684,8 +699,9 @@ func TestAFailSafeConfirmedInTimeRaisesNoAlertAndReleasesTheLoad(t *testing.T) {
 		if !released {
 			t.Error("the confirmed charger was never released above its floor")
 		}
+		u.judgeLimit(t, func(rel time.Duration) bool { return rel < u.fix }, func(rel time.Duration) bool { return rel > u.fix })
 	})
-	t.Run("boundary: confirmed one second after the time", func(t *testing.T) {
+	t.Run("boundary: confirmed one second past the time, held through it and cleared after", func(t *testing.T) {
 		u := runUnconfirmed(t, func(c time.Duration) time.Duration { return c + time.Second }, func(c time.Duration) time.Duration { return c + 60*time.Second })
 		if !u.alertedAtConfirm() {
 			t.Errorf("confirmed one second after the time, the alert was published at %v, want %v", u.alertAt, u.confirm)
@@ -707,7 +723,35 @@ func TestAFailSafeConfirmedInTimeRaisesNoAlertAndReleasesTheLoad(t *testing.T) {
 		if !released {
 			t.Error("after it confirmed the charger was never released above its floor")
 		}
+		u.judgeLimit(t, func(rel time.Duration) bool { return rel <= u.confirm }, func(rel time.Duration) bool { return rel > u.fix })
 	})
+}
+
+// judgeLimit judges the hold and the release from the simulated charger's own
+// limit: at no sample for which held is true is it above the floor, and at some
+// sample for which released is true it is. The offsets are from the charger's
+// first call of the run.
+func (u *unconfirmedRun) judgeLimit(t *testing.T, held, released func(rel time.Duration) bool) {
+	t.Helper()
+	var heldN, above int
+	for _, s := range u.samples {
+		rel := s.at.Sub(u.t0)
+		if held(rel) {
+			heldN++
+			if s.limitA > programFloorA {
+				t.Errorf("at %s the charger's limit was %v A, above its floor %v A, before its fail-safe was confirmed", rel, s.limitA, programFloorA)
+			}
+		}
+		if released(rel) && s.limitA > programFloorA {
+			above++
+		}
+	}
+	if heldN == 0 {
+		t.Error("the charger's limit was sampled at no instant before the confirmation, so its hold shows nothing")
+	}
+	if above == 0 {
+		t.Error("the charger's limit was never above its floor once its fail-safe was confirmed")
+	}
 }
 
 // energyTopics are the published energy figures of the load, by class.
@@ -842,10 +886,12 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 	pts := energyPoints(t, log, p.r.cp)
 	restart := p.r.marks["restart"]
 	peakW := peakDrawW(p.r.sample)
-	// The first run's ledger begins at the first register report it applies;
-	// the register already stood above it then (energy delivered before that
-	// baseline, during the commissioning check, is outside the total,
-	// DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). One stated figure for the day.
+	// The first run's ledger begins at a baseline reading of the register
+	// (energy delivered before it, during the commissioning check, is outside
+	// the total, DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). off is the register's
+	// reading at that start, one stated figure for the day: fitted at the first
+	// applied point as the register less the total, and checked to be a reading
+	// the simulated register itself gave before the run's first report.
 	run1 := p.tap1.events()[0].at
 	var ledgerFrom []energyPoint
 	for _, e := range pts {
@@ -863,6 +909,18 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 	}
 	if !found {
 		t.Fatal("the first run applied no register report")
+	}
+	// the baseline is a reading the register actually gave, before the first
+	// applied report it was followed from
+	baseline := math.Inf(1)
+	for _, m := range p.r.cp.Metered() {
+		if m.At.After(run1) {
+			break
+		}
+		baseline = min(baseline, math.Abs(m.EnergyWh-off))
+	}
+	if baseline > registerStepWh+publishedRoundingWh {
+		t.Fatalf("the ledger's start fitted at %.1f Wh is no reading the simulated register gave before the first run's first report (nearest %.1f Wh away)", off, baseline)
 	}
 	interval := p.tuning.StateWriteInterval
 	var before, after, acrossMidnight, applied, appliedAfterMidnight int
@@ -986,10 +1044,12 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 	}
 }
 
-// JRN-OUTAGE-001.C2, REQ-HA-ALERTS-001.C1 (positive): with the program's broker
-// link back after a cut, it publishes the load's state, the load's alerts and
-// the site's alerts again, the alert in force among them, and not while the
-// link was down.
+// JRN-OUTAGE-001.C1 (extension 2a: the home-automation state is caught up on
+// recovery), REQ-HA-UNAVAILABLE-001.C3 (positive, boundary): with the program's
+// broker link back after a cut, it publishes the load's state, the load's alerts
+// and the site's alerts again as the link returns, before time moves on to any
+// decision that could have changed them; the alert in force is among them
+// unchanged across the cut, and nothing was published while the link was down.
 func TestARunWithTheBrokerLinkBackPublishesStateAndAlertsAgain(t *testing.T) {
 	programRunSlow(t)
 	confirm := programConfig(t).Load(0).FailSafeConfirmTime
@@ -1003,8 +1063,19 @@ func TestARunWithTheBrokerLinkBackPublishesStateAndAlertsAgain(t *testing.T) {
 		if c.before[topic] == 0 {
 			t.Errorf("%s was never published before the cut, so republishing it shows nothing", topic)
 		}
-		if n := len(c.log.live(c.marked, topic)); n == 0 {
-			t.Errorf("%s was not published again after the broker link returned", topic)
+		if n := len(c.log.liveTo(c.marked, c.backAt, topic)); n == 0 {
+			t.Errorf("%s was not published again as the broker link returned, before time moved on", topic)
+		}
+	}
+	// the alert in force is the same payload across the cut, so only a
+	// republish on return, not a changed decision, puts it out again
+	wasInForce, ok := c.log.lastTo(c.cutAt, programAlertsTopic)
+	if !ok || !strings.Contains(wasInForce, "fail-safe-unconfirmed") {
+		t.Fatalf("the load's alerts at the cut were %q, want the fail-safe alert in force", wasInForce)
+	}
+	for _, e := range c.log.liveTo(c.marked, c.backAt, programAlertsTopic) {
+		if e.payload != wasInForce {
+			t.Errorf("the load's alerts as the link returned were %q, want %q as at the cut", e.payload, wasInForce)
 		}
 	}
 	last, ok := c.log.last(programAlertsTopic)
@@ -1016,7 +1087,7 @@ func TestARunWithTheBrokerLinkBackPublishesStateAndAlertsAgain(t *testing.T) {
 	}
 }
 
-// JRN-OUTAGE-001.C2, REQ-FRESHNESS-001.C2 (positive, near-miss, boundary): a
+// JRN-OUTAGE-001.C1, OBL-SAFETY-001.C7 (positive, near-miss, boundary): a
 // surplus-only load the cut stopped, a cut at least as long as the stale bound,
 // the stale grace and the configured minimum off hold, starts again once surplus
 // has lasted the configured start time from the link's return, at that decision
