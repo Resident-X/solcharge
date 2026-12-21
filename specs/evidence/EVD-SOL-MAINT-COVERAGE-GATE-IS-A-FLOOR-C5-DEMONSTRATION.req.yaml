@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR-C5-DEMONSTRATION
+type: evidence
+title: 'Floor demonstration: fails on a removed citation, passes on one in another package (SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C5)'
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-21T09:35:49Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: internal/tools/citecheck/coverage_test.go::TestEveryControlCriterionIsCitedByATest
+  artifact_version: d46b6dd799c55b13400ddef897d7ad3bc178276c
+text: |-
+  Run against the build commit with temporary edits reverted afterwards. (1) With the JRN-OUTAGE-001.C1 citation removed from the doc comment of TestReleaseWalkJourneysOnTheReleasedProgram in cmd/solcharge/release_walk_test.go, 'go test ./internal/tools/citecheck -run TestEveryControlCriterionIsCitedByATest -count=1' failed with 'JRN-OUTAGE-001.C1: a control requirement criterion that no test cites; cite it in the doc comment of a test that exercises it'. (2) With that citation added instead to the doc comment of a top-level test in a different package (internal/loop), the same command passed.
+links:
+  - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C5
+    type: satisfies
