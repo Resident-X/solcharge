@@ -1,0 +1,21 @@
+id: EVD-SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T10:31:17.630083Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_no_progress_test.go::TestAStillCommissionedProgressIsAlertedAtTheConfiguredTimeAndNotBefore
+    - internal/reqscenario/req_no_progress_edges_test.go::TestAFallingProgressRestartsTheTimeAndOnlyARiseClearsTheAlert,TestNoProgressAlertFollowsTheRealCommissioningRecord
+    - internal/commission/progress_trusted_test.go::TestProgressIsTrustedOnlyOnAPassWhoseProgressCheckReachedItsTarget
+    - internal/loop/no_progress_prune_internal_test.go::TestTheSpellOfALoadNoLongerDecidedIsDropped,TestAClockSteppedBackWithinASpellRaisesNoAlert
+    - internal/reqscenario/req_progress_input_bounds_test.go::TestTheNoProgressAlertHoldsToJustInsideTheFreshnessAndClearsAtIt,TestTheNoProgressAlertReadsOnlyAPercentFromZeroToOneHundredInclusive,TestTheNoProgressAlertClearsWhereTheDrawReachesTheFreshnessLimit,TestTheSmallestRiseInProgressRestartsTheNoProgressTime
+  artifact_version: f9f918ece48d25b45ac0c11853ad92428ad624b6
+attested_by: crun-ff223040a3d75af3
+links:
+  - target: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C1
+    type: satisfies

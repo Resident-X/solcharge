@@ -26,6 +26,7 @@ const (
 	AlertKeepsStopping       AlertKind = "keeps-stopping"
 	AlertUncommissioned      AlertKind = "uncommissioned"
 	AlertDeadline            AlertKind = "deadline-miss"
+	AlertNoProgress          AlertKind = "no-progress"
 	AlertStaleSite           AlertKind = "stale-site"
 	AlertStateFile           AlertKind = "state-file"
 	AlertStall               AlertKind = "stall"
@@ -149,7 +150,7 @@ func (l *Loop) Alerts() Alerts { return l.alerts.view(l.o.Loads.Zone()) }
 
 // loadJudged are the kinds of alert a decision judges of a load.
 var loadJudged = []AlertKind{AlertFault, AlertUnreadable, AlertMissingCapability, AlertFailSafeUnconfirmed,
-	AlertNotResponding, AlertKeepsStopping, AlertUncommissioned, AlertDeadline}
+	AlertNotResponding, AlertKeepsStopping, AlertUncommissioned, AlertDeadline, AlertNoProgress}
 
 // judgeable is whether the decision can judge the causes of a load's alerts: it
 // has a report, no commissioning check commands it, and it is not lost. For a
@@ -165,12 +166,20 @@ func judgeable(p pending, hasReport bool) bool {
 // judge keeps all its alerts as they are (REQ-HA-ALERTS-001.C2). The caller
 // holds mu.
 func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
+	// A load no longer decided has no spell, so one added again starts clean
+	// (REQ-NO-PROGRESS-001.C1).
+	for name := range l.noProg {
+		if !slices.ContainsFunc(ps, func(p pending) bool { return p.name == name }) {
+			delete(l.noProg, name)
+		}
+	}
 	if len(ps) == 0 {
 		return
 	}
 	for _, p := range ps {
 		r, ok := snap.Report(p.name)
 		if !judgeable(p, ok) {
+			delete(l.noProg, p.name) // a spell with no decision to judge it by restarts
 			continue
 		}
 		judged := loadJudged
@@ -202,6 +211,12 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 		}
 		if pr := l.progress[p.name]; pr.WillMiss && !pr.Stopped && !pr.Deadline.IsZero() {
 			holds[AlertDeadline] = deadlineAlert(p.name, pr.Deadline, now, l.o.Loads.Zone())
+		}
+		switch w, v := l.noProgressAlert(p, snap, r, now); v {
+		case noProgressRaised:
+			holds[AlertNoProgress] = w
+		case noProgressKept:
+			judged = slices.DeleteFunc(slices.Clone(judged), func(k AlertKind) bool { return k == AlertNoProgress })
 		}
 		l.alerts.settle(now, p.name, judged, holds)
 	}

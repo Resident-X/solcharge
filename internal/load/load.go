@@ -240,6 +240,16 @@ type Coverage interface {
 	Covers(load string, rep Report) (covered bool, why string)
 }
 
+// ProgressCoverage is a [Coverage] that also judges whether a load's reported
+// progress is trusted: the load is covered by a pass whose progress check ran
+// and reached its target, so its progress is known to move plausibly while it
+// runs (REQ-NO-PROGRESS-001.C1, REQ-COMMISSIONING-CHECK-001.C9). A pass where a
+// limit held the sweep back, and the check was skipped, is not trusted.
+type ProgressCoverage interface {
+	Coverage
+	ProgressTrusted(load string, rep Report) bool
+}
+
 // Passes is a [Coverage] that covers each load it holds true for, whatever
 // the load reports.
 type Passes map[string]bool

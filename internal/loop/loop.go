@@ -202,6 +202,9 @@ type Loop struct {
 	ledger core.Ledger                              // the energy ledger, held in memory between decisions
 	conds  map[string]map[load.ConditionKind]string // each load's conditions as last reported
 	uncomm map[string]bool                          // the loads last reported uncommissioned
+	// noProg is each load's spell of drawing as commanded with a fresh trusted
+	// progress reading, for the no-progress alert (REQ-NO-PROGRESS-001.C1).
+	noProg map[string]noProgressSpell
 	// checking is the loads last reported under a commissioning check.
 	checking map[string]bool
 	// failedCheck is, for each load whose latest check did not pass, what it
@@ -275,7 +278,7 @@ type Loop struct {
 // New is a loop on the given options; it decides nothing until started.
 func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
-		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
+		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, noProg: map[string]noProgressSpell{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
 		lastD:      map[string]core.Decision{},
 		reqs:       map[string]request.Book{},
 		holds:      map[string][]request.Kind{},
@@ -468,7 +471,7 @@ func (l *Loop) sessionAt(name string, cfg core.Config, in core.Inputs, now time.
 // the requests that lapsed, and gives the decision's inputs what it says: the
 // stop or forced run in force, the one-off target and the override the
 // standing demands are resolved with. The caller holds mu.
-func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, now time.Time) (core.Inputs, demand.Override) {
+func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, lv levelReading, now time.Time) (core.Inputs, demand.Override) {
 	sess, ended := l.sessionAt(name, cfg, in, now)
 	book, v := l.reqs[name].At(now, sess, ended, cfg.Load.Conversion())
 	if len(v.Lapsed) > 0 {
@@ -487,12 +490,12 @@ func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, now time
 		in.Request = core.Request{Kind: core.RequestForced, W: v.W, Ends: v.Ends}
 	}
 	in.OneOff = v.Target
-	return in, l.overrideOf(name, v, sess, cfg)
+	return in, l.overrideOf(name, v, sess, cfg, lv)
 }
 
 // overrideOf is the one-off target the requests' view holds, as the standing
 // demands are resolved with it. The caller holds mu.
-func (l *Loop) overrideOf(name string, v request.View, sess request.Session, cfg core.Config) demand.Override {
+func (l *Loop) overrideOf(name string, v request.View, sess request.Session, cfg core.Config, lv levelReading) demand.Override {
 	if !v.Target.Set() {
 		return demand.Override{}
 	}
@@ -501,6 +504,11 @@ func (l *Loop) overrideOf(name string, v request.View, sess request.Session, cfg
 	delivered := max(sess.TotalWh-v.Target.BaseWh, 0)
 	if !cfg.Load.AlwaysAvailable {
 		delivered = l.ledger.Open[name].EnergyWh()
+	}
+	// A charge level the load reports replaces the estimate from delivered
+	// energy (REQ-CHARGE-LEVEL-TARGET-001.C2).
+	if lv.Ok && v.Target.ByLevel {
+		delivered = deliveredAtLevel(v.Target, lv.Pct)
 	}
 	return demand.Override{TargetWh: v.Target.Wh, DeliveredWh: delivered, Text: v.Target.Text, Ends: v.TargetEnds,
 		By: v.Target.By, Since: v.Target.Since}
@@ -663,7 +671,7 @@ func (l *Loop) decide() {
 		// The inputs carry the load's standing demands and its accepted one-off
 		// request, if any.
 		var ov demand.Override
-		p.in, ov = l.requestsAt(n, p.in, p.cfg, now)
+		p.in, ov = l.requestsAt(n, p.in, p.cfg, l.reportedLevel(n, snap, p.cfg, now), now)
 		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now, ov)
 		ps = append(ps, p)
 	}
