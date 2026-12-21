@@ -17,3 +17,7 @@ links:
     type: justified-by
   - target: JRN-OUTAGE-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 independent brief reviewer
+  fingerprint: db7e68a6a115c5a9c036fabb65f6a7948d67b5671f98b895502d2105afe92b25
+  gating_profile: ""
