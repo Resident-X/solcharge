@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-RUNS-PROFILE-FAILSAFE-AND-TWO-LOAD-ENERGY.C2
+type: criterion
+title: A second load's published energy classes add up to its own meter's energy through the running program
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Over a played day in which two loads (an EV charger and a heater) each draw from solar, from intended import and from other load-caused import, each load's published solar, intended-import and other-import figures, today and in total, add up to the energy that load's own simulated meter last reported, to within one step of that meter's register, across midnight and across a restart, and neither load's classes carry the other's energy. Judged from what the program publishes against each simulated meter. Out of scope: new product behaviour; the run only.
+links:
+  - target: SOL-MAINT-PROGRAM-RUNS-PROFILE-FAILSAFE-AND-TWO-LOAD-ENERGY
+    type: criterion-of
