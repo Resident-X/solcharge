@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T14:20:43.162148Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_found_running_test.go::TestAChargerFoundRunningIsKeptAtItsFloorOnTheFirstDecisions,TestAFoundChargersStopIsJudgedFromTheTakeover
+  artifact_version: d0bc65293b85e93585d1caba062d4c7b471af233
+attested_by: crun-192dcadbcbf2f5d0
+links:
+  - target: SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR.C1
+    type: satisfies
