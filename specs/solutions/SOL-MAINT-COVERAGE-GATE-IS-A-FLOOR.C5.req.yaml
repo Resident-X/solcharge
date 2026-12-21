@@ -1,0 +1,12 @@
+id: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C5
+type: criterion
+title: PER-MAINTAINER-001.C2 is re-attested with the floor gate named as its standing-obligation gate
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  PER-MAINTAINER-001.C2 is re-attested with the floor gate named as its standing-obligation gate (Enforcement: gate, naming the floor test TestEveryControlCriterionIsCitedByATest, or the name it carries when built). Verified by inspection: a new attestation evidence node for PER-MAINTAINER-001.C2, alongside EVD-PER-MAINTAINER-001.C2-ATTEST and not withdrawing it, exists in the graph and its text cites the floor gate as the enforcing gate. Out of scope: judging the proof quality of the citing tests, which is the attestation's own judgement.
+links:
+  - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR
+    type: criterion-of
