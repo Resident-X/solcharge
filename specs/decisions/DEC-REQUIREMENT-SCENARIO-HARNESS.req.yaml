@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Requirement scenarios drive the received command through a harness with its own vocabulary, in one dedicated package
 status: active
-version: 5
+version: 6
 text: |
   Requirement scenarios live in one dedicated test package and drive the system only through a small harness that owns its own vocabulary.
 
@@ -11,16 +11,17 @@ text: |
   - **Vocabulary.** The harness exposes its own small types: readings, availability, requests, peak cap, run state and observed reports in; delivered power or off, the binding that decided, conditions and reports out. One adapter file maps them to the decision core. The core's own state and command types are never visible to a scenario, so a restructure of the core edits the adapter only.
   - **Home.** One new package holds the scenarios, one file per requirement. The existing seeded day generator is a different thing and keeps the word "scenario"; the new package is named for requirements.
   - **Guard.** Two import-guard tests enforce "names nothing of the core beyond its decision boundary". The scenario-file guard restricts every scenario file to the harness and the standard library. The harness-API guard judges the harness package's whole exported surface, by the type system and not by reading syntax: every exported object's type, every method set (promoted methods included) and every type they reach, inferred types included, must belong to the harness package or the standard library, and only the one adapter file may import the core, the gate, the loop, the configuration and the simulated site. A syntax-reading check is not accepted, because each shape it does not read (an inferred type, a promoted method) is a way round it. A file exempt from the scenario guard is named in an explicit allow-list inside the guard, never recognised by a marker or a name pattern a scenario could also carry, and only a file in the harness's own internal package may be on it, and the harness-API guard judges that package's test files' exported objects and methods too, because an external test package can use them; any file in the scenarios' package namespace is judged as a scenario. The harness API also exports no empty-interface value, since a value of a type a scenario cannot name can still be inspected by reflection.
+  - **Not the coverage rule.** The package and its guards exist only to keep scenarios isolated from the core's internals. Which control criteria must have a test, and whether a test is proper proof, are not decided by this package: a citing test anywhere in the repository meets the coverage floor, and proof quality is judged by attestation (DEC-COVERAGE-GATE-IS-A-FLOOR).
   - **Configured values.** The harness builds its configuration from a synthetic installation through the real configuration path, and scenarios read every threshold from it. A boundary case is therefore at the configured threshold whatever the installation says, and the scenarios survive a change in where a device characteristic is declared.
   - **Load response.** The harness carries a closed-loop simulated load that follows, lags, refuses or stops by itself on request, generalising the existing core test loop, so reductions, refusals and self-stops are proven by what the measured draw does.
   - **Case tables.** Each clause has the positive, near-miss and boundary case, with a multi-clause criterion split by clause.
 rationale: |
   ## Context
-  The requirement scenarios prove 34 requirement, obligation and journey criteria by black-box scenarios (DEC-VERIFICATION-LEVELS). The core is to be restructured (DEC-CORE-PER-KIND-CONTROLLER), and the scenarios must pass unchanged across it, so they cannot touch the core's types.
+  Requirement scenarios prove control requirement criteria through the outside of the behaviour (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, which superseded DEC-VERIFICATION-LEVELS). The core was to be restructured (DEC-CORE-PER-KIND-CONTROLLER), and the scenarios had to pass unchanged across it, so they cannot touch the core's types.
   ## Trade-offs
   A harness with its own vocabulary and one adapter costs one mapping file and a closed-loop load model. In return the restructure edits one file, not every scenario, and the proofs hold for any implementation. Judging at the load's received command instead of the core's output costs a little more wiring and is the only way to prove gate-held protections and restarts.
-  ## Open edge
-  Whether "passes unchanged across a restructure" holds is only shown once that restructure lands; until then the import guard and boundary-only assertions are the proof, and TSK-MULTI-LOAD-CONTROL.C6 asks for it and is proven by the restructure solution.
+  ## Restructure landed
+  The restructure into per-kind controllers has landed, and the scenarios passed across it with only the adapter edited (TSK-MULTI-LOAD-CONTROL.C6 is satisfied). The import guards keep that property for any later restructure.
 options_considered:
   - option: Harness with its own vocabulary, boundary at the load's received command
     reason_rejected: ""
@@ -31,4 +32,6 @@ options_considered:
 chosen: Harness with its own vocabulary, boundary at the load's received command
 links:
   - target: DEC-VERIFICATION-LEVELS
+    type: addresses
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: addresses

@@ -1,0 +1,12 @@
+id: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C1
+type: criterion
+title: The gate counts a citation in any package's top-level test doc comment and demands only control criteria
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  On a small graph and small test sources, the gate passes a demanded control criterion cited in the doc comment of a top-level test function in a test file of any package, the requirement-scenario package or another (positive); fails one cited only in a helper's comment, a method named like a test, a test with no doc comment, a free-floating comment, a test function's body, or a top-level test function in a non-test file (near-miss); and, at the boundary of scope, does not demand an obligation's own criterion or a criterion derived only from a non-control obligation, while it does demand one derived from a control obligation through another requirement. Out of scope: checking what the citing test asserts; product behaviour.
+links:
+  - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR
+    type: criterion-of

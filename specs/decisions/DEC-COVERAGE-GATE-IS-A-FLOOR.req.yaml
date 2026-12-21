@@ -1,0 +1,39 @@
+id: DEC-COVERAGE-GATE-IS-A-FLOOR
+type: decision
+category: tactical
+title: 'The coverage gate is a floor: every control criterion is cited by some test; proof quality is judged only by attestation'
+status: active
+version: 1
+decided_by: david
+text: |
+  The coverage gate is a mechanical floor, and only a floor. Whether a criterion's proof is good enough is judged by attestation, and the attestation queue is the one backlog of what lacks proper proof.
+
+  - **Floor.** The gate fails the build when a control requirement criterion is cited in the doc comment of no top-level test function in any test file of the repository, whatever its package or folder. Proof is therefore found by searching the repository for the criterion's identifier, because tests cite the living criterion they verify (DEC-CODE-CITES-LIVING-NODES).
+  - **Scope by kind.** The criteria the gate demands are chosen by kind from the graph: the active criteria of active requirements derived, transitively, from the safety and objective obligations. The obligations' own criteria and criteria derived only from other obligations are out of scope by that rule. No list names criteria in or out.
+  - **No exceptions.** There is no named-exception list. A criterion with a citing test but no proper proof is open work in the attestation queue, not an entry kept beside the gate.
+  - **Not a judge of quality.** The gate does not judge what a test asserts, how many cases it has, or where it lives. Proof through the outside of the behaviour, with the positive, near-miss and boundary cases, is attestation's judgement (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
+  - **Stale citations still fail.** A citation of a criterion that does not exist or is no longer in force fails the build, as before; the floor counts only citations that resolve.
+rationale: |
+  ## Context
+  The first coverage gate counted only citations inside the requirement-scenario package and kept a shrink-only list of control criteria that no scenario there cited. Two things went wrong. The list duplicated the attestation queue: both said which criteria lacked proper proof, kept by different rules, so they could disagree. And the folder rule pushed the gate into judging quality by location: a configuration refusal or a whole-program run that is properly proven outside that package had to sit on the list, while a weak test inside the package passed. The project is maintained mainly by AI agents, who need one place to read what is left and one simple rule for what the build checks.
+  ## Trade-offs
+  A floor catches the cheap, mechanical failure (a control criterion with no test at all, or one whose only test lost its citation) on every build, at no judgement cost. It cannot tell a good test from a weak one; attestation does that, once per criterion, against the outside-of-the-behaviour rule, and withdraws an attestation that rests on weak proof. Judging quality in the gate would need a content check that reads what a test asserts, which is heavy and still weaker than an attestor's judgement.
+  ## Consequences
+  The requirement-scenario package keeps its import guards for its own purpose, isolating scenarios from the core's internals (DEC-REQUIREMENT-SCENARIO-HARNESS); it no longer doubles as the coverage rule. A test outside it that cites a control criterion now counts for the floor; whether it proves the criterion is still attestation's question. The earlier scenario-only gate with its exception list, as described in the delivered work that built it, is replaced by this rule.
+  ## Reversibility
+  The gate is one fast test; tightening it again would be a change to that test and this decision.
+options_considered:
+  - option: 'A floor gate: every control criterion is cited by a test anywhere in the repository; quality is judged by attestation, whose queue is the one backlog'
+    reason_rejected: ""
+  - option: Count only citations in the requirement-scenario package, with a shrink-only list of named exceptions
+    reason_rejected: 'The list duplicates the attestation queue and can disagree with it, and the folder rule judges quality by location: proper proof outside the package lands on the list while a weak test inside it passes.'
+  - option: A gate that also judges the citing test's content (cases, boundary, assertions)
+    reason_rejected: Reading what a test asserts is heavy to build and keep, and still weaker than the attestor's judgement under the outside-of-the-behaviour rule, which already applies to every requirement-chain criterion.
+  - option: No coverage gate; rely on attestation alone
+    reason_rejected: A control criterion could lose its only test, or never get one, with nothing failing until the next attestation pass; the floor costs one fast test.
+chosen: 'A floor gate: every control criterion is cited by a test anywhere in the repository; quality is judged by attestation, whose queue is the one backlog'
+links:
+  - target: PER-MAINTAINER-001.C2
+    type: addresses
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: addresses

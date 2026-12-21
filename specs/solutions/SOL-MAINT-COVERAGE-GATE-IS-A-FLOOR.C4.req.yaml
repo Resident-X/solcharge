@@ -1,0 +1,12 @@
+id: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C4
+type: criterion
+title: The scenario package's import guards still hold, unweakened
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The requirement-scenario package's two import guards are unchanged and not weakened. Positive: the guard tests pass on the repository. Near-miss: a source in the scenario package that makes no violating import still passes. Boundary: a source that makes a violating import into the scenario package fails the guard. Verified by running the existing guard tests and a diff of the guard functions showing no edit. Out of scope: editing the guards; the package doc comment is edited by this work and is not a guard.
+links:
+  - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR
+    type: criterion-of
