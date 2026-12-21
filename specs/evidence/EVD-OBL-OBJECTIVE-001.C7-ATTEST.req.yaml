@@ -1,0 +1,30 @@
+id: EVD-OBL-OBJECTIVE-001.C7-ATTEST
+type: evidence
+title: Attestation of OBL-OBJECTIVE-001.C7
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:54Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-OBJECTIVE-001.C7","synthesised_at":"2026-12-21T02:15:54.481992Z","entries":[{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"bf463ef568fef87c132999727e7bea9fccdfcff3"},{"input_id":"SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"4e7b98ecac189e757fef45202f0b76c71a71feb6"},{"input_id":"SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE","kind":"solution","state":"satisfied","status":"active","artifact_version":"f7937078e9435b9d2c02747e7667d672fa47650f"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-UNATTENDED-DAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"3ff03e03fbf5a45c7469169cd3f37f63e9ca707a"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-OBJECTIVE-001.C7.
+
+  Final-state intent: draw that a demand's grid allowance or a forced run entitles a load to continues while site measurements are stale or absent, within hard limits and device protections.
+
+  Composition: as the engine's composition summary cites, with the derived REQ-INTENDED-IMPORT-001.C1-C5 attested (C1 and C4 by their re-attestations).
+
+  Enforcement: gate - permanent scenario tests in internal/reqscenario (fast suite) fail the build on violation. Through the decision boundary in virtual time (internal/reqscenario/req_start_share_stale_test.go): TestAnAllowanceLoadKeepsItsAllowanceWhileSiteReadingsAreStale (an allowance load stays at its allowance and a surplus-drawn excess drops to it; boundary at exactly the freshness bound, near-miss one decision before), TestAForcedRunKeepsItsDrawWhileSiteReadingsAreStale (continuous and on/off loads, within the load's maximum), TestAForcedOnOffRunSilentInsideItsMinimumOnTimeIsNotStoppedAtItsEnd (device protection: near-miss, boundary, positive), TestALoadInAStartThatNeverSawASiteReadingIsHeldAtItsFloorNotOff (absent readings), TestWithdrawnSurplusLeavesALoadAtTheDrawItsAllowanceEntitles (positive, 1 W near-miss, boundary). All pass (run 2026-12-21, darwin/arm64).
+
+  Acknowledged scope boundary: 'within hard limits' is asserted explicitly for the forced-run maximum; allowance levels rest on the limit-clamped settled level.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: OBL-OBJECTIVE-001.C7
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,28 @@
+id: EVD-JRN-SET-POLICY-001.C3-ATTEST
+type: evidence
+title: Attestation of JRN-SET-POLICY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:59Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SET-POLICY-001.C3","synthesised_at":"2026-12-21T02:15:59.281313Z","entries":[{"input_id":"SOL-MAINT-POLICY-HARD-LIMIT-AND-PROTECTION-HOLD-THROUGH-PROGRAM","kind":"solution","state":"satisfied","status":"active","artifact_version":"df3b3f9adba045df90048484ca686db2d85cd5f2"},{"input_id":"SOL-MAINT-POLICY-REFUSALS-ARE-COMPLETE-AND-TRUE","kind":"solution","state":"satisfied","status":"active","artifact_version":"2e8a9c50719e95671f816629428db41d3f83c81c"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SET-POLICY-001.C3.
+
+  Final-state intent: no standing-policy setting can lead a command beyond the installation's hard limits or outside a device protection.
+
+  Intent fit: through the running program over a test broker in virtual time (cmd/solcharge/policy_hard_limit_protection_test.go): TestAPolicyAtTheHardLimitNeverLeadsACommandBeyondIt (one watt over refused with no command change, one under and exactly at accepted with every command within, for a variable-power and an on/off load), TestAPolicyChangeIsHeldToTheEndOfEveryKindOfProtection (min on, min off, stops per period; a control step under, a second under, at, a second after and a step after the end), TestAPolicyChangeNeverLeadsACommandOutsideTheHeatersProtection (with the near-miss after protection), TestAPolicyThatFlapsNeverLeadsACommandOutsideTheHeatersProtection, TestAPolicyChangeNeverLeadsACommandOutsideTheChargersProtection; TestPolicyChangeIsCheckedAnsweredAndPublished refuses a setting beyond the hard limit naming it. All 9 pass.
+
+  Acknowledged scope boundary: protections proven for the declared kinds (min on, min off, stops per period); a new protection kind needs its own case.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-SET-POLICY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

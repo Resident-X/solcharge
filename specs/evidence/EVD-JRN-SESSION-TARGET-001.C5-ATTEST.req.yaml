@@ -1,0 +1,28 @@
+id: EVD-JRN-SESSION-TARGET-001.C5-ATTEST
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:59Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C5","synthesised_at":"2026-12-21T02:15:59.009778Z","entries":[{"input_id":"SOL-HA-JOURNEY-WALK","kind":"solution","state":"satisfied","status":"active","artifact_version":"evidence/ha-journey-walk/README.md"},{"input_id":"SOL-HA-LOAD-PROGRESS-ONE-OFF","kind":"solution","state":"satisfied","status":"active","artifact_version":"3736ba0edc41ce2dad01e9e95d87cbcb6977f874"},{"input_id":"SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"c4f07effac5a8887eb8985b5e306d95cea6e9a56"},{"input_id":"SOL-MAINT-TARGET-PREVIEW-SAYS-WHEN-GRID-IS-NEEDED","kind":"solution","state":"satisfied","status":"active","artifact_version":"6dfc9037a8b4f8ce3181ecf79a6867d52324d6e1"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SESSION-TARGET-001.C5.
+
+  Final-state intent: a household member learns, before relying on it, whether a target will be met and whether grid import is needed now.
+
+  Intent fit: through the running program over a test broker in virtual time: TestTargetPreviewSaysWhetherItWillBeMet (a deadline at the expected second reads met, boundary; one second before reads expected to miss, near-miss; a clear positive; the expectation is shown within the configured answer time once sent), TestTargetPreviewSaysWhenGridIsNeeded (one step before the latest start no grid needed and entity OFF, at it needed and ON, a step past it needed). Whole loop: TestAPreviewedTargetNeedsGridImportFromItsLatestStartAndNotBefore. All pass.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-SESSION-TARGET-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

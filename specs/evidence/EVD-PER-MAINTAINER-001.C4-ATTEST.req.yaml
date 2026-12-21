@@ -1,0 +1,30 @@
+id: EVD-PER-MAINTAINER-001.C4-ATTEST
+type: evidence
+title: Attestation of PER-MAINTAINER-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:56Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"PER-MAINTAINER-001.C4","synthesised_at":"2026-12-21T02:15:56.974003Z","entries":[{"input_id":"SOL-MAINT-COMMISSION-UNREADABLE-ENERGY-IS-NO-ENERGY","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"},{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"},{"input_id":"SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"c87a26fce74d431e83fcd987d44cd25a9b7d6f9c"},{"input_id":"SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES","kind":"solution","state":"satisfied","status":"active","artifact_version":"3b98aa03855d521298145cca3ff4e4fa16e6bcdd"},{"input_id":"SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT","kind":"solution","state":"partial","breakdown":[{"criterion_id":"SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT.C1","state":"satisfied"},{"criterion_id":"SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT.C2","state":"unsatisfied"}],"status":"active","artifact_version":"aa6cb19e0ce7da43c2253db255796655222309da"},{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"SOL-ONBOARD-PROFILE-FILES","kind":"solution","state":"satisfied","status":"active","artifact_version":"cea0771525760065932167bcb026d49952dfc1d3"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of PER-MAINTAINER-001.C4.
+
+  Final-state intent: a new device type of an existing control shape is supported without any change to scheduling, allocation or safety enforcement.
+
+  Composition: every derived criterion (JRN-ADD-DEVICE-TYPE-001.C2, REQ-DEVICE-DECLARATION-001.C1-C3, REQ-DEVICE-PROFILE-001.C1-C5, REQ-DEVICE-SIMULATOR-001.C1-C3) carries a current attestation.
+
+  Intent fit: the decision core is gated on never importing a driver or device package (TestCoreIsPureAndLayered) and never naming a compiled device type or driver (TestCoreNamesNoDeviceTypeOrDriver, with near-misses in TestNamingCheckCatchesDeviceTypesAndDrivers). In virtual time a profile-only load is allocated and cut exactly as a compiled charger in both rank orders (TestProfileOnlyLoadIsAllocatedAndCutExactlyAsTheCharger). All pass.
+
+  Acknowledged scope boundary: the maintainer walk at a released commit (SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT) is partial until a release is cut after PR 269 and is not relied on; JRN-ADD-DEVICE-TYPE-001.C2 is attested on other proof.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: PER-MAINTAINER-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

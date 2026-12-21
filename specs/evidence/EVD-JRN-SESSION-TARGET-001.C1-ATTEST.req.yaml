@@ -1,0 +1,28 @@
+id: EVD-JRN-SESSION-TARGET-001.C1-ATTEST
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:58Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C1","synthesised_at":"2026-12-21T02:15:58.449697Z","entries":[{"input_id":"SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK","kind":"solution","state":"satisfied","status":"active","artifact_version":"bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4"},{"input_id":"SOL-MAINT-SCENARIOS-STOP-WITHOUT-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"9058248ca482013b10278c2980e22509d88c438e"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"61f7fe0aab55e91b5d1399df4c8fe89bb08d3053"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SESSION-TARGET-001.C1.
+
+  Final-state intent: a session with a target ends its draw where the delivered energy covers the target and stays stopped until the session ends or a new target is set.
+
+  Intent fit: through the whole loop in virtual time (internal/loop/request_scenarios_test.go): TestASessionTargetStopsTheLoadWhereTheDeliveredEnergyCoversIt (near-miss 1 Wh short draws one more tick; boundary exactly at the target off at that decision; positive past it; nothing drawn later), TestAReachedTargetStaysStoppedUntilTheSessionEndsOrANewTargetIsSet (stays off through sun; a new target 1 Wh above resumes; one already covered does not; session end takes the target), TestALevelTargetIsReachedWhereTheConvertedEnergyCoversTheDifference (near-miss and boundary). All pass.
+
+  Acknowledged scope boundary: proven at the whole-loop boundary; the contract-level walks (home-automation walk, red on the daily run, and the linux-only release walk) are not relied on.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-SESSION-TARGET-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

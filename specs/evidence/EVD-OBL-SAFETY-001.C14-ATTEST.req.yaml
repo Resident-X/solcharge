@@ -1,0 +1,28 @@
+id: EVD-OBL-SAFETY-001.C14-ATTEST
+type: evidence
+title: Attestation of OBL-SAFETY-001.C14
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:55Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C14","synthesised_at":"2026-12-21T02:15:55.481504Z","entries":[{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-HA-REQUEST-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"e4bd0bf392439064aadfbd202933f1899a72d900"},{"input_id":"SOL-RUN-SITE-MEASUREMENT-LINK","kind":"solution","state":"satisfied","status":"active","artifact_version":"57f0c3065e303de058f8c412740dc6cceeb3a300"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-SAFETY-001.C14.
+
+  Final-state intent: no command or measurement issued before the system started (retained or redelivered) is acted on.
+
+  Enforcement: gate - permanent fast-suite tests fail the build on violation: internal/broker TestRetainedMarkedReplayedAndSessionClean (retained messages marked replayed on connect and each reconnect; a message published while the link was away is never delivered; a live message is current), internal/sitelink TestRetainedReadingNeverActedOn (a retained reading showing ample surplus never starts a load, on connect or after reconnect; a live one is taken), internal/ha TestRetainedRedeliveredAndUnreadableRequestsAreIgnored, TestARequestRetainedBeforeTheProgramStartedIsIgnored, TestAPolicyChangeRetainedRedeliveredOrMalformedIsNeverActedOn. Through the whole program over a test broker in virtual time: TestPolicyChangeIsCheckedAnsweredAndPublished and TestOneOffRequestsReachTheRunningProgramAndAreAnswered (a command retained before start gets no answer and changes nothing, a redelivered id is not acted on, a command issued while running is acted on). All pass.
+
+  Acknowledged scope boundary: the command and measurement inbound paths named; a new inbound channel must add its own replay case.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: OBL-SAFETY-001.C14
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
