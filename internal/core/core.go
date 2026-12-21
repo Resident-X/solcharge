@@ -1222,7 +1222,9 @@ func (t *tick) planResume() {
 	t.left = cfg.left(t.ctl, in, t.prev, t.drawFresh)
 	// A stop that was reported satisfied is a finished cycle: the load's return
 	// to need is a start like any other, held by its protection at the load gate
-	// and no resume to count (REQ-SELF-STOPPED-LOAD-001.C1, .C3).
+	// and it is not itself counted as a self-stop; a later return to need can still
+	// be a counted resume once the core's own gate allows the start
+	// (REQ-SELF-STOPPED-LOAD-001.C1, .C3).
 	if t.selfStopped = cfg.selfStopped(t.next.Protect, in) && !t.prev.StopSatisfied; t.selfStopped {
 		// DEC-LAYERED-PURE-DECISION-CORE: it is not held running by the
 		// system, whatever command it stopped under: its resume is a start

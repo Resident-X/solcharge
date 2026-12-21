@@ -1,8 +1,12 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Resident-X/solcharge/internal/device"
 )
 
 // DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES, DEC-INSTALLATION-CONFIG-STRICT-YAML:
@@ -43,5 +47,41 @@ func TestTheSatisfiedRoleIsOptionalAndMapsItsTwoMeanings(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want a refusal naming %s", c.name, err, c.want)
 		}
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C3: whether a load can report itself satisfied, so
+// that a finished cycle is told from a trip, is derived from its declaration: a
+// compiled driver's device can, a profile's only when it maps a satisfied role.
+func TestReportsSatisfiedFollowsTheDriverAndTheSatisfiedRole(t *testing.T) {
+	const role = "  satisfied:\n    topic: need\n    field: n\n    states: {\"1\": satisfied, \"0\": in-need}\n"
+	profileCore := func(old, to string) bool {
+		t.Helper()
+		dir := t.TempDir()
+		profile := walkProfile
+		if old != "" {
+			profile = strings.Replace(profile, old, to, 1)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "heater.yaml"), []byte(profile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "site.yaml")
+		if err := os.WriteFile(path, []byte(walkProfileConfig), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		inst, err := ReadFile(path, device.Compiled())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return inst.CoreConfig(0, nominal, t0).ReportsSatisfied
+	}
+	if !profileCore("", "") {
+		t.Error("a profile with a satisfied role does not report satisfied")
+	}
+	if profileCore(role, "") {
+		t.Error("a profile without a satisfied role reports satisfied")
+	}
+	if !accepted(t, validFile).CoreConfig(0, nominal, t0).ReportsSatisfied {
+		t.Error("a charger driven by its compiled driver does not report satisfied")
 	}
 }
