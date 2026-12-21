@@ -1,0 +1,30 @@
+id: EVD-OBL-USABILITY-001.C6-ATTEST
+type: evidence
+title: Attestation of OBL-USABILITY-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T04:05:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-USABILITY-001.C6","synthesised_at":"2026-12-21T04:05:43.508244Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-USABILITY-001.C6 (verification: inspection).
+
+  Final-state intent: each action a role's journeys name as one it needs often (asking a load to run now, setting a target, asking a load to stop) is reachable from that load's own view or the site's own view without searching.
+
+  Composition: SOL-HA-CARD, SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES, TSK-HOME-AUTOMATION, all satisfied.
+
+  Enforcement: review-control — an inspection, performed 2026-12-21 on the released card ha-card/solcharge-card.js at main a6b81a49. Actions inventoried from the journeys: the household member's run now and cancel it (JRN-OVERRIDE-001 step 1 and 1a), set a session target with an optional deadline and clear it (JRN-SESSION-TARGET-001 step 2), ask a load to stop and withdraw it (JRN-SESSION-TARGET-001 2b); the site owner's frequent need is to see state, reasons and energy (JRN-REVIEW-ENERGY-001), while the standing policy is changed rarely (PER-OWNER-001) and the installer's tasks are one-off. Findings: every load is a row on the card's one page with its state, draw, reason, progress and alerts; one tap on the row opens that load's own view, which holds Session target (kWh, ready by, Set; Clear target while one is held), Forced run (minutes, kW, Start; Cancel forced run while one is in force) and Stop (Resume while held), each sent through the load's request command with its preview and answer shown in place. No action needs a search, a menu or another page. The forced-run and stop controls are left out only where the load's standing policy disallows them (stops_allowed, forced_runs_allowed), which is the policy's refusal, not a hidden path. The site view shows solar, grid, surplus, alerts and today's plan, with the standing-policy editor for an administrator and a sentence telling others who can change it. The card's render test (TestCardSendsEachCommandByTheActionItsSenderMayUse in internal/ha/card_logic_test.go, which runs the card's own JavaScript) confirms a non-administrator sees the plan and the load's target request, and that requests are withdrawn from view when the request command is missing or unavailable; internal/ha passes, run -count=1 on 2026-12-21 (excluding the two tests red on the daily run, not relied on).
+
+  Acknowledged scope boundary: reachability only, judged by inspection; a later card change must keep these actions on the load's own view (review must re-check). Form details are other criteria's: the card's forced run is by duration and power, not the energy amount JRN-OVERRIDE-001 step 1 also allows and the command accepts (energy_kwh), and its target is in kWh, not a charge level.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: OBL-USABILITY-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

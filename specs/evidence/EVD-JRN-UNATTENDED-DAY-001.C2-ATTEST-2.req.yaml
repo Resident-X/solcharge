@@ -1,0 +1,30 @@
+id: EVD-JRN-UNATTENDED-DAY-001.C2-ATTEST-2
+type: evidence
+title: Attestation of JRN-UNATTENDED-DAY-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T04:05:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-UNATTENDED-DAY-001.C2","synthesised_at":"2026-12-21T04:05:42.957352Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-LOAD-LEDGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"b9e3e61c02e146d1ab4cd6d28294099a1b3e83af"},{"input_id":"SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT","kind":"solution","state":"satisfied","status":"active","artifact_version":"1d1cb3f48107beb7642d2bdb2404c434baa89687"},{"input_id":"SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"9622f5fbe49d6c9e52759bfea0fc276676c2ce5d"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"de1e58c2e17c01d180bebc35715934b104dc5d91"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"bf463ef568fef87c132999727e7bea9fccdfcff3"},{"input_id":"SOL-MULTI-LOAD-UNATTENDED-DAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"3ff03e03fbf5a45c7469169cd3f37f63e9ca707a"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-UNATTENDED-DAY-001.C2.
+
+  Final-state intent: over an unattended day, every unit of load-caused import is either intended or attributed to the constraint in force when it occurred.
+
+  Composition: SOL-ACCT-END-TO-END, SOL-ACCT-LOAD-LEDGER, SOL-MAINT-METER-RESIDUAL-AT-READING-INSTANT, SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION, SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY, SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES, SOL-MULTI-LOAD-UNATTENDED-DAY, TSK-ENERGY-ACCOUNTING, TSK-REQUIREMENT-SCENARIOS, all satisfied. Replaces the attestation closed on 2026-12-14.
+
+  Intent fit: walked by running the program over whole days in virtual time (cmd/solcharge). The two-load unattended day (TestUnattendedFullDay and the TestUnattendedDay* walks over one played day with a stale stretch, a cloud dip, give-way and an allowance ending): TestUnattendedDayLossesAreFiledUnderDocumentedConstraints closes every decision and stretch for both loads by constraint and checks the constraint in force at known moments (higher-rank after give-way, no-sustained-surplus after the allowance ends, adjacent decisions keeping their own constraint); TestUnattendedDayGuaranteedDrawIsIntendedOnlyWhereUncovered and TestUnattendedDaySurplusDrawnImportIsUnintendedAndAttributedToTheLoadDrawing give positive, near-miss and boundary cases for intended versus attributed import; TestUnattendedDayEntitlementEndAndStaleStretchesAreClassedAsStated checks the stale and entitlement-end boundaries. The accounted day with a lost link, a site-measurement gap and a restart (TestAccountedDayAddsUpClosesAndSurvivesARestart, TestAccountedFullLocalDay) closes per load and site, today and in total; the closure check itself is proven to pass at its tolerance and fail just past it (TestClosureJudgedByTheRoundingToleranceAndTheDocumentedSet). The lost-link walks (TestLostLink*, unattended_lostlink_test.go) show gap import intended only while a guarantee is in force (held, lapsing inside the gap, at the settling decision, beginning inside, none, a guarantee just above and equal to the draw) and the rest all filed under the lost link, none as solar. All pass, run -count=1 non-short on 2026-12-21.
+
+  Acknowledged scope boundary: the lost-link gaps are walked on a single-load script; the two-load day carries stale stretches but no lost link. Class-to-constraint closure is exact to 1e-6 Wh; sums against the simulated meter hold to the stated accounting rounding tolerance.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-UNATTENDED-DAY-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

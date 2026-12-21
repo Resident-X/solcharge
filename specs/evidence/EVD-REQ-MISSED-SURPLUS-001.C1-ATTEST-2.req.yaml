@@ -1,0 +1,30 @@
+id: EVD-REQ-MISSED-SURPLUS-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-MISSED-SURPLUS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T04:05:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-MISSED-SURPLUS-001.C1","synthesised_at":"2026-12-21T04:05:42.677507Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"de1e58c2e17c01d180bebc35715934b104dc5d91"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"bf463ef568fef87c132999727e7bea9fccdfcff3"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-MISSED-SURPLUS-001.C1.
+
+  Final-state intent: missed surplus never exceeds the measured export or the summed room of the eligible loads, and is assigned to eligible loads in priority order, each up to its room.
+
+  Composition: SOL-ACCT-LOSSES-AND-MISSED-SURPLUS, SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY, SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES, TSK-ENERGY-ACCOUNTING, TSK-REQUIREMENT-SCENARIOS, all satisfied. Replaces the attestation closed on 2026-12-14 for resting on core tests.
+
+  Intent fit: proven through the whole loop in virtual time (internal/reqscenario). TestMissedSurplusIsBoundedByExportAndRoom (one load, every metered interval): export above the room misses exactly the room, export below it misses exactly the export, export equal to the room is the boundary; a load running below its maximum is bounded by its remaining room (above and equal); a running load never misses more than its export; the missed surplus is filed under the constraint that held the load back. TestMissedSurplusFillsTheHigherRankedLoadsRoomFirst runs two loads in both rankings (and so the mirror), at export well above, a watt above, equal to, a watt below and well below the summed room and the higher-ranked load's room, asserting each load's share exactly: the higher-ranked room fills first, each up to its room, and the total never exceeds min(export, summed room). TestAnIneligibleSecondLoadAddsNoRoom shows an ineligible load adds no room (positive), the same load eligible adds its room (near-miss), and its room counts from the moment its window opens (boundary). All pass, run -count=1 on 2026-12-21.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-MISSED-SURPLUS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
