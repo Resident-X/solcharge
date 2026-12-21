@@ -289,7 +289,8 @@ func (w *rwSite) holds(what string, for_ time.Duration, cond func() bool) {
 	w.t.Helper()
 	for end := time.Now().Add(for_); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
 		if !cond() {
-			w.t.Fatalf("%s: stopped holding\n%s", what, w.proc.log())
+			w.dump()
+			w.t.Fatalf("%s: stopped holding\ncharger %.0f W, %q / %q\n%s", what, w.chargerW(), w.val("solcharge/load/charger/state"), w.val("solcharge/load/charger/reason"), w.proc.log())
 		}
 	}
 }
@@ -537,12 +538,24 @@ func writeFile(t testing.TB, p, s string) {
 // readings, as a site's meter that is slower than its devices does.
 const walkMeterEvery = 6 * time.Second
 
-// dump logs the last stretch of the program's and the site's messages, to see
-// what a walk that did not come out was looking at.
+// walkChargerCallsWindow is how far back dump reports the calls the program
+// made to the simulated charger.
+const walkChargerCallsWindow = 3 * time.Minute
+
+// dump logs the last stretch of the program's and the site's messages, and the
+// calls the program made to the simulated charger (limits, starts, stops), to
+// see what a walk that did not come out was looking at and what the program
+// commanded the charger (JRN-OUTAGE-001.C1).
 func (w *rwSite) dump() {
+	end := time.Now()
+	for _, c := range w.cp.Calls() {
+		if end.Sub(c.At) > walkChargerCallsWindow {
+			continue
+		}
+		w.t.Logf("DUMP charger received %6.1fs ago %s %.700s", end.Sub(c.At).Seconds(), c.Action, c.Payload)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	end := time.Now()
 	for _, m := range w.hist {
 		if end.Sub(m.at) > 20*time.Second || strings.HasPrefix(m.topic, "homeassistant/") || strings.Contains(m.topic, "availability") {
 			continue

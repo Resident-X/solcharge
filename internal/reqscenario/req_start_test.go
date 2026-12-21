@@ -124,9 +124,9 @@ func nextDecision(r *rs.Rig, at time.Duration) time.Duration {
 	return -1
 }
 
-// REQ-START-SUSTAINED-001.C2: surplus that sustained the floor before the
-// load became available counts, so a load that becomes available after
-// surplus has persisted starts at once.
+// REQ-START-SUSTAINED-001.C2, JRN-SESSION-TARGET-001.C6: surplus that
+// sustained the floor before the load became available counts, so a load that
+// becomes available after surplus has persisted starts at once.
 func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 	p := rs.New(t, rs.Setup{}).Params()
 	sustained := every + p.StartTime // the first measurement and a whole start time on

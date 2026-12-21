@@ -835,3 +835,129 @@ JSON.stringify({
 		}
 	}
 }
+
+// JRN-OVERRIDE-001.C6, OBL-USABILITY-001.C6, REQ-HA-REQUEST-ANSWER-001.C1: run
+// as a home-automation system would run it (on macOS's osascript; skipped
+// elsewhere), the load's own view offers the forced run's end as one field
+// with its unit, minutes or kWh, chosen beside it, between the session target
+// and Stop. Its Start sends the forced run with the one end chosen: a
+// duration exactly as before (60 minutes when none is typed), or an amount of
+// energy in kWh with no duration, whatever was typed in the other unit. An
+// amount that is missing, zero, negative or not a number is refused on the
+// card in plain words and nothing is sent; the smallest amount the field
+// steps to, 0.1 kWh, is sent, and so are amounts at and above the standing
+// policy's most, which the program judges.
+func TestCardStartsAForcedRunForADurationOrAnAmountOfEnergy(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+// start types the form into a fresh card, presses the forced run's Start and
+// returns what the card called, the step it shows and its page.
+function start(form) {
+  const c = scene(false, "unknown", 255);
+  for (const k of Object.keys(form)) c._form["car." + k] = form[k];
+  c._render();
+  calls = [];
+  c._act({ act: "forced", load: "car" }, { stopPropagation() {} });
+  return { calls: calls.map((x) => x[2].value), step: (c._acts["load:car"] || {}).step || "", html: c.shadowRoot.innerHTML };
+}
+const r = {};
+r.durationDefault = start({});
+r.duration = start({ minutes: "45", kw: "7" });
+r.durationBesideEnergy = start({ end: "minutes", minutes: "30", energy: "5", kw: "7" });
+r.smallest = start({ end: "energy", energy: "0.1", kw: "7" });
+r.belowStep = start({ end: "energy", energy: "0.05", kw: "7" });
+r.energyBesideMinutes = start({ end: "energy", energy: "12.5", minutes: "45" });
+r.atMost = start({ end: "energy", energy: "100", kw: "7" });
+r.aboveMost = start({ end: "energy", energy: "100.1", kw: "7" });
+r.missing = start({ end: "energy", kw: "7" });
+r.blank = start({ end: "energy", energy: "", kw: "7" });
+r.zero = start({ end: "energy", energy: "0", kw: "7" });
+r.negative = start({ end: "energy", energy: "-1", kw: "7" });
+r.notNumber = start({ end: "energy", energy: "abc", kw: "7" });
+r.viewMinutes = start({}).html;
+const e = scene(false, "unknown", 255);
+e._form["car.end"] = "energy";
+e._render();
+r.viewEnergy = e.shadowRoot.innerHTML;
+JSON.stringify(r);`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	type pressed struct {
+		Calls []string `json:"calls"`
+		Step  string   `json:"step"`
+		HTML  string   `json:"html"`
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	press := func(name string) (p pressed) {
+		if err := json.Unmarshal(got[name], &p); err != nil {
+			t.Fatalf("reading %s: %v", name, err)
+		}
+		return p
+	}
+	// What is sent, each exactly: the duration as the card sent it before the
+	// energy choice, and the energy with no duration.
+	for name, want := range map[string]string{
+		"durationDefault":      `{"id":"card-0-i","command":"forced_run","minutes":60,"preview":true}`,
+		"duration":             `{"id":"card-0-i","command":"forced_run","minutes":45,"power_w":7000,"preview":true}`,
+		"durationBesideEnergy": `{"id":"card-0-i","command":"forced_run","minutes":30,"power_w":7000,"preview":true}`,
+		"smallest":             `{"id":"card-0-i","command":"forced_run","energy_kwh":0.1,"power_w":7000,"preview":true}`,
+		"belowStep":            `{"id":"card-0-i","command":"forced_run","energy_kwh":0.05,"power_w":7000,"preview":true}`,
+		"energyBesideMinutes":  `{"id":"card-0-i","command":"forced_run","energy_kwh":12.5,"preview":true}`,
+		"atMost":               `{"id":"card-0-i","command":"forced_run","energy_kwh":100,"power_w":7000,"preview":true}`,
+		"aboveMost":            `{"id":"card-0-i","command":"forced_run","energy_kwh":100.1,"power_w":7000,"preview":true}`,
+	} {
+		p := press(name)
+		if !reflect.DeepEqual(p.Calls, []string{want}) || p.Step != "preview" {
+			t.Errorf("%s: Start sent %q (step %q), want exactly %s, previewed", name, p.Calls, p.Step, want)
+		}
+	}
+	const refused = "A forced run for energy needs an amount above 0 kWh, so it was not sent."
+	for _, name := range []string{"missing", "blank", "zero", "negative", "notNumber"} {
+		p := press(name)
+		if len(p.Calls) != 0 || p.Step != "no-energy" || !strings.Contains(p.HTML, refused) {
+			t.Errorf("%s: Start sent %q (step %q), want nothing sent and the card saying %q", name, p.Calls, p.Step, refused)
+		}
+	}
+	if strings.Contains(press("smallest").HTML, refused) {
+		t.Error("the smallest amount is sent but the card also says it was not")
+	}
+	// The view: one end field with its unit chosen beside it, on the load's
+	// own view, between the session target and Stop.
+	var minutes, energy string
+	_ = json.Unmarshal(got["viewMinutes"], &minutes)
+	_ = json.Unmarshal(got["viewEnergy"], &energy)
+	sel := regexp.MustCompile(`<select class="unit" data-field="car\.end"[^>]*>\s*<option value="minutes" (selected)?>min</option><option value="energy" (selected)?>kWh</option></select>`)
+	for name, c := range map[string]struct {
+		html, field, chosen string
+	}{"minutes": {minutes, `data-field="car.minutes" value="60"`, "min"}, "energy": {energy, `data-field="car.energy" value=""`, "kWh"}} {
+		m := sel.FindStringSubmatch(c.html)
+		if m == nil {
+			t.Errorf("with %s chosen, the load's view has no choice of min or kWh beside the forced run's end", name)
+			continue
+		}
+		if (c.chosen == "min") != (m[1] == "selected") || (c.chosen == "kWh") != (m[2] == "selected") {
+			t.Errorf("with %s chosen, the choice shows %q", name, m[0])
+		}
+		if !strings.Contains(c.html, c.field) || strings.Count(c.html, "<select") != 1 || strings.Count(c.html, `data-act="forced"`) != 1 {
+			t.Errorf("with %s chosen, the forced run is not one field in %s with one choice and one Start", name, c.chosen)
+		}
+		at := func(s string) int { return strings.Index(c.html, s) }
+		if !(at(`data-act="target"`) < at(`data-field="car.end"`) && at(`data-field="car.end"`) < at(`data-act="forced"`) && at(`data-act="forced"`) < at(`data-act="stop"`)) {
+			t.Errorf("with %s chosen, the actions are not session target, forced run, Stop in that order", name)
+		}
+	}
+}

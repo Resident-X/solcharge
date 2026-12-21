@@ -131,6 +131,12 @@ type Target struct {
 	// BaseWh is the load's delivered total when the target was set, which a
 	// load with no sessions counts its target's energy from.
 	BaseWh float64
+	// ByLevel is whether the target was stated as a level, and Start and Goal
+	// the level it starts from and the one it reaches, in percent: a level the
+	// load reports itself is judged against them directly
+	// (REQ-CHARGE-LEVEL-TARGET-001.C2).
+	ByLevel     bool
+	Start, Goal float64
 }
 
 // Set reports whether there is a target.
@@ -356,7 +362,11 @@ func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View
 			v.Command, v.W, v.Ends, v.EndsAt = r.Kind, r.W, ends, r.Until
 		case Goal:
 			if wh, text, err := targetOf(r, c); err == nil {
-				v.Target, v.TargetEnds = Target{Wh: wh, Text: text, By: r.By, Since: r.SetAt, BaseWh: r.BaseWh}, ends
+				t := Target{Wh: wh, Text: text, By: r.By, Since: r.SetAt, BaseWh: r.BaseWh}
+				if r.WantLevel != nil {
+					t.ByLevel, t.Start, t.Goal = true, r.WantLevel.Start, r.WantLevel.Goal
+				}
+				v.Target, v.TargetEnds = t, ends
 			}
 		}
 	}

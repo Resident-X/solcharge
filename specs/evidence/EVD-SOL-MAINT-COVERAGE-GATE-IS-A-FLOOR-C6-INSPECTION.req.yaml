@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR-C6-INSPECTION
+type: evidence
+title: 'Inspection: PER-MAINTAINER-001.C2 re-attested naming the floor gate (SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C6)'
+status: active
+version: 1
+result: pass
+method: inspection
+observed_at: "2026-12-21T09:36:22Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: specs/evidence/EVD-PER-MAINTAINER-001.C2-ATTEST-2.req.yaml
+  artifact_version: d46b6dd799c55b13400ddef897d7ad3bc178276c
+text: |-
+  EVD-PER-MAINTAINER-001.C2-ATTEST-2 exists in this pull request beside EVD-PER-MAINTAINER-001.C2-ATTEST, which is not withdrawn, and its text names TestEveryControlCriterionIsCitedByATest as the enforcing gate.
+links:
+  - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C6
+    type: satisfies

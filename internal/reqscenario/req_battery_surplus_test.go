@@ -231,3 +231,83 @@ func TestABatteryThatDoesNotYieldCausesNoImportBeyondTheBounds(t *testing.T) {
 		}
 	})
 }
+
+// OBL-SAFETY-001.C1, DEF-STALE-MEASUREMENT: a running load is not raised while
+// the battery's power reading is as old as its own configured freshness bound,
+// a reading exactly at its bound being stale; the same surplus raises it when
+// the reading is one measurement inside the bound. The surplus rises and the
+// battery's reading then goes quiet for the given number of meter intervals,
+// the grid's measurements arriving throughout; the state of charge, which
+// surplus does not depend on, is not part of it.
+//   - Positive: a reading silent for longer than the bound leaves the load
+//     unraised until a fresh reading has come and the surplus has persisted again.
+//   - Near-miss: a reading silent to one measurement inside the bound leaves the
+//     load running and the surplus raises it at the first measurement after.
+//   - Boundary: a reading silent until it is exactly as old as the bound is
+//     stale at that decision, which no raise follows, the load going to its
+//     floor, where one measurement less raised it.
+func TestARunningLoadIsNotRaisedWhileTheBatteryReadingIsAsOldAsItsBound(t *testing.T) {
+	p := rs.New(t, withBattery).Params()
+	if p.BatteryFreshness%every != 0 || p.BatteryFreshness < 3*every {
+		t.Fatalf("the battery's freshness bound %v leaves no measurement inside it at %v", p.BatteryFreshness, every)
+	}
+	// quiet runs a load settled on surplus, raises the surplus by more than the
+	// hysteresis (evidence for it is the least the configuration asks), silences
+	// the battery's reading for k meter intervals and lets the load run on.
+	quiet := func(t *testing.T, k int) (r *rs.Rig, x time.Duration, level float64) {
+		t.Helper()
+		r = rs.New(t, withBattery)
+		r.SetSurplus(3000)
+		r.Run(5 * time.Minute)
+		x, level = r.Elapsed(), r.LevelW()
+		if level < p.FloorW {
+			t.Fatalf("the load is at %v W before the surplus rises, want it running", level)
+		}
+		r.SetSurplus(3000 + 5*p.StepW + p.HysteresisW)
+		r.SilenceBattery(true)
+		r.Run(time.Duration(k) * every)
+		r.SilenceBattery(false)
+		r.Run(150 * time.Second)
+		return r, x, level
+	}
+	firstRaise := func(r *rs.Rig, x time.Duration, level float64) (time.Duration, bool) {
+		return firstChange(r, x, func(w float64) bool { return w > level })
+	}
+	inside, atBound := int(p.BatteryFreshness/every)-1, int(p.BatteryFreshness/every)
+	t.Run("near-miss: a reading one measurement inside the bound at its resumption raises the load", func(t *testing.T) {
+		r, x, level := quiet(t, inside)
+		at, ok := firstRaise(r, x, level)
+		if !ok || at-x > time.Duration(inside+1)*every+every {
+			t.Errorf("raised at %v after the surplus rose (seen %v), want within a measurement or two of the reading's return at %v", at-x, ok, time.Duration(inside)*every)
+		}
+		if decidedStale(r) {
+			t.Errorf("the decision was set by stale measurements with the reading never older than %v", time.Duration(inside)*every)
+		}
+		if at, cut := firstChange(r, x, func(w float64) bool { return w < level }); cut {
+			t.Errorf("the load was lowered to below %v W at %v with the battery's reading inside its bound", level, at-x)
+		}
+	})
+	t.Run("boundary: a reading exactly as old as the bound is stale and no raise follows it", func(t *testing.T) {
+		r, x, level := quiet(t, atBound)
+		stale, ok := firstStaleAfter(r, r.Epoch().Add(x))
+		if want := r.Epoch().Add(x + p.BatteryFreshness); !ok || !stale.Equal(want) {
+			t.Errorf("first decided stale at %v (seen %v), want exactly when the reading is as old as its bound, %v", stale.Sub(r.Epoch()), ok, want.Sub(r.Epoch()))
+		}
+		at, raised := firstRaise(r, x, level)
+		if raised && at-x <= p.BatteryFreshness+every {
+			t.Errorf("raised at %v after the surplus rose, want none while the reading is as old as its bound %v nor at the measurement after", at-x, p.BatteryFreshness)
+		}
+		if got, ok := firstChange(r, x, func(w float64) bool { return w <= p.FloorW }); !ok || got-x > p.BatteryFreshness+every {
+			t.Errorf("the load went to its floor at %v (seen %v), want it there at the bound %v", got-x, ok, p.BatteryFreshness)
+		}
+	})
+	t.Run("positive: a reading older than the bound is not raised on either", func(t *testing.T) {
+		r, x, level := quiet(t, atBound+2)
+		if at, raised := firstRaise(r, x, level); raised && at-x <= time.Duration(atBound+2)*every+every {
+			t.Errorf("raised at %v after the surplus rose, want none while the reading is older than its bound", at-x)
+		}
+		if _, ok := firstStaleAfter(r, r.Epoch().Add(x)); !ok {
+			t.Errorf("no decision was set by stale measurements with the battery's reading older than its bound")
+		}
+	})
+}

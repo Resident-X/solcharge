@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL-C4-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T10:31:17.919044Z"
+artifact:
+  kind: external
+  reference: internal/config/no_progress_tuning_test.go::TestTheNoProgressTimeIsReadFromTheConfigurationOrRefused
+  artifact_version: f9f918ece48d25b45ac0c11853ad92428ad624b6
+attested_by: crun-ff223040a3d75af3
+links:
+  - target: SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL.C4
+    type: satisfies

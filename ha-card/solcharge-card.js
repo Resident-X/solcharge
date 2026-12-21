@@ -55,7 +55,7 @@ const LOAD = {
 const TOPICS = {
   policy: "/site/policy/command",
 };
-const FIELDS = ["id", "command", "kwh", "by", "power_w", "minutes", "request", "preview", "policy"];
+const FIELDS = ["id", "command", "kwh", "by", "power_w", "minutes", "energy_kwh", "request", "preview", "policy"];
 const COMMANDS = ["target", "forced_run", "stop", "withdraw"];
 
 const GONE = new Set(["unavailable", "unknown"]);
@@ -301,7 +301,7 @@ class SolchargeCard extends HTMLElement {
           <span class="k">Forced run</span>
           <div class="ctrls">
           ${forcedHeld ? `<button class="pill" data-act="end-forced" data-load="${esc(l.slug)}">Cancel forced run</button>` : `
-            ${unitInput(l.slug + ".minutes", f("minutes", "60"), "min", 'min="1" max="10080" step="1" inputmode="numeric"', "for")}
+            ${this._form[l.slug + ".end"] === "energy" ? endInput(l.slug, true, f("energy")) : endInput(l.slug, false, f("minutes", "60"))}
             ${unitInput(l.slug + ".kw", f("kw", lim.maxW ? lim.maxW / 1000 : ""), "kW", 'min="0.1" step="0.1" inputmode="decimal"', "at")}
             <button class="pill" data-act="forced" data-load="${esc(l.slug)}">Start</button>`}
           </div>
@@ -322,6 +322,10 @@ class SolchargeCard extends HTMLElement {
     if (!a || (place === "site" && !inDialog && this._dialog)) return "";
     if (a.step === "long") {
       return `<div class="answer bad">This request is too long for Home Assistant to send, so it was not sent.
+        <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button></div>`;
+    }
+    if (a.step === "no-energy") {
+      return `<div class="answer bad">A forced run for energy needs an amount above 0 kWh, so it was not sent.
         <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button></div>`;
     }
     const ans = this._entity(this._site(), SITE.answers);
@@ -436,6 +440,15 @@ class SolchargeCard extends HTMLElement {
     root.querySelectorAll("[data-field]").forEach((el) =>
       el.addEventListener("input", () => (this._form[el.dataset.field] = el.value)),
     );
+    // Choosing the forced run's end redraws its field in the chosen unit, ready to type in.
+    root.querySelectorAll("select[data-field]").forEach((el) =>
+      el.addEventListener("change", () => {
+        this._form[el.dataset.field] = el.value;
+        this._render();
+        const amount = this.shadowRoot.querySelector(`input[data-field="${el.dataset.field.replace(/\.end$/, "")}.${el.value}"]`);
+        if (amount) amount.focus();
+      }),
+    );
     root.querySelectorAll("[data-field],[data-share]").forEach((el) =>
       el.addEventListener("blur", () => this._deferred && setTimeout(() => this._render(), 0)),
     );
@@ -510,8 +523,18 @@ class SolchargeCard extends HTMLElement {
       }
       case "clear-target":
         return this._send(load, "load", { command: "withdraw", request: "target" }, true);
-      case "forced":
-        return this._send(load, "load", { command: "forced_run", minutes: num("minutes") ?? 60, power_w: num("kw") === undefined ? this._oneOff(load).maxW : Math.round(num("kw") * 1000) }, true);
+      case "forced": {
+        // A forced run ends after a duration or once an amount of energy is delivered, whichever is chosen, never both.
+        // An amount that is missing, not a number or not above 0 is refused here and not sent; its upper bound is the
+        // program's to judge.
+        const energy = form("end") === "energy";
+        if (energy && !(num("energy") > 0)) {
+          this._acts[loadPlace(load)] = { step: "no-energy", kind: "load", slug: load, at: Date.now() };
+          break;
+        }
+        const end = energy ? { energy_kwh: num("energy") } : { minutes: num("minutes") ?? 60 };
+        return this._send(load, "load", { command: "forced_run", ...end, power_w: num("kw") === undefined ? this._oneOff(load).maxW : Math.round(num("kw") * 1000) }, true);
+      }
       case "end-forced":
         return this._send(load, "load", { command: "withdraw", request: "forced_run" }, true);
       case "stop":
@@ -689,6 +712,13 @@ function planShare(demands, d) {
 function unitInput(field, value, unit, attrs, before = "") {
   return `<label class="in">${before ? `<span class="pre">${before}</span>` : ""}<input type="number" ${attrs} data-field="${esc(field)}" value="${value}" aria-label="${unit}"><span>${unit}</span></label>`;
 }
+// endInput is a forced run's end: one field, a duration in minutes or an amount of energy in kWh, with its unit chosen
+// beside it.
+function endInput(load, energy, value) {
+  const attrs = energy ? 'min="0.1" step="0.1" inputmode="decimal"' : 'min="1" max="10080" step="1" inputmode="numeric"';
+  return `<label class="in"><span class="pre">for</span><input type="number" ${attrs} data-field="${esc(load)}.${energy ? "energy" : "minutes"}" value="${value}" aria-label="${energy ? "kWh" : "min"}"><select class="unit" data-field="${esc(load)}.end" aria-label="Forced run ends after">
+    <option value="minutes" ${energy ? "" : "selected"}>min</option><option value="energy" ${energy ? "selected" : ""}>kWh</option></select></label>`;
+}
 function stat(label, e, fmt, main) {
   return `<div class="stat ${main ? "main" : ""}"><span class="k">${label}</span><span class="v">${val(e, fmt)}</span></div>`;
 }
@@ -844,6 +874,8 @@ const STYLE = `<style>
   .in span { color: var(--secondary-text-color); font-size: .85em; }
   .in.pct input { width: 2.6em; text-align: right; }
   .in .pre { padding-left: 8px; }
+  .in select.unit { font: inherit; font-size: .85em; color: var(--primary-color); background: transparent; border: none; padding: 4px 0; margin-right: -4px; cursor: pointer; color-scheme: light dark; }
+  .in select.unit:focus-visible { outline: 2px solid var(--primary-color); border-radius: 4px; }
   .in.by { padding: 0 0 0 8px; }
   .in.by input { width: auto; }
   .ah { display: flex; justify-content: space-between; align-items: baseline; }

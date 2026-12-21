@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
@@ -94,6 +96,8 @@ type Rig struct {
 	silent    atomic.Bool
 	skew      atomic.Int64
 	tick      func()
+	// progressTrusted is whether the load's progress input passed commissioning.
+	progressTrusted atomic.Bool
 
 	text  string // the installation as parsed, kept so a restart can read it with other values
 	snaps []Accounts
@@ -104,12 +108,16 @@ type Rig struct {
 	second *Load
 	// progress is the first load's demand progress at each decision, and
 	// outcomes its deadline outcomes as of the latest.
-	progress []Progress
-	outcomes []Outcome
+	progress    []Progress
+	alertsShown []alertsAt
+	outcomes    []Outcome
 	// request and observed are what the scenario feeds the decision beside
 	// the load's report; shown and reports what the latest decision gave out.
 	request  core.Request
 	observed core.Observed
+	// alerts is every alert the loop has raised for the first load, as of the
+	// latest decision.
+	alerts []Alert
 }
 
 // record is what a load's decision step has recorded: the binding of its
@@ -302,12 +310,12 @@ func (s Setup) registry(t *testing.T) *device.Registry {
 		}
 		return reg
 	}
-	if !s.Alternative && !s.Sessionless {
+	if !s.Alternative && !s.Sessionless && s.ProgressUnit == "" {
 		return device.Compiled()
 	}
 	d := device.Charger
 	d.Type = scenarioType
-	d.Alternative, d.AlwaysAvailable = s.Alternative, s.Sessionless
+	d.Alternative, d.AlwaysAvailable, d.ProgressUnit = s.Alternative, s.Sessionless, s.ProgressUnit
 	reg, err := device.NewRegistry(d)
 	if err != nil {
 		t.Fatal(err)
@@ -406,8 +414,14 @@ func installationText(t *testing.T, s Setup) string {
 	} else if s.BatteryThresholdPct > 0 {
 		t.Fatal("Setup.BatteryThresholdPct needs Setup.Battery")
 	}
-	if (s.Alternative || s.Sessionless) && !s.OnOff {
+	if (s.Alternative || s.Sessionless || s.ProgressUnit != "") && !s.OnOff {
 		text = mustReplace(text, "type: ocpp-charger", "type: "+scenarioType)
+	}
+	if s.ProgressUnit != "" {
+		if s.OnOff || s.SecondLoad {
+			t.Fatal("Setup.ProgressUnit is a continuous load that reports progress; it is not combined with OnOff or SecondLoad")
+		}
+		text = mustReplace(text, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    progress_rate: {min_per_hour: 1, max_per_hour: 60}\n")
 	}
 	anchor := "    charge_point_id: cp-1\n"
 	if s.OnOff {
@@ -482,6 +496,12 @@ func loadFieldText(t *testing.T, text string, s Setup, anchor string) string {
 		}
 		text = mustReplace(text, anchor, anchor+"    cautious_rate_w: "+s.CautiousRateW+"\n")
 	}
+	if s.ResponseTime != "" {
+		if strings.ContainsFunc(s.ResponseTime, unicode.IsControl) {
+			t.Fatalf("response time %q: control characters are not allowed", s.ResponseTime)
+		}
+		text = mustReplace(text, anchor, anchor+"    response_time: "+s.ResponseTime+"\n")
+	}
 	if s.ImportValue != "" {
 		text = setValue(t, text, "import_value", s.ImportValue)
 	}
@@ -527,6 +547,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
 		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield})
 	r.sim.Register(r.car)
+	r.progressTrusted.Store(s.ProgressUnit != "")
 	if s.SecondLoad {
 		r.second = &Load{r: r, sim: loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 			MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
@@ -710,7 +731,11 @@ func shareGroup(demands string, sh Share) string {
 
 // build makes the load interface and a loop over it and starts both.
 func (r *Rig) build() {
-	drivers, passes := map[string]load.Driver{"car": r.car}, load.Passes{"car": true}
+	drivers, plain := map[string]load.Driver{"car": r.car}, load.Passes{"car": true}
+	var passes load.Coverage = rigPasses{Passes: plain, trusted: &r.progressTrusted}
+	if r.setup.Commissioned != "" {
+		passes = r.commissionedCoverage()
+	}
 	// Each load has its own step and safety check: one shared across loads
 	// would mix their bindings and history.
 	newStep := func(rec *record) *step {
@@ -722,7 +747,7 @@ func (r *Rig) build() {
 	r.st = st
 	steps := map[string]*step{"car": st}
 	if r.second != nil {
-		drivers[secondName], passes[secondName] = r.second.sim, true
+		drivers[secondName], plain[secondName] = r.second.sim, true
 		steps[secondName] = newStep(&r.second.rec)
 		r.second.check = steps[secondName].check
 	}
@@ -811,7 +836,7 @@ func (r *Rig) paramsOf(i int) Params {
 		StopPeriod: c.Load.Protections.StopPeriod, MinOffHold: c.MinOffHold, RetryInterval: c.RetryInterval, RetryCount: c.RetryCount,
 		CapInterval: k.CapInterval, FloorHoldImportWh: k.FloorHoldImportWh, FloorHoldTime: k.FloorHoldTime,
 		DeadlineMargin: c.Deadline.Margin, DeadlineRuns: c.Deadline.Runs, DeadlineMinRun: c.Deadline.MinRun, DeadlineTolerance: c.Deadline.Tolerance,
-		CautiousRateW: c.Deadline.DefaultRateW, SessionHistoryLen: r.inst.Tuning().SessionHistoryLen, SessionAbsence: c.SessionAbsence,
+		CautiousRateW: c.Deadline.DefaultRateW, SessionHistoryLen: r.inst.Tuning().SessionHistoryLen, SessionAbsence: c.SessionAbsence, NoProgressTime: r.inst.Tuning().NoProgressTime,
 		LearnRuns: c.OnOff.LearnRuns, LearnTolerance: c.OnOff.LearnTolerance, DeclaredOnW: c.OnOff.DeclaredW,
 		RiseEvidence: func(riseW float64) time.Duration {
 			d := time.Duration(math.Round(riseW*float64(k.EvidencePerW)/float64(time.Millisecond))) * time.Millisecond
@@ -1498,9 +1523,15 @@ func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
 					StoppedAt: x.StoppedAt, EndedBy: x.EndedBy})
 			}
 			r.mu.Lock()
+			r.noteAlerts(o.At, l.Alerts)
 			r.progress = append(r.progress, Progress{At: o.At, Demand: p.Demand, HasTarget: p.HasTarget, TargetWh: p.TargetWh,
 				DeliveredWh: p.DeliveredWh, Deadline: p.Deadline, LatestStart: p.LatestStart, Urgent: p.ImportNeeded, Overdue: p.Overdue})
 			r.outcomes = outs
+			var kinds []string
+			for _, al := range l.Alerts {
+				kinds = append(kinds, string(al.Kind))
+			}
+			r.alertsShown = append(r.alertsShown, alertsAt{At: o.At, Kinds: kinds})
 			r.mu.Unlock()
 		}
 		if next != nil {
@@ -1613,3 +1644,125 @@ func (r *Rig) WithdrawForced() error { return r.lp.Withdraw(carName, request.For
 // RegisterWh is the load's energy register in watt-hours now, what it counts as
 // delivered since the rig began.
 func (r *Rig) RegisterWh() float64 { return r.car.RegisterWh(r.clk.Now()) }
+
+// Alert is an alert the loop publishes to the owner about the load: its kind
+// (for a deadline that will be missed, "deadline-miss"), its words, when it was
+// raised and, once its cause ended, when it was cleared (zero while it holds).
+type Alert struct {
+	Kind    string
+	Words   string
+	Raised  time.Time
+	Cleared time.Time
+}
+
+// DeadlineMissAlert is the kind of the alert that a deadline will be missed.
+const DeadlineMissAlert = string(loop.AlertDeadline)
+
+// noteAlerts keeps every alert the loop has raised for the load: those active
+// at the decision at the time at, and the earlier ones cleared by it. The
+// caller holds mu.
+func (r *Rig) noteAlerts(at time.Time, active []loop.Alert) {
+	live := map[int]bool{}
+	for _, a := range active {
+		i := slices.IndexFunc(r.alerts, func(x Alert) bool { return x.Kind == string(a.Kind) && x.Raised.Equal(a.Raised) })
+		if i < 0 {
+			r.alerts = append(r.alerts, Alert{Kind: string(a.Kind), Words: a.Words, Raised: a.Raised})
+			i = len(r.alerts) - 1
+		}
+		r.alerts[i].Words = a.Words
+		live[i] = true
+	}
+	for i := range r.alerts {
+		if !live[i] && r.alerts[i].Cleared.IsZero() {
+			r.alerts[i].Cleared = at
+		}
+	}
+}
+
+// Alerts is every alert the loop has raised for the load, in the order raised,
+// as of the latest decision.
+func (r *Rig) Alerts() []Alert {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Alert(nil), r.alerts...)
+}
+
+// RestartRegister restarts the load's energy register while the load stays
+// available, as a new device transaction does: the register counts again from
+// zero.
+func (r *Rig) RestartRegister() { r.car.RestartRegister(r.clk.Now()) }
+
+// commissionedCoverage is the real commissioning record of the load: a passed
+// check of the load as configured, its device identified, and either reaching
+// the top of its range or held short of it by a limit
+// (Setup.Commissioned).
+func (r *Rig) commissionedCoverage() *commission.Coverage {
+	const identity = "scenario device"
+	r.car.SetIdentity(identity)
+	rec := commission.Record{Passed: true, DeviceType: scenarioType, Identity: identity, CheckedAt: r.clk.Now()}
+	for _, l := range r.inst.Loads() {
+		if l.Name == carName {
+			rec.Entry = commission.EntryOf(l)
+		}
+	}
+	switch r.setup.Commissioned {
+	case "reached":
+	case "unreached":
+		rec.Unreached = &commission.Unreached{FromW: 3000, ToW: 3600, Limit: "the load's hard limit"}
+	default:
+		r.t.Fatalf("Setup.Commissioned %q: want reached or unreached", r.setup.Commissioned)
+	}
+	return commission.NewCoverage(r.inst, commission.Section{Loads: map[string]commission.Record{carName: rec}})
+}
+
+// rigPasses is the rig's commissioning record: the load is covered, and its
+// reported progress is trusted unless the scenario marks it not commissioned.
+type rigPasses struct {
+	load.Passes
+	trusted *atomic.Bool
+}
+
+// ProgressTrusted is whether the load's progress input passed commissioning.
+func (p rigPasses) ProgressTrusted(name string, _ load.Report) bool {
+	return name == carName && p.Passes[name] && p.trusted.Load()
+}
+
+// ReportProgress makes the load report v as its progress towards a target,
+// fresh at every report from now on. It needs Setup.ProgressUnit.
+func (r *Rig) ReportProgress(v float64) { r.car.SetProgress(v) }
+
+// StaleProgress stops the load refreshing its progress report, so the reading
+// ages.
+func (r *Rig) StaleProgress() { r.car.StaleProgress() }
+
+// CommissionProgress marks the load's progress input as having passed its
+// commissioning check (true, the default for a load that reports progress) or
+// as never having passed it, as when a limit held the check's sweep back.
+func (r *Rig) CommissionProgress(passed bool) { r.progressTrusted.Store(passed) }
+
+// RequestLevel is a one-off request for the load to reach the charge level goal
+// percent from start percent, for a load of capacityWh watt-hours, made through
+// the loop's request path. It lasts for the load's session.
+func (r *Rig) RequestLevel(start, goal, capacityWh float64) error {
+	return r.lp.Request(carName, request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: start, Goal: goal, CapacityWh: capacityWh}})
+}
+
+// AlertShown is the first decision at or after from (the time from the rig's
+// epoch) whose view shows the load with an active alert of the kind, and whether
+// there was one.
+func (r *Rig) AlertShown(kind string, from time.Duration) (time.Duration, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, a := range r.alertsShown {
+		if a.At.Sub(r.start) >= from && slices.Contains(a.Kinds, kind) {
+			return a.At.Sub(r.start), true
+		}
+	}
+	return 0, false
+}
+
+// alertsAt is the kinds of alert a decision showed of the first load.
+type alertsAt struct {
+	At    time.Time
+	Kinds []string
+}

@@ -47,6 +47,11 @@ type Tuning struct {
 	// a load that keeps stopping by itself (REQ-SELF-STOPPED-LOAD-001.C3).
 	SelfStopCount  int
 	SelfStopPeriod time.Duration
+	// NoProgressTime is how long a load drawing as commanded may report no
+	// advance of its commissioned progress before it is alerted as making none
+	// (REQ-NO-PROGRESS-001.C1). It must exceed the time one step of the
+	// reported progress takes at the load's slowest draw.
+	NoProgressTime time.Duration
 	ReportInterval time.Duration
 
 	// DecisionBound is how soon after a new site measurement, or a
@@ -177,6 +182,7 @@ var tuningRecord = []tuningEntry{
 	{"retry_count", 1, true, func(t *Tuning) any { return &t.RetryCount }},
 	{"self_stop_count", 3, false, func(t *Tuning) any { return &t.SelfStopCount }},
 	{"self_stop_period", time.Hour, false, func(t *Tuning) any { return &t.SelfStopPeriod }},
+	{"no_progress_time", 2 * time.Hour, false, func(t *Tuning) any { return &t.NoProgressTime }},
 	{"report_interval", 10 * time.Second, false, func(t *Tuning) any { return &t.ReportInterval }},
 	{"decision_bound", 5 * time.Second, false, func(t *Tuning) any { return &t.DecisionBound }},
 	{"answer_time", 5 * time.Second, false, func(t *Tuning) any { return &t.AnswerTime }},
