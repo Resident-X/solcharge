@@ -1,0 +1,12 @@
+id: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C3
+type: criterion
+title: A demonstration run shows the floor failing on a removed citation and passing on one in another package
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  On a scratch copy of the repository, the gate run as the build runs it passes; with the only citation of one demanded control criterion removed from a test's doc comment it fails naming that criterion and nothing else; with that citation restored in the doc comment of a test in a different package it passes again. The commands and their output are recorded as the evidence. Out of scope: committing anything from the scratch copy.
+links:
+  - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR
+    type: criterion-of
