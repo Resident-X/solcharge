@@ -613,3 +613,142 @@ func TestAForcedRunAcrossAPolicyChangeIsHeldToTheRoomTheSiteLimitLeaves(t *testi
 		})
 	})
 }
+
+// capRun is a charger on a deadline demand, set by a policy change that
+// carries the peak-import cap, in a window that ends five minutes after the
+// deadline; it gives the demand's deadline and its target in Wh.
+type capRun struct {
+	t0, deadline, end time.Time
+}
+
+// capDoc is the policy of the charger's deadline demand for targetWh by the
+// run's deadline, with the cap when it is above zero.
+func (r capRun) capDoc(capW int, targetWh float64) string {
+	extra := ""
+	if capW > 0 {
+		extra = fmt.Sprintf(`"peak_import_cap_w":%d,`, capW)
+	}
+	return clauseDoc(extra, rank("charger", "charge")+","+rank("heater", "hot"),
+		clauseDemand("charge", "charger", edgeAllDays+`,"from":"00:00","until":"`+r.end.Format("15:04")+fmt.Sprintf(`","target_kwh":%.4f,"deadline":"%s"`, targetWh/1000, r.deadline.Format("15:04"))),
+		clauseDemand("hot", "heater", everyDay))
+}
+
+// JRN-SET-POLICY-001.C4, REQ-CAP-REDUCTION-001.C1: with a peak-import cap set by
+// a policy change, the site's import stays at or under the cap while a deadline
+// demand runs. A demand that cannot be met by its deadline draws the most the
+// charger may, 7360 W, so the site imports 7760 W with the house's 400 W.
+// Positive: a cap one watt under that import holds the import at or under it
+// and reduces the charger. Near-miss: no cap leaves the charger at 7360 W.
+// Boundary: a cap exactly at that import does not reduce it.
+func TestAPeakImportCapHoldsADeadlineDemandsImportAtOrUnderIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip(slowWalk)
+	}
+	w := newPolicyWalk(t, filePolicy)
+	w.run(func() {
+		w.r.pubOn = true
+		c := newCard(w)
+		w.solarOf(0)
+		w.r.advance(10 * time.Second)
+		run := capRun{t0: w.r.vclk.Now()}
+		run.deadline = run.t0.Add(time.Hour).Truncate(time.Minute)
+		run.end = run.deadline.Add(5 * time.Minute)
+		// Far more than the charger can deliver by the deadline, so the demand
+		// draws all it may from the start.
+		const target = 20000.0
+		const maxW = 7360.0
+		const importW = maxW + relHouseW
+		set := func(what string, capW int) (charger, imported float64) {
+			t.Helper()
+			if pv, a := c.askPolicy(run.capDoc(capW, target)); !pv.Accepted || !a.Accepted {
+				t.Fatalf("%s: preview %+v, change %+v", what, pv, a)
+			}
+			ch, _ := w.drawsAfter(4 * time.Minute)
+			return ch, w.r.site.GridW()
+		}
+		if ch, imp := set("no cap", 0); !within(ch, maxW, 15) || imp != importW {
+			t.Errorf("with no cap the deadline demand draws %.0f W and the site imports %.0f W, want %.0f W and %.0f W", ch, imp, maxW, importW)
+		}
+		if ch, imp := set("a cap at the import", importW); !within(ch, maxW, 15) || imp > importW {
+			t.Errorf("with a cap exactly at the import the demand draws %.0f W and the site imports %.0f W, want %.0f W and at most %.0f W", ch, imp, maxW, float64(importW))
+		}
+		if ch, imp := set("a cap one watt under the import", importW-1); ch >= maxW-15 || ch <= 0 || imp > importW-1 {
+			t.Errorf("with a cap one watt under the import the demand draws %.0f W and the site imports %.0f W, want it reduced and at most %.0f W", ch, imp, importW-1)
+		}
+		if ch, imp := set("no cap again", 0); !within(ch, maxW, 15) || imp != importW {
+			t.Errorf("with the cap removed the demand draws %.0f W and the site imports %.0f W, want %.0f W and %.0f W", ch, imp, maxW, importW)
+		}
+	})
+}
+
+// REQ-DEADLINE-OUTCOME-001.C2, JRN-SET-POLICY-001.C4: when a peak-import cap
+// leaves a deadline target short, the published missed record names the import
+// cap as what held the load back; a deadline met under a cap that just suffices
+// leaves a met record. The charger delivers 2760 W (12 A) at a cap leaving it
+// that room beside the house's 400 W, and a power step is 0.5 A at 230 V,
+// 115 W. Positive: a cap one power step under the one that suffices, and a cap
+// far too low, leave the target short and the record missed, naming the cap.
+// Near-miss: the cap that just suffices, with the target set a few minutes
+// inside what it delivers by the deadline, leaves a met record. Boundary: the
+// same target is missed one power step under it.
+func TestACapThatLeavesADeadlineShortIsNamedInTheMissedRecord(t *testing.T) {
+	if testing.Short() {
+		t.Skip(slowWalk)
+	}
+	const rateW, powerStep, house = 2760.0, 115.0, relHouseW
+	for _, k := range []struct {
+		what string
+		capW int
+		met  bool
+	}{
+		{"a cap that just suffices", int(rateW + house), true},
+		{"a cap one power step short", int(rateW + house - powerStep), false},
+		{"a cap far too low", 2000, false},
+	} {
+		t.Run(k.what, func(t *testing.T) {
+			w := newPolicyWalk(t, filePolicy)
+			w.run(func() {
+				w.r.pubOn = true
+				c := newCard(w)
+				w.solarOf(0)
+				w.r.advance(10 * time.Second)
+				run := capRun{t0: w.r.vclk.Now()}
+				run.deadline = run.t0.Add(time.Hour).Truncate(time.Minute)
+				run.end = run.deadline.Add(5 * time.Minute)
+				// The session's energy so far counts toward the target. The target is
+				// what 12 A delivers from now to the deadline less 140 s, which the
+				// charger's start takes: 3.9% inside the rate at the cap that suffices,
+				// and more than a power step (4.2% of the rate) outside the one a step
+				// under.
+				target := w.r.cp.EnergyWh() + rateW*(run.deadline.Sub(run.t0)-140*time.Second).Hours()
+				if pv, a := c.askPolicy(run.capDoc(k.capW, target)); !pv.Accepted || !a.Accepted {
+					t.Fatalf("the cap: preview %+v, change %+v", pv, a)
+				}
+				w.r.advance(run.end.Add(30*time.Second).Sub(w.r.vclk.Now()))
+				c.caughtUp()
+				got := c.view.get("solcharge/load/charger/deadline_outcomes")
+				var attrs struct {
+					Outcomes []struct {
+						Demand string `json:"demand"`
+						Met    bool   `json:"met"`
+						Cause  string `json:"cause"`
+					} `json:"outcomes"`
+				}
+				raw := c.view.get("solcharge/load/charger/deadline_outcomes/attributes")
+				if err := json.Unmarshal([]byte(raw), &attrs); err != nil || len(attrs.Outcomes) == 0 {
+					t.Fatalf("no deadline outcome was published: %q %q", got, raw)
+				}
+				o := attrs.Outcomes[len(attrs.Outcomes)-1]
+				if k.met {
+					if got != "met" || !o.Met || o.Cause != "" {
+						t.Errorf("under %s the outcome reads %q, %+v, want a met record naming no cause", k.what, got, o)
+					}
+					return
+				}
+				if got != "missed" || o.Met || !strings.Contains(o.Cause, "Grid import is at or over a limit") {
+					t.Errorf("under %s the outcome reads %q, %+v, want a missed record naming the import cap", k.what, got, o)
+				}
+			})
+		})
+	}
+}
