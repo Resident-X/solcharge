@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -153,6 +152,7 @@ type cutRun struct {
 	sends    []relEvent // the commands the load received from t0 on
 	samples  []relSample
 	marked   int // the publisher log's length when the link returned
+	cutAt    int // the publisher log's length when the link was cut
 	logOut   string
 	// before is what the program had published live by the cut, by topic.
 	before map[string]int
@@ -201,8 +201,12 @@ func runCutWith(t *testing.T, kind, tuning string, spanOf func(*config.Installat
 		topicsBefore = c.log.topicsLive(0)
 		c.t0 = r.vclk.Now()
 		r.cutBroker()
+		c.cutAt = c.log.n()
 		r.advance(span - time.Second)
-		c.marked = c.log.n() // the cut leaves nothing published after this
+		c.marked = c.log.n()
+		if c.marked != c.cutAt {
+			t.Errorf("%d publications were made while the broker link was cut", c.marked-c.cutAt)
+		}
 		r.restoreBroker()
 		r.advance(tail)
 	})
@@ -512,6 +516,9 @@ func TestAStallInDecidingLetsTheSimulatedChargersFailSafeEngage(t *testing.T) {
 				if !ok {
 					continue
 				}
+				if !start.After(s.last) {
+					t.Errorf("a command timed %s, no later than the last one before the stall (%s), was sent after it: a decision from before the stall", start, s.last)
+				}
 				if start.Before(s.resumed) {
 					t.Errorf("a command timed %s, before the clock resumed at %s, was sent after the stall", start, s.resumed)
 				}
@@ -536,6 +543,7 @@ type unconfirmedRun struct {
 	alertAt time.Duration
 	sends   []relEvent
 	samples []relSample
+	log     *pubLog
 }
 
 func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duration, total func(confirm time.Duration) time.Duration) *unconfirmedRun {
@@ -543,6 +551,7 @@ func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duratio
 	r := newRelRig(t, shortDay().tuning, time.Time{})
 	u := &unconfirmedRun{r: r, alertAt: -1}
 	log := watchPublished(t, r)
+	u.log = log
 	r.pubOn = true
 	r.step, r.every = time.Second, time.Second
 	r.solar = func(time.Time) float64 { return 9000 }
@@ -669,6 +678,18 @@ func TestAFailSafeConfirmedInTimeRaisesNoAlertAndReleasesTheLoad(t *testing.T) {
 			if e.p.Level() > programFloorA && e.at.Sub(u.t0) <= u.confirm {
 				t.Errorf("at %s the charger was commanded %v A before it was confirmed", e.at.Sub(u.t0), e.p.Level())
 			}
+		}
+		if last, ok := u.log.last(programAlertsTopic); !ok || strings.Contains(last, "fail-safe-unconfirmed") {
+			t.Errorf("after the charger confirmed, the load's alerts were %q, want the alert cleared", last)
+		}
+		released := false
+		for _, e := range u.sends {
+			if e.p.Level() > programFloorA && e.at.Sub(u.t0) > u.confirm {
+				released = true
+			}
+		}
+		if !released {
+			t.Error("after it confirmed the charger was never released above its floor")
 		}
 	})
 }
@@ -805,79 +826,106 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 	pts := energyPoints(t, log, p.r.cp)
 	restart := p.r.marks["restart"]
 	peakW := peakDrawW(p.r.sample)
-	// what the program had of the register at each decision: its own report of
-	// the load, from the two runs after the check
-	type seen struct {
-		at       time.Time
-		wh       float64
-		received time.Time
-	}
-	var views []seen
-	for _, tap := range []*relTap{p.tap1, p.tap2} {
-		for _, e := range tap.events() {
-			if e.kind == "report" {
-				views = append(views, seen{e.at, e.rep.Energy.Value, e.rep.Energy.Received})
-			}
-		}
-	}
-	viewAt := func(at time.Time) (seen, bool) {
-		var v seen
-		ok := false
-		for _, x := range views {
-			if x.at.After(at) {
-				break
-			}
-			v, ok = x, !x.received.IsZero()
-		}
-		return v, ok
-	}
-	type judged struct {
-		e   energyPoint
-		dev float64 // the published sum less the register's reading, less what was drawn since
-		lag time.Duration
-	}
-	var js []judged
+	// The first run's ledger begins at the first register report it applies;
+	// the register already stood above it then (energy delivered before that
+	// baseline, during the commissioning check, is outside the total,
+	// DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER). One stated figure for the day.
+	run1 := p.tap1.events()[0].at
+	var ledgerFrom []energyPoint
 	for _, e := range pts {
-		if !e.at.After(p.start.At) {
+		if e.at.After(run1) {
+			ledgerFrom = append(ledgerFrom, e)
+		}
+	}
+	pts = ledgerFrom
+	off, found := 0.0, false
+	for _, e := range pts {
+		if e.at.Equal(e.registerAt) {
+			off, found = e.register-e.total, true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("the first run applied no register report")
+	}
+	interval := p.tuning.StateWriteInterval
+	var before, after, acrossMidnight, applied int
+	var pre, post *energyPoint    // the last point before the restart, the first at it
+	runStarted := map[bool]bool{} // by "after the restart": its first applied report has come
+	postApplied := false
+	for i := range pts {
+		e := pts[i]
+		afterRestart := !e.at.Before(restart)
+		if afterRestart && post == nil {
+			post = &pts[i]
+			if i > 0 {
+				pre = &pts[i-1]
+			}
+		}
+		if afterRestart && post == &pts[i] {
+			continue // judged on its own below
+		}
+		isApplied := e.at.Equal(e.registerAt)
+		if isApplied {
+			runStarted[afterRestart] = true
+		}
+		if !runStarted[afterRestart] {
+			continue // no register reading in this run yet
+		}
+		over := e.total - (e.register - off)
+		if isApplied {
+			applied++
+			if err := registerAgreement(over); err != nil {
+				t.Errorf("at %s the published classes %v sum to %.1f Wh, the register reading %.1f Wh less the ledger's start %.1f: %v", e.at.Format("15:04:05"), e.byClass, e.total, e.register, off, err)
+			}
+			if afterRestart && !postApplied {
+				postApplied = true
+			}
+			// today's figures against the register's rise since local midnight
+			if midnight := time.Date(2027, 3, 28, 0, 0, 0, 0, time.UTC); e.at.After(midnight) {
+				// the register's last reading before midnight is up to its
+				// reporting period old, so the rise since then overstates the
+				// day's by at most what the load could draw in that time
+				var atMidnight float64
+				var readAt time.Time
+				for _, m := range p.r.cp.Metered() {
+					if m.At.After(midnight) {
+						break
+					}
+					atMidnight, readAt = m.EnergyWh, m.At
+				}
+				rise := e.register - atMidnight
+				if dev, slack := e.today-rise, peakW*midnight.Sub(readAt).Hours(); dev > registerStepWh+publishedRoundingWh || dev < -(slack+registerStepWh+publishedRoundingWh) {
+					t.Errorf("at %s today's classes sum to %.1f Wh, the register's rise since its last reading before local midnight is %.1f Wh (at most %.1f Wh of it before midnight)", e.at.Format("15:04:05"), e.today, rise, slack)
+				}
+			}
+		} else if afterRestart && !postApplied {
 			continue
+		} else if drawn := peakW * e.at.Sub(e.registerAt).Hours(); over < -(registerStepWh+publishedRoundingWh) || over > drawn+registerStepWh+publishedRoundingWh {
+			t.Errorf("at %s the published classes sum to %.1f Wh, %.1f Wh from the register's reading of %v ago, at most %.1f Wh drawn since", e.at.Format("15:04:05"), e.total, over, e.at.Sub(e.registerAt), drawn)
 		}
-		if v, ok := viewAt(e.at); ok {
-			js = append(js, judged{e, e.total - v.wh, e.at.Sub(v.received)})
-		}
-	}
-	if len(js) < 50 {
-		t.Fatalf("only %d decisions of the day have a register reading to judge by", len(js))
-	}
-	// the register's increase and the published total differ by what the ledger
-	// began from: one figure for the whole day, across the restart
-	devs := make([]float64, 0, len(js))
-	for _, j := range js {
-		if j.lag == 0 {
-			devs = append(devs, j.dev)
-		}
-	}
-	sort.Float64s(devs)
-	base := devs[len(devs)/2]
-	var before, after, acrossMidnight int
-	for _, j := range js {
-		// the figures follow the register at its reading, and from there the
-		// load's own draw until the next
-		over := j.dev - base
-		drawn := peakW * j.lag.Hours()
-		if err := registerAgreement(over - math.Max(0, math.Min(over, drawn))); err != nil {
-			t.Errorf("at %s the published classes %v sum to %.1f Wh, %.1f Wh from the register's reading of %v ago (the day's figure %.1f, at most %.1f Wh drawn since): %v", j.e.at.Format("15:04:05"), j.e.byClass, j.e.total, over, j.lag, base, drawn, err)
-		}
-		if j.e.at.Before(restart) {
+		if !afterRestart {
 			before++
 		} else {
 			after++
 		}
-		if j.e.at.After(time.Date(2027, 3, 27, 23, 59, 0, 0, time.UTC)) && j.e.at.Before(time.Date(2027, 3, 28, 0, 1, 0, 0, time.UTC)) {
+		if e.at.After(time.Date(2027, 3, 27, 23, 59, 0, 0, time.UTC)) && e.at.Before(time.Date(2027, 3, 28, 0, 1, 0, 0, time.UTC)) {
 			acrossMidnight++
 		}
 	}
-	if before < 10 || after < 10 || acrossMidnight < 3 {
-		t.Errorf("the day has %d decisions judged before the restart, %d after it and %d about midnight", before, after, acrossMidnight)
+	if applied < 20 || before < 10 || after < 10 || acrossMidnight < 3 {
+		t.Errorf("the day has %d applied reports, %d points judged before the restart, %d after it and %d about midnight", applied, before, after, acrossMidnight)
+	}
+	// the restart may lose no more than the interval's draw, and the lost
+	// energy does not come back as solar
+	if pre == nil || post == nil {
+		t.Fatal("the day has no points either side of the restart")
+	}
+	if lost := pre.total - post.total; lost > peakW*interval.Hours() {
+		t.Errorf("the restart took the published total from %.1f to %.1f Wh, %.1f Wh lost, more than %v of draw (%.1f Wh)", pre.total, post.total, lost, interval, peakW*interval.Hours())
+	}
+	if post.byClass[0] > pre.byClass[0]+publishedRoundingWh {
+		t.Errorf("the solar total rose over the restart, %.1f to %.1f Wh", pre.byClass[0], post.byClass[0])
 	}
 	// today's figures, a day's share of the total: the total less today's is
 	// the energy of the days before, which only changes at local midnight, by
