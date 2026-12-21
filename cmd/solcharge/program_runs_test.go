@@ -814,7 +814,7 @@ type energyPoint struct {
 // energyPoints reads what the program published about the load's energy, one
 // point for each instant it published any of it, from the first instant all six
 // figures were known.
-func energyPoints(t *testing.T, l *pubLog, cp *simcp.ChargePoint) []energyPoint {
+func energyPoints(t *testing.T, l *pubLog, loadName string, metered []simcp.Metering) []energyPoint {
 	t.Helper()
 	get := func(s string) (float64, bool) {
 		var v float64
@@ -823,9 +823,10 @@ func energyPoints(t *testing.T, l *pubLog, cp *simcp.ChargePoint) []energyPoint 
 		}
 		return v, true
 	}
-	topic := func(class, span string) string { return "solcharge/load/charger/" + class + "_" + span + "_wh" }
+	topic := func(class, span string) string {
+		return "solcharge/load/" + loadName + "/" + class + "_" + span + "_wh"
+	}
 	have := map[string]float64{}
-	metered := cp.Metered()
 	var out []energyPoint
 	l.mu.Lock()
 	es := append([]pubEntry(nil), l.es...)
@@ -926,9 +927,29 @@ func TestRegisterAgreementIsJudgedAtOneStepAndTheRounding(t *testing.T) {
 func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightAndARestart(t *testing.T) {
 	programRunSlow(t)
 	p, log := programEnergyDay(t)
-	pts := energyPoints(t, log, p.r.cp)
+	// The commissioning check's start is the program's last first call on a
+	// fresh link before the first run's (the configuration read that opens a
+	// link): the register's reading at that instant is the ledger's start.
+	run1 := p.tap1.events()[0].at
+	var checkAt time.Time
+	for _, c := range p.r.cp.Calls() {
+		if c.Action == "GetConfiguration" && c.At.Before(run1) {
+			checkAt = c.At
+		}
+	}
+	judgeLoadEnergy(t, p, log, "charger", p.r.cp.Metered(), peakDrawW(p.r.sample), checkAt)
+}
+
+// judgeLoadEnergy judges what the program published of one load's energy
+// against the energy that load's own simulated meter reported, over a played
+// day: at every instant its reading is the one just taken, across local
+// midnight and a restart of the program. checkAt is the instant the load's
+// commissioning check began, the register's reading at which is the ledger's
+// start.
+func judgeLoadEnergy(t *testing.T, p *playedDay, log *pubLog, loadName string, readings []simcp.Metering, peakW float64, checkAt time.Time) {
+	t.Helper()
+	pts := energyPoints(t, log, loadName, readings)
 	restart := p.r.marks["restart"]
-	peakW := peakDrawW(p.r.sample)
 	// The ledger persists across processes through the state file; it starts at
 	// the register's reading at the start of the commissioning check, and the
 	// energy the check itself drew is inside the total
@@ -956,21 +977,11 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 	if !found {
 		t.Fatal("the first run applied no register report")
 	}
-	readings := p.r.cp.Metered()
 	if len(readings) == 0 {
 		t.Fatal("the simulated register gave no reading")
 	}
-	// The commissioning check's start is the program's last first call on a
-	// fresh link before the first run's (the configuration read that opens a
-	// link): the register's reading at that instant is the ledger's start.
-	var checkAt time.Time
-	for _, c := range p.r.cp.Calls() {
-		if c.Action == "GetConfiguration" && c.At.Before(run1) {
-			checkAt = c.At
-		}
-	}
 	if checkAt.IsZero() {
-		t.Fatal("the simulated charger took no call of the commissioning check before the first run")
+		t.Fatal("the load's commissioning check began at no instant the run can find")
 	}
 	start, seen := 0.0, false
 	for _, m := range readings {
@@ -1026,7 +1037,7 @@ func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightA
 				// day's by at most what the load could draw in that time
 				var atMidnight float64
 				var readAt time.Time
-				for _, m := range p.r.cp.Metered() {
+				for _, m := range readings {
 					if m.At.After(midnight) {
 						break
 					}

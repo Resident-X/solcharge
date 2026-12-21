@@ -482,6 +482,7 @@ func TestEveryGuardedDeviationIsReported(t *testing.T) {
 		{"an ignored fail-safe", func(d *simprofile.Device) { d.IgnoreFailSafe(true) }, []string{commission.KindFailSafe}},
 		{"a late fail-safe", func(d *simprofile.Device) { d.SetFailSafeDelay(5 * time.Minute) }, []string{commission.KindFailSafe}},
 		{"a fail-safe never armed", func(d *simprofile.Device) { d.NeverArmed(true) }, []string{commission.KindNotReady}},
+		{"a fail-safe never reported", func(d *simprofile.Device) { d.WithholdArmed(true) }, []string{commission.KindNotReady}},
 		{"a fault", func(d *simprofile.Device) { d.SetFault(true) }, []string{commission.KindNotReady, commission.KindInterrupted, commission.KindCoarseResolution}},
 		{"unavailable", func(d *simprofile.Device) { d.SetUnavailable(true) }, []string{commission.KindNotReady, commission.KindInterrupted, commission.KindCoarseResolution}},
 		{"a draw that cannot be read", func(d *simprofile.Device) { d.Garble("draw", true) }, []string{commission.KindNotReady, commission.KindInterrupted}},
