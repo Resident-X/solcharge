@@ -446,14 +446,18 @@ func walkOutage(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	})
 }
 
-// JRN-OUTAGE-001.C2 (near-miss and boundary): a heater that stops by itself
-// and follows the resume it is sent within its configured response time raises
-// no alert. The alert is judged on the resume being spent with the load still
-// not following (the configured retry interval after it), not on the response
-// time, so the discriminating cases are a follower that draws again inside the
-// resume interval, however late for its response time (no alert), and one that
-// draws again only beyond it (alerted while it does not follow, cleared when it
-// does). The far side, a load that never follows, is walked in the outage.
+// JRN-OUTAGE-001.C2 (near-miss and boundary), REQ-SELF-STOPPED-LOAD-001.C2: a
+// heater that stops by itself and follows the resume it is sent within its
+// configured response time raises no alert. The alert is judged on the resume
+// being spent with the load still not following (the configured retry interval
+// after it), not on the response time, so the discriminating cases are a
+// follower that draws again inside the retry interval, however late for its
+// response time (no alert), and one that draws again only beyond it (alerted
+// while it does not follow, cleared when it does). Each case is judged from its
+// own session: the retry count starts again with each session, so a case does
+// not inherit the resume an earlier one spent. The exact decision step of the
+// bound is held in virtual time, not here. The far side, a load that never
+// follows, is walked in the outage.
 func walkHeaterFollows(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	w := newWalkSite(t, rel, walkHeaterFirst)
 	w.cp.Plug(false) // nothing else takes the surplus
@@ -470,8 +474,26 @@ func walkHeaterFollows(t *testing.T, rel walkedRelease, seed *walkSeed) {
 			w.t.Fatalf("a heater that follows its commands was alerted: %s", w.val("solcharge/load/heater/alerts/attributes"))
 		}
 	}
+	// newSession ends the heater's session and opens another: it is unavailable
+	// for longer than the configured session absence, and draws in the new one.
+	newSession := func() {
+		w.t.Helper()
+		h.SetSlowResponse(0)
+		h.FlipRunState(false)
+		h.SetUnavailable(true)
+		w.until("the heater's session ends", 90*time.Second, func() bool {
+			return !strings.Contains(w.val("solcharge/load/heater/recent_sessions/attributes"), `"current":true`) && w.heaterW() < 100
+		})
+		h.SetUnavailable(false)
+		w.until("a new session opens", 60*time.Second, func() bool {
+			return strings.Contains(w.val("solcharge/load/heater/recent_sessions/attributes"), `"current":true`)
+		})
+		w.until("the heater draws in its new session", 180*time.Second, func() bool { return w.heaterW() >= 1900 })
+		w.holds("no alert is raised for a heater that follows", 5*time.Second, func() bool { noAlert(); return w.heaterW() >= 1900 })
+	}
+
 	// It stops by itself and then follows the resume 2 s late, inside the 5 s
-	// response time.
+	// response time (the session the walk began in).
 	h.SetSlowResponse(2 * time.Second)
 	h.ChangeByItself(false)
 	w.until("the heater is drawing again after the resume", 180*time.Second, func() bool {
@@ -480,9 +502,10 @@ func walkHeaterFollows(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	})
 	w.holds("no alert is raised for a heater that follows", 15*time.Second, func() bool { noAlert(); return w.heaterW() >= 1900 })
 
-	// It follows 12 s late: past its response time, well inside the resume
-	// interval. It reports running while it draws nothing, as the stuck heater
-	// of the outage does, so only its lateness differs.
+	// In its own session it follows 12 s late: past its response time, well
+	// inside the retry interval. It reports running while it draws nothing, as
+	// the stuck heater of the outage does, so only its lateness differs.
+	newSession()
 	h.SetSlowResponse(12 * time.Second)
 	h.FlipRunState(true)
 	h.ChangeByItself(false)
@@ -494,10 +517,12 @@ func walkHeaterFollows(t *testing.T, rel walkedRelease, seed *walkSeed) {
 		}
 		return false
 	})
-	w.holds("no alert is raised for a heater that follows within the resume interval", 15*time.Second, func() bool { noAlert(); return w.heaterW() >= 1900 })
+	w.holds("no alert is raised for a heater that follows within the retry interval", 15*time.Second, func() bool { noAlert(); return w.heaterW() >= 1900 })
 
-	// It follows 35 s late: beyond the resume interval, so it is alerted while
-	// it is still not following, and the alert ends once it does.
+	// In its own session it follows 35 s late: beyond the retry interval, so it
+	// is alerted while it is still not following, and the alert ends once it
+	// does.
+	newSession()
 	h.SetSlowResponse(35 * time.Second)
 	h.FlipRunState(true)
 	t0 := time.Now()

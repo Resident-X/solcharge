@@ -73,7 +73,10 @@ type body struct {
 	capW   float64
 	ignore float64
 	refuse bool
-	silent time.Time
+	// stalled: the load draws nothing yet reports running while it is
+	// commanded to run, and a command makes no difference.
+	stalled bool
+	silent  time.Time
 	// satisfied: the load reports itself satisfied and draws nothing.
 	satisfied bool
 	// progress is the load's reported progress while progressOn, fresh at
@@ -138,7 +141,7 @@ func (m *Simulated) Send(p load.Passed) error {
 
 // drawAt is what the load draws at t.
 func (m *Simulated) drawAt(t time.Time) float64 {
-	if !m.avail || m.satisfied {
+	if !m.avail || m.satisfied || m.stalled {
 		return 0
 	}
 	if m.b.DipFor > 0 && !t.Before(m.start.Add(m.b.DipAfter)) && t.Before(m.start.Add(m.b.DipAfter+m.b.DipFor)) {
@@ -210,7 +213,7 @@ func (m *Simulated) Report() load.Report {
 		rep.Progress = site.Reading{Value: m.progress, Received: at}
 	}
 	rep.RunState = protect.Stopped
-	if rep.Draw.Value > 0 {
+	if rep.Draw.Value > 0 || (m.stalled && m.commandedOn()) {
 		rep.RunState = protect.Running
 	}
 	return rep
@@ -371,6 +374,18 @@ func (m *Simulated) Ignore(w float64) {
 	defer m.mu.Unlock()
 	m.ignore = w
 }
+
+// Stall makes the load draw nothing while it goes on reporting running for as
+// long as the latest command it followed is above off, as a device that is
+// switched on but not working does; false lets it follow its command again.
+func (m *Simulated) Stall(stalled bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stalled = stalled
+}
+
+// commandedOn reports whether the latest command the load took is above off.
+func (m *body) commandedOn() bool { return len(m.cmds) > 0 && m.cmds[len(m.cmds)-1].w > 0 }
 
 // Refuse makes the load refuse each command from now on, reporting that it
 // does; false accepts them again.
