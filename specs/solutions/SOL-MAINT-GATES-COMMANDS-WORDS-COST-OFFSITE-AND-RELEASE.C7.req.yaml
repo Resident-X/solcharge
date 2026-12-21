@@ -1,0 +1,12 @@
+id: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C7
+type: criterion
+title: A check over the built release names each missing item
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A check run by the release task over the built release directory fails naming each item missing from it: the binary for each supported platform, the card, the example configuration for each compiled device type, the example device profile and the setup documentation. Out of scope: new product behaviour; the check only.
+links:
+  - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE
+    type: criterion-of

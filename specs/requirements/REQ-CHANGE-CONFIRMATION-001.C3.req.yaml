@@ -1,0 +1,12 @@
+id: REQ-CHANGE-CONFIRMATION-001.C3
+type: criterion
+title: Only the load's own draw confirms its change
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A change to a load is never confirmed by a site reading or any measurement other than one of that load's own draw, however that reading moves and however long after the change it arrives.
+links:
+  - target: REQ-CHANGE-CONFIRMATION-001
+    type: criterion-of

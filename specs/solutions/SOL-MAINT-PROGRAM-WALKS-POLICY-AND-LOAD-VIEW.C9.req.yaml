@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C9
+type: criterion
+title: A reached or idle load is published as such
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A load exactly at its target is published reached and a load reporting it has all it needs is published idle; a load just short of its target is not published reached, and one that stops without that report is not published idle. Out of scope: new product behaviour; the walk only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

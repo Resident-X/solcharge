@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C8
+type: criterion
+title: Overdue ends when the window or the session ends
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A deadline demand short of its target is published overdue after its deadline. It is still overdue one decision before its window ends and not at the end. It is still overdue one second before the configured absence time after unplugging and not at that time. Out of scope: new product behaviour; the walk only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

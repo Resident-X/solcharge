@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY.C5
+type: criterion
+title: State and alerts are published again when the broker link returns
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When the program's broker link returns after a cut, the program publishes each load's state and the alerts in force again, and the surplus-only load starts again once surplus has lasted the configured start time. Out of scope: new product behaviour; the run only.
+links:
+  - target: SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY
+    type: criterion-of

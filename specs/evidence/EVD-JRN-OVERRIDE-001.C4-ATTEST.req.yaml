@@ -1,0 +1,28 @@
+id: EVD-JRN-OVERRIDE-001.C4-ATTEST
+type: evidence
+title: Attestation of JRN-OVERRIDE-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:57Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-OVERRIDE-001.C4","synthesised_at":"2026-12-21T02:15:57.950814Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-HA-JOURNEY-WALK","kind":"solution","state":"satisfied","status":"active","artifact_version":"evidence/ha-journey-walk/README.md"},{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-HA-REQUEST-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"e4bd0bf392439064aadfbd202933f1899a72d900"},{"input_id":"SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"5aa7ebbe5e421f89fc64bb15fba31dc225fa2d16"},{"input_id":"SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART","kind":"solution","state":"satisfied","status":"active","artifact_version":"c04c886d0b0456a41f689b120c447e1bceb3c7b8"},{"input_id":"SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-OVERRIDE-001.C4.
+
+  Final-state intent: a forced run is accepted only if the standing policy allows forced runs for that load, at no more than the forced power it allows; otherwise it is refused and the reason shown.
+
+  Intent fit: walked through the running program over a test broker in virtual time. TestOneOffRequestsReachTheRunningProgramAndAreAnswered: at exactly the allowed maximum it is accepted and the load runs (boundary, positive); one watt over is refused with the limit named in plain words and the device's latest answer reads Refused (near-miss). TestAPolicyChangeDoesNotCutARunInForceAndWithdrawsOnlyWhatIsNotHeld: once the standing policy stops allowing forced runs, a new forced run and a start from the control are both refused with 'Forced runs are not allowed for charger.' while the run already in force continues. Intake tests in internal/ha (TestAForcedRunIsAcceptedOnlyWithinThePolicysBounds, TestAForcedRunNeverExceedsTheHardLimitWhateverThePolicyMaximum) support. All pass.
+
+  Acknowledged scope boundary: none; the home-automation journey walk, red on the daily run, is not relied on.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-OVERRIDE-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

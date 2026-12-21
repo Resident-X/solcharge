@@ -1,0 +1,12 @@
+id: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C3
+type: criterion
+title: The stale-citation check still holds, unweakened
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The stale-citation check is unchanged and not weakened. Positive: it passes the repository's own citations. Near-miss: given a citation of a node that does not exist, and separately a citation of a node no longer in force (deprecated), it still fails on each. Boundary: a citation of the exact id of a node still in force, in the full form and in the bare-suffix form, still passes. Verified by running the existing stale-citation tests and a diff of the check function showing no edit. Out of scope: editing the check.
+links:
+  - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR
+    type: criterion-of

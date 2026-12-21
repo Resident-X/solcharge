@@ -1,0 +1,39 @@
+id: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR
+type: deliverable
+category: solution
+title: The coverage gate counts a citing test in any package, with no named-exception list
+status: active
+version: 1
+text: |
+  Restores PER-MAINTAINER-001.C2's standing gate to the floor the project actually needs. The coverage gate becomes a mechanical floor: every control requirement criterion is cited in the doc comment of at least one top-level test function in any test file of the repository, whatever its package. The named-exception list and its shrink-only rule are removed, because the attestation queue is already the one backlog of criteria that lack proper proof. Whether a citing test is proper proof stays attestation's judgement.
+
+  Scope boundary: the coverage gate and its own tests in the citation-check package, and deleting the exception list; no product behaviour changes, no test moves between packages, no new list, no check of what a citing test asserts. The citation form the gate reads (a full criterion ID, or a bare suffix continuing the full ID before it, in the doc comment of a top-level, receiver-less test function) is unchanged.
+
+  Settled before building:
+  - Locus: the citation-check package's coverage gate (its source and test files), its package doc comment (which still describes the scenario-only rule and must be updated), and its exception-list test-data file; the existing module walk in that package is reused to find the test files, so its skips (test data, vendored and hidden directories, the engine, nested modules) apply unchanged.
+  - Which files count: every test file (name ending `_test.go`) the module walk returns; a top-level test function in a non-test file does not count. The file-name filter lives in a small helper that takes the walked file list and returns the cited criteria, so the near-miss is unit-tested without the whole module walk.
+  - Which criteria are demanded: unchanged, by kind from the graph (active criteria of active requirements derived, transitively, from the safety and objective obligations); the obligations' own criteria and criteria derived only from other obligations are not demanded.
+  - The gate's failure message names the criterion and says to cite it in the doc comment of a test that exercises it; it no longer mentions the scenario package or an exception.
+  - Removed outright: the exception-list file, its reader, the stale-entry rule, the shrink-against-main comparison and its test. No replacement list or allow-list is added.
+  - Kept unchanged: the stale-citation check (a citation of a criterion or node that does not exist or is no longer in force fails the build) and the requirement-scenario package's two import guards, which keep scenarios isolated from the core's internals.
+  - A check on 2026-12-21 found every criterion now on the exception list already cited in the doc comment of some top-level test, so the gate is expected to pass once it reads every package. If one is still uncited, the build adds its citation only to the doc comment of an existing test whose assertions exercise that criterion; citing a test that does not exercise it is not allowed. If no such test exists, the build stops and reports the uncited criteria rather than writing tests or restoring a list.
+  - The main gate test is renamed to drop "or a named exception" (for example TestEveryControlCriterionIsCitedByATest), and the rule tests are reworked to the floor, so evidence names the new tests.
+  - Comments in the gate cite the living nodes the rule implements (PER-MAINTAINER-001.C2 and the floor decision), not this work item.
+  - Attestation at close-out: the build records, at close-out (/stage0-build Step 5c), a new attestation evidence node for PER-MAINTAINER-001.C2 that names the floor gate (the main gate test) as the standing-obligation gate that enforces it. It follows the existing second-attestation naming pattern (EVD-PER-MAINTAINER-001.C2-ATTEST-2) and is recorded alongside EVD-PER-MAINTAINER-001.C2-ATTEST, which stays and is not withdrawn: that attestation was recorded on the purity gate and reproducible plays and does not name the coverage gate. The node lands in this same pull request at Step 5c, so C6 closes with the slice. This is what C6 checks; nothing else forces the re-attestation.
+
+  This replaces the scenario-package-with-named-exceptions part of the delivered SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES (its C5 gate), which stays as delivered history and is not edited.
+rationale: |
+  The first coverage gate counted only scenario-package citations and kept a shrink-only list of the rest. That list duplicated the attestation queue and judged proof by folder. The owner settled the gate as a floor, with quality left to attestation (DEC-COVERAGE-GATE-IS-A-FLOOR). This is upkeep of a delivered gate, so it sits in the maintenance lane and traces to the persona criterion the gate enforces.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-COVERAGE-GATE-IS-A-FLOOR
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: PER-MAINTAINER-001.C2
+    type: targets

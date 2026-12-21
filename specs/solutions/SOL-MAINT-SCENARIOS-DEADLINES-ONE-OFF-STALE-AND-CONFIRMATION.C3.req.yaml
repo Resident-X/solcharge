@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C3
+type: criterion
+title: A deadline a configured limit makes unmeetable is reported before it passes
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When the load's hard limit, the site limit or the policy's peak-import cap leaves a deadline target unreachable, the deadline-will-be-missed report appears before the deadline; a limit that just suffices gives no report, and one step short of it does. Out of scope: new product behaviour; the scenario and its harness accessor only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of

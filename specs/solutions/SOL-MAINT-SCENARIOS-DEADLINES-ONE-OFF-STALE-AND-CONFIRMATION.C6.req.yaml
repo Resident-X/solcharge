@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C6
+type: criterion
+title: A stated installation response time governs change confirmation
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With an installation response time stated longer, and again shorter, than the device type's declared one, a measurement of the load's own draw at the stated time does not confirm its change and the first measurement after it does. Out of scope: new product behaviour; the scenario and its setup option only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of

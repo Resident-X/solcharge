@@ -1,0 +1,28 @@
+id: EVD-REQ-HA-REQUEST-ANSWER-001.C1-ATTEST
+type: evidence
+title: Attestation of REQ-HA-REQUEST-ANSWER-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:16:01Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-REQUEST-ANSWER-001.C1","synthesised_at":"2026-12-21T02:16:01.066545Z","entries":[{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-HA-REQUEST-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"e4bd0bf392439064aadfbd202933f1899a72d900"},{"input_id":"SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-HA-REQUEST-ANSWER-001.C1.
+
+  Final-state intent: every refused request is answered with each problem named in plain words.
+
+  Intent fit: through the running program on a test broker in virtual time (TestOneOffRequestsReachTheRunningProgramAndAreAnswered): exactly 2500 W accepted and run (boundary, positive); 2501 W refused with the limit named in kW and the device's latest answer reading Refused followed by the reason (near-miss). Through the home-automation intake contract: TestRefusalsNameEveryReasonInPlainWords (disallowed stop, target above the most with the exact most accepted, bad field, unknown command or load, power below floor, bad deadline, commissioning check), a refusal naming two problems at once, and TestEveryNumericBoundOfACommandHasItsPositiveNearMissAndBoundary (about 70 cases). All pass.
+
+  Acknowledged scope boundary: plain wording is judged by the named sentences, not by a reader study.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-HA-REQUEST-ANSWER-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

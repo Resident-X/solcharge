@@ -2,16 +2,18 @@ id: EVD-REQ-GIVE-WAY-001.C2-ATTEST-2-WITHDRAWN
 type: evidence
 title: Attestation of REQ-GIVE-WAY-001.C2 withdrawn
 status: active
-version: 1
+version: 2
 result: fail
 method: analysis
 observed_at: "2026-12-19T12:22:11Z"
-valid_until: until-superseded
+valid_until: "2026-12-19T23:44:40Z"
 artifact:
   kind: external
   reference: 'refute pass 2026-12-19: a surplus dip seen only on a decision with no paired measurement does not restart the give-way time; the exact boundary with unpaired decisions is proven only inside the allocator'
 text: |-
   Withdraws the attestation EVD-REQ-GIVE-WAY-001.C2-ATTEST. It judged paired decisions only. Since the give-way clock now survives unpaired decisions, a surplus dip that lies wholly on an unpaired decision is ignored and a transient can still make a lower-ranked load give way, and the exact configured-time boundary with unpaired decisions is pinned only inside the allocator (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). Re-attest once SOL-MAINT-GIVE-WAY-DIP-ON-UNPAIRED-DECISION-RESTARTS-CLOCK has closed.
+rationale: |-
+  The withdrawal held until EVD-REQ-GIVE-WAY-001.C2-ATTEST-3 re-attested the criterion on the gaps it named; it closes at that re-attestation so a resolved finding no longer reads as a failure.
 links:
   - target: REQ-GIVE-WAY-001.C2
     type: satisfies

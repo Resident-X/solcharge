@@ -1,0 +1,28 @@
+id: EVD-REQ-LATEST-START-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-LATEST-START-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:59Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LATEST-START-001.C3","synthesised_at":"2026-12-21T02:15:59.790151Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"3fd46a44e1c43e97ddaa836019d400402aee99aa"},{"input_id":"SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"738da0a0bcdbf350729a28c7db5a18513416379e"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LATEST-START-001.C3.
+
+  Final-state intent: the latest start allows for the draw the load can actually receive (import cap, site and load hard limits, start-delaying device protections).
+
+  Intent fit: through the decision boundary in virtual time (internal/reqscenario/req_latest_start_test.go): TestLatestStartAllowsForWhatCanBeDrawn (an import cap below the rate moves the latest start earlier and urgency begins there; a cap just sufficient meets the deadline, one step short misses; site limit equal to the rate unchanged (near-miss), a step below moved (boundary), further below moved; minimum off time still to pass moves it by the time remaining, adding nothing once passed) and TestLatestStartAllowsForTheLoadsOwnLimitAndACapAtThePredictedRate (load limit at, a step below and below the rate; cap at the rate unchanged, a step below moved). Both pass.
+
+  Acknowledged scope boundary: minimum off time is the only start-delaying protection a device type declares today; a new one needs its own case.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-LATEST-START-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C11
+type: criterion
+title: A deadline missed under a cap is recorded with the cap as its cause
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  When a peak-import cap leaves a deadline target short, the published missed record names the import cap as its cause; a deadline met under a cap that just suffices leaves a met record. Out of scope: new product behaviour beyond correcting the named cause.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

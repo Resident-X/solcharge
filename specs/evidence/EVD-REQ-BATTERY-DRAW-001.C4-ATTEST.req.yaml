@@ -1,0 +1,28 @@
+id: EVD-REQ-BATTERY-DRAW-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-BATTERY-DRAW-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:16:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-DRAW-001.C4","synthesised_at":"2026-12-21T02:16:00.04134Z","entries":[{"input_id":"SOL-HA-LOAD-STATE-AND-REASON","kind":"solution","state":"satisfied","status":"active","artifact_version":"f5bfaf93086522fcf1609e0e84067ab003ffd3f9"},{"input_id":"SOL-MULTI-LOAD-BATTERY-RANK","kind":"solution","state":"satisfied","status":"active","artifact_version":"94dfec74ef070e559dc6d097861495fae223d6e8"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-BATTERY-DRAW-001.C4.
+
+  Final-state intent: a load held back because the battery covers the site's draw is shown held with a reason naming the battery.
+
+  Intent fit: whole-loop proof in virtual time with simulated site and loads (accepted for this criterion, which the citecheck exception list names as lacking a requirement scenario), reading the loop's published state and reason (internal/loop/load_state_test.go): TestLoadHeldForTheBatteryNamesIt (positive: battery discharging, load held naming the battery; near-misses: battery idle, and a demand allowed to draw from the battery, show no battery wording) and TestBatteryIsNamedFromWhenItDischargesToWhenItStops (boundary: not named before discharge, named from the first held decision after it starts and at every decision during it, not after it stops). Both pass.
+
+  Acknowledged scope boundary: the proof asserts the loop's published state and reason, not the MQTT text; the wording passes through a trim that leaves short reasons unchanged.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-BATTERY-DRAW-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

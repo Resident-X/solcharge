@@ -2,16 +2,18 @@ id: EVD-REQ-RAISE-BOUND-001.C1-ATTEST-3-WITHDRAWN
 type: evidence
 title: Attestation of REQ-RAISE-BOUND-001.C1 withdrawn
 status: active
-version: 1
+version: 2
 result: fail
 method: analysis
 observed_at: "2026-12-18T11:40:57Z"
-valid_until: until-superseded
+valid_until: "2026-12-18T13:06:43Z"
 artifact:
   kind: external
   reference: 'refute pass 2026-12-18: margin on a battery member, a guaranteed draw and the newest of two measurements has no scenario through the decision boundary'
 text: |-
   Withdraws the attestations EVD-REQ-RAISE-BOUND-001.C1-ATTEST and -ATTEST-2. They judged the single-load scenarios, but the criterion holds for every configuration: on two or more loads the allocator's start and raise left less than the export margin until the margin fix, and the margin on a battery member, a load with a guaranteed draw and the newest of two measurements is proven only by allocator unit tests (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY). Re-attest once SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED has closed.
+rationale: |-
+  The withdrawal held until EVD-REQ-RAISE-BOUND-001.C1-ATTEST-4 re-attested the criterion on the gaps it named; it closes at that re-attestation so a resolved finding no longer reads as a failure.
 links:
   - target: REQ-RAISE-BOUND-001.C1
     type: satisfies

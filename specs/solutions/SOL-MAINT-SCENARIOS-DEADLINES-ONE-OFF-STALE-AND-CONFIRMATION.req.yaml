@@ -1,0 +1,48 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+type: deliverable
+category: solution
+title: One-off rank, deadlines, stale battery readings and change confirmation are proven by scenarios
+status: active
+version: 1
+text: |
+  Restores six requirement-chain criteria whose behaviour is delivered but whose proof at the decision boundary is missing or incomplete: REQ-ONE-OFF-LIFETIME-001.C4, JRN-SESSION-TARGET-001.C6, JRN-UNATTENDED-DAY-001.C3, OBL-OBJECTIVE-001.C4, OBL-SAFETY-001.C1 and REQ-CHANGE-CONFIRMATION-001.C1. The 2026-12-21 sweep found each either proven only inside the core or loop packages, missing an arrangement, a near-miss or a boundary, or carried by a scenario that cites a different criterion. The work is black-box scenarios on the requirement-scenario harness: readings and requests in, commands, reasons and reports out, in virtual time on synthetic data.
+
+  Scope boundary: scenario tests, the harness's own test support and trace comments only; no new product behaviour. A defect a scenario exposes in delivered behaviour is fixed in the same change.
+
+  Settled before building:
+  - Locus: the requirement-scenario package only (internal/reqscenario: new scenario files or additions to the existing one-off, deadline, latest-start, freshness, battery-surplus, start and raise scenarios, and its harness and adapter). Its import guards stay as they are (DEC-REQUIREMENT-SCENARIO-HARNESS). Core and loop tests do not attest these clauses, so no case goes there.
+  - One-off rank (REQ-ONE-OFF-LIFETIME-001.C4): today's scenarios put the one-off on the lower-ranked load. Add the mirror: the one-off on the higher-ranked load, which has no standing demand in force, while the other load holds an active standing demand; the standing demand is served first. Add a deadline arm: a one-off with a deadline draws from the grid from its latest start, which already allows for the configured deadline margin, and reaches its target. Its near-miss: the same one-off with no deadline never draws from the grid at zero surplus. Its boundary: grid draw comes at the first decision at or after the latest start, not one before.
+  - Start on becoming available (JRN-SESSION-TARGET-001.C6): TestSurplusBeforeAvailabilityCounts already proves the clause at the boundary (plugged in after the surplus has lasted the start time starts at once; one site measurement short waits; exactly the start time starts). The only change is that its trace comment also cites JRN-SESSION-TARGET-001.C6. No new case.
+  - Deadline that a limit makes unmeetable (JRN-UNATTENDED-DAY-001.C3): the report is the deadline-will-be-missed alert the loop raises, read through a harness accessor for the alerts (or the will-miss flag added to the harness's progress record). The cases use a configured limit, not the clock, as the cause: the load's hard limit, the site limit or the policy's peak-import cap. Positive: a limit that leaves the target unreachable by the deadline is reported before the deadline passes. Near-miss: a limit that just suffices gives no report. Boundary: a limit one step (one amp or one power step) short is reported.
+  - Deadline reached when reachable (OBL-OBJECTIVE-001.C4): one scenario carries both halves. It starts with no surplus and a target reachable within the load's limit. The first grid draw comes at the latest start the progress record reports (the configured deadline margin before the latest moment that still allows the target) and not before, and the target is met by the deadline. Near-miss: a target one step beyond what the limit allows is missed. Boundary: a target exactly reachable within the limit is met.
+  - Stale site measurements (OBL-SAFETY-001.C1): extend the battery-surplus and freshness scenarios. A running load is not raised while the battery reading (and, as a second case, the state-of-charge reading) is as old as its configured freshness bound. Near-miss: the same surplus raises the load when the reading is one measurement inside its bound. Boundary: exactly at the bound, no raise. Each boundary is keyed on the parameter for that reading's own freshness bound, not on the site gap bound, so a template where the two differ still tests the right one.
+  - Response time (REQ-CHANGE-CONFIRMATION-001.C1): the existing ladder runs again with an installation response time stated longer than the device type's declared one, and again with one stated shorter. A measurement at the stated time does not confirm; the first measurement after it does. The declared value governs when none is stated.
+  - Own draw only (REQ-CHANGE-CONFIRMATION-001.C3) is not in this solution: TestSiteReadingMovingWithoutTheLoadsDrawDoesNotConfirm already proves it through the boundary and cites it, so it is attested on that scenario.
+  - Test support allowed, named in the PR text: a harness accessor for the loop's alerts (or the will-miss flag on the progress record); a way to read the second load's progress; a stated installation response time as a setup option written into the load's configuration; and the battery and state-of-charge freshness bounds as parameters.
+  - Thresholds (start time, deadline margin, freshness bounds, response time, step, hard limit, site limit, peak-import cap) are read from the harness parameters, so each boundary follows the configured value.
+  - Each clause with a condition or threshold has a positive, a near-miss and a boundary case. The scenarios fit the fast-suite budget and are not marked slow. Trace comments cite requirement, obligation and journey criteria only (DEC-CODE-CITES-LIVING-NODES). The one-off scenarios cite REQ-ONE-OFF-LIFETIME-001.C4 beside OBL-OBJECTIVE-001.C5 where they prove both.
+rationale: |-
+  The 2026-12-21 sweep of unsatisfied criteria found these clauses delivered but proven only inside the core or loop, missing an arrangement, near-miss or boundary, or carried by a scenario citing another criterion. They share the requirement-scenario harness, its deadline and freshness rigs and the two-load setup.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: SOL-REQSCEN-HARNESS-SURPLUS-START
+    type: depends-on
+  - target: REQ-ONE-OFF-LIFETIME-001.C4
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C6
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: targets
+  - target: OBL-OBJECTIVE-001.C4
+    type: targets
+  - target: OBL-SAFETY-001.C1
+    type: targets
+  - target: REQ-CHANGE-CONFIRMATION-001.C1
+    type: targets

@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C4
+type: criterion
+title: A preview of each request kind changes nothing until it is sent for real
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the program, a preview of a target, a forced run, a stop, a withdrawal and a policy change is each answered with what the system expects, and no load's draw or published state in force changes until the same request is sent without the preview flag, which then takes effect. Out of scope: new product behaviour; the walk only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

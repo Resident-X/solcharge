@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C1
+type: criterion
+title: A peak-import cap holds the site's import while a deadline demand runs
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  With a peak-import cap set by a policy change, the site's import stays at or under the cap while a deadline demand runs, with the cap one watt under the import the demand would otherwise cause, exactly at it, and no cap. Out of scope: new product behaviour; the walk only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

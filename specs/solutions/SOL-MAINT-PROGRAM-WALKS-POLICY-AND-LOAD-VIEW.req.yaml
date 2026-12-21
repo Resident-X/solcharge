@@ -1,0 +1,55 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+type: deliverable
+category: solution
+title: Policy caps, previews, answers and each load's published progress are proven through the running program
+status: active
+version: 1
+text: |
+  Restores eight requirement-chain criteria about what the owner and household see and set through home automation: JRN-SET-POLICY-001.C4 and .C7, JRN-OVERRIDE-001.C5, OBL-USABILITY-001.C3, REQ-HA-REQUEST-ANSWER-001.C3, and REQ-HA-LOAD-PROGRESS-001.C1, .C3 and .C4. The behaviour is delivered. The 2026-12-21 sweep found the proof either inside the home-automation, loop or core packages only, or positive-only through the program. The work is program walks: the whole program over a test broker and a simulated device in virtual time, driven by the messages a person's home-automation sends and judged by what the program publishes.
+
+  Scope boundary: program tests, their rig's test support and trace comments only; no new product behaviour. A defect a walk exposes in delivered behaviour is fixed in the same change.
+
+  Build order: build this after the daily full run on main is green again. The walks share the policy-walk and home-automation-walk rigs with tests that fail there today (TestHomeAutomationJourneysAreWalkedThroughTheContract, TestEachLoadShowsItsStateDrawAndReasonInWords, TestASatisfiedProfileDeviceIsNotResumedButASelfStoppedOneIs). Another session is fixing them, and no graph node yet holds that fix. The 'reached' and 'idle' publications (REQ-HA-LOAD-PROGRESS-001.C3) in particular rest on the satisfied-load fix. Until it lands, those cases are not written around it.
+
+  Settled before building:
+  - Locus: cmd/solcharge program tests on the virtual-time policy walk (newPolicyWalk and its card client newCard), reusing the edge-stepping pattern of the window-edge walk (TestAWindowIsActiveFromItsOpenMinuteAndEndedFromItsEndMinute) for window opening and closing. The card part of OBL-USABILITY-001.C3 runs the card's own code under the runner the card logic tests already use. Package tests in internal/ha, internal/loop and internal/core do not attest these clauses, so no case goes there.
+  - Peak-import cap on a deadline demand (JRN-SET-POLICY-001.C4): the forced-run arm is already proven through the program (TestPolicyPeakImportCapIsHonouredFromTheNextDecision). This adds the deadline-demand arm, with the cap set through a policy change. The site's import stays at or under the cap. When the cap leaves the target unreachable, the owner is told: the deadline-will-be-missed alert is published before the deadline, and the published missed record names the import cap as its cause. Positive: a cap too low for the target. Near-miss: a cap that just suffices gives no alert and the target is met. Boundary: a cap one power step short gives the alert.
+  - Missed-deadline wording (JRN-SET-POLICY-001.C7): the published plan and the policy-change preview carry the full sentence for a deadline demand. That sentence is that it keeps drawing, from the grid if needed, and stops when its target is reached or its window or session ends. The sentence is absent for a demand with no deadline in the same policy. A one-off target with a deadline shows it in its preview too. The condition is whether a deadline is set, so the case without a deadline is the near-miss and there is no separate threshold.
+  - Run in force after a policy change (JRN-OVERRIDE-001.C5): running to its end, cancelling and the new bounds for new requests are proven (TestAPolicyChangeDoesNotCutARunInForceAndWithdrawsOnlyWhatIsNotHeld). This adds the limits on a run carried across a policy change: the configured site limit holds it to the room left (room one watt above the run's draw, exactly equal to it, and one watt short), and the load's hard limit still caps its command.
+  - Preview before commit (OBL-USABILITY-001.C3): through the program, a preview of each request kind is answered with what the system expects, and nothing the loads draw or the program publishes as in force changes until the same request is sent for real. The kinds are a target, a forced run, a stop, a withdrawal and a policy change, and the real send then takes effect. Policy changes and targets are proven today; forced run, stop and withdrawal are added. Through the card's own code, every action sends its preview first and sends the real command only when Confirm is pressed; an action left unconfirmed sends nothing more.
+  - Answer time (REQ-HA-REQUEST-ANSWER-001.C3): with a short answer time configured, the answer entity for a request shows its answer within that time. A request that cannot be handled within it gets the not-handled answer, with near-miss and boundary at the configured time.
+  - Demand source (REQ-HA-LOAD-PROGRESS-001.C1): the published demand source reads standing policy, scheduled forced run and one-off request in turn. A scheduled forced run's source is checked one decision before, at and after its window opens and closes.
+  - Overdue (REQ-HA-LOAD-PROGRESS-001.C4): a deadline demand short of its target is published overdue after its deadline. It stops being overdue when its window ends, with a case one decision before and at the end. It also stops when its session ends, ended by unplugging and the configured absence time, with a case one second before and at that time.
+  - Reached or idle, not faulted (REQ-HA-LOAD-PROGRESS-001.C3): a load at its target is published reached, and a load that reports it has all it needs is published idle. Neither is ever published faulted or not responding, and neither raises a fault alert. Near-miss: a load just short of its target is not shown reached, and a load that stops without that report is not shown idle. Boundary: exactly at the target is reached.
+  - Test support allowed, named in the PR text: rig readers for the demand-source, overdue, alert and answer entities; a policy-walk option for the site limit and the peak-import cap; and a way to end a session by unplugging the simulated charger.
+  - Thresholds (answer time, absence time, window edges, site limit, peak-import cap, power step) are read from the configuration the walk writes, so each boundary follows the configured value.
+  - Each clause with a condition or threshold has a positive, a near-miss and a boundary case. The walks are whole runs of the program. Each is marked slow in the existing way (a testing.Short skip naming why), runs on demand with the slow-test task and in the daily full run (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY). The card-flow test fits the fast suite. Trace comments cite requirement, obligation and journey criteria only (DEC-CODE-CITES-LIVING-NODES).
+rationale: |-
+  The 2026-12-21 sweep found these home-automation clauses proven only by package tests or positive-only through the program. They share the virtual-time policy walk and its card client, so one PR covers them. The fault and energy runs need different rig support and form their own PR.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: SOL-HA-POLICY-ENTRY
+    type: depends-on
+  - target: JRN-SET-POLICY-001.C4
+    type: targets
+  - target: JRN-SET-POLICY-001.C7
+    type: targets
+  - target: JRN-OVERRIDE-001.C5
+    type: targets
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C3
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C1
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C3
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C4
+    type: targets

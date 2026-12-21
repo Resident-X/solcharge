@@ -1,0 +1,28 @@
+id: EVD-REQ-HA-ALERTS-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-HA-ALERTS-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:16:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-ALERTS-001.C3","synthesised_at":"2026-12-21T02:16:00.807654Z","entries":[{"input_id":"SOL-HA-ALERTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"485d336a3181ef9f4ed541c995b035b7598d8e2f"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-HA-ALERTS-001.C3.
+
+  Final-state intent: recent alerts stay readable, with when each was raised and cleared, in a bounded history.
+
+  Intent fit: whole program (accepted proof for this criterion, named on the citecheck exception list): TestWalkAnAlertIsRaisedClearedAndKeptInTheHistory reads the site alert history over the broker - empty while the alert holds, one entry after the clear with load, kind, raised and cleared, cleared after raised. Whole loop with simulated loads: TestTheHistoryDropsExactlyTheOldestAtItsBound (with a configured length of 3, up to 3 kept newest first; a fourth clear drops exactly the oldest; a history at its bound with nothing clearing loses nothing). All pass.
+
+  Acknowledged scope boundary: the length bound is proven on the whole loop, not through the program's MQTT.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-HA-ALERTS-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
