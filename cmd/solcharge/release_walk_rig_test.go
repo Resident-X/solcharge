@@ -552,7 +552,7 @@ func (w *rwSite) dump() {
 		if end.Sub(c.At) > walkChargerCallsWindow {
 			continue
 		}
-		w.t.Logf("DUMP charger received %6.1fs ago %s %.200s", end.Sub(c.At).Seconds(), c.Action, c.Payload)
+		w.t.Logf("DUMP charger received %6.1fs ago %s %.700s", end.Sub(c.At).Seconds(), c.Action, c.Payload)
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
