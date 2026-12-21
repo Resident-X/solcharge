@@ -1,12 +1,12 @@
 id: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C5
 type: criterion
-title: PER-MAINTAINER-001.C2 is re-attested with the floor gate named as its standing-obligation gate
+title: A demonstration run shows the floor failing on a removed citation and passing on one in another package
 status: active
 version: 1
 measurement_type: binary
-verification: inspection
+verification: demonstration
 text: |
-  PER-MAINTAINER-001.C2 is re-attested with the floor gate named as its standing-obligation gate (Enforcement: gate, naming the floor test TestEveryControlCriterionIsCitedByATest, or the name it carries when built). Verified by inspection: a new attestation evidence node for PER-MAINTAINER-001.C2, alongside EVD-PER-MAINTAINER-001.C2-ATTEST and not withdrawing it, exists in the graph and its text cites the floor gate as the enforcing gate. Out of scope: judging the proof quality of the citing tests, which is the attestation's own judgement.
+  On a scratch copy of the repository, the gate run as the build runs it passes; with the only citation of one demanded control criterion removed from a test's doc comment it fails naming that criterion and nothing else; with that citation restored in the doc comment of a test in a different package it passes again. The commands and their output are recorded as the evidence. Out of scope: committing anything from the scratch copy.
 links:
   - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR
     type: criterion-of

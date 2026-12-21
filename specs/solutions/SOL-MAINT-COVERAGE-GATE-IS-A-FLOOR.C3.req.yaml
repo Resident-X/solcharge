@@ -1,12 +1,12 @@
 id: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C3
 type: criterion
-title: The stale-citation check and the scenario import guards still hold, unweakened
+title: The stale-citation check still holds, unweakened
 status: active
 version: 1
 measurement_type: binary
 verification: test
 text: |
-  The stale-citation check and the requirement-scenario package's two import guards are unchanged and not weakened. Positive: the stale-citation check passes the repository's own citations. Near-miss: given a citation of a node that does not exist, and separately a citation of a node no longer in force (deprecated), the check still fails on each. Boundary: the import-guard tests still run, pass on the repository, and still fail on a source that makes a violating import into the scenario package. Verified by running those existing tests, and by a diff of the check and guard sources showing no edit. Out of scope: editing the stale-citation check or the import guards.
+  The stale-citation check is unchanged and not weakened. Positive: it passes the repository's own citations. Near-miss: given a citation of a node that does not exist, and separately a citation of a node no longer in force (deprecated), it still fails on each. Boundary: a citation of the exact id of a node still in force, in the full form and in the bare-suffix form, still passes. Verified by running the existing stale-citation tests and a diff of the check function showing no edit. Out of scope: editing the check.
 links:
   - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR
     type: criterion-of
