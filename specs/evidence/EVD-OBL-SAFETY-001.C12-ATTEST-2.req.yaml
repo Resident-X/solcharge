@@ -1,0 +1,20 @@
+id: EVD-OBL-SAFETY-001.C12-ATTEST-2
+type: evidence
+title: Attestation of OBL-SAFETY-001.C12
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T15:02:27Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C12","synthesised_at":"2026-12-21T15:02:27.96356Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"39ffa839a252ce7b0f191308f98c491dcdff0a34"},{"input_id":"SOL-MAINT-CUT-SEES-REDUCED-DRAW","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-FLOOR-HOLD-READS-HIGH-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"31d566e10d576e099f1cecc87ef3fdc7f916d2a5"},{"input_id":"SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE","kind":"solution","state":"satisfied","status":"active","artifact_version":"f7937078e9435b9d2c02747e7667d672fa47650f"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged with the found-running takeover scenarios added as an input (SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR): every clause is proven through the decision boundary in virtual time with a positive, a near-miss and a boundary case; a fresh refute judge found no clause left without one.
+links:
+  - target: OBL-SAFETY-001.C12
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
