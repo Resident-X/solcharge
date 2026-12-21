@@ -92,7 +92,7 @@ func CheckReleasedCommit(git gitRunner, tag string) (string, error) {
 	if !releaseTag.MatchString(tag) {
 		return "", fmt.Errorf("%q is not a release tag (vMAJOR.MINOR.PATCH)", tag)
 	}
-	out, err := git("rev-list", "-n", "1", tag)
+	out, err := git("rev-list", "-n", "1", "refs/tags/"+tag)
 	if err != nil {
 		return "", fmt.Errorf("cannot read the commit of %s: %v", tag, err)
 	}
