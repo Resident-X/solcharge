@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -243,19 +244,61 @@ func TestALateSatisfiedReportWithdrawsTheStopItFinished(t *testing.T) {
 	}
 }
 
-// OBL-SAFETY-001.C2, REQ-SELF-STOPPED-LOAD-001.C1: a load that stopped by
-// itself and is then found running again by itself, while the grid measurement
-// is missing, is not taken over at its floor: a command to run it from off is
-// a raise on missing data, so it is judged from off and commanded off, and the
-// safety check, which judges the same commands, finds nothing to refuse.
-func TestSelfStartedLoadIsNotTakenOverWhileTheGridMeasurementIsMissing(t *testing.T) {
+// OBL-SAFETY-001.C2, REQ-SELF-STOPPED-LOAD-001.C1,
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING: a load that stopped by itself and
+// is then found running again by itself, while the grid measurement is missing,
+// is found running like any load found running: commanded no higher than its
+// floor, which raises no draw, with its stop judged; the safety check, which
+// judges the same commands, finds nothing to refuse.
+func TestSelfStartedLoadIsHeldRunningWhileTheGridMeasurementIsMissing(t *testing.T) {
 	r := newFlap(t, false)
 	r.tick(false) // stops by itself: found
 	r.tick(false)
 	r.mod = func(_ int, in *core.Inputs) { in.Site.Grid = coretest.R(0, time.Time{}) } // no grid measurement
 	for range 6 {
-		if d := r.tick(true); d.Command.W() > 0 && !d.Command.Keep() {
-			t.Fatalf("the load that started by itself with no grid measurement is commanded to run: %+v", d)
+		d := r.tick(true)
+		if d.Command.W() > r.cfg.Load.FloorW {
+			t.Fatalf("the load that started by itself with no grid measurement is commanded above its floor: %+v", d)
+		}
+		if d.Command.W() == 0 && !d.Command.Keep() {
+			t.Fatalf("the load that started by itself with no grid measurement is switched off, unjudged: %+v", d)
+		}
+	}
+}
+
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, OBL-SAFETY-001.C6: a load that
+// started by itself keeps its declared minimum on time whatever the state of
+// site and draw data: a stop asked inside it is held, one at it is acted on.
+func TestSelfStartedLoadKeepsItsMinimumOnTimeOnStaleData(t *testing.T) {
+	const minOn = 10 * time.Minute
+	rows := map[string]func(in *core.Inputs){
+		"fresh":        func(*core.Inputs) {},
+		"grid missing": func(in *core.Inputs) { in.Site.Grid = coretest.R(0, time.Time{}) },
+		"draw stale":   func(in *core.Inputs) { in.LoadDraw.Received = in.LoadDraw.Received.Add(-time.Hour) },
+	}
+	for name, mod := range rows {
+		for _, c := range []struct {
+			at      time.Duration // the stop request, after the self-start
+			stopped bool
+		}{{time.Minute, false}, {minOn - 5*time.Second, false}, {minOn, true}} {
+			t.Run(fmt.Sprintf("%s/%v", name, c.at), func(t *testing.T) {
+				r := newFlap(t, true)
+				r.cfg.Load.Protections = protect.Declared{MinOff: time.Minute, MinOn: minOn}
+				r.tick(false)
+				r.tick(false)
+				r.mod = func(_ int, in *core.Inputs) { mod(in) }
+				r.tick(true) // seen running again
+				began := r.at
+				r.at = began + c.at - 5*time.Second
+				r.mod = func(_ int, in *core.Inputs) {
+					mod(in)
+					in.Request = core.Request{Kind: core.RequestStop}
+				}
+				d := r.tick(true)
+				if off := d.Command.W() == 0 && !d.Command.Keep(); off != c.stopped {
+					t.Fatalf("stop asked %v after the self-start: command %+v, want stopped %v", c.at, d.Command, c.stopped)
+				}
+			})
 		}
 	}
 }

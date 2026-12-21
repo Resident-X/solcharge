@@ -1183,13 +1183,12 @@ func (t *tick) protection() {
 	}
 	next.Protect = cfg.advance(prev.Protect, found, t.seen, t.lapsed, in, t.drawFresh, now)
 	// A load that had stopped by itself and runs again by itself, with no
-	// command to run of the core's holding at it, is found so too: it is taken
-	// over at no more than its floor, and a command to off is a stop its
-	// protections hold (REQ-SELF-STOPPED-LOAD-001.C1), but only on fresh site and
-	// draw data: a start with no confirmation of surplus is no raise on stale or
-	// missing data (OBL-SAFETY-001.C2), so on stale data it is judged as it was
-	// before, from off, and stopped.
-	startedByItself := cfg.selfStopped(prev.Protect, in) && next.Protect.Running && t.siteFresh && t.drawFresh
+	// command to run of the core's holding at it, is found so too, by one rule
+	// with the first decision and the return: whatever the state of site and
+	// draw data it is taken over at no more than its floor, which raises no
+	// draw, and a command to off is a stop its protections hold
+	// (REQ-SELF-STOPPED-LOAD-001.C1, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+	startedByItself := cfg.selfStopped(prev.Protect, in) && next.Protect.Running
 	if (prev.Protect.Begun.IsZero() || t.lapsed || startedByItself) && found == protect.Running && !(t.cmdW > 0) {
 		t.foundRunning = true
 		if in.RunState == protect.Running {

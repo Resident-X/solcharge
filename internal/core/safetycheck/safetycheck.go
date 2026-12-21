@@ -129,7 +129,11 @@ type Check struct {
 	// (OBL-SAFETY-001.C7) and of its run state on that return; the command
 	// in force is voided at the loss itself (see last).
 	lapsed bool
-	over   overStretch
+	// selfStarted: the load was seen to stop without the system's stop and is
+	// seen running again at this decision; read only as the condition of its
+	// takeover (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+	selfStarted bool
+	over        overStretch
 	// link is the latest link establishment the check has seen the load
 	// report on: one reported anew is a lost stretch, by the check's own
 	// reading (REQ-LINK-ESTABLISHMENT-001.C3).
@@ -154,7 +158,10 @@ type runRecord struct {
 	// stopSent: a stop the system commanded the load has not yet been seen
 	// to take effect, so a load still running is answering it, not starting;
 	// startSent: when a start was last commanded, zero where none holds.
-	stopSent             bool
+	stopSent bool
+	// byItself: the last stop seen was none the system commanded.
+	// byItself: the last stop seen was none the system commanded.
+	byItself             bool
 	startSent            time.Time
 	seen                 protect.Found // the run state last observed
 	begunAt              time.Time
@@ -294,7 +301,12 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	}
 	first := !c.run.begun
 	obs := runs(cfg, in, now)
+	wasRunning := c.run.running
 	c.learn(cfg, in, obs, now)
+	c.selfStarted = false
+	if c.run.running && !wasRunning && c.run.byItself {
+		c.selfStarted, c.run.byItself = true, false
+	}
 	kept := cmd.Keep() && !c.run.known && cmd.W() <= cfg.Load.FloorW
 	// prevW is the command in force, read once by the raise rule, the
 	// protections and the added rules (as [Observation.Prev]) alike.
@@ -352,6 +364,8 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	c.record(cmd, now, resume)
 }
 
+// A load seen running again after it stopped by itself is taken over the same
+// way (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 // inForce returns the command in force that a command is judged a raise
 // from (see [Check.judgeSent]), and whether that command is to run, so that a
 // lift to the floor is no unconfirmed change.
@@ -364,8 +378,11 @@ func (c *Check) inForce(cfg core.Config, first bool, obs protect.Found, resume b
 		prevW = 0 // a kept level is drawn only by a load that runs
 	case prevW > 0:
 		lifts = true
-	case (first || c.lapsed) && obs == protect.Running:
-		prevW = cfg.Load.FloorW // a load found running draws at least its floor
+	case (first || c.lapsed || c.selfStarted) && obs == protect.Running:
+		// a load found running, or seen running again after it stopped by
+		// itself (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING), draws at least
+		// its floor
+		prevW = cfg.Load.FloorW
 	}
 	return prevW, lifts
 }
@@ -556,6 +573,7 @@ func (c *Check) learn(cfg core.Config, in core.Inputs, obs protect.Found, now ti
 	case obs == protect.Running && !r.running && !r.stopSent:
 		r.running, r.startedAt = true, now
 	case obs == protect.Stopped && r.running && settled:
+		r.byItself = !r.stopSent
 		r.stops = append(r.stops, now)
 		r.running, r.stoppedAt, r.startSent = false, now, time.Time{}
 	}
