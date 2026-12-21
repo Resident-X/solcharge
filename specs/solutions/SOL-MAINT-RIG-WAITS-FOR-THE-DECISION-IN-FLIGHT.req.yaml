@@ -1,0 +1,27 @@
+id: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT
+type: deliverable
+category: solution
+title: The walk rig waits for the control decision in flight before a test reads the card, plan, preview or alerts
+status: active
+version: 1
+text: |
+  Makes the walk tests that read the card, the plan and the preview judge a settled decision instead of a moment in the middle of one. The release rig advances the virtual clock and waits for the broker, charger, link and publisher to go quiet, but not for a control decision still running, so a test can read the plan before the decision and the preview after it, read the heater card on a decision made from the site reading alone, or read a load's state and its alerts at different moments. On a loaded runner this shows as wrong words and off-by-one edges (the daily full run of 2026-12-21: the heater card reason, the forced-run plan against its preview, the HA walk alert, the target-reached edge); the same tests pass on a fast machine and fail under the race detector. The product behaviour is right: the preview and the plan read the same records.
+
+  Scope: a rig-side signal that no decision is running or queued and that the publisher has been handed its result, awaited by the rig's settle step with no sleeps; the walk helpers that read a decision-dependent value wait on it; state and alerts are read from one settled view. Out of scope: any change to what the program decides or publishes.
+
+  Cause first: the mechanism is confirmed (a timer-fired decision in flight at a failing step) before the fix. The remaining failures of the same run not yet explained (the target-reached edge reading a step early, the 6-second drift of an expected completion across a preview, the darwin preview test) are each reproduced and either shown fixed by the signal or given a named cause of their own. The earlier solutions on the release rig (SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX, SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME) fixed other waits; this one adds the decision.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: JRN-SET-POLICY-001.C6
+    type: targets
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: targets
+  - target: OBL-USABILITY-001.C3
+    type: targets

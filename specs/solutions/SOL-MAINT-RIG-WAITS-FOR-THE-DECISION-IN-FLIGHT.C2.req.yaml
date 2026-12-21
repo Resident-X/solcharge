@@ -1,0 +1,12 @@
+id: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT.C2
+type: criterion
+title: Each remaining failure of the 2026-12-21 daily run has a named cause and a fix or a recorded finding
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each failure of the daily full run of 2026-12-21 not explained by the missing decision signal is reproduced, and given a named cause (rig, test script or program) and a fix or a recorded finding: the target-reached edge reading a step early at an announced figure, the preview changing an expected completion by about 6 seconds, the darwin preview-equals-real test, and the forced-run hold of 4600 W at the minutes' end. Positive: each runs green at the repetition bar. Out of scope: failures that the decision signal alone clears.
+links:
+  - target: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT
+    type: criterion-of

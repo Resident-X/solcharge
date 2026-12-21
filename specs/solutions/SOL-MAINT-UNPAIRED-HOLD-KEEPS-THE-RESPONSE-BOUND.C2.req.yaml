@@ -1,0 +1,12 @@
+id: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND.C2
+type: criterion
+title: A hold for an unpaired measurement does not renew the command's sent time
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A hold for an unpaired measurement renews neither the time the standing command was sent nor the change count, while a genuinely changed command still does. Positive: repeated holds leave the response bound where the last real command put it. Near-miss: a changed command value renews it. Boundary: the first decision after a hold that changes the command renews it exactly once. The release walk's heater-follows case passes on linux/amd64 at the repetition bar. Out of scope: the pairing rule.
+links:
+  - target: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND
+    type: criterion-of

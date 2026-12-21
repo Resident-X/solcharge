@@ -1,0 +1,12 @@
+id: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER.C1
+type: criterion
+title: The cause of the charger dropping during the outage walk is named and fixed or recorded
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The cause of the charger dropping below its held draw during a home-automation outage in the release walk is named from a linux/amd64 run with the broker history, as program, rig or test script, and the fix or the recorded finding is in place. Positive: the outage subtest passes at the repetition bar on linux/amd64. Near-miss: if the cause is the program, a charger held at exactly its floor through the outage is not stopped, shown by a decision-boundary scenario in virtual time that fails before the fix. Out of scope: the not-responding alert.
+links:
+  - target: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER
+    type: criterion-of

@@ -1,0 +1,19 @@
+id: SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER
+type: deliverable
+category: solution
+title: The charger keeps its draw through a home-automation outage in the release walk
+status: active
+version: 1
+text: |
+  Finds and fixes why control does not go on without the home-automation system in the release walk: the first outage subtest (JRN-OUTAGE-001) failed in the daily full run of 2026-12-21 with the charger below 1300 W during the 20-second home-automation outage ("control goes on without the home-automation system: stopped holding"). It was not red in the two earlier dailies, so it may be new with the self-stop change (a load seen running again is held at its floor) or a timing failure of a loaded runner. The log carries no history dump for it, and the walk runs only on linux/amd64, so nothing is known yet beyond the failing line.
+
+  Scope: reproduce on linux/amd64 (a hosted runner through a temporary branch-only workflow, as the earlier release-rig work did) with the broker history dumped; name the cause as program, rig or test script; fix it or record why it is a timing flake of the rig and give it the barrier of the decision-signal solution. If the cause is the program, a decision-boundary scenario in virtual time fails first. Out of scope: the heater-follows alert (its own solution).
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: JRN-OUTAGE-001.C1
+    type: targets
