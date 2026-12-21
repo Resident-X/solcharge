@@ -1,0 +1,28 @@
+id: EVD-OBL-USABILITY-001.C2-ATTEST
+type: evidence
+title: Attestation of OBL-USABILITY-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:55Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-USABILITY-001.C2","synthesised_at":"2026-12-21T02:15:55.732288Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-USABILITY-001.C2.
+
+  Final-state intent: every surface uses the same name for the same thing.
+
+  Enforcement: gate - internal/ha TestEveryUserFacingStringUsesOneNameForEachThing (fast suite) scans the card's visible text, docs/MQTT.md, docs/SETUP.md, README.md, the announced entity names and every non-test program string literal, fails the build on any listed alternative name for a demand, share group, standing policy, forced run, session, target, surplus or alert (and a bare 'policy' for the standing policy), and requires the card to show each canonical name. Companion gates: TestCardVisibleTextIsWhatTheCardShows, TestNoSentenceLiteralBreaksThePlainRules, TestEveryProgramSentenceIsShortAndPlain (power in the card's unit at 999, 1000 and 1001 W). All pass.
+
+  Acknowledged scope boundary: the gate is a list of known things and their banned alternatives; when a new user-visible concept is added, review must add its one name and alternatives to the list (review-control for new concepts).
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: OBL-USABILITY-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

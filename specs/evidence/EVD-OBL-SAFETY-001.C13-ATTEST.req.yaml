@@ -1,0 +1,28 @@
+id: EVD-OBL-SAFETY-001.C13-ATTEST
+type: evidence
+title: Attestation of OBL-SAFETY-001.C13
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:55Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C13","synthesised_at":"2026-12-21T02:15:55.234445Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"SOL-HA-ALERTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"485d336a3181ef9f4ed541c995b035b7598d8e2f"},{"input_id":"SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED","kind":"solution","state":"satisfied","status":"active","artifact_version":"f1106c9550f260518d6e767696172ec47aa1e92c"},{"input_id":"SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1afbbdd34575a972409fbceb110ff68bac145d9b"},{"input_id":"SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"452e85a0d1ef87bf107030807291811756c469b8"},{"input_id":"SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE","kind":"solution","state":"satisfied","status":"active","artifact_version":"05713e5948a193f1eea23bef42e7c79781964bc8"},{"input_id":"SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"911c5b846ca8f6fbd8ac9e8f98a96449b0e4687b"},{"input_id":"SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE","kind":"solution","state":"satisfied","status":"active","artifact_version":"d8529e4910916db403e6fb88b57f22d15a881353"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-SAFETY-001.C13.
+
+  Final-state intent: a load reporting a fault is stopped and the fault reported, and once the fault clears it restarts at no more than its floor.
+
+  Enforcement: gate - permanent whole-program tests in virtual time against simulated devices (cmd/solcharge, daily full run on main under DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY) and a fast-suite decision-core test fail the build on violation. TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled (positive and boundary): the faulted load is commanded off at the decision after the fault is reported and only off while faulted, the fault is alerted on its own device and not the other load's, the other load stays controlled, and after the clear the first positive command is at or below the floor. TestWalkAClearFaultReadingStopsNothing (near-miss) and TestWalkAFaultClearedWithinTheAlertTimeLeavesNoAlert. Fast suite: internal/core TestFaultStopsDespiteProtectionsAndRestartsAtFloor (stop despite minimum on time and stop limit, restart at or below floor). All pass.
+
+  Acknowledged scope boundary: a fault on an on/off load is proven at the decision core (internal/core/onoff_test.go), not through the whole program.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: OBL-SAFETY-001.C13
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,30 @@
+id: EVD-PER-INSTALLER-001.C4-ATTEST
+type: evidence
+title: Attestation of PER-INSTALLER-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:56Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"PER-INSTALLER-001.C4","synthesised_at":"2026-12-21T02:15:56.48626Z","entries":[{"input_id":"SOL-MAINT-PROVE-REPORTING-JOURNEY","kind":"solution","state":"satisfied","status":"active","artifact_version":"e1697934f83792a68046e51c7833223fe97d060c"},{"input_id":"SOL-PUBLIC-READINESS","kind":"solution","state":"satisfied","status":"active","artifact_version":"181af909f9ffabf68d9dfb8d7ce92bd1451d2ac3"},{"input_id":"SOL-PUBLIC-REPO-SETTINGS","kind":"solution","state":"satisfied","status":"active","artifact_version":"294b8a09b0accd3d5894c1fd2b9e187f434f3318"},{"input_id":"TSK-PUBLIC-PROJECT","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of PER-INSTALLER-001.C4.
+
+  Final-state intent: an installer can report a problem, a missing capability or a question in their own terms, without knowing how the system is specified, and learns what became of it.
+
+  Composition: derived REQ-USER-REPORT-001.C1-C3 are attested; SOL-MAINT-PROVE-REPORTING-JOURNEY evidence is on disk.
+
+  Intent fit: the report forms ask for the need in user terms and mutated forms are refused (TestReportFormsAskForTheNeedInUserTermsAndLinkThePrivateRoute, TestAreaFieldJudgementRefusesMutatedForms). The journey was walked on the public repository: issues 194 (problem, accepted), 195 (request, declined with its reason) and 196 (question, already covered) are closed with one outcome label and an owner comment each, read back 2026-12-21. The closed-report judge refuses a report with no outcome, several, or no reason (internal/tools/checks TestClosedReportJudgement, TestClosedReportsFixture). All pass.
+
+  Acknowledged scope boundary: the walked reports were synthetic and filed and closed by the owner; the accepted-in-part, reframed and needs-information outcomes were not walked.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: PER-INSTALLER-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

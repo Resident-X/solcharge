@@ -1,0 +1,28 @@
+id: EVD-JRN-OVERRIDE-001.C1-ATTEST
+type: evidence
+title: Attestation of JRN-OVERRIDE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:57Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-OVERRIDE-001.C1","synthesised_at":"2026-12-21T02:15:57.461791Z","entries":[{"input_id":"SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK","kind":"solution","state":"satisfied","status":"active","artifact_version":"bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-OVERRIDE-001.C1.
+
+  Final-state intent: a household member's forced run draws the requested power, within hard limits, until its duration or energy ends or it is cancelled, then the load returns to its demands.
+
+  Intent fit: walked through the running program over a test broker in virtual time (cmd/solcharge TestOneOffRequestsReachTheRunningProgramAndAreAnswered: a forced run at exactly the allowed maximum is accepted and the load runs). Through the whole loop in virtual time (internal/loop/request_scenarios_test.go, request_book_test.go): the run draws its power on zero and on ample surplus (TestAForcedRunDrawsItsPowerWhateverTheSurplusWithinTheLoadsHardLimit, a step under, at, a watt over and far over the load limit), is held at the site limit (TestAForcedRunIsHeldAtTheSitesHardLimit), returns to demands at its duration end one second before and at the instant (TestForcedRunForADurationDrivesTheLoadAndReturnsToDemandsAtItsEnd), at its energy (one Wh short vs exact), on cancel in the same decision, and when the load becomes unavailable. All pass.
+
+  Acknowledged scope boundary: the end conditions are walked at the whole-loop boundary; the full home-automation journey walk is not relied on because it is red on the daily run.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-OVERRIDE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

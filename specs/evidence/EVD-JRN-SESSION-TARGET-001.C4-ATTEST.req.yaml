@@ -1,0 +1,28 @@
+id: EVD-JRN-SESSION-TARGET-001.C4-ATTEST
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:58Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C4","synthesised_at":"2026-12-21T02:15:58.715742Z","entries":[{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SESSION-TARGET-001.C4.
+
+  Final-state intent: where the standing policy allows, a stop request holds the load off until withdrawn or the session ends.
+
+  Intent fit: through the running program over a test broker in virtual time (TestOneOffRequestsReachTheRunningProgramAndAreAnswered): a stop drops a drawing load to at most 100 W through two minutes of surplus and refused requests leave it held; where the policy sets stops not allowed, no stop control is offered. Through the whole loop: TestAStopWithNoEndHoldsALoadWithoutSessionsUntilWithdrawn (held at every decision through surplus; withdrawal takes effect at once), TestAStopWithNoEndStillHoldsAfterADayAndAWeek, TestARequestLapsesWithItsSessionAtTheConfiguredAbsence (one tick before the absence in force, at it lapsed, car back inside it keeps the stop), TestAStopIsShownInTheReasonUntilItLapsesOrIsWithdrawn. All pass.
+
+  Acknowledged scope boundary: the session-end lapse is proven at the loop boundary; the refusal of a disallowed stop is proven at the intake and in the linux-only release walk.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-SESSION-TARGET-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

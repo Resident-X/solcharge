@@ -1,0 +1,28 @@
+id: EVD-JRN-SET-POLICY-001.C5-ATTEST
+type: evidence
+title: Attestation of JRN-SET-POLICY-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:59Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SET-POLICY-001.C5","synthesised_at":"2026-12-21T02:15:59.535748Z","entries":[{"input_id":"SOL-HA-POLICY-TODAY-AND-PREVIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"a2d251321c63621897afc6b8daea631715b13ce9"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SET-POLICY-001.C5.
+
+  Final-state intent: the whole standing policy is readable in one place.
+
+  Intent fit: through the running program (internal/loop TestThePolicyAndTodaysPlanEntityPresentsEveryDemandOnceAndFollowsAChange): the site device presents every standing demand once in one entity, in priority order, each with load, window, deadline, target, place, grid allowance, share group and weight, with no internal identifiers or UTC stamps, and a policy change shows at the next decision. TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram reads it through the whole program. All pass.
+
+  Acknowledged scope boundary: grid-allowance wording is asserted for the grid-as-needed variant; local time is checked by absence of UTC stamps, not by a shifted site zone.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-SET-POLICY-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

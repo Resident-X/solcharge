@@ -1,0 +1,30 @@
+id: EVD-OBL-USABILITY-001.C5-ATTEST
+type: evidence
+title: Attestation of OBL-USABILITY-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:55Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-USABILITY-001.C5","synthesised_at":"2026-12-21T02:15:55.971388Z","entries":[{"input_id":"SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES","kind":"solution","state":"satisfied","status":"active","artifact_version":"3b98aa03855d521298145cca3ff4e4fa16e6bcdd"},{"input_id":"SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7d1a6409e73031a25261fb0c0c838359262568b"},{"input_id":"SOL-TRIAL-HOME-AUTOMATION-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"bdc36db4fed084b95065f737bfce155b9c72a3e2"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-USABILITY-001.C5.
+
+  Final-state intent: every value a person sees is current or marked stale or unavailable.
+
+  Composition: derived REQ-HA-SITE-VIEW-001.C1 and REQ-HA-UNAVAILABLE-001.C1-C3 are attested.
+
+  Enforcement: gate - internal/ha TestEveryDiscoveredEntityIsAvailableAndAValueIsFresh (fast suite) walks every discovery configuration of a plain site and of a run with simulated devices and controls (at least 10), failing any that lacks the system status in its availability or, for a time-varying measurement, a freshness topic with availability_mode all; its mutations (no status, no freshness, not all, no availability) are each caught. TestFreshnessBoundaryAndOneTickEitherSide shows a reading online inside the bound, offline at exactly the bound and one tick later. All pass.
+
+  Acknowledged scope boundary: freshness marking is mechanical only for measurement-class entities; energy totals and text sensors rest on system-status and per-load availability, so review must keep checking that any new time-varying value is declared as a measurement.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: OBL-USABILITY-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

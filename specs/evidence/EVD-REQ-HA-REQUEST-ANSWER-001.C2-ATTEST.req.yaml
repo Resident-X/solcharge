@@ -1,0 +1,28 @@
+id: EVD-REQ-HA-REQUEST-ANSWER-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-HA-REQUEST-ANSWER-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:16:01Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-REQUEST-ANSWER-001.C2","synthesised_at":"2026-12-21T02:16:01.325369Z","entries":[{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-HA-REQUEST-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"e4bd0bf392439064aadfbd202933f1899a72d900"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-HA-REQUEST-ANSWER-001.C2.
+
+  Final-state intent: a refused request changes nothing.
+
+  Intent fit: through the running program on a test broker in virtual time (TestOneOffRequestsReachTheRunningProgramAndAreAnswered): with a stop held, a forced run one watt over the limit is refused, the stop stays in force, the load stays at zero draw and the request is not clamped; the request at exactly the limit is accepted. TestPolicyChangeIsCheckedAnsweredAndPublished: a refused policy change leaves the standing policy and loads as they were. Through the intake contract: TestARefusedRequestChangesNothing and the bound matrix, where every refused case leaves the held requests identical and the loop receives no call. All pass.
+
+  Acknowledged scope boundary: none.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-HA-REQUEST-ANSWER-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

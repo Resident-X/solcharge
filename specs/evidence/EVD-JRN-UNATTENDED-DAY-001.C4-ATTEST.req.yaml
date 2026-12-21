@@ -1,0 +1,28 @@
+id: EVD-JRN-UNATTENDED-DAY-001.C4-ATTEST
+type: evidence
+title: Attestation of JRN-UNATTENDED-DAY-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:58Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-UNATTENDED-DAY-001.C4","synthesised_at":"2026-12-21T02:15:58.202261Z","entries":[{"input_id":"SOL-HA-LOAD-PROGRESS","kind":"solution","state":"satisfied","status":"active","artifact_version":"1c9f4d85b94c418304b14f06df763c066e943df4"},{"input_id":"SOL-HA-LOAD-STATE-AND-REASON","kind":"solution","state":"satisfied","status":"active","artifact_version":"f5bfaf93086522fcf1609e0e84067ab003ffd3f9"},{"input_id":"SOL-MAINT-EXPECTED-COMPLETION-USES-ACHIEVED-RATE","kind":"solution","state":"satisfied","status":"active","artifact_version":"13ae332a4cee745344d80ba1b77c220ecaf02322"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-UNATTENDED-DAY-001.C4.
+
+  Final-state intent: while a deadline demand is past its deadline, short of target, its window or session not ended and not stopped by the household, its load shows overdue; a stopped load never shows overdue.
+
+  Intent fit: the real loop and publisher over a test broker in virtual time (internal/loop TestProgressEntitiesAreAnnouncedAndUpdateThroughADeadlineOverABroker): overdue OFF two seconds before the deadline, ON at it, OFF once the target is reached. At the decision boundary: TestViewShowsAMissedDeadlineAsOverdueUntilTheTargetIsReachedOrTheWindowEnds (one second before not overdue, at and after overdue, target reached not, the decision before the window ends overdue, the decision where it ends not), TestViewTargetReachedAtTheDeadlineStepIsNotOverdue (one Wh short vs reached), TestAStoppedLoadPastItsDeadlineIsNotOverdueAndNotAlerted (stop held through and taken up after the deadline; withdrawn before or after makes it overdue again). All pass.
+
+  Acknowledged scope boundary: the stopped-never-overdue clause is proven at the decision view plus the publisher's mapping, not by one walk sending a stop over the contract and reading the overdue entity.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

@@ -1,0 +1,30 @@
+id: EVD-PER-OWNER-001.C6-ATTEST
+type: evidence
+title: Attestation of PER-OWNER-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T02:15:57Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"PER-OWNER-001.C6","synthesised_at":"2026-12-21T02:15:57.211565Z","entries":[{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f967ad208ff03da429d9af7303dccf14d957ead6"},{"input_id":"SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7d1a6409e73031a25261fb0c0c838359262568b"},{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"},{"input_id":"SOL-TRIAL-SITE-RECORDING","kind":"solution","state":"satisfied","status":"active","artifact_version":"941643b9a2a55ea278d0bef5ebc3c99e0367aa02"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of PER-OWNER-001.C6.
+
+  Final-state intent: the site owner can run the system and its home-automation view on the site's live measurements while some or all controlled loads are simulated, before those devices are installed.
+
+  Composition: every derived criterion REQ-LIVE-SIMULATION-001.C1-C9 carries a current attestation.
+
+  Intent fit, as a whole: TestLiveSimulationLoopback (cmd/solcharge, slow, run non-short 2026-12-21) runs the whole daemon on a test broker with site-style readings over the broker, commissions the simulated charger with the real check, controls it on the combined measurement, takes household-set vehicle state over the broker, shows real and combined grid in the home-automation view, states that it is a simulation, and recovers household state after a restart. TestSimulationRefusesAClash and TestSimulationWithoutABrokerPassword cover refusals; TestLiveSimulationRecordsRealReadingsApartFromSimulatedDraw, TestScriptedSimulationSaysScripted and TestShippedExampleAndDocsExplainTheLiveTrial cover the rest. All pass.
+
+  Acknowledged scope boundary: demonstrated on a test broker with a simulated site feed in virtual time, not on the owner's deployed host; running it there needs the owner's confirmation and is not claimed.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: PER-OWNER-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
