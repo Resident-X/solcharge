@@ -111,22 +111,32 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 
 	// Today's plan: every state a demand can be in today.
 	run := demand.Entry{Name: "free power", Kind: demand.KindRun, PowerW: 3000}
+	runFor := demand.Entry{Name: "free power", Kind: demand.KindRun, PowerW: 3000, Bound: demand.BoundDuration, Duration: time.Hour}
+	runWh := demand.Entry{Name: "free power", Kind: demand.KindRun, PowerW: 3000, Bound: demand.BoundEnergy, EnergyWh: 2000}
 	dl := demand.Entry{Name: "by evening", Kind: demand.KindDemand, TargetWh: 8000, HasDeadline: true}
 	min := demand.Entry{Name: "warm", Kind: demand.KindDemand, MinW: 1500}
 	for name, td := range map[string]loop.TodayDemand{
-		"not today":     {Entry: dl},
-		"run ended":     {Entry: run, Applies: true, State: loop.TodayEnded, End: at(19, 10, 0)},
-		"run active":    {Entry: run, Applies: true, State: loop.TodayActive, End: at(19, 14, 0)},
-		"run later":     {Entry: run, Applies: true, Start: at(19, 13, 0), End: at(19, 14, 0)},
-		"ended":         {Entry: min, Applies: true, State: loop.TodayEnded, End: at(19, 10, 30)},
-		"reached":       {Entry: dl, Applies: true, Reached: true, HasVerdict: true},
-		"surplus":       {Entry: demand.Entry{Name: "soak"}, Applies: true, Start: at(19, 9, 0), End: at(19, 16, 0), DependsOnSurplus: true},
-		"at least":      {Entry: min, Applies: true, Start: at(19, 9, 0), End: at(19, 16, 0), AtLeast: true},
-		"met, grid now": {Entry: dl, Applies: true, HasVerdict: true, Met: true, Deadline: at(19, 18, 0), RunFrom: at(19, 11, 0), Expected: at(19, 16, 40), NeedsGrid: true},
-		"met, later":    {Entry: dl, Applies: true, HasVerdict: true, Met: true, Deadline: at(20, 7, 0), RunFrom: at(20, 3, 0), Expected: at(20, 6, 40), GridFrom: at(20, 3, 40)},
-		"met, window":   {Entry: min, Applies: true, HasVerdict: true, Met: true, End: at(19, 16, 0), RunFrom: at(19, 11, 0), Expected: at(19, 15, 0)},
-		"miss, none":    {Entry: dl, Applies: true, HasVerdict: true, Deadline: at(19, 18, 0), NeedsGrid: true, RunFrom: at(19, 11, 0)},
-		"miss":          {Entry: dl, Applies: true, HasVerdict: true, Deadline: at(19, 18, 0), Expected: at(19, 19, 20), NeedsGrid: true, RunFrom: at(19, 11, 0)},
+		"not today":                              {Entry: dl},
+		"run ended":                              {Entry: run, Applies: true, State: loop.TodayEnded, End: at(19, 10, 0)},
+		"run active":                             {Entry: run, Applies: true, State: loop.TodayActive, End: at(19, 14, 0)},
+		"bounded, window end earlier than bound": {Entry: runFor, Applies: true, State: loop.TodayActive, End: at(19, 14, 0), StopExpected: at(19, 14, 0)},
+		"bounded, stop expected":                 {Entry: runFor, Applies: true, State: loop.TodayActive, End: at(19, 14, 0), StopExpected: at(19, 11, 30)},
+		"bounded, stop expected, later":          {Entry: runFor, Applies: true, Start: at(19, 13, 0), End: at(19, 16, 0), StopExpected: at(19, 14, 0)},
+		"bounded, met":                           {Entry: runFor, Applies: true, State: loop.TodayActive, End: at(19, 14, 0), BoundMet: true},
+		"energy bounded, met":                    {Entry: runWh, Applies: true, State: loop.TodayActive, End: at(19, 14, 0), BoundMet: true},
+		"energy bounded, time unknown":           {Entry: runWh, Applies: true, State: loop.TodayActive, End: at(19, 14, 0), StopUnknown: true},
+		"bounded, ended":                         {Entry: runFor, Applies: true, State: loop.TodayEnded, Start: at(19, 9, 0), End: at(19, 10, 0)},
+		"energy bounded, ended":                  {Entry: runWh, Applies: true, State: loop.TodayEnded, Start: at(19, 9, 0), End: at(19, 10, 0)},
+		"run later":                              {Entry: run, Applies: true, Start: at(19, 13, 0), End: at(19, 14, 0)},
+		"ended":                                  {Entry: min, Applies: true, State: loop.TodayEnded, End: at(19, 10, 30)},
+		"reached":                                {Entry: dl, Applies: true, Reached: true, HasVerdict: true},
+		"surplus":                                {Entry: demand.Entry{Name: "soak"}, Applies: true, Start: at(19, 9, 0), End: at(19, 16, 0), DependsOnSurplus: true},
+		"at least":                               {Entry: min, Applies: true, Start: at(19, 9, 0), End: at(19, 16, 0), AtLeast: true},
+		"met, grid now":                          {Entry: dl, Applies: true, HasVerdict: true, Met: true, Deadline: at(19, 18, 0), RunFrom: at(19, 11, 0), Expected: at(19, 16, 40), NeedsGrid: true},
+		"met, later":                             {Entry: dl, Applies: true, HasVerdict: true, Met: true, Deadline: at(20, 7, 0), RunFrom: at(20, 3, 0), Expected: at(20, 6, 40), GridFrom: at(20, 3, 40)},
+		"met, window":                            {Entry: min, Applies: true, HasVerdict: true, Met: true, End: at(19, 16, 0), RunFrom: at(19, 11, 0), Expected: at(19, 15, 0)},
+		"miss, none":                             {Entry: dl, Applies: true, HasVerdict: true, Deadline: at(19, 18, 0), NeedsGrid: true, RunFrom: at(19, 11, 0)},
+		"miss":                                   {Entry: dl, Applies: true, HasVerdict: true, Deadline: at(19, 18, 0), Expected: at(19, 19, 20), NeedsGrid: true, RunFrom: at(19, 11, 0)},
 	} {
 		w, _ := ha.TodayWords(td, now)
 		all.add("today, "+name, w)

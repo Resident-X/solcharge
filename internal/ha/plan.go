@@ -131,14 +131,7 @@ func todayWords(t loop.TodayDemand, now time.Time) (words, verdict string) {
 		return "Does not apply today.", ""
 	}
 	if e.Kind == demand.KindRun {
-		p := watt(e.PowerW)
-		switch t.State {
-		case loop.TodayEnded:
-			return fmt.Sprintf("Ran at %s until %s.", p, at(t.End, now)), ""
-		case loop.TodayActive:
-			return fmt.Sprintf("Runs at %s until %s.", p, at(t.End, now)), ""
-		}
-		return fmt.Sprintf("Runs at %s from %s until %s.", p, at(t.Start, now), at(t.End, now)), ""
+		return runWords(t, now), ""
 	}
 	if t.State == loop.TodayEnded {
 		if t.HasOutcome {
@@ -177,6 +170,45 @@ func todayWords(t loop.TodayDemand, now time.Time) (words, verdict string) {
 		return plain.Sentences("Will miss "+by, "Its target is not expected to be reached", grid), "expected to miss"
 	}
 	return plain.Sentences("Will miss "+by, fmt.Sprintf("%s expected by %s", kwh(e.TargetWh), at(t.Expected, now)), grid), "expected to miss"
+}
+
+// runWords says what a scheduled forced run does today. A bounded run reads by
+// when it is expected to stop, as ran once its bound is met, and by the limit
+// as set once its window has ended, since nothing records when it stopped
+// (JRN-SET-POLICY-001.C6); an unbounded run reads its window's end.
+func runWords(t loop.TodayDemand, now time.Time) string {
+	e := t.Entry
+	p := watt(e.PowerW)
+	var limit string
+	switch e.Bound {
+	case demand.BoundDuration:
+		limit = span(e.Duration)
+	case demand.BoundEnergy:
+		limit = kwh(e.EnergyWh)
+	}
+	if t.State == loop.TodayEnded {
+		if limit == "" {
+			return fmt.Sprintf("Ran at %s until %s.", p, at(t.End, now))
+		}
+		return fmt.Sprintf("Free power %s, limited to %s, between %s and %s.", p, limit, at(t.Start, now), at(t.End, now))
+	}
+	if t.BoundMet {
+		if e.Bound == demand.BoundDuration {
+			return fmt.Sprintf("Ran at %s for %s.", p, limit)
+		}
+		return fmt.Sprintf("Ran at %s until %s was drawn.", p, limit)
+	}
+	end := at(t.End, now)
+	switch {
+	case t.StopUnknown:
+		end = fmt.Sprintf("%s is drawn or %s", limit, end)
+	case !t.StopExpected.IsZero():
+		end = at(t.StopExpected, now)
+	}
+	if t.State == loop.TodayActive {
+		return fmt.Sprintf("Runs at %s until %s.", p, end)
+	}
+	return fmt.Sprintf("Runs at %s from %s until %s.", p, at(t.Start, now), end)
 }
 
 // noJudged is the plan's one line when no demand is judged today.
