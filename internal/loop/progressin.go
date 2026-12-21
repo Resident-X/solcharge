@@ -71,12 +71,23 @@ func deliveredAtLevel(t request.Target, pct float64) float64 {
 }
 
 // noProgressSpell is a load's spell of drawing as commanded with a fresh,
-// trusted progress reading: the latest progress, and when it was first seen at
-// that value or last rose above the one before.
+// trusted progress reading: the latest progress, when it was first seen at
+// that value or last changed, and whether the change was a fall that has not
+// since been followed by a rise.
 type noProgressSpell struct {
-	Last  float64
-	Since time.Time
+	Last   float64
+	Since  time.Time
+	Fallen bool
 }
+
+// noProgressVerdict is what a decision says of a load's no-progress alert.
+type noProgressVerdict int
+
+const (
+	noProgressQuiet  noProgressVerdict = iota // none holds: a raised one clears
+	noProgressRaised                          // it holds
+	noProgressKept                            // not judged: a raised one stays as it is
+)
 
 // drawingAsCommanded is whether a load is drawing as commanded at a decision,
 // read from the conditions the decision holds: a command above zero, a fresh
@@ -94,25 +105,35 @@ func drawingAsCommanded(p pending, r load.Report, now time.Time) bool {
 // progress is trusted (it passed the commissioning check) and fresh, and the
 // progress has not advanced for the configured time, counted from the first
 // decision of the spell. Any decision without all of these restarts the time
-// (REQ-NO-PROGRESS-001.C1, REQ-NO-PROGRESS-001.C2). The caller holds mu.
-func (l *Loop) noProgressAlert(p pending, snap load.Snapshot, r load.Report, now time.Time) (string, bool) {
+// (REQ-NO-PROGRESS-001.C1, REQ-NO-PROGRESS-001.C2).
+//
+// A reading that differs from the last is the progress having changed, so it
+// restarts the time whichever way it went (a new session may begin lower than
+// the last ended). Only a rise shows the load advancing, so only a rise clears
+// a raised alert; a fall restarts the time and leaves a raised alert as it is
+// until the progress rises or the time runs out again
+// (REQ-NO-PROGRESS-001.C1). The caller holds mu.
+func (l *Loop) noProgressAlert(p pending, snap load.Snapshot, r load.Report, now time.Time) (string, noProgressVerdict) {
 	v, _, ok := l.progressReading(p.name, snap, p.cfg, now)
 	pc, trusted := l.o.Passes.(load.ProgressCoverage)
 	if !ok || !trusted || !pc.ProgressTrusted(p.name, r) || !drawingAsCommanded(p, r, now) {
 		delete(l.noProg, p.name)
-		return "", false
+		return "", noProgressQuiet
 	}
 	s, held := l.noProg[p.name]
 	switch {
-	case !held:
+	case !held, v > s.Last:
 		s = noProgressSpell{Last: v, Since: now}
-	case v > s.Last:
-		s = noProgressSpell{Last: v, Since: now}
+	case v < s.Last:
+		s = noProgressSpell{Last: v, Since: now, Fallen: true}
 	}
 	l.noProg[p.name] = s
 	t := l.o.Loads.Tuning().NoProgressTime
-	if now.Sub(s.Since) < t {
-		return "", false
+	switch {
+	case now.Sub(s.Since) >= t:
+		return plain.Stop(p.name + " is drawing power but its reported progress has not moved for " + plain.Duration(t)), noProgressRaised
+	case s.Fallen:
+		return "", noProgressKept
 	}
-	return plain.Stop(p.name + " is drawing power but its reported progress has not moved for " + plain.Duration(t)), true
+	return "", noProgressQuiet
 }

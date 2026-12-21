@@ -97,3 +97,42 @@ func TestAReportedChargeLevelReplacesTheEstimateForALevelTarget(t *testing.T) {
 		}
 	})
 }
+
+// REQ-CHARGE-LEVEL-TARGET-001.C2, OBL-SAFETY-001: a reported level gone stale
+// is no level, in either direction: one above the estimate (which would end the
+// target early) and one below it (which would lengthen it) each leave the
+// load's commands identical to a run in which the load reports no progress at
+// all.
+func TestAStaleReportedLevelNeverMovesALoadsDrawFromTheEstimate(t *testing.T) {
+	commands := func(r *rs.Rig) []float64 {
+		var ws []float64
+		for _, d := range r.Delivered() {
+			ws = append(ws, d.W)
+		}
+		return ws
+	}
+	base := commands(levelRig(t, "percent", func(r *rs.Rig) { r.Run(time.Minute) }))
+	if len(base) == 0 {
+		t.Fatal("the run without progress gave no commands")
+	}
+	for _, c := range []struct {
+		name  string
+		level float64
+	}{{"above the estimate, and past the goal", levelGoal + 15}, {"below the estimate, and at the start", levelStart}} {
+		t.Run(c.name, func(t *testing.T) {
+			got := commands(levelRig(t, "percent", func(r *rs.Rig) {
+				r.ReportProgress(c.level)
+				r.StaleProgress()
+				r.Run(time.Minute)
+			}))
+			if len(got) != len(base) {
+				t.Fatalf("a stale level %v gave %d commands, want the %d of a run without progress", c.level, len(got), len(base))
+			}
+			for i := range got {
+				if got[i] != base[i] {
+					t.Fatalf("command %d is %v W with a stale level %v, want %v W as without progress", i, got[i], c.level, base[i])
+				}
+			}
+		})
+	}
+}

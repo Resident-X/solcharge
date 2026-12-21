@@ -151,6 +151,7 @@ stands for a load's name.
 | `sections.commissioning.loads.<load>.entry.declared.response_time` | How long after a change its draw may take to follow. |
 | `sections.commissioning.loads.<load>.entry.declared.fail_safe_time` | How soon its fail-safe engages once refreshing stops. |
 | `sections.commissioning.loads.<load>.entry.declared.fail_safe_max` | The most it draws under its fail-safe. |
+| `sections.commissioning.loads.<load>.entry.declared.progress_unit` | The unit of the progress the device type declares it reports; absent for a device that reports none. |
 | `sections.commissioning.loads.<load>.entry.profile` | The device profile the load selects, as parsed; absent for a load of a compiled driver. A pass covers what the profile says, so an edit to it other than one that only tightens its declaration withdraws the pass of every load that selects it. |
 | `sections.commissioning.loads.<load>.entry.profile.name` | The profile's name. |
 | `sections.commissioning.loads.<load>.entry.profile.base_topic` | The load's base topic, joined in front of each topic the profile gives. |

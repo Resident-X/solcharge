@@ -51,18 +51,25 @@ func runFor(r *rs.Rig, d time.Duration) {
 // gives no alert then, and the alert comes the configured time after the
 // advance; and it clears once the progress advances.
 func TestAStillCommissionedProgressIsAlertedAtTheConfiguredTimeAndNotBefore(t *testing.T) {
-	t.Run("positive and boundary: at the configured time, not one decision before", func(t *testing.T) {
+	t.Run("positive and boundary: exactly at the configured time, not one decision before", func(t *testing.T) {
 		r := npRig(t, npSetup())
-		gap, T := decisionGap(r), r.Params().NoProgressTime
+		T := r.Params().NoProgressTime
 		r.ReportProgress(40)
-		from := r.Elapsed()
-		runFor(r, T+4*gap)
+		reported := r.Elapsed()
+		runFor(r, T+4*decisionGap(r))
+		first, want := firstDecisionAfter(r, reported), time.Duration(0)
+		for _, d := range r.Decisions() {
+			if at := d.At.Sub(r.Epoch()); at >= first+T {
+				want = at
+				break
+			}
+		}
 		at, ok := r.AlertShown(noProgress, 0)
 		if !ok {
-			t.Fatalf("a load drawing as commanded whose progress stood still for %v was never alerted", T+4*gap)
+			t.Fatalf("a load drawing as commanded whose progress stood still was never alerted")
 		}
-		if at <= from+T || at > from+T+gap {
-			t.Errorf("alerted at %v, want the configured time %v after the first decision with the reading, which is within a decision (%v) after it began at %v", at, T, gap, from)
+		if at != want {
+			t.Errorf("alerted at %v, want exactly the configured time %v after the first decision with the reading at %v, which is %v", at, T, first, want)
 		}
 	})
 	t.Run("near-miss: progress advancing a decision before the time gives no alert then", func(t *testing.T) {
@@ -176,4 +183,15 @@ func TestNoProgressIsNotAlertedWithoutTrustedProgressOrDrawing(t *testing.T) {
 			t.Errorf("alerted at %v (%v), want only the configured time %v after the load drew again at %v", at, ok, T, back)
 		}
 	})
+}
+
+// firstDecisionAfter is the time of the first decision after the rig's elapsed
+// time at, the first to hold what was reported then.
+func firstDecisionAfter(r *rs.Rig, at time.Duration) time.Duration {
+	for _, d := range r.Decisions() {
+		if t := d.At.Sub(r.Epoch()); t > at {
+			return t
+		}
+	}
+	return 0
 }

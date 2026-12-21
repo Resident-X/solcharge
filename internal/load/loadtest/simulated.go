@@ -77,6 +77,8 @@ type body struct {
 	progress       float64
 	progressOn     bool
 	progressFrozen time.Time
+	// identity is the identity the load reports of itself, empty for none.
+	identity string
 	// alt: the alternative means is engaged by the latest command passed.
 	alt bool
 	// fault: the load reports a fault.
@@ -188,6 +190,7 @@ func (m *Simulated) Report() load.Report {
 		rep.LastReport = m.lostAt
 	}
 	rep.Fault = m.fault
+	rep.Identity = m.identity
 	if m.b.EnergyMeter {
 		m.advanceEnergy(t)
 		rep.Energy = site.Reading{Value: m.energyWh, Received: t}
@@ -318,6 +321,13 @@ func (m *Simulated) SetProgress(v float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.progress, m.progressOn, m.progressFrozen = v, true, time.Time{}
+}
+
+// SetIdentity makes the load report id as the identity of its device.
+func (m *Simulated) SetIdentity(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.identity = id
 }
 
 // StaleProgress stops the load refreshing its progress report: its last

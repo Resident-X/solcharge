@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
@@ -722,7 +723,10 @@ func shareGroup(demands string, sh Share) string {
 // build makes the load interface and a loop over it and starts both.
 func (r *Rig) build() {
 	drivers, plain := map[string]load.Driver{"car": r.car}, load.Passes{"car": true}
-	passes := rigPasses{Passes: plain, trusted: &r.progressTrusted}
+	var passes load.Coverage = rigPasses{Passes: plain, trusted: &r.progressTrusted}
+	if r.setup.Commissioned != "" {
+		passes = r.commissionedCoverage()
+	}
 	// Each load has its own step and safety check: one shared across loads
 	// would mix their bindings and history.
 	newStep := func(rec *record) *step {
@@ -1630,6 +1634,29 @@ func (r *Rig) WithdrawForced() error { return r.lp.Withdraw(carName, request.For
 // RegisterWh is the load's energy register in watt-hours now, what it counts as
 // delivered since the rig began.
 func (r *Rig) RegisterWh() float64 { return r.car.RegisterWh(r.clk.Now()) }
+
+// commissionedCoverage is the real commissioning record of the load: a passed
+// check of the load as configured, its device identified, and either reaching
+// the top of its range or held short of it by a limit
+// (Setup.Commissioned).
+func (r *Rig) commissionedCoverage() *commission.Coverage {
+	const identity = "scenario device"
+	r.car.SetIdentity(identity)
+	rec := commission.Record{Passed: true, DeviceType: scenarioType, Identity: identity, CheckedAt: r.clk.Now()}
+	for _, l := range r.inst.Loads() {
+		if l.Name == carName {
+			rec.Entry = commission.EntryOf(l)
+		}
+	}
+	switch r.setup.Commissioned {
+	case "reached":
+	case "unreached":
+		rec.Unreached = &commission.Unreached{FromW: 3000, ToW: 3600, Limit: "the load's hard limit"}
+	default:
+		r.t.Fatalf("Setup.Commissioned %q: want reached or unreached", r.setup.Commissioned)
+	}
+	return commission.NewCoverage(r.inst, commission.Section{Loads: map[string]commission.Record{carName: rec}})
+}
 
 // rigPasses is the rig's commissioning record: the load is covered, and its
 // reported progress is trusted unless the scenario marks it not commissioned.

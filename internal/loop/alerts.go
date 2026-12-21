@@ -166,6 +166,13 @@ func judgeable(p pending, hasReport bool) bool {
 // judge keeps all its alerts as they are (REQ-HA-ALERTS-001.C2). The caller
 // holds mu.
 func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
+	// A load no longer decided has no spell, so one added again starts clean
+	// (REQ-NO-PROGRESS-001.C1).
+	for name := range l.noProg {
+		if !slices.ContainsFunc(ps, func(p pending) bool { return p.name == name }) {
+			delete(l.noProg, name)
+		}
+	}
 	if len(ps) == 0 {
 		return
 	}
@@ -205,8 +212,11 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 		if pr := l.progress[p.name]; pr.WillMiss && !pr.Stopped && !pr.Deadline.IsZero() {
 			holds[AlertDeadline] = deadlineAlert(p.name, pr.Deadline, now, l.o.Loads.Zone())
 		}
-		if w, ok := l.noProgressAlert(p, snap, r, now); ok {
+		switch w, v := l.noProgressAlert(p, snap, r, now); v {
+		case noProgressRaised:
 			holds[AlertNoProgress] = w
+		case noProgressKept:
+			judged = slices.DeleteFunc(slices.Clone(judged), func(k AlertKind) bool { return k == AlertNoProgress })
 		}
 		l.alerts.settle(now, p.name, judged, holds)
 	}
