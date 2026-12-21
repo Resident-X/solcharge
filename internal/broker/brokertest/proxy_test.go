@@ -14,7 +14,7 @@ func reaches(t *testing.T, p *Proxy) bool {
 	if err != nil {
 		return false
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	_ = c.SetReadDeadline(time.Now().Add(150 * time.Millisecond))
 	buf := make([]byte, 1)
 	_, err = c.Read(buf)
