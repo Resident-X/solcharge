@@ -46,3 +46,38 @@ func TestCheckTakesOverASelfStartedLoadAtItsFloorOnly(t *testing.T) {
 		t.Error("a start from off after the system's own stop on a missing grid measurement passed, want it flagged")
 	}
 }
+
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, OBL-SAFETY-001.C2: a takeover is
+// judged from the one transition that caused it, never from a flag latched
+// across later events. A load that stopped by itself, was then started and
+// stopped by the system, and is later seen running on stale data is a start
+// from off, so a command to its floor is flagged; the self-stop must not
+// outlive the system's own start and stop.
+func TestCheckSelfStopIsNotLatchedAcrossTheSystemsOwnStartAndStop(t *testing.T) {
+	floor := coretest.Cfg.Load.FloorW
+	step := func(c *Check, at time.Duration, state protect.Found, drawW, cmdW float64, stale bool) {
+		now := coretest.At(at)
+		in := coretest.Fresh(now)
+		in.RunState, in.LoadDraw.Value = state, drawW
+		if stale {
+			in.Site.Grid = site.Reading{}
+		}
+		c.Judge(coretest.Cfg, in, now, core.Level(cmdW))
+	}
+	m := time.Minute
+	rec := &recorder{}
+	c := New(rec)
+	step(c, 0, protect.Running, floor, floor, false)    // found running
+	step(c, 10*m, protect.Stopped, 0, 0, false)         // stops by itself
+	step(c, 20*m, protect.Stopped, 0, floor, false)     // the system starts it, fresh
+	step(c, 30*m, protect.Running, floor, floor, false) // it runs
+	step(c, 40*m, protect.Running, floor, 0, false)     // the system stops it
+	step(c, 50*m, protect.Stopped, 0, 0, false)         // stopped
+	if len(rec.errs) != 0 {
+		t.Fatalf("the clean part of the sequence failed: %v", rec.errs)
+	}
+	step(c, 60*m, protect.Running, floor, floor, true) // running, grid missing, at the floor
+	if len(rec.errs) == 0 {
+		t.Error("a start from off on a missing grid measurement, after a self-stop the system has since started and stopped over, passed, want it flagged")
+	}
+}

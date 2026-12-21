@@ -159,8 +159,13 @@ type runRecord struct {
 	// to take effect, so a load still running is answering it, not starting;
 	// startSent: when a start was last commanded, zero where none holds.
 	stopSent bool
-	// byItself: the last stop seen was none the system commanded.
-	// byItself: the last stop seen was none the system commanded.
+	// byItself: the last stop seen was none the system commanded, and nothing
+	// has taken over the record since. It is judged from that one transition,
+	// never latched across later events: it is set only by such a stop,
+	// consumed by the first sighting of the load running after it, and cleared
+	// wherever the system or the data rewrites the run record (a start, a
+	// stop, a lost link, an unknown run state)
+	// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 	byItself             bool
 	startSent            time.Time
 	seen                 protect.Found // the run state last observed
@@ -364,11 +369,14 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	c.record(cmd, now, resume)
 }
 
-// A load seen running again after it stopped by itself is taken over the same
-// way (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 // inForce returns the command in force that a command is judged a raise
 // from (see [Check.judgeSent]), and whether that command is to run, so that a
-// lift to the floor is no unconfirmed change.
+// lift to the floor is no unconfirmed change. A load found running at the
+// first decision or on its return, or seen running again after it stopped by
+// itself (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING), is taken over at no more
+// than its floor. A load restarting after a fault or an unplug is taken over
+// the same way here, wider than the core's rule, which does not take such a
+// load over: it restarts from no more than its floor (OBL-SAFETY-001.C13).
 func (c *Check) inForce(cfg core.Config, first bool, obs protect.Found, resume bool) (prevW float64, lifts bool) {
 	prevW = c.last.W()
 	switch {
@@ -556,6 +564,7 @@ func (c *Check) learn(cfg core.Config, in core.Inputs, obs protect.Found, now ti
 		// Back from a lost stretch, run state unknown: taken as having both
 		// just started and just stopped, its counted stops kept.
 		r.known, r.running, r.startedAt, r.stoppedAt, r.seen = false, false, now, now, protect.Unknown
+		r.byItself = false
 		return
 	}
 	at := in.LastReport
@@ -569,11 +578,11 @@ func (c *Check) learn(cfg core.Config, in core.Inputs, obs protect.Found, now ti
 	switch {
 	case obs == protect.Unknown:
 	case !r.known:
-		r.known, r.running = true, obs == protect.Running
+		r.known, r.running, r.byItself = true, obs == protect.Running, false
 	case obs == protect.Running && !r.running && !r.stopSent:
-		r.running, r.startedAt = true, now
+		r.running, r.startedAt = true, now // byItself is consumed by the caller, on this sighting
 	case obs == protect.Stopped && r.running && settled:
-		r.byItself = !r.stopSent
+		r.byItself = !r.stopSent // also after a fault or an unplug: OBL-SAFETY-001.C13
 		r.stops = append(r.stops, now)
 		r.running, r.stoppedAt, r.startSent = false, now, time.Time{}
 	}
@@ -607,7 +616,7 @@ func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd 
 	// third exception to its protections, and the stop counts.
 	if stop && !in.Available && obs != protect.Running {
 		r.stops = append(r.stops, now)
-		r.known, r.running, r.stoppedAt = true, false, now
+		r.known, r.running, r.stoppedAt, r.byItself = true, false, now, false
 		return nil
 	}
 	start := on && (resume || !r.known || !r.running && !prevOn)
@@ -638,9 +647,9 @@ func (c *Check) protections(cfg core.Config, in core.Inputs, now time.Time, cmd 
 	switch {
 	case stop && r.running:
 		r.stops = append(r.stops, now)
-		r.running, r.stoppedAt, r.stopSent, r.startSent = false, now, true, time.Time{}
+		r.running, r.stoppedAt, r.stopSent, r.startSent, r.byItself = false, now, true, time.Time{}, false
 	case start && (resume || !r.running):
-		r.running, r.startedAt, r.stopSent, r.startSent = true, now, false, now
+		r.running, r.startedAt, r.stopSent, r.startSent, r.byItself = true, now, false, now, false
 	}
 	if stop || start {
 		r.known = true
@@ -666,7 +675,7 @@ func (c *Check) excused(cfg core.Config, in core.Inputs, now time.Time) bool {
 // measured before it confirms a later raise (OBL-SAFETY-001.C2).
 func (c *Check) lose() {
 	c.last, c.change, c.pending, c.lapsed = core.Command{}, Change{}, false, true
-	c.run.stopSent, c.run.startSent = false, time.Time{}
+	c.run.stopSent, c.run.startSent, c.run.byItself = false, time.Time{}, false
 }
 
 // record records cmd as sent at the given time and in force at the load. A
