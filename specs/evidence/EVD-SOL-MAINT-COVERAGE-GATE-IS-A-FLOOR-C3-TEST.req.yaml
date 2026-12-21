@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T09:33:53.625034Z"
+artifact:
+  kind: external
+  reference: internal/tools/citecheck/living_test.go::TestStaleCitationsNameWhyAndReplacement,TestCommentsCiteActiveNodes
+  artifact_version: d46b6dd799c55b13400ddef897d7ad3bc178276c
+attested_by: crun-b10d3c2b7eba659b
+links:
+  - target: SOL-MAINT-COVERAGE-GATE-IS-A-FLOOR.C3
+    type: satisfies

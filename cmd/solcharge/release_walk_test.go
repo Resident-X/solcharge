@@ -24,6 +24,10 @@ import (
 // skipped, with the reason, in the fast suite and on any platform the release
 // does not target (DEC-RELEASE-WALK-RUNS-THE-RELEASED-BINARY-IN-REAL-TIME,
 // DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY, DEC-SUPPORTED-PLATFORMS).
+//
+// JRN-OUTAGE-001.C1: its outage walk takes the home-automation system away and
+// asserts the charger's draw goes on. JRN-SESSION-TARGET-001.C4: its session
+// walk asks a stop and asserts the load is held off for the rest of the session.
 func TestReleaseWalkJourneysOnTheReleasedProgram(t *testing.T) {
 	if why := walkSkipReason(testing.Short(), runtime.GOOS, runtime.GOARCH); why != "" {
 		t.Skip(why)
