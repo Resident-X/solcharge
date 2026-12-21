@@ -1,0 +1,20 @@
+id: EVD-REQ-SELF-CONTAINED-ARTEFACT-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-SELF-CONTAINED-ARTEFACT-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T14:44:12Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-CONTAINED-ARTEFACT-001.C2","synthesised_at":"2026-12-21T14:44:12.208986Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE","kind":"solution","state":"partial","breakdown":[{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C1","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C2","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C3","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C4","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C5","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C6","state":"unsatisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C7","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C8","state":"satisfied"},{"criterion_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C9","state":"satisfied"}],"status":"active","artifact_version":"e713691cda079960eaff8969c43cc33ea2e0b824"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"SOL-RELEASE-ON-DEMAND","kind":"solution","state":"satisfied","status":"active","artifact_version":"5efa9a9e0fa2aafdb2a3c77ed00057392a8af047"},{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Proven through the configuration given, the bench ranking or the release check, with positive, near-miss and boundary cases, by the gates solution's tests; a blind refute pass found no unproven clause.
+links:
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 3
