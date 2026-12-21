@@ -198,3 +198,152 @@ func TestEachRequestKindIsPreviewedWithNoEffectUntilItIsSentForReal(t *testing.T
 		}
 	})
 }
+
+// REQ-HA-LOAD-PROGRESS-001.C1: the demand source a load publishes reads
+// standing policy, scheduled forced run and one-off request as each comes into
+// force. Positive: a scheduled forced run is the source at the decision its
+// window opens and at the last decision before it closes. Near-miss: one
+// decision before it opens the source is still the standing policy. Boundary:
+// at the decision its window closes it is the standing policy again, as
+// REQ-DEMAND-WINDOWS-001.C1 reads a window (active from its open minute, ended
+// from its end minute). A one-off target reads as a one-off request while it is in force.
+func TestTheDemandSourceFollowsEachDemandIntoAndOutOfForce(t *testing.T) {
+	if testing.Short() {
+		t.Skip(slowWalk)
+	}
+	w := newPolicyWalk(t, filePolicy)
+	w.run(func() {
+		// The program decides at each reading, here one every rig step, so a read
+		// one step before an edge is the decision made one step before it.
+		w.r.pubOn, w.r.every = true, w.r.step
+		c := newCard(w)
+		const source = "solcharge/load/charger/demand_source"
+		open := w.r.vclk.Now().Truncate(time.Minute).Add(3 * time.Minute)
+		end := open.Add(3 * time.Minute)
+		hhmm := func(x time.Time) string { return x.Format("15:04") }
+		win := edgeAllDays + `,"from":"` + hhmm(open) + `","until":"` + hhmm(end) + `"`
+		doc := clauseDoc(`"forced_runs":[`+clauseDemand("free", "charger", win+`,"power_w":1380`)+`],`,
+			rank("charger", "free")+","+rank("charger", "charge")+","+rank("heater", "hot"),
+			clauseDemand("charge", "charger", everyDay), clauseDemand("hot", "heater", everyDay))
+		if pv, a := c.askPolicy(doc); !pv.Accepted || !a.Accepted {
+			t.Fatalf("the policy: preview %+v, change %+v", pv, a)
+		}
+		sourceAt := func(x time.Time) string {
+			t.Helper()
+			w.r.advance(x.Sub(w.r.vclk.Now()))
+			c.caughtUp()
+			return c.view.get(source)
+		}
+		step := w.r.step
+		if got := sourceAt(w.r.vclk.Now().Add(step)); got != "standing policy" {
+			t.Errorf("with a standing demand in force the source reads %q, want standing policy", got)
+		}
+		if got := sourceAt(open.Add(-step)); got != "standing policy" {
+			t.Errorf("one decision before the forced run's window opens the source reads %q, want standing policy", got)
+		}
+		if got := sourceAt(open); got != "scheduled forced run" {
+			t.Errorf("at the decision its window opens the source reads %q, want scheduled forced run", got)
+		}
+		if got := sourceAt(end.Add(-step)); got != "scheduled forced run" {
+			t.Errorf("one decision before its window closes the source reads %q, want scheduled forced run", got)
+		}
+		if got := sourceAt(end); got != "standing policy" {
+			t.Errorf("at the decision its window closes the source reads %q, want standing policy", got)
+		}
+		// A one-off request is the source while it is in force, and the standing
+		// policy again once it is withdrawn.
+		if _, a := c.ask("charger", `"command":"target","kwh":1.38`); !a.Accepted {
+			t.Fatalf("the one-off target was answered %+v", a)
+		}
+		if got := sourceAt(w.r.vclk.Now().Add(2 * step)); got != "one-off request" {
+			t.Errorf("with a one-off request in force the source reads %q, want one-off request", got)
+		}
+		if _, a := c.ask("charger", `"command":"withdraw","request":"target"`); !a.Accepted {
+			t.Fatalf("the withdrawal was answered %+v", a)
+		}
+		if got := sourceAt(w.r.vclk.Now().Add(2 * step)); got != "standing policy" {
+			t.Errorf("after the one-off request is withdrawn the source reads %q, want standing policy", got)
+		}
+	})
+}
+
+// REQ-HA-LOAD-PROGRESS-001.C4: a deadline demand short of its target is
+// published overdue after its deadline, and stops being overdue when its window
+// ends or when its session ends. Positive: with the target out of reach the
+// load is overdue at the decision its deadline falls in. Near-miss: it is not
+// overdue one decision before, is still overdue one decision before its window
+// ends, and for a one-off target is still overdue one second before the
+// configured absence time has passed after the charger is unplugged. Boundary:
+// it is not overdue at the decision its window ends (REQ-DEMAND-WINDOWS-001.C1),
+// nor at the decision the absence time is reached, counted as the program counts
+// it, from the first decision that finds the charger away.
+func TestADeadlineDemandIsOverdueUntilItsWindowOrSessionEnds(t *testing.T) {
+	if testing.Short() {
+		t.Skip(slowWalk)
+	}
+	w := newPolicyWalk(t, filePolicy)
+	writeTuning(t, w.r.path, "  session_absence: 20s\n")
+	absence := configuredDuration(t, w.r.path, "session_absence")
+	w.run(func() {
+		w.r.pubOn, w.r.step, w.r.every = true, time.Second, time.Second
+		c := newCard(w)
+		const overdue = "solcharge/load/charger/overdue"
+		step := w.r.step
+		hhmm := func(x time.Time) string { return x.Format("15:04") }
+		w.solarOf(0)
+		overdueAt := func(x time.Time) string {
+			t.Helper()
+			w.r.advance(x.Sub(w.r.vclk.Now()))
+			c.caughtUp()
+			return c.view.get(overdue)
+		}
+		// A deadline demand whose 1.38 kWh target the minutes to its deadline
+		// cannot deliver, in a window that ends after it.
+		deadline := w.r.vclk.Now().Truncate(time.Minute).Add(2 * time.Minute)
+		end := deadline.Add(3 * time.Minute)
+		doc := clauseDoc("", rank("charger", "charge")+","+rank("heater", "hot"),
+			clauseDemand("charge", "charger", edgeAllDays+`,"from":"00:00","until":"`+hhmm(end)+`","target_kwh":1.38,"deadline":"`+hhmm(deadline)+`"`),
+			clauseDemand("hot", "heater", everyDay))
+		if pv, a := c.askPolicy(doc); !pv.Accepted || !a.Accepted {
+			t.Fatalf("the policy: preview %+v, change %+v", pv, a)
+		}
+		for _, k := range []struct {
+			what string
+			at   time.Time
+			want string
+		}{
+			{"one decision before its deadline", deadline.Add(-step), "OFF"},
+			{"the decision its deadline falls in", deadline, "ON"},
+			{"one decision before its window ends", end.Add(-step), "ON"},
+			{"the decision its window ends", end, "OFF"},
+			{"a minute after its window ends", end.Add(time.Minute), "OFF"},
+		} {
+			if got := overdueAt(k.at); got != k.want {
+				t.Errorf("at %s the standing demand's overdue reads %q, want %q", k.what, got, k.want)
+			}
+		}
+
+		// A one-off target on a fresh session, past its deadline, with the
+		// charger then unplugged.
+		w.r.cp.Plug(false)
+		w.r.advance(time.Minute)
+		w.r.cp.Plug(true)
+		w.r.advance(30 * time.Second)
+		by := w.r.vclk.Now().Add(time.Minute)
+		if pv, a := c.ask("charger", `"command":"target","kwh":1.38,"by":"`+by.Format(time.RFC3339)+`"`); !pv.Accepted || !a.Accepted {
+			t.Fatalf("the one-off target: preview %+v, answer %+v", pv, a)
+		}
+		if got := overdueAt(by.Add(10 * time.Second)); got != "ON" {
+			t.Fatalf("a one-off target past its deadline with the target short reads overdue %q, want ON", got)
+		}
+		w.r.cp.Plug(false)
+		// The first decision that finds the charger away starts the absence.
+		away := w.r.vclk.Now().Add(step)
+		if got := overdueAt(away.Add(absence - step)); got != "ON" {
+			t.Errorf("one second before the absence time has passed the one-off target's overdue reads %q, want ON", got)
+		}
+		if got := overdueAt(away.Add(absence)); got != "OFF" {
+			t.Errorf("at the absence time the one-off target's overdue reads %q, want OFF", got)
+		}
+	})
+}
