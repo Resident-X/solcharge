@@ -2,11 +2,11 @@ id: OBL-USABILITY-001.C6
 type: criterion
 title: Each role's common tasks are close at hand
 status: active
-version: 1
+version: 2
 measurement_type: binary
-verification: demonstration
+verification: inspection
 text: |-
-  The actions a person's role needs most often are reachable in a few steps from where they look for that load or for the site.
+  Each action that a role's journeys name as one it needs often, such as asking for a load to run now, setting a target or asking a load to stop, shall be reachable from that load's own view or the site's own view without searching.
 links:
   - target: OBL-USABILITY-001
     type: criterion-of
