@@ -207,3 +207,96 @@ func TestBatteryEntryInShareGroup(t *testing.T) {
 		t.Errorf("battery entry %+v and demand %+v, want one rank and group, weight 3, threshold 70", b, d)
 	}
 }
+
+const twoEntitledDemands = `standing_policy:
+  demands:
+    - name: first minimum
+      load: car
+      days: [mon]
+      from: "10:00"
+      until: "15:00"
+      minimum_power_w: 1500
+    - name: second minimum
+      load: car
+      days: [tue]
+      from: "10:00"
+      until: "15:00"
+      minimum_power_w: 2000
+  priority:
+    - {load: car, demand: first minimum}
+    - {load: car, demand: second minimum}
+`
+
+// REQ-BATTERY-DRAW-001.C5: on a battery site, two demands entitled to grid draw
+// that both leave the battery setting unset are refused naming each demand at
+// its own path, from the installation file and from a policy change alike; with
+// one stated, only the other is named.
+func TestBatterySettingRefusalNamesEachUnsetDemand(t *testing.T) {
+	file := withBattery(t, batteryPower, twoEntitledDemands)
+	refused(t, file,
+		[2]string{"standing_policy.demands[0].from_battery", `"first minimum"`},
+		[2]string{"standing_policy.demands[1].from_battery", `"second minimum"`})
+	one := strings.Replace(twoEntitledDemands, "      minimum_power_w: 1500\n", "      minimum_power_w: 1500\n      from_battery: true\n", 1)
+	rep := refused(t, withBattery(t, batteryPower, one), [2]string{"standing_policy.demands[1].from_battery", `"second minimum"`})
+	for _, p := range rep {
+		if p.Path == "standing_policy.demands[0].from_battery" {
+			t.Errorf("the demand that states its setting is named: %v", p)
+		}
+	}
+	doc := func(a, b string) string {
+		return `{"demands":[{"name":"first minimum","load":"car","days":["mon"],"from":"10:00","until":"15:00","minimum_power_w":1500` + a + `},` +
+			`{"name":"second minimum","load":"car","days":["tue"],"from":"10:00","until":"15:00","minimum_power_w":2000` + b + `}],` +
+			`"priority":[{"load":"car","demand":"first minimum"},{"load":"car","demand":"second minimum"}]}`
+	}
+	_, probs := batteryInstallation(t).CheckPolicy([]byte(doc("", "")))
+	all := strings.Join(probs, "\n")
+	for _, name := range []string{`"first minimum"`, `"second minimum"`} {
+		if !strings.Contains(all, name) || strings.Count(all, "from_battery") < 2 {
+			t.Errorf("a policy change leaving both unset gave %q, want each demand named", probs)
+		}
+	}
+	if _, probs := batteryInstallation(t).CheckPolicy([]byte(doc(`,"from_battery":true`, `,"from_battery":false`))); len(probs) > 0 {
+		t.Errorf("both settings stated was refused: %v", probs)
+	}
+}
+
+// REQ-BATTERY-DRAW-001.C5: grid entitlement starts above zero minimum power. A
+// demand with no minimum power and no deadline is accepted with the setting
+// unset; the smallest positive minimum power the configuration accepts, the
+// load's lowest running power, is refused for its setting; one watt below it,
+// with the setting stated, is refused for its range alone, and unset for the
+// setting.
+func TestBatterySettingEntitlementStartsAboveZeroMinimumPower(t *testing.T) {
+	in := batteryInstallation(t)
+	floor := in.CoreConfig(0, nominal, t0).Load.FloorW
+	file := func(extra string) string {
+		return withBattery(t, batteryPower, "standing_policy:\n  demands:\n    - name: edge\n      load: car\n      days: [mon]\n      from: \"10:00\"\n      until: \"15:00\"\n"+extra+
+			"  priority:\n    - {load: car, demand: edge}\n")
+	}
+	accepted(t, file(""))
+	refused(t, file(fmt.Sprintf("      minimum_power_w: %g\n", floor)),
+		[2]string{"standing_policy.demands[0].from_battery", `"edge"`})
+	accepted(t, file(fmt.Sprintf("      minimum_power_w: %g\n      from_battery: false\n", floor)))
+	below := floor - 1
+	rep := refused(t, file(fmt.Sprintf("      minimum_power_w: %g\n      from_battery: false\n", below)),
+		[2]string{"standing_policy.demands[0]", "minimum power"})
+	for _, p := range rep {
+		if strings.Contains(p.Message, "from_battery") {
+			t.Errorf("one watt below the floor, setting stated, is refused for the setting: %v", p)
+		}
+	}
+	refused(t, file(fmt.Sprintf("      minimum_power_w: %g\n", below)),
+		[2]string{"standing_policy.demands[0].from_battery", `"edge"`})
+	doc := func(extra string) string {
+		return `{"demands":[{"name":"edge","load":"car","days":["mon"],"from":"10:00","until":"15:00"` + extra + `}],"priority":[{"load":"car","demand":"edge"}]}`
+	}
+	if _, probs := in.CheckPolicy([]byte(doc(""))); len(probs) > 0 {
+		t.Errorf("no minimum power, setting unset, was refused: %v", probs)
+	}
+	if _, probs := in.CheckPolicy([]byte(doc(fmt.Sprintf(`,"minimum_power_w":%g`, floor)))); len(probs) == 0 || !strings.Contains(probs[0], "from_battery") {
+		t.Errorf("the lowest running power with the setting unset gave %v, want the setting named", probs)
+	}
+	if _, probs := in.CheckPolicy([]byte(doc(fmt.Sprintf(`,"minimum_power_w":%g,"from_battery":true`, below)))); len(probs) == 0 || strings.Contains(strings.Join(probs, ""), "from_battery") {
+		t.Errorf("one watt below the floor with the setting stated gave %v, want a range refusal alone", probs)
+	}
+}

@@ -502,7 +502,7 @@ func (p *Publisher) send(c Conn, topic, payload string, retain bool) bool {
 		p.mu.Unlock()
 		if !p.failing {
 			p.failing = true
-			p.say("cannot publish to the home-automation system: %v; control goes on, and the view is published again once it can be", err)
+			p.say("cannot publish to the home-automation system: %v. Control goes on, and the view is published again once it can be", err)
 		}
 		return false
 	}

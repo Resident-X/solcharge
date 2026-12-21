@@ -575,7 +575,7 @@ var proseCases = []struct {
 	{"", []string{}},
 }
 
-// OBL-USABILITY-001.C6: the card shows the program's own words
+// OBL-USABILITY-001.C1: the card shows the program's own words
 // (previews, refusals' reasons, alerts, load reasons, today's plan) only
 // through its one prose function, never escaped straight into the page; run
 // (on macOS's osascript; skipped elsewhere), that function turns each example
