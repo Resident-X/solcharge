@@ -63,18 +63,18 @@ func TestReleaseContentsCheckNamesEachMissingItem(t *testing.T) {
 		break_ func(string)
 		want   string
 	}{
-		{"binary removed", func(r string) { os.Remove(filepath.Join(r, "solcharge")) }, "linux/amd64 binary solcharge: it is missing"},
-		{"binary not a program", func(r string) { os.WriteFile(filepath.Join(r, "solcharge"), []byte("text"), 0o755) }, "it is not an executable program"},
-		{"binary for another machine", func(r string) { os.WriteFile(filepath.Join(r, "solcharge"), elfHeader(elffile.EM_AARCH64), 0o755) }, "it is built for EM_AARCH64"},
-		{"card removed", func(r string) { os.Remove(filepath.Join(r, "solcharge-card.js")) }, "has no card solcharge-card.js"},
-		{"card altered", func(r string) { os.WriteFile(filepath.Join(r, "solcharge-card.js"), []byte("other\n"), 0o644) }, "differs from the repository's copy"},
-		{"example removed", func(r string) { os.Remove(filepath.Join(r, "examples", "ocpp-charger.yaml")) }, "no example configuration for the device type ocpp-charger"},
+		{"binary removed", func(r string) { _ = os.Remove(filepath.Join(r, "solcharge")) }, "linux/amd64 binary solcharge: it is missing"},
+		{"binary not a program", func(r string) { _ = os.WriteFile(filepath.Join(r, "solcharge"), []byte("text"), 0o755) }, "it is not an executable program"},
+		{"binary for another machine", func(r string) { _ = os.WriteFile(filepath.Join(r, "solcharge"), elfHeader(elffile.EM_AARCH64), 0o755) }, "it is built for EM_AARCH64"},
+		{"card removed", func(r string) { _ = os.Remove(filepath.Join(r, "solcharge-card.js")) }, "has no card solcharge-card.js"},
+		{"card altered", func(r string) { _ = os.WriteFile(filepath.Join(r, "solcharge-card.js"), []byte("other\n"), 0o644) }, "differs from the repository's copy"},
+		{"example removed", func(r string) { _ = os.Remove(filepath.Join(r, "examples", "ocpp-charger.yaml")) }, "no example configuration for the device type ocpp-charger"},
 		{"example of another type", func(r string) {
-			os.WriteFile(filepath.Join(r, "examples", "ocpp-charger.yaml"), []byte("loads:\n  - type: other-device\n"), 0o644)
+			_ = os.WriteFile(filepath.Join(r, "examples", "ocpp-charger.yaml"), []byte("loads:\n  - type: other-device\n"), 0o644)
 		}, "no example configuration for the device type ocpp-charger"},
-		{"profile removed", func(r string) { os.Remove(filepath.Join(r, "examples", "profiles", "generic-profile.yaml")) }, "no example device profile"},
-		{"setup removed", func(r string) { os.Remove(filepath.Join(r, "SETUP.md")) }, "no setup documentation SETUP.md"},
-		{"setup empty", func(r string) { os.WriteFile(filepath.Join(r, "SETUP.md"), nil, 0o644) }, "no setup documentation SETUP.md"},
+		{"profile removed", func(r string) { _ = os.Remove(filepath.Join(r, "examples", "profiles", "generic-profile.yaml")) }, "no example device profile"},
+		{"setup removed", func(r string) { _ = os.Remove(filepath.Join(r, "SETUP.md")) }, "no setup documentation SETUP.md"},
+		{"setup empty", func(r string) { _ = os.WriteFile(filepath.Join(r, "SETUP.md"), nil, 0o644) }, "no setup documentation SETUP.md"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			release, card := fullRelease(t)
@@ -87,8 +87,8 @@ func TestReleaseContentsCheckNamesEachMissingItem(t *testing.T) {
 	}
 	t.Run("several missing are each named", func(t *testing.T) {
 		release, card := fullRelease(t)
-		os.Remove(filepath.Join(release, "SETUP.md"))
-		os.Remove(filepath.Join(release, "solcharge"))
+		_ = os.Remove(filepath.Join(release, "SETUP.md"))
+		_ = os.Remove(filepath.Join(release, "solcharge"))
 		if m := CheckReleaseContents(release, card); len(m) != 2 {
 			t.Errorf("two missing items were named as %q", m)
 		}
@@ -104,7 +104,7 @@ func TestReleaseContentsCommandExitsOnWhatIsMissing(t *testing.T) {
 	if code := run([]string{"release-contents", "-release", release, "-card", card}, &out, &errOut); code != 0 {
 		t.Fatalf("a complete release: exit %d: %s", code, errOut.String())
 	}
-	os.Remove(filepath.Join(release, "SETUP.md"))
+	_ = os.Remove(filepath.Join(release, "SETUP.md"))
 	out.Reset()
 	errOut.Reset()
 	if code := run([]string{"release-contents", "-release", release, "-card", card}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "SETUP.md") {

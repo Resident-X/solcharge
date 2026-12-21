@@ -113,7 +113,7 @@ func binaryProblem(path string, b releaseBinary) string {
 	if err != nil {
 		return "it is not an executable program"
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if f.Machine != b.machine {
 		return fmt.Sprintf("it is built for %s", f.Machine)
 	}
