@@ -62,3 +62,7 @@ links:
     type: targets
   - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5
+  fingerprint: 3e7480221ba5f0406d8f1d6ad870382fa45e99454654aa5ab6545d122601fa77
+  gating_profile: ""
