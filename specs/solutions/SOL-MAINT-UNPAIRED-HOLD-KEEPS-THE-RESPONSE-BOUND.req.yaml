@@ -1,15 +1,17 @@
 id: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND
 type: deliverable
 category: solution
-title: A hold for an unpaired measurement does not defer the not-responding alert
+title: The release walk's heater-follows case is alerted from its own session and the unpaired-measurement timing is guarded
 status: active
-version: 1
+version: 3
 text: |
-  Makes a load that does not follow its resume get its not-responding alert at the last resume plus the configured retry interval even when the site and load measurements pair only on alternate decisions. In the release walk (daily full run of 2026-12-21, and the dailies of 2026-12-19 and 2026-12-20) the heater follows its resume about 35 seconds late and the alert expected within 50 seconds never comes. The heater reports off while the program re-publishes its command on nearly every decision, and the decision after each site reading, taken before the load's own reading is newer, holds the command with the reason that it is waiting for every load's own measurement. The leading hypothesis (not yet reproduced; the walk runs only on linux/amd64) is that this hold reads as a changed command, so the time the command was sent is renewed about every three seconds and the response and retry bookkeeping never reaches the bound. The core tests in virtual time pass because they pair the readings on every decision.
+  Makes the release walk's heater-follows case, which stopped getting its not-responding alert in the daily full runs of 2026-12-19, 2026-12-20 and 2026-12-21, pass again, and guards the core's response and retry timing against the unpaired-measurement shape that was suspected. In the failing run the heater reports off at full draw about 35 seconds late while the program re-publishes its command on nearly every decision, alternating between a full-draw reason and the reason that it is waiting for every load's own measurement, and no alert is raised within 50 seconds.
 
-  Scope: the core's response and retry bookkeeping across a hold for unpaired measurements; a virtual-time scenario with the site every six seconds and the load every two seconds offset by half a second; the walk's heater-follows case. Out of scope: the held command's value, and the pairing rule itself (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
+  What is settled. The first hypothesis, that a hold for an unpaired measurement reads as a changed command and renews the time the command was sent, does not hold. For a load whose command in force is on, the hold's ceiling is at least that command, so the command is identical and is not a change; and a core scenario in virtual time (site every six seconds, load every two seconds, half-second offset, several offsets, both kinds of load) raises the alert exactly at the last resume plus the retry interval on today's code. So the core scenario is a regression guard, not a reproduction. The retry count restarts only with a new session for a load that has sessions (REQ-SELF-STOPPED-LOAD-001.C2), and the walk's heater-follows steps share one session, so a later step is judged from a retry already spent in an earlier step and from a stale resume; the walk should give each case its own session so that each exercises its own resume. That specification point is real whatever the failure turns out to be; the rule itself stays as written.
 
-  Cause first: the hypothesis is confirmed by a failing virtual-time scenario (or per-decision command and sent-time output from a linux run) before the fix; if it does not reproduce, the actual cause is named and the criteria are corrected, not forced.
+  What is not settled. Which term keeps the load judged as not following on the loaded linux runner (a late or coalesced load reading delaying the response judgement, a stale-reading guard, or the walk's own timing) is not named, and the walk runs only on linux/amd64. The cause is named from a per-decision trace of the heater in that case on linux (the time, the command in force and the command decided, the time it was sent, the load reading's value and receipt time, whether the load is judged to have responded, whether it is judged not following, the retry count and when it last retried, and whether the alert was raised), or from the walk passing once the rig waits for the decision in flight. If neither names it, the criteria are corrected, not forced.
+
+  Scope: the walk's heater-follows case and its sessions; a virtual-time scenario guarding the alternate-decision pairing; the core's bookkeeping only if the trace names it. Out of scope: the held command's value, the pairing rule itself (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY), and changing the retry rule. The walk rig's wait for the decision in flight is a separate solution this one builds after, because it may remove the failure; this solution owns any red that remains in the heater-follows case once it has landed.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -19,3 +21,11 @@ links:
     type: justified-by
   - target: JRN-OUTAGE-001.C2
     type: targets
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: targets
+  - target: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT
+    type: depends-on
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: 7aea03c0476295fe29a3e9a327cc32628a776aa48c83472e6a63ef847b47665d
+  gating_profile: ""
