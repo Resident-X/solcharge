@@ -2,13 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	mqtt "github.com/eclipse/paho.mqtt.golang"
 
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
@@ -39,8 +40,8 @@ type pubEntry struct {
 	retained bool
 }
 
-// pubLog is the rig's own reader of everything the program publishes, on the
-// broker's side of the path the program's links take, in arrival order.
+// pubLog is the rig's own record of everything the program publishes, as its
+// links made each publication, at the virtual instant it was made.
 type pubLog struct {
 	r  *relRig
 	mu sync.Mutex
@@ -50,18 +51,10 @@ type pubLog struct {
 func watchPublished(t *testing.T, r *relRig) *pubLog {
 	t.Helper()
 	l := &pubLog{r: r}
-	c := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(r.b.URL).SetClientID("program-runs-watch").SetCleanSession(true))
-	if tok := c.Connect(); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
-		t.Fatal("the reader cannot connect")
-	}
-	t.Cleanup(func() { c.Disconnect(100) })
-	tok := c.Subscribe("solcharge/#", 1, func(_ mqtt.Client, m mqtt.Message) {
+	r.observe = func(topic string, payload []byte, retain bool) {
 		l.mu.Lock()
-		l.es = append(l.es, pubEntry{at: r.vclk.Now(), topic: m.Topic(), payload: string(m.Payload()), retained: m.Retained()})
+		l.es = append(l.es, pubEntry{at: r.vclk.Now(), topic: topic, payload: string(payload), retained: retain})
 		l.mu.Unlock()
-	})
-	if !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
-		t.Fatalf("the reader cannot subscribe: %v", tok.Error())
 	}
 	return l
 }
@@ -72,14 +65,13 @@ func (l *pubLog) n() int {
 	return len(l.es)
 }
 
-// live is what was published, not replayed from the broker's retained copy,
-// from the mark on.
+// live is what was published on the topic from the mark on.
 func (l *pubLog) live(from int, topic string) []pubEntry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var out []pubEntry
 	for _, e := range l.es[from:] {
-		if e.topic == topic && !e.retained {
+		if e.topic == topic {
 			out = append(out, e)
 		}
 	}
@@ -91,9 +83,7 @@ func (l *pubLog) topicsLive(from int) map[string]int {
 	defer l.mu.Unlock()
 	out := map[string]int{}
 	for _, e := range l.es[from:] {
-		if !e.retained {
-			out[e.topic]++
-		}
+		out[e.topic]++
 	}
 	return out
 }
@@ -174,14 +164,14 @@ type cutRun struct {
 // the run goes on after the link returns.
 func runCut(t *testing.T, kind string, span, tail time.Duration) *cutRun {
 	t.Helper()
-	return runCutWith(t, kind, func(*config.Installation) time.Duration { return span }, tail, nil)
+	return runCutWith(t, kind, shortDay().tuning, func(*config.Installation) time.Duration { return span }, tail, nil)
 }
 
 // runCutWith is runCut with the span read from the configuration the rig
 // wrote, and a hook run as the run begins, before time moves.
-func runCutWith(t *testing.T, kind string, spanOf func(*config.Installation) time.Duration, tail time.Duration, begin func(*relRig)) *cutRun {
+func runCutWith(t *testing.T, kind, tuning string, spanOf func(*config.Installation) time.Duration, tail time.Duration, begin func(*relRig)) *cutRun {
 	t.Helper()
-	r := newRelRig(t, shortDay().tuning, time.Time{}, relOpt{cuttable: true, cfg: programCfg(kind)})
+	r := newRelRig(t, tuning, time.Time{}, relOpt{cuttable: true, cfg: programCfg(kind)})
 	c := &cutRun{r: r}
 	c.log = watchPublished(t, r)
 	r.pubOn = true
@@ -212,8 +202,8 @@ func runCutWith(t *testing.T, kind string, spanOf func(*config.Installation) tim
 		c.t0 = r.vclk.Now()
 		r.cutBroker()
 		r.advance(span - time.Second)
+		c.marked = c.log.n() // the cut leaves nothing published after this
 		r.restoreBroker()
-		c.marked = c.log.n()
 		r.advance(tail)
 	})
 	if runCode != exitOK {
@@ -530,5 +520,480 @@ func TestAStallInDecidingLetsTheSimulatedChargersFailSafeEngage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// unconfirmedRun is one run of the program against a charger whose clock is far
+// enough from the system's that its fail-safe cannot be confirmed, from its link
+// being established until confirmedAt (zero: never), when the charger's clock is
+// put right and it sends a timestamp.
+type unconfirmedRun struct {
+	r       *relRig
+	t0      time.Time // the instant the link was established
+	confirm time.Duration
+	// alertAt is the offset from t0 at which the alert was first published,
+	// -1 for never.
+	alertAt time.Duration
+	sends   []relEvent
+	samples []relSample
+}
+
+func runUnconfirmed(t *testing.T, fixAt func(confirm time.Duration) time.Duration, total func(confirm time.Duration) time.Duration) *unconfirmedRun {
+	t.Helper()
+	r := newRelRig(t, shortDay().tuning, time.Time{})
+	u := &unconfirmedRun{r: r, alertAt: -1}
+	log := watchPublished(t, r)
+	r.pubOn = true
+	r.step, r.every = time.Second, time.Second
+	r.solar = func(time.Time) float64 { return 9000 }
+	if code, out := r.commission(); code != exitOK {
+		t.Fatalf("the check of the charger: exit %d\n%s", code, out)
+	}
+	inst, code := read(r.path, io.Discard, io.Discard)
+	if inst == nil {
+		t.Fatalf("the file is refused: %d", code)
+	}
+	u.confirm = inst.Load(0).FailSafeConfirmTime
+	fix, end := fixAt(u.confirm), total(u.confirm)
+	r.cp.SetClockSkew(time.Hour) // far beyond what is tolerated
+	from := len(r.sample)
+	runCode, logOut, tap := r.control(func() {
+		r.settle()
+		// The link is established as time first moves; the run's seconds
+		// are counted from that establishment, as the program counts the
+		// time to confirm, so each decision lands on a whole second of it.
+		r.advance(time.Nanosecond)
+		var link time.Time
+		for _, e := range r.tap.events() {
+			if e.kind == "report" && !e.rep.Link.IsZero() {
+				link = e.rep.Link
+			}
+		}
+		if link.IsZero() {
+			t.Fatal("no report of the charger carried the instant its link was established")
+		}
+		if d := link.Sub(r.vclk.Now()); d > 0 {
+			r.advance(d)
+		}
+		u.t0 = link
+		if r.vclk.Now().After(link) {
+			t.Fatalf("the clock (%s) is past the link's establishment (%s)", r.vclk.Now(), link)
+		}
+		for at := time.Duration(0); at < end; at += time.Second {
+			if fix >= 0 && at == fix {
+				r.cp.SetClockSkew(0)
+				r.cp.SampleNow()
+				r.settle()
+			}
+			if at > 0 {
+				r.advance(time.Second)
+			}
+			if u.alertAt < 0 {
+				for _, e := range log.live(0, programAlertsTopic) {
+					if strings.Contains(e.payload, "fail-safe-unconfirmed") {
+						u.alertAt = e.at.Sub(u.t0)
+						break
+					}
+				}
+			}
+		}
+	})
+	if runCode != exitOK {
+		t.Fatalf("the program exited %d:\n%s", runCode, logOut)
+	}
+	u.samples = r.sample[from:]
+	for _, e := range tap.events() {
+		if e.kind == "send" {
+			u.sends = append(u.sends, e)
+		}
+	}
+	return u
+}
+
+// OBL-SAFETY-001.C10, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR (positive,
+// near-miss, boundary): a charger whose fail-safe cannot be confirmed is
+// commanded at no more than its floor throughout, and the program publishes the
+// fail-safe-unconfirmed alert at the configured confirmation time after the link
+// was established, not a second before it.
+func TestAnUnconfirmedFailSafeIsReportedAtTheConfirmationTimeAndTheLoadHeldAtItsFloor(t *testing.T) {
+	programRunSlow(t)
+	u := runUnconfirmed(t, func(time.Duration) time.Duration { return -1 }, func(c time.Duration) time.Duration { return c + 30*time.Second })
+	if u.alertAt != u.confirm {
+		t.Errorf("the alert was published %v after the link was established, want %v", u.alertAt, u.confirm)
+	}
+	if len(u.sends) == 0 {
+		t.Fatal("the charger was sent nothing, so its hold shows nothing")
+	}
+	for _, e := range u.sends {
+		if e.p.Level() > programFloorA {
+			t.Errorf("at %s the charger was commanded %v A, above its floor %v A, with its fail-safe unconfirmed", e.at.Sub(u.t0), e.p.Level(), programFloorA)
+		}
+	}
+	for _, s := range u.samples {
+		if s.limitA > programFloorA {
+			t.Errorf("at %s the charger's limit was %v A, above its floor", s.at.Sub(u.t0), s.limitA)
+		}
+	}
+}
+
+// OBL-SAFETY-001.C10, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR (near-miss and
+// boundary): a charger that confirms one second before the confirmation time
+// raises no alert and is released above its floor; one that confirms one
+// second after it is reported at it.
+func TestAFailSafeConfirmedInTimeRaisesNoAlertAndReleasesTheLoad(t *testing.T) {
+	programRunSlow(t)
+	t.Run("near-miss: confirmed one second before the time", func(t *testing.T) {
+		u := runUnconfirmed(t, func(c time.Duration) time.Duration { return c - time.Second }, func(c time.Duration) time.Duration { return c + 60*time.Second })
+		if u.alertAt >= 0 {
+			t.Errorf("the alert was published %v after the link, though the fail-safe was confirmed one second before %v", u.alertAt, u.confirm)
+		}
+		released := false
+		for _, e := range u.sends {
+			if e.p.Level() > programFloorA {
+				released = true
+				if e.at.Sub(u.t0) < u.confirm-time.Second {
+					t.Errorf("at %s the charger was commanded %v A before it was confirmed", e.at.Sub(u.t0), e.p.Level())
+				}
+			}
+		}
+		if !released {
+			t.Error("the confirmed charger was never released above its floor")
+		}
+	})
+	t.Run("boundary: confirmed one second after the time", func(t *testing.T) {
+		u := runUnconfirmed(t, func(c time.Duration) time.Duration { return c + time.Second }, func(c time.Duration) time.Duration { return c + 60*time.Second })
+		if u.alertAt != u.confirm {
+			t.Errorf("confirmed one second after the time, the alert was published at %v, want %v", u.alertAt, u.confirm)
+		}
+		for _, e := range u.sends {
+			if e.p.Level() > programFloorA && e.at.Sub(u.t0) <= u.confirm {
+				t.Errorf("at %s the charger was commanded %v A before it was confirmed", e.at.Sub(u.t0), e.p.Level())
+			}
+		}
+	})
+}
+
+// energyTopics are the published energy figures of the load, by class.
+var energyClasses = []string{"solar", "intended_import", "other_import"}
+
+// energyPoint is one instant at which the program had published the load's
+// energy: today's and the total, summed over the classes, with the cumulative
+// energy the simulated charger last reported by then.
+type energyPoint struct {
+	at           time.Time
+	today, total float64
+	byClass      [3]float64 // total
+	register     float64
+	registerAt   time.Time
+}
+
+// energyPoints reads what the program published about the load's energy, one
+// point for each instant it published any of it, from the first instant all six
+// figures were known.
+func energyPoints(t *testing.T, l *pubLog, cp *simcp.ChargePoint) []energyPoint {
+	t.Helper()
+	get := func(s string) (float64, bool) {
+		var v float64
+		if _, err := fmt.Sscanf(s, "%g", &v); err != nil {
+			return 0, false
+		}
+		return v, true
+	}
+	topic := func(class, span string) string { return "solcharge/load/charger/" + class + "_" + span + "_wh" }
+	have := map[string]float64{}
+	metered := cp.Metered()
+	var out []energyPoint
+	l.mu.Lock()
+	es := append([]pubEntry(nil), l.es...)
+	l.mu.Unlock()
+	for i := 0; i < len(es); {
+		j, changed := i, false
+		for ; j < len(es) && es[j].at.Equal(es[i].at); j++ {
+			for _, c := range energyClasses {
+				for _, span := range []string{"today", "total"} {
+					if es[j].topic == topic(c, span) {
+						v, ok := get(es[j].payload)
+						if !ok {
+							t.Fatalf("%s published %q, not a number", es[j].topic, es[j].payload)
+						}
+						have[es[j].topic], changed = v, true
+					}
+				}
+			}
+		}
+		at := es[i].at
+		i = j
+		if !changed || len(have) < 6 {
+			continue
+		}
+		p := energyPoint{at: at}
+		for k, c := range energyClasses {
+			p.today += have[topic(c, "today")]
+			p.byClass[k] = have[topic(c, "total")]
+			p.total += p.byClass[k]
+		}
+		for _, m := range metered {
+			if m.At.After(at) {
+				break
+			}
+			p.register, p.registerAt = m.EnergyWh, m.At
+		}
+		if p.registerAt.IsZero() {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// programEnergyDay is a played day with a standing allowance, so the day has
+// solar, intended import and other load-caused import in it, across local
+// midnight and a restart of the program.
+func programEnergyDay(t *testing.T) (*playedDay, *pubLog) {
+	t.Helper()
+	var log *pubLog
+	day := accountingShortDay()
+	day.opts = []relOpt{{cfg: programCfg("allowance")}}
+	day.onRig = func(r *relRig) { log = watchPublished(t, r) }
+	return playReleaseDay(t, day), log
+}
+
+const (
+	// registerStepWh is the simulated charger's cumulative register: whole
+	// watt-hours. publishedRoundingWh is the most two published sums of the
+	// three classes, each class rounded to a tenth, can differ from the unrounded
+	// ones. Together they are how far two published sums may differ from the
+	// register's own increase, a tolerance of this test, not a site setting.
+	registerStepWh      = 1.0
+	publishedRoundingWh = 0.3
+)
+
+// registerAgreement judges a published sum's departure from the register's
+// increase: within one step of the register, and the rounding of what is published.
+func registerAgreement(devWh float64) error {
+	if tol := registerStepWh + publishedRoundingWh; math.Abs(devWh) > tol+1e-9 {
+		return fmt.Errorf("%.2f Wh from the register's increase, more than one step (%.1f Wh) and the published rounding (%.1f Wh)", devWh, registerStepWh, publishedRoundingWh)
+	}
+	return nil
+}
+
+// REQ-UNOBSERVED-ENERGY-001.C1, REQ-IMPORT-CONSERVATION-001.C1 (positive,
+// near-miss, boundary): the judgement of a published sum against the register is
+// exact at one step and the rounding, and refuses a hundredth beyond it.
+func TestRegisterAgreementIsJudgedAtOneStepAndTheRounding(t *testing.T) {
+	for _, c := range []struct {
+		dev float64
+		ok  bool
+	}{{0, true}, {0.9, true}, {1.3, true}, {-1.3, true}, {1.31, false}, {-1.31, false}, {2, false}} {
+		if err := registerAgreement(c.dev); (err == nil) != c.ok {
+			t.Errorf("%.2f Wh: %v, want ok %v", c.dev, err, c.ok)
+		}
+	}
+}
+
+// JRN-REVIEW-ENERGY-001.C2, REQ-IMPORT-CONSERVATION-001.C1, .C2, .C3,
+// REQ-UNOBSERVED-ENERGY-001.C1, REQ-RECORDS-PERSIST-001.C2: over a played day
+// with solar, intended import and other load-caused import, the load's published
+// solar, intended-import and other-import figures add up to the energy the
+// simulated charger's register last reported, to within one step of it, at every
+// instant its reading is the one just taken, across local midnight and across a
+// restart of the program; today's figures are the day's share of the total, and
+// the two days' shares add up to the total's change across midnight.
+func TestThePublishedEnergyClassesAddUpToTheSimulatedMetersEnergyAcrossMidnightAndARestart(t *testing.T) {
+	programRunSlow(t)
+	p, log := programEnergyDay(t)
+	pts := energyPoints(t, log, p.r.cp)
+	restart := p.r.marks["restart"]
+	peakW := peakDrawW(p.r.sample)
+	// what the program had of the register at each decision: its own report of
+	// the load, from the two runs after the check
+	type seen struct {
+		at       time.Time
+		wh       float64
+		received time.Time
+	}
+	var views []seen
+	for _, tap := range []*relTap{p.tap1, p.tap2} {
+		for _, e := range tap.events() {
+			if e.kind == "report" {
+				views = append(views, seen{e.at, e.rep.Energy.Value, e.rep.Energy.Received})
+			}
+		}
+	}
+	viewAt := func(at time.Time) (seen, bool) {
+		var v seen
+		ok := false
+		for _, x := range views {
+			if x.at.After(at) {
+				break
+			}
+			v, ok = x, !x.received.IsZero()
+		}
+		return v, ok
+	}
+	type judged struct {
+		e   energyPoint
+		dev float64 // the published sum less the register's reading, less what was drawn since
+		lag time.Duration
+	}
+	var js []judged
+	for _, e := range pts {
+		if !e.at.After(p.start.At) {
+			continue
+		}
+		if v, ok := viewAt(e.at); ok {
+			js = append(js, judged{e, e.total - v.wh, e.at.Sub(v.received)})
+		}
+	}
+	if len(js) < 50 {
+		t.Fatalf("only %d decisions of the day have a register reading to judge by", len(js))
+	}
+	// the register's increase and the published total differ by what the ledger
+	// began from: one figure for the whole day, across the restart
+	devs := make([]float64, 0, len(js))
+	for _, j := range js {
+		if j.lag == 0 {
+			devs = append(devs, j.dev)
+		}
+	}
+	sort.Float64s(devs)
+	base := devs[len(devs)/2]
+	var before, after, acrossMidnight int
+	for _, j := range js {
+		// the figures follow the register at its reading, and from there the
+		// load's own draw until the next
+		over := j.dev - base
+		drawn := peakW * j.lag.Hours()
+		if err := registerAgreement(over - math.Max(0, math.Min(over, drawn))); err != nil {
+			t.Errorf("at %s the published classes %v sum to %.1f Wh, %.1f Wh from the register's reading of %v ago (the day's figure %.1f, at most %.1f Wh drawn since): %v", j.e.at.Format("15:04:05"), j.e.byClass, j.e.total, over, j.lag, base, drawn, err)
+		}
+		if j.e.at.Before(restart) {
+			before++
+		} else {
+			after++
+		}
+		if j.e.at.After(time.Date(2027, 3, 27, 23, 59, 0, 0, time.UTC)) && j.e.at.Before(time.Date(2027, 3, 28, 0, 1, 0, 0, time.UTC)) {
+			acrossMidnight++
+		}
+	}
+	if before < 10 || after < 10 || acrossMidnight < 3 {
+		t.Errorf("the day has %d decisions judged before the restart, %d after it and %d about midnight", before, after, acrossMidnight)
+	}
+	// today's figures, a day's share of the total: the total less today's is
+	// the energy of the days before, which only changes at local midnight, by
+	// the day that ended
+	var prev energyPoint
+	var share0 float64
+	midnights := 0
+	for _, e := range pts {
+		if !e.at.After(p.start.At) {
+			continue
+		}
+		share := e.total - e.today
+		switch {
+		case prev.at.IsZero():
+			share0 = share
+		case e.today < prev.today-1 && e.total >= prev.total-1:
+			midnights++
+			grew := share - share0
+			if drawn := peakW * e.at.Sub(prev.at).Hours(); grew < prev.today-publishedRoundingWh || grew > prev.today+drawn+publishedRoundingWh {
+				t.Errorf("the days before grew by %.1f Wh at midnight, want the %.1f Wh last published for the day and at most %.1f Wh more", grew, prev.today, drawn)
+			}
+			share0 = share
+		default:
+			if ref := share0; math.Abs(share-ref) > 2*publishedRoundingWh && e.total >= prev.total-1 {
+				t.Errorf("at %s the energy of the earlier days moved by %.1f Wh with no midnight", e.at.Format("15:04:05"), share-ref)
+			}
+		}
+		prev = e
+	}
+	if midnights != 1 {
+		t.Fatalf("the day showed %d local midnights, want one", midnights)
+	}
+	last := pts[len(pts)-1]
+	for k, c := range energyClasses {
+		if last.byClass[k] <= 0 {
+			t.Errorf("the %s class was %v Wh in total over the day: the day does not exercise it", c, last.byClass[k])
+		}
+	}
+}
+
+// JRN-OUTAGE-001.C2, REQ-HA-ALERTS-001.C1 (positive): with the program's broker
+// link back after a cut, it publishes the load's state, the load's alerts and
+// the site's alerts again, the alert in force among them, and not while the
+// link was down.
+func TestARunWithTheBrokerLinkBackPublishesStateAndAlertsAgain(t *testing.T) {
+	programRunSlow(t)
+	confirm := programConfig(t).Load(0).FailSafeConfirmTime
+	// the charger's clock is far off, so its fail-safe alert is in force across the cut
+	c := runCutWith(t, "surplus", shortDay().tuning, func(*config.Installation) time.Duration { return 30 * time.Second }, 20*time.Second, func(r *relRig) {
+		r.cp.SetClockSkew(time.Hour)
+		r.advance(confirm + 5*time.Second)
+	})
+	topics := []string{programStateTopic, programAlertsTopic, "solcharge/load/charger/alerts", "solcharge/site/alerts/attributes", "solcharge/site/alerts"}
+	for _, topic := range topics {
+		if c.before[topic] == 0 {
+			t.Errorf("%s was never published before the cut, so republishing it shows nothing", topic)
+		}
+		if n := len(c.log.live(c.marked, topic)); n == 0 {
+			t.Errorf("%s was not published again after the broker link returned", topic)
+		}
+	}
+	last, ok := c.log.last(programAlertsTopic)
+	if !ok || !strings.Contains(last, "fail-safe-unconfirmed") {
+		t.Errorf("the load's alerts after the link returned were %q, want the fail-safe alert still in force", last)
+	}
+	if n, _ := c.log.last("solcharge/load/charger/alerts"); n != "1" {
+		t.Errorf("the load's alert count after the link returned was %q, want 1", n)
+	}
+}
+
+// JRN-OUTAGE-001.C2, REQ-FRESHNESS-001.C2 (positive, near-miss, boundary): a
+// surplus-only load the cut stopped, a cut at least as long as the stale bound,
+// the stale grace and the configured minimum off hold, starts again once surplus
+// has lasted the configured start time from the link's return, at that decision
+// and not before.
+func TestARunWithTheBrokerLinkBackStartsASurplusOnlyLoadOnceSurplusHasLastedTheStartTime(t *testing.T) {
+	programRunSlow(t)
+	// a start time longer than the rise evidence the example's short tuning
+	// asks, so the start time alone decides when the load starts again
+	tuning := strings.Replace(shortDay().tuning, "start_time: 20s", "start_time: 40s", 1)
+	c := runCutWith(t, "surplus", tuning, func(inst *config.Installation) time.Duration {
+		site, tune := inst.Site(), inst.Tuning()
+		return site.Grid.Freshness + site.FallbackGrace + tune.MinOffHold + 10*time.Second
+	}, 120*time.Second, nil)
+	tune := c.inst.Tuning()
+	startAt := c.back.Add(tune.StartTime)
+	var started time.Time
+	for _, e := range c.sends {
+		if !e.at.Before(c.back) && e.p.Level() > 0 {
+			started = e.at
+			break
+		}
+	}
+	if started.IsZero() {
+		t.Fatalf("the load was not started again within %v of the link returning", 120*time.Second)
+	}
+	if !started.Equal(startAt) {
+		t.Errorf("the load was started %v after the link returned, want the start time %v", started.Sub(c.back), tune.StartTime)
+	}
+	for _, e := range c.sends {
+		if !e.at.Before(c.back) && e.at.Before(startAt) && e.p.Level() > 0 {
+			t.Errorf("at %v after the link returned, inside the start time %v, the load was commanded %v A", e.at.Sub(c.back), tune.StartTime, e.p.Level())
+		}
+	}
+	var drawing, idle int
+	for _, s := range c.samples {
+		switch {
+		case !s.at.Before(c.back) && s.at.Before(startAt) && s.drawW > 0:
+			t.Errorf("at %v after the link returned the charger drew %.0f W before the start time %v", s.at.Sub(c.back), s.drawW, tune.StartTime)
+		case !s.at.Before(c.back) && s.at.Before(startAt):
+			idle++
+		case s.at.After(startAt.Add(5*time.Second)) && s.drawW > relFloorW:
+			drawing++
+		}
+	}
+	if idle == 0 || drawing == 0 {
+		t.Errorf("the charger was seen idle %d times before the start time and drawing %d times after it", idle, drawing)
 	}
 }

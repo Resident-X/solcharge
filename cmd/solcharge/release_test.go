@@ -192,6 +192,10 @@ type relRig struct {
 	// the artefact's (PER-MAINTAINER-001.C2).
 	proxy *brokertest.Proxy
 	cut   *atomic.Bool
+	// observe, where a walk sets it before the artefact runs, is told of each
+	// publication the artefact's links made, as it was made, at the virtual
+	// instant it was made.
+	observe func(topic string, payload []byte, retain bool)
 }
 
 // relLinks are the broker links the artefact made, shared by every copy of
@@ -234,6 +238,14 @@ func (l *relLink) Close() {
 // Publish publishes through the artefact's link, counting what is bound for a
 // simulated device so the rig waits for it to arrive.
 func (l *relLink) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
+	err := l.publish(topic, payload, retain, wait)
+	if err == nil && l.r.observe != nil {
+		l.r.observe(topic, payload, retain)
+	}
+	return err
+}
+
+func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.Duration) error {
 	b := l.r.bridge
 	if b == nil || !b.toDevice[topic] {
 		return l.closer.Publish(topic, payload, retain, wait)
