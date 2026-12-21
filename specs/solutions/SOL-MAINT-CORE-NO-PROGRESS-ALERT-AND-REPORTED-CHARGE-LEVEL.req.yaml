@@ -34,3 +34,7 @@ links:
     type: targets
   - target: REQ-CHARGE-LEVEL-TARGET-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: ac69771fb86f52fae05d90af5bdbd2b3fa1c7b458169bf848b204dd00b6f0d1c
+  gating_profile: ""
