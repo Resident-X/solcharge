@@ -930,6 +930,13 @@ type tick struct {
 	// the load stands under, kept where it has left its commanded state.
 	cmdW, standW                    float64
 	foundRunning, left, resumed, on bool
+	// selfStopped: the load was seen running under its command, stopped by
+	// itself and does not report itself satisfied ([Config.selfStopped]), so
+	// its restart is a start its declared protections hold and its counted
+	// resume, never a repeat of the command it stopped under; entitled is
+	// whether its proposal would start it, before that is held back
+	// (REQ-SELF-STOPPED-LOAD-001.C1, .C2).
+	selfStopped, entitled bool
 	// passCmdW and passFound are the command in force and whether the load was
 	// found running that the proposal phases judge from: the tick's own, or a
 	// trial resume's.
@@ -1144,7 +1151,12 @@ func (t *tick) protection() {
 		found = protect.Running
 	}
 	next.Protect = cfg.advance(prev.Protect, found, t.seen, t.lapsed, in, t.drawFresh, now)
-	if (prev.Protect.Begun.IsZero() || t.lapsed) && found == protect.Running && !(t.cmdW > 0) {
+	// A load that had stopped by itself and runs again by itself, with no
+	// command to run of the core's holding at it, is found so too: it is taken
+	// over at no more than its floor, and a command to off is a stop its
+	// protections hold (REQ-SELF-STOPPED-LOAD-001.C1).
+	startedByItself := cfg.selfStopped(prev.Protect, in) && next.Protect.Running
+	if (prev.Protect.Begun.IsZero() || t.lapsed || startedByItself) && found == protect.Running && !(t.cmdW > 0) {
 		t.foundRunning = true
 		if in.RunState == protect.Running {
 			t.cmdW = cfg.Load.FloorW // it reports running: taken over at its floor
@@ -1177,6 +1189,12 @@ func (t *tick) planResume() {
 	cfg, in := t.cfg, t.in
 	t.standW = t.cmdW
 	t.left = cfg.left(t.ctl, in, t.prev, t.drawFresh)
+	if t.selfStopped = cfg.selfStopped(t.next.Protect, in); t.selfStopped {
+		// DEC-LAYERED-PURE-DECISION-CORE: it is not held running by the
+		// system, whatever command it stopped under: its resume is a start
+		// from off, and until that is due it stays off.
+		t.left, t.standW, t.cmdW, t.foundRunning = true, 0, 0, false
+	}
 	t.passCmdW, t.passFound = t.standW, t.foundRunning
 	if t.left && !in.Satisfied && t.next.Retries < cfg.RetryCount && cfg.spaced(t.next.RetriedAt, t.now) {
 		t.passCmdW, t.passFound = 0, false
@@ -1314,6 +1332,9 @@ func (t *tick) liftToFloor() {
 // under.
 func (t *tick) clampToStanding() {
 	p := &t.p
+	if t.selfStopped && p.cmdW == 0 {
+		t.entitled = !p.d.Command.Keep() && p.d.Command.W() >= t.cfg.Load.FloorW
+	}
 	if t.left && !t.resumed {
 		p.d.Command = t.retarget(p.d.Command, math.Min(p.d.Command.W(), t.standW), noCeiling)
 	}
@@ -1387,7 +1408,13 @@ func (t *tick) record() {
 	if d.Command.W() > 0 && !d.Command.Keep() {
 		next.Restart = "" // the restart or resume at no more than the floor is made
 	}
-	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, now)
+	entitled := !d.Command.Keep() && d.Command.W() >= cfg.Load.FloorW
+	if t.selfStopped {
+		// Judged from what its demand would start, not from the command sent
+		// while its restart is held (REQ-SELF-STOPPED-LOAD-001.C2).
+		entitled = t.entitled
+	}
+	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, entitled, now)
 	d.Conditions = Conditions{Fault: in.Fault, Idle: in.Satisfied, NotResponding: next.NotResponding,
 		FailSafeUnconfirmed: !in.FailSafeConfirmed}
 	// REQ-LOST-LOAD-001.C4: the higher of the command in force and the latest
@@ -1464,6 +1491,14 @@ func (cfg Config) leftCommand(ctl continuous.Config, in Inputs, cmd Command, sen
 		!ctl.Drawing(in.LoadDraw.Value) && ctl.Responded(sentAt, in.LoadDraw.Received)
 }
 
+// selfStopped reports whether the load was seen running under the command it
+// was last given, has stopped by itself, and does not report itself satisfied:
+// a load told to start that never ran is no such load, and neither is one
+// stopped by a command (REQ-SELF-STOPPED-LOAD-001.C1, .C2).
+func (cfg Config) selfStopped(p protect.State, in Inputs) bool {
+	return p.SeenRunning && p.Known && !p.Running && !p.StopSent && in.Available && !in.Fault && !in.Satisfied
+}
+
 // spaced reports whether a resume may be sent at now: none has been sent in
 // the current count, or the configured interval has passed since the last.
 func (cfg Config) spaced(retriedAt, now time.Time) bool {
@@ -1478,10 +1513,9 @@ func (cfg Config) spaced(retriedAt, now time.Time) bool {
 // responding. The report clears once it is seen following a command again,
 // is satisfied, or its session ends; for a load with no sessions, following
 // again also restarts the count.
-func (cfg Config) retry(ctl continuous.Config, in Inputs, d *Decision, next *State, left, resumed, drawFresh bool,
+func (cfg Config) retry(ctl continuous.Config, in Inputs, d *Decision, next *State, left, resumed, drawFresh, entitled bool,
 	now time.Time) {
 	following := drawFresh && ctl.Drawing(in.LoadDraw.Value)
-	entitled := !d.Command.Keep() && d.Command.W() >= cfg.Load.FloorW
 	switch {
 	case !in.Available, in.Satisfied:
 		next.NotResponding = false

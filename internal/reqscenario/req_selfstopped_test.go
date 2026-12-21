@@ -451,14 +451,9 @@ func TestALoadThatFollowsTheResumeIsNotAlerted(t *testing.T) {
 			if r.DrawW() == 0 {
 				t.Fatalf("the load draws %v W after %d resumes, want it back", r.DrawW(), len(r.Resumes()))
 			}
-			if k.holdsStanding {
-				// An on/off load returns by the standing command, not a retry:
-				// no resume is counted.
-				if got := len(r.Resumes()); got != 0 {
-					t.Errorf("%d resumes (%v) for a load that returned by the standing command, want none", got, since(r, r.Resumes()))
-				}
-			} else if len(r.Resumes()) == 0 {
-				t.Errorf("no resume for a load that came back when resumed")
+			// REQ-SELF-STOPPED-LOAD-001.C1: its restart is its counted resume.
+			if len(r.Resumes()) != 1 {
+				t.Errorf("%d resumes (%v) for a load that came back when resumed, want one", len(r.Resumes()), since(r, r.Resumes()))
 			}
 			if alert, ok := shownAt(r, at, "not-responding"); ok {
 				t.Errorf("alerted not responding at %v for a load that came back", alert)
@@ -467,20 +462,17 @@ func TestALoadThatFollowsTheResumeIsNotAlerted(t *testing.T) {
 	}
 }
 
-// REQ-SELF-STOPPED-LOAD-001.C2: a load that stops by itself three times in a
-// row and follows the standing command each time is never alerted and spends
-// no retry. This pins the ruled scope boundary: a command the system keeps
-// giving a load is routine control, not a load commanded again, so the retry
-// count and the alert bind only a load that does not follow its command. It
-// holds for the kind that returns by the standing command (on/off); a
-// continuous load returns by a counted resume, so it is not this boundary.
-func TestAFlappingLoadThatFollowsTheStandingCommandIsNeverAlerted(t *testing.T) {
+// REQ-SELF-STOPPED-LOAD-001.C1, .C2: a load that stops by itself three times in
+// a row and follows each restart is restarted by a counted resume each time
+// (its protection against starts holding the restart) and is never alerted
+// not responding: the alert binds only a load that does not follow. A load
+// with no sessions has its count back once it follows.
+func TestAFlappingLoadThatFollowsEachResumeIsNeverAlerted(t *testing.T) {
 	for _, k := range loadKinds {
-		if !k.holdsStanding {
-			continue
-		}
 		t.Run(k.name, func(t *testing.T) {
-			r := runningOnSurplus(t, k.setup)
+			setup := k.setup
+			setup.Sessionless = true // following gives the count back
+			r := runningOnSurplus(t, setup)
 			p := r.Params()
 			at := r.Elapsed()
 			for i := 1; i <= 3; i++ {
@@ -490,11 +482,11 @@ func TestAFlappingLoadThatFollowsTheStandingCommandIsNeverAlerted(t *testing.T) 
 					t.Fatalf("the load did not draw again after stopping by itself the %d time", i)
 				}
 			}
-			if got := len(r.Resumes()); got != 0 {
-				t.Errorf("%d resumes (%v) for a load that follows the standing command, want none", got, since(r, r.Resumes()))
+			if got := len(r.Resumes()); got != 3 {
+				t.Errorf("%d resumes (%v) for a load that stopped by itself three times, want one each", got, since(r, r.Resumes()))
 			}
 			if alert, ok := shownAt(r, at, "not-responding"); ok {
-				t.Errorf("alerted not responding at %v for a load that followed the standing command each time", alert)
+				t.Errorf("alerted not responding at %v for a load that followed each resume", alert)
 			}
 		})
 	}

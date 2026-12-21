@@ -447,13 +447,28 @@ func (p *pass) holdAtFloor(i int, pd *Passed, running bool) {
 }
 
 // holds reports whether the command is one of the system's own commands to
-// run, still holding at the load, at no less than w: a repeat of it is not a
-// start the load's protection against starts bars, so a load that never
-// followed it, or stopped by itself, is commanded again and not left off
-// (REQ-SELF-STOPPED-LOAD-001.C2, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
-// The gate resets its command in force to off on a lost link and on a stop of
-// its own, so a command that no longer holds is never one.
+// run, still holding at the load, at no less than w. The gate resets its
+// command in force to off on a lost link and on a stop of its own, so a command
+// that no longer holds is never one.
 func (c Command) holds(w float64) bool { return c.runs() && w <= c.W }
+
+// repeats reports whether a command to run of w to load i is a repeat of the
+// command in force still holding, which is no start its protection against
+// starts bars: only where the load has not been seen running under that
+// command (it never followed it, so it is commanded again and not left off), or
+// reports itself satisfied (it is left idle, not switched off and on). A load
+// seen running that then stopped by itself and is not satisfied is restarted
+// only as a start its declared protections hold
+// (REQ-SELF-STOPPED-LOAD-001.C1, .C2, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+func (p *pass) repeats(i int, w float64) bool {
+	return p.f.gate[i].repeats(w, p.loads[i].rep.Satisfied)
+}
+
+// repeats is [pass.repeats] on the load's gate record, satisfied being whether
+// it reports itself satisfied.
+func (st *gateState) repeats(w float64, satisfied bool) bool {
+	return st.inForce.holds(w) && (!st.rec.Protect.SeenRunning || satisfied)
+}
 
 // refuse is the reason a raise of load i to w is refused, empty where it may
 // go ahead.
@@ -465,7 +480,7 @@ func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
 		return ReasonHardLimit
 	case p.siteBreach(i, w):
 		return ReasonSiteHardLimit
-	case !running && !st.inForce.holds(w) && !cfg.Load.Protections.MayStart(st.rec.Protect, p.now): // OBL-SAFETY-001.C6
+	case !running && !p.repeats(i, w) && !cfg.Load.Protections.MayStart(st.rec.Protect, p.now): // OBL-SAFETY-001.C6
 		return ReasonProtection
 	case !p.siteFresh: // REQ-RAISE-UNDER-CAP-001.C3
 		return ReasonSiteStale
@@ -548,9 +563,10 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 	pr := &st.rec.Protect
 	switch {
 	case cmd.Kind == None, cmd.Kind == Keep:
-	case cmd.runs() && !running && !st.inForce.holds(cmd.W):
-		// A repeat of a command still holding is no start: the record keeps
-		// what the load reports (REQ-SELF-STOPPED-LOAD-001.C2).
+	case cmd.runs() && !running && !st.repeats(cmd.W, v.rep.Satisfied):
+		// A repeat of a command still holding, of a load not seen running
+		// under it or satisfied, is no start: the record keeps what the load
+		// reports (REQ-SELF-STOPPED-LOAD-001.C2).
 		*pr = pr.Started(decl, now)
 	case !cmd.runs() && (running || !pr.Known) && pr.MayRun():
 		*pr = pr.Stopped(now)

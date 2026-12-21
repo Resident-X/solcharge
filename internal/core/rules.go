@@ -145,7 +145,14 @@ func (cfg Config) reconcile(p protect.State, seen protect.Found, in Inputs, draw
 	if in.Fault || !in.Available && seen == protect.Stopped {
 		seen, settled = protect.Stopped, true
 	}
-	return p.Reconcile(cfg.Load.Protections, seen, settled, now)
+	p = p.Reconcile(cfg.Load.Protections, seen, settled, now)
+	if in.Fault || !in.Available || in.Satisfied {
+		// A fault, an unavailable load and a satisfied one are not a stop by
+		// itself: its return is a start like any other and no resume
+		// (OBL-SAFETY-001.C13, REQ-SELF-STOPPED-LOAD-001.C1).
+		p.SeenRunning = false
+	}
+	return p
 }
 
 // Record is one record of whether a load runs, kept outside the decision

@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +34,19 @@ func satisfiedDay(t *testing.T, act func(dev, other *simprofile.Device, advance 
 	}
 	passwordSet(t)
 	path := profileTrial(t)
+	// A real minimum off time, well above one decision, so the protection
+	// against starts, not the control, is what holds a restart.
+	profPath := filepath.Join(filepath.Dir(path), "onoff.yaml")
+	prof, err := os.ReadFile(profPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(prof), "min_off: 1s") {
+		t.Fatal("the example on/off profile declares no minimum off time to lengthen")
+	}
+	if err := os.WriteFile(profPath, []byte(strings.Replace(string(prof), "min_off: 1s", "min_off: 5m", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	vclk := simsite.NewVirtual(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC))
 	var a *profiledev.Adapter
 	var fleet *simprofile.Fleet
@@ -64,15 +80,16 @@ func starts(cmds []string) (n int) {
 	return n
 }
 
-// REQ-SELF-STOPPED-LOAD-001.C1, DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES,
+// REQ-SELF-STOPPED-LOAD-001.C1, .C2, DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES,
 // DEC-SIMULATION-EXERCISES-SYSTEM-NOT-DEVICE-MODEL: a run of the simulate
 // command, with the simulated on/off device reached through its profile over
-// the test broker, judged by the commands the load receives. A device that
-// stops and reports it has all it needs is not commanded on again, however
-// long, and is commanded and draws again once it is in need; one that stops
-// without that report is resumed, no more than the configured count (one) of
-// times for each stop.
-func TestASatisfiedProfileDeviceIsNotResumedButASelfStoppedOneIs(t *testing.T) {
+// the test broker (declaring a minimum off time of five minutes), judged by the
+// commands the load receives. A device that stops and reports it has all it
+// needs is left idle, never switched off and on, however long, and is commanded
+// and draws again once it is in need; one that stops without that report is
+// not commanded to run inside its minimum off time, and is then restarted once
+// as its counted resume.
+func TestASatisfiedProfileDeviceIsLeftIdleButASelfStoppedOneIsRestartedAfterItsMinimumOff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: a whole simulated run in virtual time; runs in the daily full run and on demand")
 	}
@@ -94,12 +111,29 @@ func TestASatisfiedProfileDeviceIsNotResumedButASelfStoppedOneIs(t *testing.T) {
 		}
 		since()
 
-		// Satisfied: well past the retry interval, never commanded on.
+		// A self-stop with no satisfied report: not commanded to run inside the
+		// five minutes of its minimum off time, one decision short of it
+		// included, then restarted once.
+		dev.ChangeByItself(false)
+		advance(5*time.Minute - 10*time.Second)
+		if c := since(); starts(c) != 0 || dev.DrawW(now()) != 0 {
+			fail("the load was commanded to run %v inside its minimum off time, drawing %.0f W", compress(c), dev.DrawW(now()))
+		}
+		advance(25*time.Minute + 10*time.Second)
+		c := since()
+		if n := starts(c); n != 1 {
+			fail("the load was restarted %d times after its minimum off time, want its one resume: %v", n, compress(c))
+		}
+		if w := dev.DrawW(now()); w != 2000 {
+			fail("the load draws %.0f W after its resume, want 2000 W", w)
+		}
+
+		// Satisfied: well past the retry interval, never switched off and on.
 		dev.Satisfy(true)
 		dev.Report()
 		advance(30 * time.Minute)
-		if c := since(); slices.Contains(c, "ON") {
-			fail("a satisfied load was commanded on %d times in 30 minutes", starts(c))
+		if c := since(); slices.Contains(c, "OFF") || starts(c) != 0 {
+			fail("a satisfied load was switched off and on in 30 minutes: %v", compress(c))
 		}
 		if w := dev.DrawW(now()); w != 0 {
 			fail("a satisfied load draws %.0f W", w)
@@ -115,18 +149,6 @@ func TestASatisfiedProfileDeviceIsNotResumedButASelfStoppedOneIs(t *testing.T) {
 		if w := dev.DrawW(now()); w != 2000 {
 			fail("a load that is in need again draws %.0f W, want 2000 W", w)
 		}
-
-		// A self-stop with no satisfied report: resumed, once for each stop.
-		for stop := 1; stop <= 2; stop++ {
-			dev.ChangeByItself(false)
-			advance(30 * time.Minute)
-			if n := starts(since()); n != 1 {
-				fail("self-stop %d: the load was resumed %d times, want the configured one", stop, n)
-			}
-			if w := dev.DrawW(now()); w != 2000 {
-				fail("self-stop %d: the load draws %.0f W after its resume, want 2000 W", stop, w)
-			}
-		}
 	})
 	for _, f := range failures {
 		t.Errorf("%s", f)
@@ -134,4 +156,14 @@ func TestASatisfiedProfileDeviceIsNotResumedButASelfStoppedOneIs(t *testing.T) {
 	if t.Failed() {
 		t.Logf("%s", log)
 	}
+}
+
+func compress(c []string) []string {
+	var out []string
+	for _, x := range c {
+		if len(out) == 0 || out[len(out)-1] != x {
+			out = append(out, x)
+		}
+	}
+	return out
 }

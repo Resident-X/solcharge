@@ -1283,7 +1283,9 @@ func TestTaperingBelowTheFloorIsNotSwitchedOff(t *testing.T) {
 			if idle != c.idle {
 				t.Errorf("idle %v, want %v", idle, c.idle)
 			}
-			if belowFloor {
+			// A taper or an idle load is never switched off; a self-stop is
+			// left off until its counted resume is due (REQ-SELF-STOPPED-LOAD-001.C1).
+			if belowFloor && !c.resumed {
 				t.Errorf("a command below the floor was sent")
 			}
 		})

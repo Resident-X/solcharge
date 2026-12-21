@@ -779,11 +779,11 @@ func TestRestartAfterLossUnknownKeepsAtFloor(t *testing.T) {
 	}
 }
 
-// REQ-SELF-STOPPED-LOAD-001, OBL-SAFETY-001.C6, DEC-DEVICES-OWN-THEIR-FAIL-SAFE:
-// a command to run the load stopped under by itself still holds (only a loss
-// ends it), so a load reporting stopped under a standing floor command, with a
-// minimum off time declared, keeps that command: it is not refused, sent off
-// and started again later.
+// REQ-SELF-STOPPED-LOAD-001.C2, OBL-SAFETY-001.C6, DEC-DEVICES-OWN-THEIR-FAIL-SAFE:
+// a command to run that the load was never seen running under still holds
+// (only a loss ends it), so a load reporting stopped under a standing floor
+// command, with a minimum off time declared, keeps that command: it is not
+// refused, sent off and started again later.
 func TestStandingCommandKeptUnderASelfStop(t *testing.T) {
 	cfg := coretest.Cfg
 	cfg.Load.Protections = protect.Declared{MinOff: 5 * time.Minute}
@@ -832,9 +832,10 @@ func TestReturnDropsThePreLossAlternative(t *testing.T) {
 // a load that has left its commanded state by itself is not held running, so
 // its resume is a start judged on the one path, from off: with the site's
 // measurement stale it is not resumed, whether a guaranteed draw or surplus
-// alone entitled it, and its standing command is kept, never raised; once
+// alone entitled it, and it is left off; once
 // the site's measurement is fresh again, a load its guaranteed draw entitles
-// is resumed, counted once.
+// is resumed, counted once. It is left off meanwhile, never repeated the
+// command it stopped under (REQ-SELF-STOPPED-LOAD-001.C1).
 func TestSelfStoppedLoadNotResumedOnStaleSiteData(t *testing.T) {
 	for _, guaranteed := range []bool{true, false} {
 		cfg := retrying()
@@ -854,8 +855,8 @@ func TestSelfStoppedLoadNotResumedOnStaleSiteData(t *testing.T) {
 		}
 		tick(1, 3000, false)
 		for k := 2; k <= 6; k++ { // stops drawing at 10 s, the site's measurement stale
-			if tick(k, 0, true); d.Resume || st.Retries != 0 || d.Command.W() > 3000 || d.Command.W() <= 0 {
-				t.Fatalf("guaranteed %v, at %s, stopped by itself, site stale: %+v, retries %d; want no resume, the standing command kept",
+			if tick(k, 0, true); d.Resume || st.Retries != 0 || d.Command.W() != 0 {
+				t.Fatalf("guaranteed %v, at %s, stopped by itself, site stale: %+v, retries %d; want no resume and no command to run: its restart is a start, never a repeat of the command it stopped under",
 					guaranteed, coretest.At(time.Duration(k)*5*time.Second).Sub(coretest.T0), d, st.Retries)
 			}
 		}
@@ -1382,5 +1383,116 @@ func TestSatisfiedLoadThatHasLeftIsNotResumed(t *testing.T) {
 				t.Errorf("a satisfied load's command is not held at its floor %v W, idle: %+v", floor, d)
 			}
 		})
+	}
+}
+
+// selfStoppedRig is a core whose load, with a declared minimum off time of five
+// minutes, is seen running for a minute and then stops by itself at stopAt,
+// reporting stopped at no draw, with a guaranteed draw entitling it. step gives
+// the decision at k seconds after the first tick.
+type selfStoppedRig struct {
+	t      *testing.T
+	cfg    core.Config
+	chk    *safetycheck.Check
+	st     core.State
+	d      core.Decision
+	stopAt time.Duration
+}
+
+func newSelfStopped(t *testing.T, retries int) *selfStoppedRig {
+	cfg := retrying()
+	cfg.RetryCount = retries
+	cfg.Load.Protections = protect.Declared{MinOff: 5 * time.Minute}
+	c, st := running(t, cfg.Load.FloorW)
+	r := &selfStoppedRig{t: t, cfg: cfg, chk: c, st: st, stopAt: time.Minute}
+	for k := 5 * time.Second; k < r.stopAt; k += 5 * time.Second {
+		r.step(k, true)
+	}
+	return r
+}
+
+// step decides at d after the start with the load running or stopped.
+func (r *selfStoppedRig) step(d time.Duration, runs bool) core.Decision {
+	now := coretest.At(d)
+	w := 0.0
+	if runs {
+		w = r.cfg.Load.FloorW
+	}
+	in := entitled(now, w)
+	in.RunState = protect.Stopped
+	if runs {
+		in.RunState = protect.Running
+	}
+	r.d, r.st = r.chk.Decide(r.cfg, in, r.st, now)
+	return r.d
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C1, OBL-SAFETY-001.C6: a load seen running that
+// stops by itself and does not report itself satisfied is not commanded to run
+// until its minimum off time has passed since it stopped; one decision before,
+// it is off, naming the protection and when it ends; at the minimum off time
+// the one command to run is its counted resume, and the alert follows a retry
+// interval after it.
+func TestSelfStoppedLoadRestartsAtItsMinimumOffAsItsCountedResume(t *testing.T) {
+	r := newSelfStopped(t, 1)
+	floor := r.cfg.Load.FloorW
+	end := r.stopAt + 5*time.Second + 5*time.Minute // the stop is first seen at the next tick
+	for k := r.stopAt + 5*time.Second; k < end; k += 5 * time.Second {
+		d := r.step(k, false)
+		// Its change to off is confirmed within the response time; after it the
+		// protection that holds the start is named.
+		named := k-r.stopAt > 30*time.Second
+		if d.Command.W() != 0 || d.Resume || named && (d.Binding != core.BindingProtection || d.Hold == nil || d.Hold.What != protect.HoldMinOff) {
+			t.Fatalf("at %v, %v after it stopped: %+v, want off, held by the minimum off time", k, k-r.stopAt, d)
+		}
+	}
+	if d := r.step(end, false); d.Command.W() != floor || !d.Resume {
+		t.Fatalf("at the minimum off time: %+v, want the one resume at the floor", d)
+	}
+	if r.st.Retries != 1 {
+		t.Errorf("retries %d, want the resume counted once", r.st.Retries)
+	}
+	for k := end + 5*time.Second; k < end+r.cfg.RetryInterval; k += 5 * time.Second {
+		if d := r.step(k, false); d.Conditions.NotResponding {
+			t.Fatalf("at %v, before a retry interval after the resume: alerted", k-end)
+		}
+	}
+	if d := r.step(end+r.cfg.RetryInterval, false); !d.Conditions.NotResponding {
+		t.Errorf("a retry interval after the resume: %+v, want not responding", d)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: with its resumes spent a self-stopped load is
+// never repeated the command it stopped under, as an uncounted start, once its
+// minimum off time has passed: it stays off, and is alerted while its demand
+// entitles it.
+func TestSelfStoppedLoadWithItsResumesSpentIsNotRestartedUncounted(t *testing.T) {
+	r := newSelfStopped(t, 1)
+	r.st.Retries, r.st.RetriedAt = 1, coretest.At(0)
+	for k := r.stopAt + 5*time.Second; k < r.stopAt+20*time.Minute; k += 5 * time.Second {
+		d := r.step(k, false)
+		if d.Command.W() != 0 || d.Resume {
+			t.Fatalf("at %v after it stopped: %+v, want it left off, no restart", k-r.stopAt, d)
+		}
+	}
+	if !r.d.Conditions.NotResponding {
+		t.Errorf("%+v, want not responding for a load its demand entitles and that stays off", r.d)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C1, .C2: a load that reports itself satisfied as it
+// stops is left idle, not resumed and not held off by its protection: it keeps
+// the command it stands under.
+func TestSatisfiedLoadIsNotHeldOffByItsMinimumOff(t *testing.T) {
+	r := newSelfStopped(t, 1)
+	floor := r.cfg.Load.FloorW
+	for k := r.stopAt + 5*time.Second; k < r.stopAt+10*time.Minute; k += 5 * time.Second {
+		now := coretest.At(k)
+		in := entitled(now, 0)
+		in.RunState, in.Satisfied = protect.Stopped, true
+		r.d, r.st = r.chk.Decide(r.cfg, in, r.st, now)
+		if r.d.Command.W() != floor || r.d.Resume || !r.d.Conditions.Idle {
+			t.Fatalf("at %v: %+v, want the standing command kept, idle, no resume", k-r.stopAt, r.d)
+		}
 	}
 }

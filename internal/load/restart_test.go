@@ -19,12 +19,14 @@ import (
 // report a test sets at each tick, writing what the gate passed back into the
 // core's state as the command in force.
 type restartRig struct {
-	t     *testing.T
-	inst  *config.Installation
-	m     *loadtest.Memory
-	f     load.Paths
-	state core.State
-	check *safetycheck.Check
+	t *testing.T
+	// satisfied is whether the load reports itself satisfied in a repeat.
+	satisfied bool
+	inst      *config.Installation
+	m         *loadtest.Memory
+	f         load.Paths
+	state     core.State
+	check     *safetycheck.Check
 }
 
 func newRestartRig(t *testing.T) *restartRig {
@@ -496,10 +498,10 @@ func TestLostLoadCountsAtLastCommandUntilItsFailSafeTime(t *testing.T) {
 
 // REQ-SELF-STOPPED-LOAD-001.C2, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING:
 // positive. A repeat of the system's own command to run, still holding at a
-// load, is no start its protection against starts bars: a load that stopped by
-// itself, and one told to start that never drew, are each passed the command
-// again, at every re-judgement, inside the minimum off time, and the gate's
-// record keeps what the load reports.
+// load, is no start its protection against starts bars where the load was
+// never seen running under it or reports itself satisfied: each is passed the
+// command again, at every re-judgement, inside the minimum off time, and the
+// gate's record keeps what the load reports.
 func TestRepeatOfACommandStillHoldingIsNotARefusedStart(t *testing.T) {
 	const runW = 2300.0
 	for _, c := range []struct {
@@ -507,7 +509,7 @@ func TestRepeatOfACommandStillHoldingIsNotARefusedStart(t *testing.T) {
 		start func(g *restartRig)
 		from  time.Duration
 	}{
-		{"stopped by itself", func(g *restartRig) { startAt6(g, runW) }, 8 * time.Minute},
+		{"satisfied", func(g *restartRig) { startAt6(g, runW); g.satisfied = true }, 8 * time.Minute},
 		{"never drew", func(g *restartRig) {
 			g.tick(0, at(0, 0, protect.Stopped), commissioning, 0, true, nil)
 			want(t, firstOf(g.tick(6*time.Minute, at(6*time.Minute, 0, protect.Stopped), commissioning, runW, true, nil)), runW, "")
@@ -517,7 +519,9 @@ func TestRepeatOfACommandStillHoldingIsNotARefusedStart(t *testing.T) {
 			g := newRestartRig(t)
 			c.start(g)
 			for _, d := range []time.Duration{c.from, c.from, c.from + time.Minute, c.from + 3*time.Minute} {
-				want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, runW, true, covered)), runW, "")
+				r := at(d, 0, protect.Stopped)
+				r.Satisfied = g.satisfied
+				want(t, firstOf(g.tick(d, r, control, runW, true, covered)), runW, "")
 			}
 		})
 	}
@@ -539,8 +543,50 @@ func TestRepeatOfACommandIsNeverPassedAboveTheCommandInForce(t *testing.T) {
 		{runW + 1, 0, load.ReasonProtection},
 	} {
 		g := newRestartRig(t)
-		startAt6(g, runW)
+		g.tick(0, at(0, 0, protect.Stopped), commissioning, 0, true, nil)
+		want(t, firstOf(g.tick(6*time.Minute, at(6*time.Minute, 0, protect.Stopped), commissioning, runW, true, nil)), runW, "")
 		want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, c.w, true, covered)), c.passed, c.reason)
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C1, .C2, OBL-SAFETY-001.C6: near-miss and
+// boundary. A load seen running that stops by itself and does not report itself
+// satisfied is refused a repeat of the command it stopped under inside its
+// minimum off time (5 minutes from when it stopped, at 8), at every
+// re-judgement, one step before it has passed; at the minimum off time the
+// command is a start its protection lets through, and the protection's
+// start is recorded then.
+func TestSelfStoppedLoadIsRefusedItsRepeatInsideTheMinimumOffTime(t *testing.T) {
+	const runW = 2300.0
+	g := newRestartRig(t)
+	startAt6(g, runW)
+	stop := 8 * time.Minute
+	for _, d := range []time.Duration{stop, stop, stop + time.Minute, stop + 5*time.Minute - time.Second} {
+		want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, runW, true, covered)), 0, load.ReasonProtection)
+	}
+	if p := load.ProtectionOf(g.f, "car"); p.StartedAt.After(t0.Add(6 * time.Minute)) {
+		t.Errorf("a refused repeat moved the protection's start to %v", p.StartedAt)
+	}
+	d := stop + 5*time.Minute
+	want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, runW, true, covered)), runW, "")
+	if p := load.ProtectionOf(g.f, "car"); !p.StartedAt.Equal(t0.Add(d)) {
+		t.Errorf("the start the protection let through was recorded at %v, want %v", p.StartedAt, t0.Add(d))
+	}
+}
+
+// REQ-SELF-STOPPED-LOAD-001.C2: near-miss. A load told to start that was seen
+// running is a load that followed the command: once the gate has sent the
+// restart after its minimum off time, a load that never follows that restart is
+// passed it again, as a load never seen running under it.
+func TestARestartThatIsNeverFollowedIsRepeated(t *testing.T) {
+	const runW = 2300.0
+	g := newRestartRig(t)
+	startAt6(g, runW)
+	g.tick(8*time.Minute, at(8*time.Minute, 0, protect.Stopped), control, 0, true, covered) // stops by itself
+	d := 13 * time.Minute
+	want(t, firstOf(g.tick(d, at(d, 0, protect.Stopped), control, runW, true, covered)), runW, "")
+	for _, e := range []time.Duration{d + time.Second, d + time.Minute, d + 4*time.Minute} {
+		want(t, firstOf(g.tick(e, at(e, 0, protect.Stopped), control, runW, true, covered)), runW, "")
 	}
 }
 
@@ -566,16 +612,16 @@ func TestAStartAfterASystemStopOrALostLinkIsStillRefused(t *testing.T) {
 }
 
 // repeatCase is a rig whose load has been commanded to run at runW and is, at
-// 8 minutes, seen stopped (a load that stopped by itself) or never drew (told
-// to start from off), so the next command to run at runW is a repeat of one
-// still holding.
+// 8 minutes, seen stopped and satisfied, or never drew (told to start from
+// off), so the next command to run at runW is a repeat of one still holding
+// that its protection does not bar.
 type repeatCase struct {
 	name  string
 	start func(g *restartRig, runW float64)
 }
 
 var repeatCases = []repeatCase{
-	{"stopped by itself", func(g *restartRig, runW float64) { startAt6(g, runW) }},
+	{"satisfied", func(g *restartRig, runW float64) { startAt6(g, runW); g.satisfied = true }},
 	{"never drew", func(g *restartRig, runW float64) {
 		g.tick(0, at(0, 0, protect.Stopped), commissioning, 0, true, nil)
 		want(g.t, firstOf(g.tick(6*time.Minute, at(6*time.Minute, 0, protect.Stopped), commissioning, runW, true, nil)), runW, "")
@@ -588,7 +634,7 @@ func (g *restartRig) repeat(w, gridW float64, age time.Duration, passes load.Pas
 	g.t.Helper()
 	d := 8 * time.Minute
 	now := t0.Add(d)
-	g.m.Set(func(x *load.Report) { *x = at(d, 0, protect.Stopped) })
+	g.m.Set(func(x *load.Report) { *x = at(d, 0, protect.Stopped); x.Satisfied = g.satisfied })
 	return passOne(g.t, g.f, g.m, control, level(w), measured{Grid: site.Reading{Value: gridW, Received: now.Add(-age)}}, passes, now)
 }
 
