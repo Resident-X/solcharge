@@ -2,8 +2,8 @@
 // living nodes a rule implements or a test verifies (DEC-CODE-CITES-LIVING-NODES):
 // never the delivery-chain work items that first built it, and never a node
 // that is missing from the graph or no longer active (PER-MAINTAINER-001.C7).
-// It also holds the gate that every control requirement criterion is cited by a
-// scenario of the requirement-scenario package, with exceptions that only
-// shrink (PER-MAINTAINER-001.C2). Its only code is the small reader of the graph's node files and the check
+// It also holds the floor that every control requirement criterion is cited in the doc
+// comment of a test in some package, with no exceptions
+// (PER-MAINTAINER-001.C2, DEC-COVERAGE-GATE-IS-A-FLOOR). Its only code is the small reader of the graph's node files and the check
 // over comments that the tests run.
 package citecheck

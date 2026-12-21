@@ -4,56 +4,18 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
 
-const exceptionsPath = "testdata/uncovered-control-criteria.txt"
-
-func readList(t *testing.T, b []byte) []string {
-	t.Helper()
-	var out []string
-	for _, l := range strings.Split(string(b), "\n") {
-		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-// scenarioCitations are the criteria cited in the comments of the
-// requirement-scenario package's test files, where a scenario is a test there
-// (DEC-REQUIREMENT-SCENARIO-HARNESS).
-func scenarioCitations(t *testing.T, root string) map[string]bool {
-	t.Helper()
-	files, err := filepath.Glob(filepath.Join(root, "internal/reqscenario/*_test.go"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no scenario test files found (%v): the gate is not reading the scenarios", err)
-	}
-	cited := map[string]bool{}
-	for _, p := range files {
-		f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.ParseComments)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for id := range citedCriteria(f) {
-			cited[id] = true
-		}
-	}
-	return cited
-}
-
 // PER-MAINTAINER-001.C2: every control requirement criterion (derived,
-// transitively, from the safety and objective obligations) is cited by a
-// scenario of the requirement-scenario package, or is a named exception. The
-// graph is read in process, so the gate re-runs whenever a node changes.
-// A listed exception that is now cited, or no longer a control criterion,
-// fails, so the list only shrinks.
-func TestEveryControlCriterionHasAScenarioOrANamedException(t *testing.T) {
-	root, _ := moduleFiles(t)
+// transitively, from the safety and objective obligations) is cited in the
+// doc comment of a test, in any package (DEC-COVERAGE-GATE-IS-A-FLOOR). The
+// graph is read in process, so the gate re-runs whenever a node changes. It
+// judges no content and names no exception.
+func TestEveryControlCriterionIsCitedByATest(t *testing.T) {
+	root, files := moduleFiles(t)
 	g, err := readGraph(filepath.Join(root, "specs"))
 	if err != nil {
 		t.Fatal(err)
@@ -62,25 +24,27 @@ func TestEveryControlCriterionHasAScenarioOrANamedException(t *testing.T) {
 	if len(want) < 50 {
 		t.Fatalf("only %d control criteria found: the gate is not reading the derivation", len(want))
 	}
-	b, err := os.ReadFile(exceptionsPath)
+	cited, err := citedByTests(root, files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gap, stale := uncovered(want, scenarioCitations(t, root), readList(t, b))
-	for _, id := range gap {
-		t.Errorf("%s: a control requirement criterion with no scenario citing it in internal/reqscenario; add a scenario whose comment cites it (a named exception may only be removed, never added)", id)
+	if len(cited) == 0 {
+		t.Fatal("no citation found in any test file: the gate is not reading the tests")
 	}
-	for _, id := range stale {
-		t.Errorf("%s: listed in %s but now cited or not a control criterion; delete it from the list", id, exceptionsPath)
+	for _, id := range gap(want, cited) {
+		t.Errorf("%s: a control requirement criterion that no test cites; cite it in the doc comment of a test that exercises it", id)
 	}
 }
 
-// PER-MAINTAINER-001.C2: the gate's rules, on a small graph: a cited criterion
-// passes (near-miss), an uncited one with no exception fails, an exception
-// that is now cited fails, and the exception list may not grow against main.
+// PER-MAINTAINER-001.C2: the gate's scope and floor, on a small graph: the
+// criteria derived from a control obligation, directly or through another
+// requirement, are demanded (positive and boundary); an obligation's own
+// criterion and one derived only from a non-control obligation are not
+// (near-miss); a cited one passes and an uncited one fails.
 func TestCoverageGateRules(t *testing.T) {
 	g := graph{
 		"OBL-SAFETY-001":    {id: "OBL-SAFETY-001", typ: "requirement", status: "active"},
+		"OBL-SAFETY-001.C1": {id: "OBL-SAFETY-001.C1", typ: "criterion", status: "active", parent: "OBL-SAFETY-001"},
 		"OBL-USABILITY-001": {id: "OBL-USABILITY-001", typ: "requirement", status: "active"},
 		"REQ-A-001":         {id: "REQ-A-001", typ: "requirement", status: "active", derivesFrom: []string{"OBL-SAFETY-001.C2"}},
 		"REQ-A-001.C1":      {id: "REQ-A-001.C1", typ: "criterion", status: "active", parent: "REQ-A-001"},
@@ -91,30 +55,56 @@ func TestCoverageGateRules(t *testing.T) {
 	}
 	want := g.controlCriteria()
 	if !slices.Equal(want, []string{"REQ-A-001.C1", "REQ-B-001.C1"}) {
-		t.Fatalf("control criteria %v: want the two derived from safety, directly and transitively, not the usability one", want)
+		t.Fatalf("control criteria %v: want the two derived from safety, directly and through another requirement, not the obligation's own or the usability one", want)
 	}
-	gap, stale := uncovered(want, map[string]bool{"REQ-A-001.C1": true}, nil)
-	if !slices.Equal(gap, []string{"REQ-B-001.C1"}) || len(stale) != 0 {
-		t.Errorf("an uncited criterion with no exception: gap %v stale %v", gap, stale)
+	if got := gap(want, map[string]bool{"REQ-A-001.C1": true, "REQ-B-001.C1": true}); len(got) != 0 {
+		t.Errorf("every demanded criterion cited: gap %v", got)
 	}
-	gap, stale = uncovered(want, map[string]bool{"REQ-A-001.C1": true}, []string{"REQ-B-001.C1"})
-	if len(gap) != 0 || len(stale) != 0 {
-		t.Errorf("a named exception: gap %v stale %v", gap, stale)
+	if got := gap(want, map[string]bool{"REQ-A-001.C1": true}); !slices.Equal(got, []string{"REQ-B-001.C1"}) {
+		t.Errorf("one uncited criterion: gap %v", got)
 	}
-	gap, stale = uncovered(want, map[string]bool{"REQ-A-001.C1": true, "REQ-B-001.C1": true}, []string{"REQ-B-001.C1"})
-	if len(gap) != 0 || !slices.Equal(stale, []string{"REQ-B-001.C1"}) {
-		t.Errorf("an exception now cited: gap %v stale %v", gap, stale)
-	}
-	if got := grown([]string{"A", "B"}, []string{"A"}); len(got) != 0 {
-		t.Errorf("a shrunk list reads as grown: %v", got)
-	}
-	if got := grown([]string{"A"}, []string{"A", "C"}); !slices.Equal(got, []string{"C"}) {
-		t.Errorf("a grown list: %v", got)
+	if got := gap(want, map[string]bool{"REQ-U-001.C1": true}); !slices.Equal(got, want) {
+		t.Errorf("a citation of an undemanded criterion covers nothing demanded: gap %v", got)
 	}
 }
 
-// PER-MAINTAINER-001.C2: a scenario is a test whose comment cites the
-// criterion: a citation in the doc comment of a top-level Test function
+// PER-MAINTAINER-001.C2: a criterion counts when cited in the doc comment of a
+// top-level test of a test file in any package (positive, two packages), and
+// not when the only top-level test function is in a non-test file (near-miss).
+func TestCitationCountsInAnyPackagesTestFile(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, src string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("internal/a/a_test.go", "package a\n\n// REQ-A-001.C1: here.\nfunc TestA(t *testing.T) {}\n")
+	write("internal/b/b_test.go", "package b\n\n// REQ-B-001.C1: there.\nfunc TestB(t *testing.T) {}\n")
+	write("internal/c/c.go", "package c\n\n// REQ-C-001.C1: not a test file.\nfunc TestC(t *testing.T) {}\n")
+	got, err := citedByTests(dir, []string{"internal/a/a_test.go", "internal/b/b_test.go", "internal/c/c.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal([]string{"REQ-A-001.C1", "REQ-B-001.C1"}, sortedKeys(got)) {
+		t.Errorf("cited %v: want the two in test files, not the one in a non-test file", sortedKeys(got))
+	}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// PER-MAINTAINER-001.C2: a citation in the doc comment of a top-level Test function
 // counts (positive, with a bare suffix continuing the full ID), and one in a
 // helper's comment, a method, a test with no doc comment or a free-floating
 // comment does not (near-miss).
@@ -149,22 +139,5 @@ func TestUndocumented(t *testing.T) {
 		if !got[id] {
 			t.Errorf("%s in a test's doc comment is not counted: %v", id, got)
 		}
-	}
-}
-
-// PER-MAINTAINER-001.C2: the exception list holds no entry the main branch's
-// list lacks. Without an origin/main ref (a checkout with no remote) the
-// comparison is skipped and reported; CI always has it.
-func TestExceptionListOnlyShrinksAgainstMain(t *testing.T) {
-	out, err := exec.Command("git", "show", "origin/main:internal/tools/citecheck/"+exceptionsPath).Output()
-	if err != nil {
-		t.Skipf("no origin/main copy of %s to compare with: %v", exceptionsPath, err)
-	}
-	now, err := os.ReadFile(exceptionsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g := grown(readList(t, out), readList(t, now)); len(g) > 0 {
-		t.Errorf("%s gained %v against origin/main: an exception may only be removed", exceptionsPath, g)
 	}
 }
