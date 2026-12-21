@@ -76,6 +76,7 @@
 //	Rig.RequestForcedFor(w, d) a one-off forced run at w for d, through the loop's request path
 //	Rig.RegisterWh()         the load's energy register now; LoadModel.Yield the share of its draw the register counts
 //	Setup.CautiousRateW      the load's cautious rate as the installation states it
+//	Setup.ProgressUnit       the load's device type reports progress in a unit; Rig.ReportProgress(v), Rig.StaleProgress(), Rig.CommissionProgress(bool) its reported progress and whether it passed commissioning; Rig.RequestLevel(start, goal, capacityWh) a one-off charge-level target; Rig.AlertShown(kind, from) the first decision showing an alert
 //	Rig.Satisfy(bool)        the load reports itself satisfied
 //	Setup.ImportLimitW       the site's import limit, a hard limit from the installation
 //	Setup.Protections        the installation's tightening of the load's declared device protections
@@ -148,6 +149,11 @@ type Setup struct {
 	// above the demands, so the battery holds a rank beside the load with
 	// this weight. It needs BatteryThresholdPct and a standing demand.
 	BatteryShareWeight float64
+	// ProgressUnit makes the load's device type report its progress towards a
+	// target in that unit ("percent" or "kWh"), a synthetic device type read
+	// through the installation's real parse; the load's progress input then
+	// counts as commissioned until [Rig.CommissionProgress] says otherwise.
+	ProgressUnit string
 	// OnOff makes the load an on/off load: a synthetic discrete device type
 	// registered for the scenarios, declaring its on draw (2000 W) and device
 	// protections, read through the installation's real parse. The load's
@@ -487,6 +493,9 @@ type Params struct {
 	// how long a load must be unavailable before its session has ended.
 	SessionHistoryLen int
 	SessionAbsence    time.Duration
+	// NoProgressTime is how long a load drawing as commanded may report no
+	// advance of its commissioned progress before it is alerted.
+	NoProgressTime time.Duration
 }
 
 // Delivery is one command the load received after the command gate.

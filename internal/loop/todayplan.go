@@ -318,7 +318,7 @@ func (l *Loop) PreviewPolicy(p config.Policy) []TodayDemand {
 		cfg, in := snap.Config(n), snap.Inputs(n)
 		sess, ended := l.sessionAt(n, cfg, in, now)
 		_, v := l.reqs[n].At(now, sess, ended, cfg.Load.Conversion())
-		ov := l.overrideOf(n, v, sess, cfg)
+		ov := l.overrideOf(n, v, sess, cfg, l.reportedLevel(n, snap, cfg, now))
 		all = append(all, l.todayFor(n, p.DemandsOf(n), ov, todaySnap{now: now, cfg: cfg, in: in, prev: l.states[n]})...)
 	}
 	return rankedToday(all)
@@ -405,7 +405,8 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 	p.Now, p.NoChange = now.In(zone), sameView(v0, v1)
 	switch {
 	case p.Withdrawn:
-		ov := l.overrideOf(name, v1, sess, cfg)
+		lv := l.reportedLevel(name, snap, cfg, now)
+		ov := l.overrideOf(name, v1, sess, cfg, lv)
 		out := demand.ResolveWith(zone, l.standing[name], l.windowOcc(name), now, ov)
 		p.After = After{Stop: v1.Command == request.Stop, Forced: v1.Command == request.Forced, ForcedW: v1.W, ForcedEnds: v1.Ends,
 			Target: v1.Target.Set(), TargetText: v1.Target.Text, Standing: out.Entry, Governed: out.Governed}
@@ -417,16 +418,16 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 			p.Until = v1.EndsAt.In(zone)
 		}
 	case p.Kind == request.Goal:
-		l.previewTarget(name, &p, v1, sess, cfg, in, now)
+		l.previewTarget(name, &p, v1, sess, cfg, in, l.reportedLevel(name, snap, cfg, now), now)
 	}
 	return p
 }
 
 // previewTarget is a target's expectation: the demand the one-off target
 // governs, judged by the planning step the decision takes. The caller holds mu.
-func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, sess request.Session, cfg core.Config, in core.Inputs, now time.Time) {
+func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, sess request.Session, cfg core.Config, in core.Inputs, lv levelReading, now time.Time) {
 	zone := l.o.Loads.Zone()
-	ov := l.overrideOf(name, v, sess, cfg)
+	ov := l.overrideOf(name, v, sess, cfg, lv)
 	served := demand.ServedDemands(zone, l.standing[name], l.windowOcc(name), now, ov)
 	s, ok := oneOffServed(p, served)
 	if !ok {

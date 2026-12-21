@@ -72,6 +72,11 @@ type body struct {
 	silent time.Time
 	// satisfied: the load reports itself satisfied and draws nothing.
 	satisfied bool
+	// progress is the load's reported progress while progressOn, fresh at
+	// every report until progressFrozen is set, from when it ages.
+	progress       float64
+	progressOn     bool
+	progressFrozen time.Time
 	// alt: the alternative means is engaged by the latest command passed.
 	alt bool
 	// fault: the load reports a fault.
@@ -187,6 +192,13 @@ func (m *Simulated) Report() load.Report {
 		m.advanceEnergy(t)
 		rep.Energy = site.Reading{Value: m.energyWh, Received: t}
 	}
+	if m.progressOn {
+		at := t
+		if !m.progressFrozen.IsZero() {
+			at = m.progressFrozen
+		}
+		rep.Progress = site.Reading{Value: m.progress, Received: at}
+	}
 	rep.RunState = protect.Stopped
 	if rep.Draw.Value > 0 {
 		rep.RunState = protect.Running
@@ -298,6 +310,24 @@ func (m *Simulated) Satisfy(satisfied bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.satisfied = satisfied
+}
+
+// SetProgress makes the load report v as its progress towards a target, fresh
+// at every report from now on.
+func (m *Simulated) SetProgress(v float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.progress, m.progressOn, m.progressFrozen = v, true, time.Time{}
+}
+
+// StaleProgress stops the load refreshing its progress report: its last
+// reading is kept as received now, so it ages.
+func (m *Simulated) StaleProgress() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.progressOn && m.progressFrozen.IsZero() {
+		m.progressFrozen = m.now()
+	}
 }
 
 // Cap limits what the load draws to w, whatever it is offered; zero lifts it.
