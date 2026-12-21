@@ -75,11 +75,14 @@ func TestTodaysPlanWordsADurationBoundedForcedRunByWhenItStops(t *testing.T) {
 		forcedExpect(t, "while it runs", words, pre, fmt.Sprintf("Runs at 1.38 kW until %s.", stop))
 		words, pre = read(31*time.Second, "plain")
 		forcedExpect(t, "an unbounded run while it runs", words, pre, fmt.Sprintf("Runs at 2 kW until %s.", hhmm(end)))
-		// Near-miss: one step before the running time reaches the duration.
-		words, pre = read(time.Minute+9*time.Second, "free")
+		// Near-miss: one step before the running time reaches the duration. The
+		// program counts the interval that ends at the first decision to see the
+		// load draw, so the minute is met 9 s after the window opens, read once the
+		// decision of that step has settled.
+		words, pre = read(time.Minute+7*time.Second, "free")
 		forcedExpect(t, "one step before the duration is met", words, pre, fmt.Sprintf("Runs at 1.38 kW until %s.", stop))
 		// Boundary: the step at which it is met.
-		words, pre = read(time.Minute+11*time.Second, "free")
+		words, pre = read(time.Minute+9*time.Second, "free")
 		forcedExpect(t, "at the step the duration is met", words, pre, "Ran at 1.38 kW for 1 min.")
 		words, pre = read(10*time.Minute, "free")
 		forcedExpect(t, "after it is met, in its window", words, pre, "Ran at 1.38 kW for 1 min.")
