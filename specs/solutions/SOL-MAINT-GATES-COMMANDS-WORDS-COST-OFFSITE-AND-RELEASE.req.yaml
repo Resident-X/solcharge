@@ -1,0 +1,64 @@
+id: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE
+type: deliverable
+category: solution
+title: Battery-setting refusals, every action answered, plain words, net-cost ranking, off-site independence and release contents are proven by gates and checks
+status: active
+version: 1
+text: |
+  Restores six requirement-chain criteria. Each is proven by the configuration given and what is refused, by a mechanical gate, or by a check over the built release, not by a scenario or a walk: REQ-BATTERY-DRAW-001.C5, OBL-USABILITY-001.C4 and .C1, OBL-OBJECTIVE-001.C1, OBL-LOCAL-CORE-001.C1 (reworded in the same change that authored this solution, so it can be proven by a run) and REQ-SELF-CONTAINED-ARTEFACT-001.C2. It also corrects trace comments that cite the wrong criterion. The behaviour is delivered. The 2026-12-21 sweep found each proof partial: one refused demand where several must each be named, no gate over every kind of command, a sentence scan that misses files whose text reaches people, a ranking flip that never reverses an order, no run with off-site connections removed, and release contents checked against source rather than the built release.
+
+  Scope boundary: tests, gates, checks and trace comments only; no new product behaviour. A defect a gate or check exposes is fixed in the same change, such as a sentence that breaks the plain rules, or the bench pricing at its own values instead of the site's.
+
+  Settled before building:
+  - Battery setting refused per demand (REQ-BATTERY-DRAW-001.C5, a configuration criterion): in internal/config, a battery site's policy with two demands entitled to grid draw and neither stating its battery setting is refused, and the refusal names each demand at its own path. This holds both for the installation file and for a policy change checked by the policy check. The boundary of entitlement is minimum power: 0 with no deadline is not entitled and is accepted unset, while the smallest positive value the configuration accepts is entitled and refused. The cited program test TestPolicyChangeIsCheckedAnsweredAndPublished sends no such policy, so its citation of .C5 is removed or backed by a case that does.
+  - Every action answered (OBL-USABILITY-001.C4, a standing obligation): a gate in internal/ha enumerates the command kinds from their single source in code, and fails when a kind has no row in its table. The kinds are:
+    - the request kinds (target, forced run, stop, withdrawal);
+    - the policy change;
+    - the preview flag on each of these;
+    - each plain control the program offers;
+    - the installer's control-channel requests (commission, adopt).
+    Each kind sent valid is answered with its acceptance, and each refusal reason it can meet is answered with that reason.
+    What is not a person's request is out of scope and keeps its handling:
+    - a retained or redelivered message, or a command with no id (OBL-SAFETY-001.C14);
+    - a press of a control the program does not offer;
+    - a payload that no offered control can produce.
+    The gate's comment states this scope, and that list is the gate's exclusion table.
+  - Plain words (OBL-USABILITY-001.C1): the sentence scan's file list widens to every file whose text reaches a person: load reasons, alerts, answers, plan and progress wording, entity names, policy-change refusals that come from the configuration reader, and the card's visible text. Each file left out is named in the scan with its reason (installer command-line text and log lines). The clause 'needs no knowledge of how the system decides' is judged by review at attestation, with the widened scan as its floor; that scope boundary is stated in the scan's comment.
+  - Net cost ranks behaviours (OBL-OBJECTIVE-001.C1): in internal/bench, two behaviours (two runs of one synthetic scenario under different tuning) are priced at the import and export values the scenario site's configuration states. The one with lower unintended-import cost net of the solar it uses ranks higher. With those configured values changed so that the net costs cross, the ranking reverses: better to worse, not only to a tie. The bench's prices are shown to equal the site's configured values. If they come from the bench's own defaults instead, that is a defect fixed here.
+  - No off-site connection changes anything (OBL-LOCAL-CORE-001.C1): a differential run. The deterministic play of the synthetic day that the release-determinism check compares runs twice, as a statically linked binary in a minimal container: once with no network but loopback, once with the container's normal network. Its record must be identical between the two. The record is every reading, command and energy total, extended with the messages the program publishes. The dial guard, which shows no code dials off the host, also cites .C1 as the structural half.
+  - Release contents (REQ-SELF-CONTAINED-ARTEFACT-001.C2, an inspection criterion): a check over the built release directory, generalising the release-card check in internal/tools/checks and run by the release task beside it. It lists each item missing:
+    - the binary for each supported deployment platform;
+    - the home-automation card;
+    - an example configuration for each device type a compiled driver serves, enumerated from the compiled-driver list;
+    - the example device profile;
+    - the setup documentation.
+    It is tested against a temporary release directory with each item removed in turn.
+  - Citations: internal/ha/card_logic_test.go (the card shows the program's words only through its prose function) cites OBL-USABILITY-001.C1, not .C6. internal/ha/sentences_scan_test.go drops its .C6 tag and states its exclusions by reason. Neither proves .C6, which is judged by inspection.
+  - Test support allowed, named in the PR text: an export of the command-kind table for the gate, a container helper for the differential run, and a release-directory fixture.
+  - Thresholds and values (import and export values, minimum power) are read from the configuration given, never restated as literals in the assertion.
+  - Each clause with a condition or threshold has a positive, a near-miss and a boundary case. The configuration tests, the gates, the scan and the release-contents check's own test fit the fast suite. The two bench runs go in the fast suite if they fit the configured target, and are marked slow otherwise. The differential run needs a container runtime, so it is marked slow. It skips with its reason where none is available and runs in the daily full run (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY). Trace comments cite requirement, obligation and journey criteria only (DEC-CODE-CITES-LIVING-NODES). A gate counts for coverage through its citing top-level test doc comment (DEC-COVERAGE-GATE-IS-A-FLOOR).
+rationale: |-
+  The 2026-12-21 sweep found these clauses partly proven. Each attests through the configuration given, a gate, or a check over the built artefact, not a scenario or walk, and each change is small, so one PR covers them.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-COVERAGE-GATE-IS-A-FLOOR
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: REQ-BATTERY-DRAW-001.C5
+    type: targets
+  - target: OBL-USABILITY-001.C4
+    type: targets
+  - target: OBL-USABILITY-001.C1
+    type: targets
+  - target: OBL-OBJECTIVE-001.C1
+    type: targets
+  - target: OBL-LOCAL-CORE-001.C1
+    type: targets
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
+    type: targets

@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C2
+type: criterion
+title: The missed-deadline sentence is published for deadline demands only
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The published plan, the policy-change preview and a one-off target's preview state, for a demand with a deadline, that it keeps drawing from the grid if needed until its target is reached or its window or session ends; the plan and preview carry no such sentence for a demand without a deadline. Out of scope: new product behaviour; the walk only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

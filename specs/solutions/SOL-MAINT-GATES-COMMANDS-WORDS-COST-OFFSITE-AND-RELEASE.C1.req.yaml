@@ -1,0 +1,12 @@
+id: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C1
+type: criterion
+title: A battery site's policy is refused naming each demand that leaves the battery setting unset
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  On a battery site, a policy with two grid-entitled demands that both leave the battery setting unset is refused naming each demand at its own path, from the installation file and from a policy change alike. Out of scope: new product behaviour; the configuration tests only.
+links:
+  - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE
+    type: criterion-of

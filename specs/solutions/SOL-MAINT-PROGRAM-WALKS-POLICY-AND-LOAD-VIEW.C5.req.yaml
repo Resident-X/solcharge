@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C5
+type: criterion
+title: The card sends a real command only after Confirm
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Run as shipped, the card sends each action first as a preview and shows its answer, sends the real command only when Confirm is pressed, and sends nothing further for an action left unconfirmed. Out of scope: new product behaviour; the card test only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE.C4
+type: criterion
+title: The sentence scan covers every file whose text reaches a person
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The plain-words scan covers every source file that produces a reason, alert, answer, plan or progress sentence, entity name, owner-facing policy refusal or card text, and names each file it leaves out with its reason; a sentence breaking the plain rules in a newly covered file fails it. Out of scope: new product behaviour beyond correcting such sentences.
+links:
+  - target: SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE
+    type: criterion-of

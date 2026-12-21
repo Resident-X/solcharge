@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C12
+type: criterion
+title: A reached or idle load is never published as faulted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  While a load is published reached or idle it is never published faulted or not responding and raises no fault or not-responding alert. Out of scope: new product behaviour; the walk only.
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
+    type: criterion-of

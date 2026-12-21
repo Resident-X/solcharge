@@ -621,7 +621,7 @@ func TestMeasurementInsideTheResponseTimeDoesNotConfirm(t *testing.T) {
 	})
 }
 
-// REQ-CHANGE-CONFIRMATION-001.C1: what confirms a load's change is a
+// REQ-CHANGE-CONFIRMATION-001.C3: what confirms a load's change is a
 // measurement of the load's own draw. A site reading that moves while the
 // load's own draw does not, such as one that moves as it would had the load
 // followed, never confirms the change: a load that has not shown the raise in

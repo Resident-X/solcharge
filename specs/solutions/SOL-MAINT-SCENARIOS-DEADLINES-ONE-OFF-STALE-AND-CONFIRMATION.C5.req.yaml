@@ -1,0 +1,12 @@
+id: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION.C5
+type: criterion
+title: A battery or state-of-charge reading at its freshness bound stops raises
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A running load is not raised while the battery reading, or the state-of-charge reading, is as old as its own configured freshness bound, and the same surplus raises it when that reading is one measurement inside the bound. Out of scope: new product behaviour; the scenario only.
+links:
+  - target: SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION
+    type: criterion-of
