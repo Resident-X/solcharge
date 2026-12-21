@@ -872,6 +872,7 @@ r.durationDefault = start({});
 r.duration = start({ minutes: "45", kw: "7" });
 r.durationBesideEnergy = start({ end: "minutes", minutes: "30", energy: "5", kw: "7" });
 r.smallest = start({ end: "energy", energy: "0.1", kw: "7" });
+r.belowStep = start({ end: "energy", energy: "0.05", kw: "7" });
 r.energyBesideMinutes = start({ end: "energy", energy: "12.5", minutes: "45" });
 r.atMost = start({ end: "energy", energy: "100", kw: "7" });
 r.aboveMost = start({ end: "energy", energy: "100.1", kw: "7" });
@@ -914,6 +915,7 @@ JSON.stringify(r);`
 		"duration":             `{"id":"card-0-i","command":"forced_run","minutes":45,"power_w":7000,"preview":true}`,
 		"durationBesideEnergy": `{"id":"card-0-i","command":"forced_run","minutes":30,"power_w":7000,"preview":true}`,
 		"smallest":             `{"id":"card-0-i","command":"forced_run","energy_kwh":0.1,"power_w":7000,"preview":true}`,
+		"belowStep":            `{"id":"card-0-i","command":"forced_run","energy_kwh":0.05,"power_w":7000,"preview":true}`,
 		"energyBesideMinutes":  `{"id":"card-0-i","command":"forced_run","energy_kwh":12.5,"preview":true}`,
 		"atMost":               `{"id":"card-0-i","command":"forced_run","energy_kwh":100,"power_w":7000,"preview":true}`,
 		"aboveMost":            `{"id":"card-0-i","command":"forced_run","energy_kwh":100.1,"power_w":7000,"preview":true}`,
