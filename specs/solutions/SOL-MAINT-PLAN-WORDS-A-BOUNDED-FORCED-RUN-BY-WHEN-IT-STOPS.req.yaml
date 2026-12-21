@@ -3,11 +3,18 @@ type: deliverable
 category: solution
 title: Today's plan words a bounded forced run by when it is expected to stop, not by its window's end
 status: active
-version: 1
+version: 2
 text: |
   A blind refute pass on the owner's journey criterion for seeing what the standing policy will do today found that today's plan states a forced run's window end as its end even when the run is bounded by a duration or an energy. An owner who sets "one hour from 10:00 until 16:00" reads that it runs until 16:00, which is not when it is expected to run.
 
-  Scope: today's plan and the policy preview word a bounded forced run by when it is expected to stop, as the owner set it; an unbounded forced run keeps reading its window's end. Prove it by the journey walk, through the plan entity and the preview answers, with a positive for each bound, a near-miss for an unbounded run and a boundary at the minute the bound is met.
+  Scope: today's plan and the policy preview word a bounded forced run by when it is expected to stop, as the owner set it; an unbounded forced run keeps reading its window's end. The wording follows these rulings:
+  - A duration bound stops after the duration still to run, counted from the later of now and the window's start; an energy bound stops after the time the load's learned rate (never above the run's set power) needs for the energy still to draw, counted the same way. Where the window ends first, the window's end is what it reads.
+  - An energy bound whose time cannot be estimated reads by the energy and the window's end ("until 2 kWh is drawn or 16:00"), never a guessed time.
+  - A run whose bound is met while its window is still open reads as finished, with no clock time ("Ran at 2 kW for 1 h").
+  - Once its window has ended nothing records when the run actually stopped, so the plan states the limit the owner set and claims no outcome ("Free power 2 kW, limited to 1 h, between 10:00 and 16:00"; for an energy bound "limited to 2 kWh"). Recording actual start and stop times is a separate record, out of scope here.
+  - The expected stop is worked out where the window's record and the learned rate are held (the plan's decision-side read, beside the demand judgement), and the plan words it; no new prediction is added. The documented plan behaviour for a scheduled forced run is updated with it, and the existing walk that expects a bounded run to read its window's end is corrected.
+
+  Prove it by the journey walk, through the plan entity and the preview answers, with a positive for each bound, a near-miss for an unbounded run and a boundary at the minute the bound is met.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from

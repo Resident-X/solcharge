@@ -5,7 +5,7 @@ status: active
 version: 1
 measurement_type: binary
 text: |
-  Read through the plan entity and the preview answers, a bounded forced run reads as running until it is expected to stop, not until its window's end, before and after it has run. An unbounded forced run reads until its window's end. Each case has a positive, a near-miss and a boundary at the minute the bound is met.
+  Read through the plan entity and the preview answers, a bounded forced run reads as running until it is expected to stop, not until its window's end, before it has run and while it runs; once its bound is met it reads as finished, and once its window has ended it reads the limit the owner set. An unbounded forced run reads until its window's end. Each case has a positive, a near-miss and a boundary at the minute the bound is met.
 links:
   - target: SOL-MAINT-PLAN-WORDS-A-BOUNDED-FORCED-RUN-BY-WHEN-IT-STOPS
     type: criterion-of
