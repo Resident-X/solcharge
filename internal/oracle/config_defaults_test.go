@@ -136,6 +136,12 @@ loads:
 	// start (REQ-LATEST-START-001), so it has no default to match, and the
 	// harness gives the core none.
 	got.Deadline, want.Deadline = deadline.Config{}, deadline.Config{}
+	// The self-stop alert tuning (count, period, whether the load reports itself
+	// satisfied) is new in the rebuild: the predecessor has no alert on a load
+	// that keeps stopping, so it has no default to match and the harness
+	// configures it off, as it does the deadline tuning (DEC-PREDECESSOR-DIVERGENCES:
+	// behaviour with no predecessor counterpart changes no command it gives).
+	got.SelfStopCount, got.SelfStopPeriod, got.ReportsSatisfied = 0, 0, false
 	got.LossBound, want.LossBound = 0, 0
 	got.Load.FailSafeTime, want.Load.FailSafeTime = 0, 0
 	if !reflect.DeepEqual(got, want) {

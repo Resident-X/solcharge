@@ -1,0 +1,20 @@
+id: EVD-REQ-SELF-STOPPED-LOAD-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-SELF-STOPPED-LOAD-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T04:11:39Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-STOPPED-LOAD-001.C3","synthesised_at":"2026-12-21T04:11:39.363779Z","entries":[{"input_id":"SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"0feec5080bb9499eac90cfff1c7048ff8612841d"}]}'
+attested_by: david
+text: |-
+  Every clause of the criterion is proven through the outside of the behaviour: the alert at the self-stop that reaches the configured number and not one before, the plain wording with when the load restarts, a satisfied load and a load whose report cannot tell a trip from a finished cycle raising no alert, the period edge, and clearing, at the decision boundary in virtual time (internal/reqscenario: TestALoadThatKeepsStoppingByItselfIsShownAtTheLastSelfStopAndClearsWithThePeriod, TestASatisfiedLoadThatStopsOftenIsNeverShownKeepingStopping, TestASelfStopOutsideThePeriodIsNotCountedAndOneInsideIs, TestTheKeepsStoppingDecisionSaysWhenTheLoadIsRestarted); the home-automation walk (cmd/solcharge: TestWalkALoadThatKeepsStoppingByItselfIsAlertedAndTheAlertClears, TestWalkTheKeepsStoppingAlertSaysWhenTheLoadIsRestarted, TestWalkALoadThatCannotTellATripIsShownStoppedByItselfAndNeverAlerted); and the configuration given and refused (internal/config: TestSelfStopTuningIsStrict, TestReportsSatisfiedFollowsTheDriverAndTheSatisfiedRole). Judged by a refute pass against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY; three gaps it named were closed before this attestation.
+links:
+  - target: REQ-SELF-STOPPED-LOAD-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

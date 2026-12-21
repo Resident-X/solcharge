@@ -83,6 +83,14 @@ type State struct {
 	StartSent time.Time
 	// Seen is the run state last judged from the data, Unknown until one is.
 	Seen Found
+	// SeenRunning is whether the load has been judged running since the last
+	// start was commanded to it: set where [State.Reconcile] judges it running
+	// while the record holds it running, or finds it started by itself, and
+	// cleared by a commanded start or stop, a lost link and an unknown run
+	// state, never by the load's own stop. A load that stopped by itself
+	// keeps it, so its restart is told from a command that was never followed
+	// (REQ-SELF-STOPPED-LOAD-001.C1, DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
+	SeenRunning bool
 }
 
 // Begin is the state at the core's first decision. Whatever is not known is
@@ -96,7 +104,7 @@ func Begin(now time.Time, f, seen Found) State {
 	s := State{Begun: now, Seen: seen}
 	switch f {
 	case Running:
-		s.Known, s.Running, s.StartedAt = true, true, now
+		s.Known, s.Running, s.StartedAt, s.SeenRunning = true, true, now, seen == Running
 	case Stopped:
 		s.Known, s.StoppedAt = true, now
 	default:
@@ -121,7 +129,7 @@ func (s State) Lost() State {
 	if s.MayRun() {
 		s.StopPending = true
 	}
-	s.Seen, s.StopSent, s.StartSent = Unknown, false, time.Time{}
+	s.Seen, s.StopSent, s.StartSent, s.SeenRunning = Unknown, false, time.Time{}, false
 	return s
 }
 
@@ -136,7 +144,7 @@ func (s State) Lost() State {
 // counted and when the core began are kept.
 func (s State) Unknown(now time.Time) State {
 	s.Known, s.Running, s.StartedAt, s.StoppedAt, s.Seen = false, false, now, now, Unknown
-	s.StopPending, s.StopSent, s.StartSent = true, false, time.Time{}
+	s.StopPending, s.StopSent, s.StartSent, s.SeenRunning = true, false, time.Time{}, false
 	return s
 }
 
@@ -152,7 +160,7 @@ func (s State) MayRun() bool { return s.Running || !s.Known }
 // tick records first.
 func (s State) Started(d Declared, now time.Time) State {
 	s = s.startedBy(d, now)
-	s.StartSent = now
+	s.StartSent, s.SeenRunning = now, false
 	return s
 }
 
@@ -167,7 +175,7 @@ func (s State) startedBy(d Declared, now time.Time) State {
 // stop is counted once it takes effect ([State.TookEffect]).
 func (s State) Stopped(now time.Time) State {
 	s = s.stoppedBy(now)
-	s.StopSent = true
+	s.StopSent, s.SeenRunning = true, false
 	return s
 }
 
@@ -334,9 +342,14 @@ func (s State) Reconcile(d Declared, f Found, settled bool, now time.Time) State
 	if !s.Known {
 		s.Known, s.Running = true, f == Running
 	} else if f == Running && !s.Running && !s.StopSent {
-		return s.startedBy(d, now)
+		s = s.startedBy(d, now)
+		s.SeenRunning = true
+		return s
 	} else if f == Stopped && s.Running && settled {
 		s = s.stoppedBy(now)
+	}
+	if f == Running && s.Running {
+		s.SeenRunning = true
 	}
 	if f == Stopped && !s.Running {
 		s.StopSent = false

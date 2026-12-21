@@ -368,6 +368,12 @@ loads:
 #   retry_interval: 5m
 #   # How many times such a load is resumed.
 #   retry_count: 1
+#   # How many times a load may stop by itself within the period below before
+#   # the owner is alerted that it keeps stopping by itself; only a load that
+#   # reports it has all it needs can be alerted on.
+#   self_stop_count: 3
+#   # The period those self-stops are counted in.
+#   self_stop_period: 1h
 #   # How often the charger reports its draw.
 #   report_interval: 10s
 #   # How soon after a new site reading, or a timer falling due, a decision

@@ -463,3 +463,45 @@ func TestOnOffCommandInForceIsTheCheckedReceivedCommand(t *testing.T) {
 		}
 	}
 }
+
+// DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING, OBL-SAFETY-001.C6: for every kind,
+// a load seen running again after it stopped by itself is found running on
+// stale site or draw data too, and a stop asked inside its minimum on time is
+// held, not passed as the off of a load never found running.
+func TestSelfStartedLoadStopIsHeldOnStaleDataForEveryKind(t *testing.T) {
+	for kind, cfg := range supportedKinds() {
+		cfg.Load.Protections = protect.Declared{MinOn: 10 * time.Minute, MinOff: time.Minute}
+		cfg.SelfStopCount, cfg.SelfStopPeriod = 0, 0
+		k := cfg.controllerFor(cfg.Control)
+		runW := cfg.Load.FloorW
+		for _, row := range []string{"fresh", "grid missing", "draw stale"} {
+			st := State{Command: k.levels().Command(runW), SentAt: t0}
+			for i := 0; i < 20; i++ {
+				n := t0.Add(time.Duration(i) * 5 * time.Second)
+				w, rs := runW, protect.Running
+				if i >= 12 && i < 14 {
+					w, rs = 0, protect.Stopped // stopped by itself
+				}
+				in := freshAt(n, 0, w)
+				in.RunState = rs
+				in.AllowanceW = cfg.Load.FloorW
+				if i >= 14 {
+					switch row {
+					case "grid missing":
+						in.Site.Grid = site.Reading{}
+					case "draw stale":
+						in.LoadDraw.Received = n.Add(-time.Hour)
+					}
+				}
+				if i >= 17 {
+					in.Request = Request{Kind: RequestStop}
+				}
+				var d Decision
+				d, st = cfg.decideWith(nil, in, st, n, nil)
+				if i >= 17 && d.Command.W() == 0 && !d.Command.Keep() {
+					t.Errorf("kind %d, %s: stopped inside its minimum on time at tick %d: %+v", kind, row, i, d)
+				}
+			}
+		}
+	}
+}

@@ -769,3 +769,42 @@ func TestChargerSettingsReadStrictly(t *testing.T) {
 		t.Errorf("a charge point id on a load not reached over OCPP was not refused:\n%s", rep.Error())
 	}
 }
+
+// REQ-SELF-STOPPED-LOAD-001.C3: the self-stop count and period are strict like
+// their neighbours (the retry interval, and for a count the learn runs, since
+// the retry count alone allows zero): zero, a negative and a wrong
+// type are refused with the neighbour's wording, an unset value gets the
+// default, and a valid value is accepted.
+func TestSelfStopTuningIsStrict(t *testing.T) {
+	message := func(key, value string) string {
+		t.Helper()
+		_, rep := parse(t, validFile+"  "+key+": "+value+"\n")
+		for _, p := range rep {
+			if p.Path == "tuning."+key {
+				return p.Message
+			}
+		}
+		t.Fatalf("%s: %s is not refused; the report:\n%s", key, value, rep.Error())
+		return ""
+	}
+	for _, c := range []struct{ key, neighbour, value string }{
+		{"self_stop_count", "learn_runs", "0"},
+		{"self_stop_count", "learn_runs", "-1"},
+		{"self_stop_count", "learn_runs", "many"},
+		{"self_stop_period", "retry_interval", "0s"},
+		{"self_stop_period", "retry_interval", "-1h"},
+		{"self_stop_period", "retry_interval", "30"},
+	} {
+		if got, want := message(c.key, c.value), message(c.neighbour, c.value); got != want {
+			t.Errorf("%s: %s: refused as %q, want the neighbour's wording %q", c.key, c.value, got, want)
+		}
+	}
+	tn := accepted(t, validFile).Tuning()
+	if tn.SelfStopCount != 3 || tn.SelfStopPeriod != time.Hour {
+		t.Errorf("unset: got %d and %v, want 3 and 1h", tn.SelfStopCount, tn.SelfStopPeriod)
+	}
+	tn = accepted(t, validFile+"  self_stop_count: 5\n  self_stop_period: 2h\n").Tuning()
+	if tn.SelfStopCount != 5 || tn.SelfStopPeriod != 2*time.Hour {
+		t.Errorf("valid: got %d and %v, want 5 and 2h", tn.SelfStopCount, tn.SelfStopPeriod)
+	}
+}

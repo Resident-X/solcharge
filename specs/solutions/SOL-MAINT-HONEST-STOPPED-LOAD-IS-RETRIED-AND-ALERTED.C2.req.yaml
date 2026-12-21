@@ -1,7 +1,7 @@
 id: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED.C2
 type: criterion
 title: A repeat of a command to run still holding at a load is not a start its protection bars
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

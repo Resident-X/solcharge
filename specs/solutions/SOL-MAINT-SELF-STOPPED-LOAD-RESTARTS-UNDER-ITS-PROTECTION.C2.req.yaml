@@ -1,0 +1,14 @@
+id: SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION.C2
+type: criterion
+title: A repeat of a command to run is no start only for a load that never followed it or is satisfied
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A repeat of a command to run still holding at a load is not a start its protection bars only where the load has not been seen running under that command or reports itself satisfied. Positive: a load told to start that never draws is passed the command again at its retry, and a satisfied on/off load is not switched off and on and is commanded no start. Near-miss: a load seen running that stops by itself is refused its command to run inside its minimum off time, as is one whose link was lost or whose protection bars a genuine start after a system stop. Boundary: a command above the command in force is refused as a raise and one at it is passed. This replaces the earlier criterion that treated the repeat as no start for a load that ran and stopped by itself. Proven through the decision boundary with a simulated on/off load and a declared protection against starts.
+links:
+  - target: SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION
+    type: criterion-of
+  - target: SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED.C2
+    type: supersedes

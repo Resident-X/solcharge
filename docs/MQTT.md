@@ -335,7 +335,12 @@ decision bound `tuning.decision_bound`) of being detected. The conditions are:
 a load that reports a fault, a load that cannot be read or whose device reports
 a value as missing, a load lacking a capability its device type relies on, a
 device fail-safe not confirmed armed, a load that should be drawing but does
-not respond, a load without a covering commissioning pass, stale site
+not respond, a load that keeps stopping by itself (`keeps-stopping`: it stopped
+by itself `tuning.self_stop_count` times, 3 by default, within
+`tuning.self_stop_period`, an hour by default, and says when it will be
+restarted; raised only for a load whose own report tells a finished cycle from a
+trip, one that reports itself satisfied, and cleared once the period passes with
+no further self-stop), a load without a covering commissioning pass, stale site
 measurements, a deadline expected to be missed, a state file that cannot be
 written, and a stall in deciding. A lost link to a load is not itself an alert.
 

@@ -290,3 +290,50 @@ func TestHoldsEndWhereTheProtectionsLetTheChangeThrough(t *testing.T) {
 		}
 	})
 }
+
+// REQ-SELF-STOPPED-LOAD-001.C1, REQ-PROTECTION-STATE-UNKNOWN-001.C3: whether the
+// load has been seen running since the last start was commanded is set where it
+// is judged running and kept through a stop it makes by itself, and cleared by
+// a commanded start or stop, a lost link and an unknown run state.
+func TestSeenRunningSinceTheLastCommandedStart(t *testing.T) {
+	now := coretest.T0
+	s := Begin(now, Stopped, Stopped)
+	if s.SeenRunning {
+		t.Fatal("a load found stopped is not seen running")
+	}
+	s = s.Started(declared, now)
+	if s.SeenRunning {
+		t.Fatal("a start commanded to a load not yet seen running")
+	}
+	s = s.Reconcile(declared, Running, true, now.Add(time.Minute))
+	if !s.SeenRunning {
+		t.Fatal("a load commanded to start and judged running is seen running")
+	}
+	s = s.Reconcile(declared, Stopped, true, now.Add(2*time.Minute))
+	if !s.SeenRunning || s.Running {
+		t.Fatalf("a stop by itself: %+v, want it still seen running under the command it stopped under", s)
+	}
+	if got := s.Started(declared, now.Add(9*time.Minute)); got.SeenRunning {
+		t.Error("a commanded start is a new command not yet followed")
+	}
+	if got := s.Lost(); got.SeenRunning {
+		t.Error("a lost link ends the command it was seen running under")
+	}
+	if got := s.Unknown(now.Add(3 * time.Minute)); got.SeenRunning {
+		t.Error("an unknown run state is not seen running")
+	}
+	run := Begin(now, Running, Running).Stopped(now.Add(time.Minute))
+	if run.SeenRunning {
+		t.Error("a stop commanded to the load ends the command it was seen running under")
+	}
+	if b := Begin(now, Running, Unknown); b.SeenRunning {
+		t.Error("a load taken as running on a command alone, not seen, is not seen running")
+	}
+	if b := Begin(now, Running, Running); !b.SeenRunning {
+		t.Error("a load found running is seen running")
+	}
+	itself := Begin(now, Stopped, Stopped).Reconcile(declared, Running, true, now.Add(time.Minute))
+	if !itself.SeenRunning || !itself.Running {
+		t.Errorf("a load that starts by itself: %+v, want it seen running", itself)
+	}
+}

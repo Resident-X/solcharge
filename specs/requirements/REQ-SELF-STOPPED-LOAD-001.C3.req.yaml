@@ -1,0 +1,12 @@
+id: REQ-SELF-STOPPED-LOAD-001.C3
+type: criterion
+title: A load that keeps stopping by itself is alerted
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The site owner is alerted, in plain words, when a load stops by itself the configured number of times within the configured period: the alert says that it keeps stopping by itself and when it will be restarted. A load that reports itself satisfied, and a load that stops fewer times than the configured number, raise no such alert. For a load whose own report cannot tell a finished cycle from a trip, the owner is told only that it stopped by itself and when it will be restarted, with no alert. The alert clears when the period passes with no further self-stop. Positive: a load that stops by itself the configured number of times in the period is alerted. Near-miss: one fewer self-stop, or a satisfied load, is not. Boundary: the alert is raised at the last self-stop that reaches the configured number and not one before; a self-stop falling outside the period is not counted.
+links:
+  - target: REQ-SELF-STOPPED-LOAD-001
+    type: criterion-of
