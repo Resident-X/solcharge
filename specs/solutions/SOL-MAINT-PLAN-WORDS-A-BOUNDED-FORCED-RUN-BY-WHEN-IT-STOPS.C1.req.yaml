@@ -1,0 +1,11 @@
+id: SOL-MAINT-PLAN-WORDS-A-BOUNDED-FORCED-RUN-BY-WHEN-IT-STOPS.C1
+type: criterion
+title: Today's plan words a forced run bounded by a duration or an energy by when it is expected to stop
+status: active
+version: 1
+measurement_type: binary
+text: |
+  Read through the plan entity and the preview answers, a bounded forced run reads as running until it is expected to stop, not until its window's end, before and after it has run. An unbounded forced run reads until its window's end. Each case has a positive, a near-miss and a boundary at the minute the bound is met.
+links:
+  - target: SOL-MAINT-PLAN-WORDS-A-BOUNDED-FORCED-RUN-BY-WHEN-IT-STOPS
+    type: criterion-of
