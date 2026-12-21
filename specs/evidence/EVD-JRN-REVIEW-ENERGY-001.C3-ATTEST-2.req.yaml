@@ -1,0 +1,30 @@
+id: EVD-JRN-REVIEW-ENERGY-001.C3-ATTEST-2
+type: evidence
+title: Attestation of JRN-REVIEW-ENERGY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-21T04:05:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-REVIEW-ENERGY-001.C3","synthesised_at":"2026-12-21T04:05:43.206803Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-PERSIST-AND-GAPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5f61cabd9ea7f481f2b2b21336d4298f612ba4d"},{"input_id":"SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT","kind":"solution","state":"satisfied","status":"active","artifact_version":"5a4b9d7893f21868d974e562189b1b4ce6d22781"},{"input_id":"SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT","kind":"solution","state":"satisfied","status":"active","artifact_version":"03d8c175cfe2b984da7a1938d61a0ec5366d5ac2"},{"input_id":"SOL-MAINT-PROVE-JOURNEYS","kind":"solution","state":"satisfied","status":"active","artifact_version":"aae56a9da14ea4272bf8357fb82917140b87659e"},{"input_id":"SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"9622f5fbe49d6c9e52759bfea0fc276676c2ce5d"},{"input_id":"SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b80a5cda58340e1d61d0e39c731a67736b39e98"},{"input_id":"SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7d1a6409e73031a25261fb0c0c838359262568b"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-REVIEW-ENERGY-001.C3.
+
+  Final-state intent: energy a load drew while site measurements were stale is reported as grid import, never as solar; energy drawn on fresh measurements is not forced to import.
+
+  Composition: SOL-ACCT-END-TO-END, SOL-ACCT-PERSIST-AND-GAPS, SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT, SOL-MAINT-GAP-GUARANTEE-IN-FORCE-THROUGHOUT, SOL-MAINT-PROVE-JOURNEYS, SOL-MAINT-PROVE-UNATTENDED-DAY-ATTRIBUTION, SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE, SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX, TSK-ENERGY-ACCOUNTING, all satisfied. Replaces the attestation closed on 2026-12-14.
+
+  Intent fit: walked by running the program in control mode against a simulated charger on a virtual clock, with the freshness bound from its configuration, and reading the energy it persisted (cmd/solcharge/journey_walks_test.go, all platforms). TestWalkEnergyDrawnWhileSiteMeasurementsStaleIsImportNotSolar (90 s without site readings): the stale-stretch draw is import and solar is at most the fresh-stretch draw (positive). TestWalkReadingJustInsideTheBoundIsCountedFromMeasurements (newest reading 57.5 s old against a 60 s bound): the draw is solar and none import (near-miss). TestWalkReadingExactlyAtTheBoundIsStaleAndItsIntervalIsImport: decisions at exactly the bound are stale and their interval is import, none solar (boundary). All pass, run -count=1 on 2026-12-21.
+
+  Acknowledged scope boundary: the program walks silence all site measurements together and bracket the bound to the decision spacing; staleness of a single measurement and the exact edge of the bound are proven at the ledger decision boundary (TestLedgerStaleSiteEnergyIsImportWhateverMakesTheMeasurementUnusable), not by a walk. The walks read the persisted ledger the energy report is built from, not the home-automation entities.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-REVIEW-ENERGY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
