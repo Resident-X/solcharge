@@ -1,12 +1,14 @@
 id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C10
 type: criterion
 title: A cap that makes a deadline unreachable raises the will-miss alert before the deadline
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
 text: |-
-  Through the program, a peak-import cap too low for a deadline target, or one power step short of enough, publishes the deadline-will-be-missed alert before the deadline. A cap with room to spare, enough that the program's own forecast reaches the target, publishes no such alert and the target is met. The forecast is the program's configured conservative one, so a cap that only just suffices may still raise the alert: that margin is not a clause here. Out of scope: new product behaviour; the walk only.
+  Through the program, a peak-import cap too low for a deadline target, or one power step short of enough, publishes the deadline-will-be-missed alert before the deadline; a cap that just suffices publishes no such alert and the target is met. Out of scope: new product behaviour; the walk only.
 links:
   - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
     type: criterion-of
+attributes:
+  deprecation_reason: 'The will-miss alert arm waits on the alert fix: the delivered alert is raised at the first decision of every deadline run while its forecast is unknown, so it cannot be told from a cap that makes the deadline unreachable; it moves to a maintenance solution that fixes the alert and carries its own walk'
