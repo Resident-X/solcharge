@@ -3,10 +3,12 @@ type: decision
 category: tactical
 title: The no-progress alert covers only a load drawing as commanded with a commissioned progress input
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |-
   The runtime no-progress alert (REQ-NO-PROGRESS-001) is raised only when a load draws as commanded, reports progress toward its target, that progress passed the commissioning check (REQ-COMMISSIONING-CHECK-001.C9), and the progress does not advance within the configured time. It stays quiet for a load with no progress input, for a load whose progress input never passed commissioning, and for a full, self-limited or suspended load that is not drawing as commanded; that last case belongs to REQ-SELF-STOPPED-LOAD-001's alert.
+
+  The commissioning record carries, with each pass, the progress unit the device type declared when the pass was earned. A progress input is trusted only when that pass reached its target (a pass where a limit held the sweep back and the progress check was skipped is not trusted) and the recorded unit is still the unit the device type declares. A record written before the unit was kept stays untrusted until the load is commissioned again, which is the safe direction. The no-progress time restarts whenever the reading changes and only a rise clears a raised alert; a stall whose reading keeps falling is therefore not alerted, a limit accepted rather than judged against a margin no criterion asks for.
 rationale: |-
   ## Context
   A still progress reading means a fault only if the reading can be believed and the load is really being driven. A plain on/off load reports none; an uncommissioned input may be wrong; a satisfied car at zero draw is finished, not stuck.
