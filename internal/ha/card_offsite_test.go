@@ -6,15 +6,16 @@ package ha_test
 //
 // The check is a list: it refuses what its rules name, and a way of loading or
 // sending that none of them names is not covered. Known and left uncovered,
-// because their names are ordinary words: assigning an object's data or a form's
-// action in code, and a cache's add and addAll. An event handler set with
-// setAttribute("onclick", …) passes too, and an SVG image given to an object's
-// data can itself load from elsewhere.
+// because their names are ordinary words: assigning an object's data, a form's
+// action or an element's background in code, and a cache's add and addAll. An
+// event handler set with setAttribute("onclick", …) passes too, and an SVG image
+// given to an object's data can itself load from elsewhere.
 //
 // It infers nothing about what code would load, so the names of what loads are
 // refused wherever code uses them: location.href is refused because href is.
 // Navigating the page away otherwise (window.open, location.assign, an anchor's
-// href in markup) loads nothing into the card and passes.
+// fixed same-host href or # fragment in markup) loads nothing into the card and
+// passes.
 //
 // It guards against an unnoticed change, not against disguise: escaped
 // characters and names assembled from parts pass it.
@@ -73,8 +74,8 @@ var cardAdvice = map[cardKind]struct{ why, instead string }{
 		"use a same-host path such as /local/…, and put a link to an outside page in the documentation",
 	},
 	unfixedAddress: {
-		"the card loads from here, and the literal text does not fix the host as the card's own",
-		"write a same-host path, a # fragment or an image or font data: address, with any run-time part after a later slash",
+		"the card can load from an address here, and the literal text does not fix the host as the card's own; a link or data attribute loads nothing on some elements, but the check does not tell elements apart",
+		"write a same-host path, a # fragment or an image or font data: address, with any run-time part after a later slash, or navigate from code with location.assign",
 	},
 	unreadableSource: {
 		"the check cannot read the script correctly past this point, so it cannot say what the script reaches",
@@ -305,51 +306,41 @@ func quotedOrBare(s string, i int, stop string) (value string, next int) {
 	return s[i:] + "\x00", len(s)
 }
 
-// markupLoads reports that the attribute named at i is one that loads. For an
-// href, data or action that depends on the element, named after the nearest '<'
-// before it; with no such name, or one with a run-time part, it is not shown and
-// the attribute is judged. It is judged too where the text from that '<' leaves a
-// quote open, as the '<' may then stand inside another attribute's value.
-func markupLoads(s string, i int, name string) bool {
-	var elements []string
+// markupLoads reports an attribute that loads. An href, data or action loads
+// nothing on some elements, but is judged on whatever element carries it.
+func markupLoads(name string) bool {
 	switch name {
-	case "src", "srcset", "imagesrcset", "poster", "ping", "formaction", "background":
-		return true
-	case "href", "xlink:href":
-		elements = []string{"link", "image", "use", "base", "feimage"}
-	case "data":
-		elements = []string{"object"}
-	case "action":
-		elements = []string{"form"}
-	default:
-		return false
-	}
-	open := strings.LastIndexByte(s[:i], '<')
-	if open < 0 {
+	case "src", "srcset", "imagesrcset", "poster", "ping", "formaction", "background", "href", "xlink:href", "data", "action":
 		return true
 	}
-	tag := s[open+1 : i]
-	if n := strings.IndexAny(tag, cardSpace+"\"'<>/=\x00"); n >= 0 {
-		if tag[n] == 0 {
-			return true
+	return false
+}
+
+// maskBase64 blanks the ";base64," character run of an image or font data:
+// address, whose padding would otherwise make its last segment an attribute.
+func maskBase64(text string) string {
+	out := []byte(text)
+	for _, m := range cardData.FindAllStringSubmatchIndex(text, -1) {
+		if !strings.Contains(strings.ToLower(text[m[2]:m[3]]), ";base64") {
+			continue
 		}
-		tag = tag[:n]
+		for i := range len(cardBase64.FindString(text[m[1]:])) {
+			out[m[1]+i] = '_'
+		}
 	}
-	before := s[open:i]
-	quoteOpen := strings.Count(before, `"`)%2 != 0 || strings.Count(before, "'")%2 != 0
-	return quoteOpen || tag == "" || slices.Contains(elements, strings.ToLower(tag))
+	return string(out)
 }
 
 // markupAttributes is the values of the loading attributes in the text, and its
 // event-handler and srcdoc attributes. It keeps no markup state: a name and '='
-// are judged wherever they stand, so no comment, quote, tag or text before them
-// hides them (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH).
+// are judged wherever they stand, outside a base64 run, so no comment, quote,
+// tag or text before them hides them (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH).
 func markupAttributes(s string) (loads, refused []cardAddress) {
-	for _, m := range cardAttribute.FindAllStringSubmatchIndex(s, -1) {
+	for _, m := range cardAttribute.FindAllStringSubmatchIndex(maskBase64(s), -1) {
 		switch name := strings.ToLower(s[m[2]:m[3]]); {
 		case name == "srcdoc" || len(name) > 2 && strings.HasPrefix(name, "on"):
 			refused = append(refused, cardAddress{name: name, at: m[0]})
-		case markupLoads(s, m[0], name):
+		case markupLoads(name):
 			value, _ := quotedOrBare(s, m[1], cardSpace+">")
 			loads = append(loads, cardAddress{name, value, m[1]})
 		}
@@ -626,7 +617,7 @@ func TestCardOffSiteOtherHosts(t *testing.T) {
 		{"a protocol-relative address", `const u = "//example.org/x";`, host(1)},
 		{"a host the repository allows", `const u = "https://github.com/x";`, host(1)},
 		{"a socket's address built at run time", `const u = "wss:" + "//" + h;`, host(1)},
-		{"a plain link to an outside page", "x = `<a href=\"https://example.org\">docs</a>`;", host(1)},
+		{"a plain link to an outside page", "x = `<a href=\"https://example.org\">docs</a>`;", both},
 		{"an address on a template's later line", "x = `<p>\n</p>\n<i>//example.org</i>`;", host(3)},
 		{"an address in a style block", "const STYLE = `<style>\n  a { background: url(//example.org/a.png); }\n</style>`;",
 			[]cardWant{{2, otherHost, `"//"`}, {2, unfixedAddress, "//example.org/a.png"}}},
@@ -651,7 +642,7 @@ func TestCardOffSiteOtherHosts(t *testing.T) {
 		{"a font data: payload", "x = `@font-face { src: url(data:font/woff2;base64,d09G//8) }`;", nil},
 		{"a quoted data: payload", "x = `a { background: url(\"data:image/svg+xml;utf8,<svg a='//'/>\") }`;", nil},
 		{"after a data: payload", `x = '<img src="data:image/png;base64,AA" alt="//example.org">';`, host(1)},
-		{"another data: kind", `const u = "data:text/html,<a href=//example.org>";`, host(1)},
+		{"another data: kind", `const u = "data:text/html,<a href=//example.org>";`, both},
 		{"a same-host image path", "x = `<img src=\"/local/a.png\">`;", nil},
 		{"a continued same-host path", "const u = \"/local\\\n/a.png\";", nil},
 		{"a continued template's address", "x = `/\\\n/example.org`;", host(1)},
@@ -683,6 +674,7 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		{"a feImage's href", `<feImage href="`, `"/>`},
 		{"the href of an element named in part at run time", `<a${x} href="`, `">`},
 		{"a background", `<body background="`, `">`},
+		{"an anchor's href", `<a href="`, `">x</a>`},
 		{"a use's href", `<use xlink:href="`, `"/>`},
 		{"an href with no element shown", ` href="`, `"`},
 		{"an object's data", `<object data="`, `">`},
@@ -720,13 +712,22 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		cases = append(cases, cardCase{"the address " + c.address, markup(`<img src="` + c.address + `">`), want})
 	}
 	cases = append(cases,
-		cardCase{"an anchor's href set at run time", markup(`<a title="a>b" href="${u}">x</a>`), nil},
-		cardCase{"an anchor's href after a closed quote", markup(`<a title="x" href="${u}">x</a>`), nil},
+		cardCase{"an anchor's href set at run time", markup(`<a title="a>b" href="${u}">x</a>`), bad("href address")},
+		cardCase{"a fixed anchor path", markup(`<a href="/x">x</a>`), nil},
+		cardCase{"an anchor's fragment", markup(`<a href="#y">x</a>`), nil},
+		cardCase{"an href after a '<a' and a quoted double quote", markup(`<link title="<a" data-q='"' href="${u}">`), bad("href address")},
+		cardCase{"an href after a '<a' and an apostrophe", markup(`<link title='<a' alt="it's" href="${u}">`), bad("href address")},
 		cardCase{"a link's href after a '<' in a double-quoted value", markup(`<link title="<a" href="${u}">`), bad("href address")},
 		cardCase{"a link's href after a '<' in a single-quoted value", markup(`<link title='<a' href="${u}">`), bad("href address")},
 		cardCase{"an object's data after a '<' in a quoted value", markup(`<object title="<p" data="${u}">`), bad("data address")},
 		cardCase{"a data- attribute", markup(`<img data-src="${u}">`), nil},
-		cardCase{"another element's data and action", markup(`<p data="${u}" action="${u}">`), nil},
+		cardCase{"another element's data and action", markup(`<p data="${u}" action="${u}">`),
+			[]cardWant{{1, unfixedAddress, "data address"}, {1, unfixedAddress, "action address"}}},
+		cardCase{"a padded image in code", `x = "data:image/png;base64,AA/onQ=";`, nil},
+		cardCase{"a padded image as a src", markup(`<img src="data:image/png;base64,AA/onQ=">`), nil},
+		cardCase{"a handler after a padded image", markup(`<img src="data:image/png;base64,AA/onQ=" onerror="f()">`), []cardWant{{1, refusedAttribute, "the onerror attribute"}}},
+		cardCase{"the same characters outside a base64 run", markup(`<p title="AA/onQ=">`), []cardWant{{1, refusedAttribute, "the onq attribute"}}},
+		cardCase{"the same characters in another data: kind", `x = "data:text/html;base64,AA/onQ=";`, []cardWant{{1, refusedAttribute, "the onq attribute"}}},
 		cardCase{"a loading attribute in words in the text", markup(`<p>src=${u}</p>`), bad("src address")},
 		cardCase{"spaces around the equals sign", markup("<img src \t=\n\"${u}\">"), []cardWant{{2, unfixedAddress, "src address"}}},
 		cardCase{"the tail of a longer name", markup(`<img _src="${u}" x?src="${u}" foo:href="${u}">`), nil},
@@ -768,7 +769,7 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		cardCase{"the shortest event handler name", markup(`<p onx="1">`), refused("onx")},
 		cardCase{"attributes that only hold on", markup(`<p on="x" data-onclick="y" data-srcdoc="z" title="onclick">on=1</p>`), nil},
 		cardCase{"a handler's name and '=' inside a value", markup(`<p title="onclick=">x</p>`), refused("onclick")},
-		cardCase{"an href of an element shown before a run-time attribute", markup(`<a ${x} href="${u}">x</a>`), nil},
+		cardCase{"an href of an element shown before a run-time attribute", markup(`<a ${x} href="${u}">x</a>`), bad("href address")},
 		cardCase{"an object's data after a run-time part", markup(`<object${x} data="${u}">`), bad("data address")},
 		cardCase{"a form's action after a run-time part", markup(`<form${x} action="${u}">`), bad("action address")},
 	)
