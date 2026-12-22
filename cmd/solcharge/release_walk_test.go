@@ -154,12 +154,20 @@ const walkKeepDemands = "standing_policy:\n  demands:\n" +
 	"    - name: warm\n      load: heater\n" + walkDays + "      from: \"00:00\"\n      until: \"00:00\"\n" +
 	"  priority:\n    - {load: charger, demand: keep}\n    - {load: heater, demand: warm}\n"
 
-// walkRetryInterval is the retry interval the walk's site is configured with, and
-// walkAlertMargin the decisions the alert may take after it is due.
-const (
-	walkRetryInterval = 20 * time.Second
-	walkAlertMargin   = 10 * time.Second
-)
+// walkRetryInterval is the retry interval the walk's site is configured with,
+// read from the tuning the rig writes.
+func walkRetryInterval(t *testing.T) time.Duration {
+	t.Helper()
+	_, after, ok := strings.Cut(rwTuning, "retry_interval: ")
+	if !ok {
+		t.Fatal("the rig's tuning has no retry interval")
+	}
+	d, err := time.ParseDuration(strings.Fields(after)[0])
+	if err != nil {
+		t.Fatalf("the rig's retry interval is no duration: %v", err)
+	}
+	return d
+}
 
 // walkHeaterFirst is a standing policy that serves the heater before the charger.
 const walkHeaterFirst = "standing_policy:\n  demands:\n" +
@@ -526,47 +534,45 @@ func walkHeaterFollows(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	})
 	w.holds("no alert is raised for a heater that follows within the retry interval", 15*time.Second, func() bool { noAlert(); return w.heaterW() >= 1900 })
 
-	// In its own session it follows 90 s late: far beyond the retry interval, so
+	// In its own session it follows 100 s late: far beyond the retry interval, so
 	// it is alerted while it is still not following, and the alert ends once it
 	// does. The heater draws again a response time (and the simulator's 2.5 s)
 	// after the first resume it takes, whatever later resumes follow. The resume
-	// is sent 10-25 s after the stop (the program waits for its start rules) and
-	// the alert is due a retry interval after the last resume, so the heater must
-	// follow after the resume's landing time plus the retry interval, with margin:
-	// 90 s is beyond the latest resume (25 s) plus the retry interval (20 s) and
-	// the decisions that follow. The walk judges the alert from the last resume
-	// actually sent, observed on the heater's own commands, and fails if the alert
-	// is later than the retry interval and a few decisions after it, or comes
-	// after the heater has followed.
+	// lands at most 30 s after the stop (10-25 s observed: the program waits for
+	// its start rules) and the alert is due a retry interval after it, so the
+	// heater follows after the resume's landing plus the retry interval, with
+	// margin. The alert is judged from the stop, with a deadline that a re-sent
+	// resume cannot move: within 30 s + the retry interval + 25 s of the stop. It
+	// is accepted only after the program has sent the heater a resume since the
+	// stop, and fails if it comes after the heater has followed.
 	newSession()
-	h.SetSlowResponse(90 * time.Second)
+	h.SetSlowResponse(100 * time.Second)
 	h.FlipRunState(true)
 	given := len(h.Commands())
 	t0 := time.Now()
 	h.ChangeByItself(false)
-	var lastResume time.Time
-	w.until("the heater that does not follow its resume is alerted", 80*time.Second, func() bool {
-		if cmds := h.Commands(); len(cmds) > given {
-			for _, c := range cmds[given:] {
-				if strings.Contains(c, "ON") {
-					lastResume = time.Now()
-					break
-				}
+	window := 30*time.Second + walkRetryInterval(t) + 25*time.Second
+	resumed := false
+	w.until("the heater that does not follow its resume is alerted", window, func() bool {
+		cmds := h.Commands()
+		for _, c := range cmds[given:] {
+			if strings.Contains(c, "ON") {
+				resumed = true
+				break
 			}
-			given = len(cmds)
 		}
-		if alerted() {
-			if w.heaterW() >= 100 {
-				w.t.Fatalf("the alert came after the heater followed, %.0f s in", time.Since(t0).Seconds())
-			}
-			return true
+		if !alerted() {
+			return false
 		}
-		if !lastResume.IsZero() && time.Since(lastResume) > walkRetryInterval+walkAlertMargin {
-			w.t.Fatalf("no alert came within the retry interval and %s of the last resume, %.0f s after the stop", walkAlertMargin, time.Since(t0).Seconds())
+		if w.heaterW() >= 100 {
+			w.t.Fatalf("the alert came after the heater followed, %.0f s after the stop", time.Since(t0).Seconds())
 		}
-		return false
+		if !resumed {
+			w.t.Fatalf("the heater was alerted %.0f s after the stop without the program sending it a resume (ON) command", time.Since(t0).Seconds())
+		}
+		return true
 	})
-	w.until("the alert ends once the heater follows", 120*time.Second, func() bool {
+	w.until("the alert ends once the heater follows", 150*time.Second, func() bool {
 		if w.heaterW() >= 1900 {
 			h.FlipRunState(false)
 		}
