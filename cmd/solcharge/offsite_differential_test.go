@@ -106,8 +106,9 @@ func containerRuntime() (string, error) {
 // mustCompare reports whether a run has to make the differential comparison, so
 // that one it cannot make is a failure and not a skip: a hosted run on
 // linux/amd64, where the daily full run is made (DEC-CI-GITHUB-HOSTED-RUNNERS).
-// It reads only what the environment says it is, so no flag or workflow setting
-// can turn the failure back into a skip.
+// It reads only what the runner says it is, so no variable of this repository's
+// own can turn the failure back into a skip. The fast suite's -short leaves the
+// comparison out before this is asked; the full run does not pass it.
 func mustCompare(hosted bool, goos, goarch string) bool {
 	return hosted && goos == "linux" && goarch == "amd64"
 }
@@ -200,13 +201,14 @@ func TestTheReasonTheOffSiteComparisonCannotBeMadeNamesWhatIsMissing(t *testing.
 
 // OBL-LOCAL-CORE-001.C1: the comparison itself, run where there is no container
 // runtime, fails with the reason when the environment says it is a hosted
-// linux/amd64 run and skips with the reason otherwise. It stops before anything
+// linux/amd64 run and skips with the reason otherwise, also with the variable
+// that marks a child play set, which must not excuse it. It stops before anything
 // is built or run in a container, so it is fast; the failing half is reached
 // only when this test runs on linux/amd64, as the build checks do.
 func TestTheOffSiteComparisonWithNoRuntimeFailsWhereItMustBeMade(t *testing.T) {
 	for _, hosted := range []string{"true", ""} {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt$", "-test.count=1", "-test.v")
-		cmd.Env = append(os.Environ(), "PATH="+t.TempDir(), "GITHUB_ACTIONS="+hosted, relPlayEnv+"=")
+		cmd.Env = append(os.Environ(), "PATH="+t.TempDir(), "GITHUB_ACTIONS="+hosted, relPlayEnv+"="+filepath.Join(t.TempDir(), "day.txt"))
 		out, err := cmd.CombinedOutput()
 		mustFail, verdict := hosted == "true" && runtime.GOOS == "linux" && runtime.GOARCH == "amd64", "--- SKIP"
 		if mustFail {
@@ -232,9 +234,6 @@ func TestTheOffSiteComparisonWithNoRuntimeFailsWhereItMustBeMade(t *testing.T) {
 func TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: builds a static test program and runs two containers; runs in the daily full run and on demand")
-	}
-	if os.Getenv(relPlayEnv) != "" {
-		t.Skip("a child play")
 	}
 	rt, err := containerRuntime()
 	if err != nil {
