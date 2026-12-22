@@ -1,17 +1,15 @@
 id: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION
 type: deliverable
 category: solution
-title: The deadline-will-be-missed alert is raised once the deadline is determined unreachable, not while the forecast is unknown
+title: A deadline is called missed only once that is determined, and every surface says the same
 status: active
-version: 1
+version: 2
 text: |
-  Restores JRN-UNATTENDED-DAY-001.C3 ("when the system determines a deadline cannot be met, the site owner is told before the deadline passes") and the alert arm of JRN-SET-POLICY-001.C4 (a deadline missed because of a peak-import cap is reported to the owner).
+  Restores JRN-UNATTENDED-DAY-001.C3 ("when the system determines a deadline cannot be met, the site owner is told before the deadline passes") and the alert arm of JRN-SET-POLICY-001.C4, by giving effect to DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED.
 
-  Found by the walk in SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW: the delivered alert is raised whenever the progress judgement's WillMiss holds, and WillMiss holds whenever the expected completion is unknown (internal/loop/progress.go, the line setting WillMiss from a zero Expected; raised at internal/loop/alerts.go for AlertDeadline). Expected is unknown until the load has a confirmed change and a measured rate, so every deadline run, however easy, raises "will miss its deadline" for its first decisions (and for a deferred start, again when it starts). That is an alert without a determination: the journey asks for the alert once the system has determined the deadline cannot be met.
+  Today a load not yet known is predicted at its slow cautious default, so an easily met deadline can be announced as missed from the first decision and the alert clears minutes later. The judgement becomes met, missed or not yet known, made once and read by the alert, the published expectation and expected completion, the card line, today's plan (including its summary count) and the preview, so no two surfaces disagree.
 
-  Settled: an unknown forecast alone does not raise the alert; a known forecast past the deadline does, and the plan's own judgement that the demand cannot meet its deadline within the load's limits (a cap, a limit, no capacity) still raises it before the deadline. The published expected-completion and the overdue display are unchanged. Settled by the journey; the household-visible consequence (no false alarm at the start of each deadline run; the warning for a hopeless deadline may arrive a few decisions later, once a forecast exists or the plan itself says it cannot be met) is recorded here so the owner can disagree before the build.
-
-  Scope: the loop's alert judgement and its virtual-time scenario, and one program walk of the cap cases (positive: a cap too low; boundary: a cap one power step short; near-miss: a cap with room to spare, no alert at any decision, target met) using the walk helpers of the sibling solution. Out of scope: the forecast itself and the deadline outcome record.
+  Scope: that one judgement and its readers, the card wording, the contract document's rows for the changed values, virtual-time scenarios, and a program walk of the cap cases using the existing policy walk helpers. Out of scope: the forecast itself, the learned-time model, the latest start, grid import and the recorded deadline outcome.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -25,3 +23,7 @@ links:
     type: targets
   - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
     type: depends-on
+  - target: DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED
+    type: justified-by
+  - target: REQ-HA-LOAD-PROGRESS-001.C2
+    type: targets
