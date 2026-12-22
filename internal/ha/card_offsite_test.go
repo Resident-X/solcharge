@@ -8,7 +8,8 @@ package ha_test
 // sending that none of them names is not covered. Known and left uncovered,
 // because their names are ordinary words: assigning an object's data or a form's
 // action in code, and a cache's add and addAll. An event handler set with
-// setAttribute("onclick", …) passes too.
+// setAttribute("onclick", …) passes too, and an SVG image given to an object's
+// data can itself load from elsewhere.
 //
 // It infers nothing about what code would load, so the names of what loads are
 // refused wherever code uses them: location.href is refused because href is.
@@ -17,6 +18,10 @@ package ha_test
 //
 // It guards against an unnoticed change, not against disguise: escaped
 // characters and names assembled from parts pass it.
+//
+// Its reader refuses what it would have to guess, so some valid script fails: a
+// slash not directly in parentheses that could be a division or a regular
+// expression (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH), and <!-- or --> in code.
 
 import (
 	"errors"
@@ -49,7 +54,7 @@ const (
 var cardAdvice = map[cardKind]struct{ why, instead string }{
 	refusedName: {
 		"the card may not use what can open a connection, load a resource or run code the check cannot read",
-		`go through Home Assistant (this._hass.callService, callWS or callApi), or leave it out`,
+		`go through Home Assistant (this._hass.callService, callWS or callApi), or leave it out; a regular expression that only matches the word goes directly in parentheses`,
 	},
 	refusedNameString: {
 		`a string that is exactly this name can use it indirectly, as window["fetch"] does`,
@@ -57,7 +62,7 @@ var cardAdvice = map[cardKind]struct{ why, instead string }{
 	},
 	loadingName: {
 		"what this names is what the card loads from, and no value that code gives it is judged",
-		"write the address in the card's markup or styles, navigate with location.assign, or word a string differently",
+		"write the address in the card's markup or styles, navigate with location.assign, or word a string differently; a regular expression that only matches the word goes directly in parentheses",
 	},
 	refusedAttribute: {
 		"an event handler or srcdoc attribute holds code or markup that the check does not read",
@@ -73,7 +78,7 @@ var cardAdvice = map[cardKind]struct{ why, instead string }{
 	},
 	unreadableSource: {
 		"the check cannot read the script correctly past this point, so it cannot say what the script reaches",
-		"terminate what is left open; after a closing brace, of, yield or await, end the statement with ; or put the regular expression or what is divided in parentheses",
+		"terminate what is left open; put a regular expression directly in parentheses, break the line after a division, or write the characters of <!-- and --> apart",
 	},
 	unreadableScript: {
 		"a script that was not read was not checked",
@@ -300,19 +305,16 @@ func quotedOrBare(s string, i int, stop string) (value string, next int) {
 // markupLoads reports an attribute the element loads from. An empty tag, or one
 // ending in a NUL, is an element the text does not show.
 func markupLoads(tag, name string) bool {
+	unshown := tag == "" || strings.HasSuffix(tag, "\x00")
 	switch name {
 	case "src", "srcset", "imagesrcset", "poster", "ping", "formaction", "background":
 		return true
 	case "href", "xlink:href":
-		switch tag {
-		case "", "link", "image", "use", "base", "feimage":
-			return true
-		}
-		return strings.HasSuffix(tag, "\x00")
+		return unshown || slices.Contains([]string{"link", "image", "use", "base", "feimage"}, tag)
 	case "data":
-		return strings.TrimSuffix(tag, "\x00") == "object"
+		return unshown || tag == "object"
 	case "action":
-		return strings.TrimSuffix(tag, "\x00") == "form"
+		return unshown || tag == "form"
 	}
 	return false
 }
@@ -550,14 +552,14 @@ type cardWant struct {
 
 // cardAdviceWant is, for each kind, words of why it is refused and of what to
 // do instead, stated here so a finding that loses either part fails.
-var cardAdviceWant = map[cardKind][2]string{
-	refusedName:       {"open a connection, load a resource or run code", "go through Home Assistant"},
+var cardAdviceWant = map[cardKind][]string{
+	refusedName:       {"open a connection, load a resource or run code", "go through Home Assistant", "goes directly in parentheses"},
 	refusedNameString: {"use it indirectly", "word the string differently"},
-	loadingName:       {"no value that code gives it is judged", "write the address in the card's markup or styles"},
+	loadingName:       {"no value that code gives it is judged", "write the address in the card's markup or styles", "goes directly in parentheses"},
 	refusedAttribute:  {"holds code or markup", "attach the listener in code"},
 	otherHost:         {"can name another host", "use a same-host path"},
 	unfixedAddress:    {"does not fix the host as the card's own", "write a same-host path"},
-	unreadableSource:  {"cannot read the script correctly", "terminate what is left open"},
+	unreadableSource:  {"cannot read the script correctly", "terminate what is left open", "a regular expression directly in parentheses"},
 	unreadableScript:  {"was not checked", "make it a readable file"},
 	noCard:            {"was not checked", "restore the card"},
 }
@@ -576,11 +578,11 @@ func checkCardFindings(t *testing.T, file string, got []cardFinding, want []card
 			at = fmt.Sprintf("%s:%d: ", file, w.line)
 		}
 		msg := got[i].String()
-		advice := cardAdviceWant[w.kind]
+		unsaid := func(words string) bool { return !strings.Contains(msg, words) }
 		if got[i].kind != w.kind || !strings.HasPrefix(msg, at+"found ") || !strings.Contains(got[i].found, w.found) ||
-			!strings.Contains(msg, got[i].found) || !strings.Contains(msg, advice[0]) || !strings.Contains(msg, advice[1]) {
-			t.Errorf("finding %d is %q (kind %d), want line %d, kind %d, finding %q, why %q, instead %q",
-				i, msg, got[i].kind, w.line, w.kind, w.found, advice[0], advice[1])
+			!strings.Contains(msg, got[i].found) || slices.ContainsFunc(cardAdviceWant[w.kind], unsaid) {
+			t.Errorf("finding %d is %q (kind %d), want line %d, kind %d, finding %q, advice %q",
+				i, msg, got[i].kind, w.line, w.kind, w.found, cardAdviceWant[w.kind])
 		}
 	}
 }
@@ -617,7 +619,8 @@ func TestCardOffSiteRefusedNames(t *testing.T) {
 		cardCase{"a spread", "f(...fetch(u));", []cardWant{{1, refusedName, "fetch"}}},
 		cardCase{"a longer name", `this._fetched = prefetch(Requests, imported, "Request command", "Grid import", "fetch ");`, nil},
 		cardCase{"a name in a comment", "// fetch new WebSocket(\"//example.org\")\n/* import eval */ let a;", nil},
-		cardCase{"a name in a regular expression", `const r = /fetch|eval/g;`, nil},
+		cardCase{"a name in a regular expression", `f(/fetch|eval/g);`, nil},
+		cardCase{"a name in a regular expression outside parentheses", `const r = /fetch/;`, []cardWant{{1, refusedName, "fetch"}}},
 		cardCase{"a cache's add and addAll", `c.add(u); c.addAll(list);`, nil},
 		cardCase{"an event handler set as an attribute", `e.setAttribute("onclick", h); e.onerror = f;`, nil},
 	)
@@ -688,6 +691,10 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		{"an href with no element shown", ` href="`, `"`},
 		{"an object's data", `<object data="`, `">`},
 		{"a form's action", `<form action="`, `">`},
+		{"the data of an element named at run time", `<${t} data="`, `">`},
+		{"the action of an element named at run time", `<${t} action="`, `">`},
+		{"a data with no element shown", ` data="`, `"`},
+		{"an action with no element shown", ` action="`, `"`},
 		{"url(", `a { background: url(`, `) }`},
 		{"a quoted url(", `a { background: url('`, `') }`},
 		{"image-set(", `a { background: image-set("/a.png" 1x, "`, `" 2x) }`},
@@ -723,6 +730,7 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		cardCase{"words in the text", markup(`<p>src=${u}</p>`), nil},
 		cardCase{"an attribute after a run-time element", markup(`<p></p><${t} src="${u}">`), bad("src address")},
 		cardCase{"markup split by concatenation", `x = '<img src="' + u + '">';`, bad("src address")},
+		cardCase{"an action split by concatenation", `x = ' action="' + u;`, bad("action address")},
 		cardCase{"url( split by concatenation", `s.background = "url(" + u + ")";`, bad("url( address")},
 		cardCase{"url( of an empty value", `const s = "blob url() and curl(x:y)";`, nil},
 		cardCase{"url( of a fragment", markup(`<path fill="url(#a)"/>`), nil},
@@ -796,7 +804,8 @@ func TestCardOffSiteLoadingNamesInCode(t *testing.T) {
 	cases = append(cases,
 		cardCase{"in a template's expression", "x = `<p>${i.src}</p>`;", code("src")},
 		cardCase{"longer names", `i.srcs = hrefs + _href + $src + pinged + i.source; f("src ", " href", "xlink:href2", "data-src", "a ping");`, nil},
-		cardCase{"names in a comment and a regular expression", "// i.src = u\nconst r = /href/;", nil},
+		cardCase{"names in a comment and a regular expression", "// i.src = u\nf(/href/);", nil},
+		cardCase{"a name in a regular expression outside parentheses", `const r = /href/;`, code("href")},
 		cardCase{"a form's action and an object's data in code", `f.action = u; o.data = u;`, nil},
 		cardCase{"navigating by a method", `location.assign(u); history.pushState(null, "", u);`, nil},
 	)
@@ -804,48 +813,70 @@ func TestCardOffSiteLoadingNamesInCode(t *testing.T) {
 }
 
 // OBL-LOCAL-CORE-001.C2: the check reads the script correctly or fails it, so
-// nothing hides behind a misread quote or backtick.
+// nothing hides behind a misread quote or backtick. It never guesses what a
+// slash is (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH).
 func TestCardOffSiteReadsCorrectlyOrFails(t *testing.T) {
-	call := []cardWant{{2, refusedName, "fetch"}}
+	found := func(line int) []cardWant { return []cardWant{{line, refusedName, "fetch"}} }
 	unread := func(line int, what string) []cardWant { return []cardWant{{line, unreadableSource, what}} }
+	twoWays := func(line int) []cardWant { return unread(line, "read two ways") }
 	var cases []cardCase
-	for _, before := range []string{"return", "typeof", "instanceof", "in", "new", "delete", "void", "throw", "case", "do",
-		"else", "default", "extends", "break", "continue", "debugger", "break out", "continue out", "if (a)", "while (f(a))",
-		"for (;;)", "for await (const a of b)", "with (a)", "f(...", "[...", "// c\u2028return", "a = b /", "a = +", "a+++",
-		"=>", "{"} {
-		cases = append(cases, cardCase{"a regular expression after " + before, "x " + before + " /[\"`]/.test(s);\nfetch(u);", call})
+	for _, before := range []string{"f(", "f( ", "f(\n", "f( // '\n", "f(/* ' */ ", "if (a) g("} {
+		cases = append(cases, cardCase{"a regular expression directly after " + before,
+			before + "/[\"`]/.test(s)); fetch(u);", found(1 + strings.Count(before, "\n"))})
+	}
+	for _, before := range []string{"return", "typeof", "typeof\u2028", "instanceof", "in", "of", "yield", "await", "new",
+		"delete", "void", "throw", "case", "do", "else", "default", "extends", "break", "continue", "debugger", "break out",
+		"continue out", "if (a)", "if\u00a0(a)", "while (f(a))", "for (;;)", "for await (const a of b)", "with (a)", "f(...",
+		"[...", "// c\u2028return", "let a\n", "a = b /", "a = +", "a+++", "=>", "{", "if (b) {}", "f(a,"} {
+		cases = append(cases, cardCase{"a regular expression after " + before, before + " /[\"`]/.test(s);\nfetch(u);",
+			twoWays(1 + strings.Count(before, "\n"))})
 	}
 	for _, before := range []string{"a++", "a--", "a", "a.return", "a.if(b)", "this.#of", "a.await", "f(a)", "await (a)", "(of)",
-		"a.with(0, 1)", "a[0]", "1.", `"s"`, "`t`", "/r/g", "break\nfoo"} {
-		src := "a;\nx = " + before + " / 2; fetch(u); y = \"`/\";"
-		want := call
-		if strings.Contains(before, "\n") {
-			want = []cardWant{{3, refusedName, "fetch"}}
-		}
-		cases = append(cases, cardCase{"a division after " + before, src, want})
+		"a.with(0, 1)", "a[0]", "1.", `"s"`, "`t`", "f(/r/g)", "break\nfoo"} {
+		cases = append(cases, cardCase{"a division after " + before, "a;\nx = " + before + " / 2; fetch(u);\ny = \"`/\";",
+			found(2 + strings.Count(before, "\n"))})
 	}
-	for _, word := range []string{"of", "yield", "await"} {
-		what := unread(2, "a slash after "+word)
-		cases = append(cases,
-			cardCase{"a regular expression after " + word, "a;\n" + word + " /[\"`]/.test(s); fetch(u);", what},
-			cardCase{"a division by " + word, "const " + word + " = 4;\na = " + word + " / 2 + \"/\"; fetch(u); y = \"\\\"\";", what},
-			cardCase{"a comment after " + word, "for (a " + word + " // \"\n/* ' */ b) {}\nfetch(u);", []cardWant{{3, refusedName, "fetch"}}},
-		)
-	}
-	for _, opener := range []string{"[/*]", "[//]", `"`} {
-		cases = append(cases, cardCase{"a spread of /" + opener + "/", "a;\nx = [.../" + opener + "/.source]; fetch(u); /* */", call})
+	for _, c := range []struct{ name, src string }{
+		// What a regular expression would hold, or close against.
+		{"a double quote", `x = /"/g; fetch(u); y = /"/g;`},
+		{"a single quote", `x = /'/g; fetch(u); y = /'/g;`},
+		{"a backtick", "x = /`/g; fetch(u); y = /`/g;"},
+		{"a slash", `x = /[//]/; fetch(u);`},
+		{"an opening brace", "x = `${ /{/.source }`; fetch(u);\ny = `}`; // `"},
+		{"a closing brace", "x = `${ [/}/, fetch(u)] }`;"},
+		{"a slash closing against a slash", `x = /a//2, fetch(u);`},
+		{"a slash closing against an asterisk", `x = /a/*2, fetch(u); /* */`},
+		{"a spread of a quote", `x = [.../"/.source]; fetch(u);`},
+		{"a division by a regular expression", `x = a / /"/.source; fetch(u);`},
+		{"a word that is also a name", "const of = 4;\nx = of / 2 + \"/\"; fetch(u); y = \"\\\"\";"},
+	} {
+		cases = append(cases, cardCase{"two readings around " + c.name, c.src, twoWays(1 + strings.Count(c.src, "of = 4;\n"))})
 	}
 	for name, end := range map[string]string{"CR": "\r", "U+2028": "\u2028", "U+2029": "\u2029"} {
-		cases = append(cases, cardCase{"a comment ending at " + name, "// c" + end + "fetch(u);", []cardWant{{1, refusedName, "fetch"}}})
+		cases = append(cases, cardCase{"a comment ending at " + name, "// c" + end + "fetch(u);", found(1)})
+	}
+	for _, mark := range []string{"<!--", "-->"} {
+		cases = append(cases, cardCase{"the HTML comment mark " + mark, "a;\n" + mark + " `\nfetch(u);\n//`",
+			unread(2, "an HTML comment mark")})
 	}
 	cases = append(cases,
-		cardCase{"a slash after a closing brace", "const a = 1;\nif (b) {} /\"/.test(s); fetch(u);", unread(2, "a slash after a closing brace")},
-		cardCase{"a comment after a closing brace", "if (b) {} // \"\n{} /* ' */\nfetch(u);", []cardWant{{3, refusedName, "fetch"}}},
+		cardCase{"a division of a regular expression in parentheses", `f(/a/ / 2); fetch(u); b = 1 / 2;`, found(1)},
+		cardCase{"a division of a string in parentheses", `f("a" / 2); fetch(u); b = 1 / 2;`, found(1)},
+		cardCase{"a call between two divisions", `x = a / fetch(u) / 2;`, found(1)},
+		cardCase{"divisions by a word that is also a name", `const of = 4; a = of / 2; fetch(u); b = c / 1;`, found(1)},
+		cardCase{"an escaped parenthesis in parentheses", `s.split(/\(/); fetch(u); a = b / 2;`, found(1)},
+		cardCase{"an escaped parenthesis and a space in parentheses", `s.split(/\( /); fetch(u); a = b / 2;`, found(1)},
+		cardCase{"an escaped parenthesis elsewhere", `x = /\(/; fetch(u); a = b / 2;`, found(1)},
+		cardCase{"an escaped parenthesis and a space elsewhere", `x = /\( /; fetch(u); a = b / 2;`, found(1)},
+		cardCase{"HTML comment marks in a literal and in comments", "x = `<!-- a -->`; // <!-- -->\n/* --> */ fetch(u);", found(2)},
+		cardCase{"a first line for the shell", "#!/usr/bin/env node `\nfetch(u);\n//`", found(2)},
+		cardCase{"a comment among a statement's words", "for (a of // \"\n/* ' */ b) {}\nfetch(u);", found(3)},
+		cardCase{"a comment after a closing brace", "if (b) {} // \"\n{} /* ' */\nfetch(u);", found(3)},
 		cardCase{"an unterminated string", "a;\nb = \"x\nfetch(u);\";", unread(2, "unterminated string")},
 		cardCase{"an unterminated string at the end", `b = 'x\`, unread(1, "unterminated string")},
 		cardCase{"an unterminated template", "a;\nb = `x\n\n", unread(2, "unterminated template literal")},
 		cardCase{"an unterminated template expression", "b = `${a", unread(1, "unterminated template expression")},
-		cardCase{"an unterminated regular expression", "a;\nb = /x\"\nfetch(u);", unread(2, "unterminated regular expression")},
+		cardCase{"an unterminated regular expression", "a;\nb = (/x\"\nfetch(u);", unread(2, "unterminated regular expression")},
 		cardCase{"an unterminated comment", "a;\n/* x", unread(2, "unterminated comment")},
 		cardCase{"an unterminated literal inside a template", "b = `\n${\"x}`;", unread(2, "unterminated string")},
 	)

@@ -40,8 +40,8 @@ func cardVisible(t *testing.T, card string) string {
 }
 
 // jsRead is what jsScan reads out of a script: every literal, and the code with
-// comments, regular expressions and the text of literals blanked to spaces, so
-// that offsets and lines stay the source's own.
+// comments, the regular expressions written in parentheses and the text of
+// literals blanked to spaces, so that offsets and lines stay the source's own.
 type jsRead struct {
 	code     []byte
 	literals []jsQuoted // in the order they end, so a nested one comes first
@@ -76,37 +76,24 @@ func isJSWord(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c >= 0x80
 }
 
-// The keywords that can only precede an expression, so a slash after one opens a
-// regular expression; the words that are a keyword or a name, after which a
-// slash cannot be told apart; and those whose parenthesised header is followed
-// by a regular expression. jsEscapes is the escapes that stand for a line break
-// or a tab.
-var (
-	jsBeforeExpr = map[string]bool{
-		"return": true, "typeof": true, "instanceof": true, "in": true, "new": true, "delete": true, "void": true,
-		"throw": true, "case": true, "do": true, "else": true, "default": true, "extends": true,
-		"break": true, "continue": true, "debugger": true,
-	}
-	jsEitherWay   = map[string]bool{"of": true, "yield": true, "await": true}
-	jsHeaderWords = map[string]bool{"if": true, "while": true, "for": true, "with": true}
-	jsEscapes     = map[byte]byte{'n': '\n', 't': '\t', 'r': '\r', 'f': '\f'}
-)
+// jsEscapes is the escapes that stand for a line break or a tab.
+var jsEscapes = map[byte]byte{'n': '\n', 't': '\t', 'r': '\r', 'f': '\f'}
 
 // jsScan walks JavaScript source from i, reading into out every string literal
 // and template literal and the code around them. With inExpr it stops at the
-// brace that closes a template's expression. It fails on source it cannot read
-// correctly: an unterminated literal, regular expression or comment, and a
-// slash after a closing brace, of, yield or await, which may divide or open a
-// regular expression.
+// brace that closes a template's expression. It never guesses what a slash is
+// (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH): one that opens a comment opens a
+// comment; one directly after a parenthesis no backslash precedes opens a
+// regular expression; any other is read as code, and fails where a regular
+// expression there could leave the reader in another state. It fails too on an
+// HTML comment mark in code and on an unterminated literal, expression or
+// comment.
 func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
-	depth := 0
-	prev := byte('(') // the last significant character: a slash after one of "(,=:[!&|?{;+-*/%<>~^" opens a regular expression
-	word := ""        // the last significant token when it is a word that is no property name
-	var headers []bool
+	depth, open := 0, false // open: the last code was a parenthesis that opens a regular expression
 	for i < len(src) {
 		c := src[i]
 		switch {
-		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+		case strings.HasPrefix(src[i:], "//") || i == 0 && strings.HasPrefix(src, "#!"):
 			n := strings.IndexAny(src[i:], "\n\r\u2028\u2029") // where a line ends
 			if n < 0 {
 				n = len(src) - i
@@ -114,10 +101,7 @@ func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 			out.blank(i, i+n)
 			i += n
 			continue
-		case strings.HasPrefix(src[i:], "\u2028") || strings.HasPrefix(src[i:], "\u2029"):
-			i += len("\u2028") // a line's end, no part of a word
-			continue
-		case c == '/' && i+1 < len(src) && src[i+1] == '*':
+		case strings.HasPrefix(src[i:], "/*"):
 			end := strings.Index(src[i+2:], "*/")
 			if end < 0 {
 				return i, jsError{i, "an unterminated comment"}
@@ -125,60 +109,28 @@ func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 			out.blank(i, i+end+4)
 			i += end + 4
 			continue
-		case c == '/' && (prev == '}' || jsEitherWay[word]):
-			after := word
-			if prev == '}' {
-				after = "a closing brace"
+		case strings.HasPrefix(src[i:], "<!--") || strings.HasPrefix(src[i:], "-->"):
+			return i, jsError{i, "an HTML comment mark, which opens a comment in some scripts only"}
+		case c == '/' && open:
+			end := jsRegexp(src, i)
+			if end < 0 {
+				return i, jsError{i, "an unterminated regular expression"}
 			}
-			return i, jsError{i, "a slash after " + after + ", which may divide or open a regular expression"}
-		case strings.HasPrefix(src[i:], "..."):
-			i, prev, word = i+3, '(', "" // a spread opens an expression
+			out.blank(i, end+1)
+			i, open = end+1, false
 			continue
-		case c == '/' && (strings.IndexByte("(,=:[!&|?{;+-*/%<>~^", prev) >= 0 || jsBeforeExpr[word]):
-			end, err := jsRegexp(src, i)
-			if err != nil {
-				return i, err
+		case c == '/':
+			// Read on as code only where a regular expression would end in the same state.
+			if end := jsRegexp(src, i); end >= 0 && (strings.ContainsAny(src[i+1:end], "\"'`/{}") ||
+				end+1 < len(src) && (src[end+1] == '/' || src[end+1] == '*')) {
+				return i, jsError{i, "a slash that could be read two ways, as a division or a regular expression"}
 			}
-			out.blank(i, end)
-			i, prev, word = end, 'x', ""
-			continue
 		case c == '"' || c == '\'' || c == '`':
 			end, err := jsQuotedAt(src, i, out)
 			if err != nil {
 				return end, err
 			}
-			i, prev, word = end, 'x', ""
-			continue
-		case isJSWord(c):
-			from := i
-			for i < len(src) && isJSWord(src[i]) {
-				i++
-			}
-			switch w := src[from:i]; {
-			case prev == '#' || prev == '.':
-				word = "" // a property's name, a keyword or not
-			case w == "await" && word == "for": // "for await ("
-			case (word == "break" || word == "continue") && strings.HasSuffix(strings.TrimRight(src[:from], " \t"), word):
-				// a label on the same line: the statement still ends at it
-			default:
-				word = w
-			}
-			prev = 'x'
-			continue
-		case (c == '+' || c == '-') && i+1 < len(src) && src[i+1] == c:
-			i, prev, word = i+2, 'x', "" // a slash after ++ or -- divides
-			continue
-		case c == '(':
-			headers = append(headers, jsHeaderWords[word])
-		case c == ')':
-			header := false
-			if n := len(headers); n > 0 {
-				header, headers = headers[n-1], headers[:n-1]
-			}
-			i, prev, word = i+1, 'x', ""
-			if header {
-				prev = '('
-			}
+			i, open = end, false
 			continue
 		case c == '{':
 			depth++
@@ -188,11 +140,8 @@ func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 			}
 			depth--
 		}
-		if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
-			prev, word = c, ""
-			if c == ']' {
-				prev = 'x'
-			}
+		if strings.IndexByte(cardSpace, c) < 0 {
+			open = c == '(' && (i == 0 || src[i-1] != '\\')
 		}
 		i++
 	}
@@ -202,9 +151,9 @@ func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 	return i, nil
 }
 
-// jsRegexp is the offset just past the regular expression that opens at i,
-// flags included.
-func jsRegexp(src string, i int) (int, error) {
+// jsRegexp is the offset of the slash that would close, on its line, a regular
+// expression opening at i, or -1 where none would.
+func jsRegexp(src string, i int) int {
 	inClass := false
 	for j := i + 1; j < len(src) && src[j] != '\n'; j++ {
 		switch {
@@ -215,12 +164,10 @@ func jsRegexp(src string, i int) (int, error) {
 		case src[j] == ']':
 			inClass = false
 		case src[j] == '/' && !inClass:
-			for j++; j < len(src) && isJSWord(src[j]); j++ {
-			}
-			return j, nil
+			return j
 		}
 	}
-	return i, jsError{i, "an unterminated regular expression"}
+	return -1
 }
 
 // jsQuotedAt reads the literal that opens at i into out, a template's
@@ -277,7 +224,7 @@ func TestCardVisibleTextIsWhatTheCardShows(t *testing.T) {
 	src := "class SolchargeCard {\n" +
 		"  // a share group in a comment\n" +
 		"  /* standing policy in a block comment */\n" +
-		"  f(d) { const r = /[\"'`]/g; const n = a / b / c;\n" +
+		"  f(d) { const r = d.replace(/[\"'`]/g, \"\"); const n = a / b / c;\n" +
 		"    return `<div class=\"x ${d ? \"on\" : \"\"}\">Seen ${d ? `nested ${\"inner\"}` : 'single'}</div>`; }\n" +
 		"}\nconst STYLE = `hidden`;"
 	got := cardVisible(t, src)
