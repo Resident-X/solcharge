@@ -3,13 +3,19 @@ type: deliverable
 category: solution
 title: A household's one-off forced run is published as a one-off request
 status: active
-version: 1
+version: 3
 text: |
   Restores REQ-HA-LOAD-PROGRESS-001.C1 for the one-off forced run: the presentation states whether the demand in force comes from the standing policy, a scheduled forced run or a one-off request, and a household's one-off forced run (started from the card or home automation, not from a schedule) is a one-off request.
 
-  Found while attesting SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW: its walk proves the published demand source for a one-off target, a scheduled forced run and standing policy, with the window edges, but no walk starts a one-off forced run and reads the published source. The delivered judgement (internal/loop/progress.go, the demand-kind switch) labels a run-kind demand "scheduled forced run"; a one-off forced run may read that, or standing policy (the earlier walk saw standing policy for a one-off forced run). Neither reads "one-off request". What the program publishes for it is to be determined first by a walk; if it is not "one-off request", fix the source judgement so it is, and keep the scheduled forced run, one-off target and standing policy readings unchanged.
+  The fault, traced in the code: the loop's progress judgement (internal/loop/progress.go) judges only standing entries and the one-off target and never reads the accepted request that holds the forced run. While one is in force the load therefore publishes standing policy (standing demand active), scheduled forced run (scheduled run active), or none (window closed, every demand reached, or a load with no standing demands, which returns early in internal/loop/loop.go). The publisher also forces the source to none when the demand name is empty (internal/ha/progress.go).
 
-  Scope: the loop's source judgement and one program walk (positive: a one-off forced run reads one-off request; near-miss: a scheduled forced run in the same policy still reads scheduled forced run; boundary: the decision the one-off run starts and the decision it ends). Out of scope: wording of the source, other presentation fields.
+  Settled: while a one-off forced run is in force the source reads one-off request, over a standing demand, a one-off target and a scheduled forced run, since the run outranks them all. A household one-off forced run changes only the demand source. The demand name, target, deadline, progress, expected completion, overdue display and missed-deadline alert are those of the demand that would be shown without the run, whether that is a standing demand, a one-off target or a scheduled forced run, worked out as they would be without it, with the energy the run draws counted. Where no demand would be shown, the demand reads "one-off forced run" and carries no target.
+
+  Placement: extend the loop's one source judgement, applied once after progress is worked out so that it covers the two none paths as well. Rejected: a case only in the demand-kind switch (misses both none paths); an override in the publisher (a second judgement outside the decision); adding the run to the served demands (feeds the deadline model and change control).
+
+  Proof: fast loop cases for each row of the fault above, the run beside a one-off target on a load with no active standing demand, the run over a scheduled forced run with and without a standing demand beneath it, the unchanged missed-deadline alert, and one program walk (positive: a one-off forced run reads one-off request; near-miss: a scheduled forced run in the same policy still reads scheduled forced run; boundary: the decision made as the run is accepted and the decision at its end instant, which already reads the standing source).
+
+  Scope: the loop's source judgement, the demand name when no demand is in force, the tests, and the demand and demand_source rows of docs/MQTT.md. Out of scope: other wording and presentation fields, and any command.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -21,3 +27,11 @@ links:
     type: targets
   - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
     type: depends-on
+  - target: DEC-FORCED-RUN-KEEPS-THE-DEMAND-NAME
+    type: justified-by
+  - target: DEF-FORCED-RUN
+    type: uses-term
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: 4c181e7817382cbca4829f0a7e78cf822dc5eca7eeaadb4fc6e3fd7372519ab6
+  gating_profile: ""

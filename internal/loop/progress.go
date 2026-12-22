@@ -25,6 +25,11 @@ const (
 	ExpectedNotYetKnown = "finish not yet known"
 )
 
+// forcedRunName is what the demand reads while the household's one-off forced
+// run is in force and no demand would be shown without it
+// (DEC-FORCED-RUN-KEEPS-THE-DEMAND-NAME).
+const forcedRunName = "one-off forced run"
+
 // Progress is what the decision served and how far it has come: the demand in
 // force for the load, where it comes from, its target, deadline and progress,
 // when the target is expected and whether the load is overdue
@@ -33,9 +38,11 @@ const (
 // recorded outcome agree.
 type Progress struct {
 	// Demand is the name of the demand in force, as the standing policy names
-	// it; empty when the load serves none.
+	// it; empty when the load serves none, and "one-off forced run" when only
+	// the household's forced run is in force.
 	Demand string
-	// Source is [SourceStanding], [SourceForcedRun] or [SourceOneOff], empty with no demand.
+	// Source is [SourceStanding], [SourceForcedRun] or [SourceOneOff], empty
+	// with no demand; [SourceOneOff] throughout a one-off forced run.
 	Source string
 	// HasTarget says the demand has a target, TargetWh and DeliveredWh being
 	// the energy that reaches it and the energy delivered toward it in the
@@ -83,6 +90,22 @@ func (p Progress) Expectation() string {
 		return ExpectedMissed
 	}
 	return ExpectedByIt
+}
+
+// underRequest is the progress as the view shows it beside the household's
+// one-off request. A forced run is a one-off request whatever else is in force,
+// and changes only the source: the name and figures stay those of the demand it
+// runs beside, and with none it names itself, with no target
+// (REQ-HA-LOAD-PROGRESS-001.C1, DEC-FORCED-RUN-KEEPS-THE-DEMAND-NAME).
+func (p Progress) underRequest(r core.Request) Progress {
+	if r.Kind != core.RequestForced {
+		return p
+	}
+	p.Source = SourceOneOff
+	if p.Demand == "" {
+		p.Demand = forcedRunName
+	}
+	return p
 }
 
 // progressOf is the load's demand in force and its progress at the decision,

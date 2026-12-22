@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-ONE-OFF-FORCED-RUN-SOURCE-IS-ONE-OFF-REQUEST-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-ONE-OFF-FORCED-RUN-SOURCE-IS-ONE-OFF-REQUEST.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-22T03:01:30.0796Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/program_walks_forced_run_source_test.go::TestAOneOffForcedRunIsPublishedAsAOneOffRequest
+    - internal/loop/progress_forced_test.go::TestViewShowsAOneOffForcedRunAsAOneOffRequestAndNothingElseChanged
+  artifact_version: 990ae331b86eca5dd2408474adf1cd4bac2a3d66
+attested_by: crun-36d183cdc00afdb1
+links:
+  - target: SOL-MAINT-ONE-OFF-FORCED-RUN-SOURCE-IS-ONE-OFF-REQUEST.C1
+    type: satisfies
