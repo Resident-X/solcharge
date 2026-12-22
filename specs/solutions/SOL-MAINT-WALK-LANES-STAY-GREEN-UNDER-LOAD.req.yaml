@@ -21,3 +21,7 @@ links:
     type: justified-by
   - target: PER-MAINTAINER-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (blind brief reviewer)
+  fingerprint: 691406faa4918a1ca24770b39744297b6e037778b197bb670affb9ea722ffc4e
+  gating_profile: ""
