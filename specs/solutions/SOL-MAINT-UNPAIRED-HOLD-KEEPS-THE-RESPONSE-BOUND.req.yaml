@@ -26,6 +26,6 @@ links:
   - target: SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT
     type: depends-on
 brief_confirmation:
-  confirmer: claude-sonnet-5-5 independent brief reviewer
-  fingerprint: 3c0f7e241a88eff08314c59f8a8b467672e920045cea0228acfbccee11333b1d
+  confirmer: claude-sonnet-5-5 brief reviewer
+  fingerprint: 4f3ed6997868f881a60448b43f7e3b29057db1e9a887cf1c8380cfe49b064806
   gating_profile: ""
