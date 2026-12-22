@@ -27,87 +27,120 @@ func cardVisible(t *testing.T, card string) string {
 	if from < 0 || to < from {
 		t.Fatal("the card has no class before its styles")
 	}
-	var texts []string
-	if _, err := jsScan(card[from:to], 0, false, &texts); err != nil {
+	read := newJSRead(card[from:to])
+	if _, err := jsScan(card[from:to], 0, false, read); err != nil {
 		t.Fatalf("reading the card's strings: %v", err)
 	}
 	tag := regexp.MustCompile(`<[^>]*>`)
-	for i, s := range texts {
-		texts[i] = tag.ReplaceAllString(s, " ")
+	texts := make([]string, len(read.literals))
+	for i, l := range read.literals {
+		texts[i] = tag.ReplaceAllString(l.text, " ")
 	}
 	return strings.Join(texts, "\n")
 }
 
-// jsScan walks JavaScript source from i, skipping comments and regular
-// expression literals, and adds every string literal and every template
-// literal (its text parts joined by a NUL where an expression stands) to out.
-// With inExpr it stops at the brace that closes a template's expression.
-func jsScan(src string, i int, inExpr bool, out *[]string) (int, error) {
-	depth := 0
-	prev := byte('(') // the last significant character: a slash after one of "(,=:[!&|?{};+-*%<>~^" opens a regular expression
+// jsRead is what jsScan reads out of a script: every literal, and the code with
+// comments, the regular expressions written in parentheses and the text of
+// literals blanked to spaces, so that offsets and lines stay the source's own.
+type jsRead struct {
+	code     []byte
+	literals []jsQuoted // in the order they end, so a nested one comes first
+}
+
+// jsQuoted is one string or template literal.
+type jsQuoted struct {
+	at, end int    // the offsets of its opening quote and just past its closing one
+	text    string // its text, a NUL where a template's expression stands
+	offs    []int  // the source offset of each byte of text
+}
+
+// jsError is why source cannot be read correctly, and where.
+type jsError struct {
+	at   int
+	what string
+}
+
+func (e jsError) Error() string { return fmt.Sprintf("%s at %d", e.what, e.at) }
+
+func newJSRead(src string) *jsRead { return &jsRead{code: []byte(src)} }
+
+func (r *jsRead) blank(from, to int) {
+	for i := from; i < to && i < len(r.code); i++ {
+		if r.code[i] != '\n' {
+			r.code[i] = ' '
+		}
+	}
+}
+
+func isJSWord(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c >= 0x80
+}
+
+// jsEscapes is the escapes that stand for a line break or a tab.
+var jsEscapes = map[byte]byte{'n': '\n', 't': '\t', 'r': '\r', 'f': '\f'}
+
+// jsLineBreak is the length of the line terminator s starts with, or 0.
+func jsLineBreak(s string) int {
+	for _, end := range []string{"\r\n", "\n", "\r", "\u2028", "\u2029"} {
+		if strings.HasPrefix(s, end) {
+			return len(end)
+		}
+	}
+	return 0
+}
+
+// jsScan walks JavaScript source from i, reading into out every string literal
+// and template literal and the code around them. With inExpr it stops at the
+// brace that closes a template's expression. It never guesses what a slash is
+// (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH): one that opens a comment opens a
+// comment; one directly after a parenthesis no backslash precedes opens a
+// regular expression; any other is read as code, and fails where a regular
+// expression there could leave the reader in another state. It fails too on an
+// HTML comment mark in code and on an unterminated literal, expression or
+// comment.
+func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
+	depth, open := 0, false // open: the last code was a parenthesis that opens a regular expression
 	for i < len(src) {
 		c := src[i]
 		switch {
-		case c == '/' && i+1 < len(src) && src[i+1] == '/':
-			for i < len(src) && src[i] != '\n' {
-				i++
+		case strings.HasPrefix(src[i:], "//") || strings.HasPrefix(src[i:], "#!") && (i == 0 || src[:i] == "\ufeff"): // decoding strips a leading mark
+			n := strings.IndexAny(src[i:], "\n\r\u2028\u2029") // where a line ends
+			if n < 0 {
+				n = len(src) - i
 			}
+			out.blank(i, i+n)
+			i += n
 			continue
-		case c == '/' && i+1 < len(src) && src[i+1] == '*':
+		case strings.HasPrefix(src[i:], "/*"):
 			end := strings.Index(src[i+2:], "*/")
 			if end < 0 {
-				return i, fmt.Errorf("unclosed comment at %d", i)
+				return i, jsError{i, "an unterminated comment"}
 			}
+			out.blank(i, i+end+4)
 			i += end + 4
 			continue
-		case c == '/' && strings.IndexByte("(,=:[!&|?{};+-*%<>~^", prev) >= 0:
-			inClass := false
-			for i++; i < len(src) && (src[i] != '/' || inClass); i++ {
-				switch src[i] {
-				case '\\':
-					i++
-				case '[':
-					inClass = true
-				case ']':
-					inClass = false
-				}
+		case strings.HasPrefix(src[i:], "<!--") || strings.HasPrefix(src[i:], "-->"):
+			return i, jsError{i, "an HTML comment mark, which opens a comment in some scripts only"}
+		case c == '/' && open:
+			end := jsRegexp(src, i)
+			if end < 0 {
+				return i, jsError{i, "an unterminated regular expression"}
 			}
-			i++
-			prev = 'x'
+			out.blank(i, end+1)
+			i, open = end+1, false
 			continue
-		case c == '"' || c == '\'':
-			var sb strings.Builder
-			for i++; i < len(src) && src[i] != c; i++ {
-				if src[i] == '\\' {
-					i++
-				}
-				sb.WriteByte(src[i])
+		case c == '/':
+			// Read on as code only where a regular expression would end in the same state.
+			if end := jsRegexp(src, i); end >= 0 && (strings.ContainsAny(src[i+1:end], "\"'`/{}") ||
+				end+1 < len(src) && (src[end+1] == '/' || src[end+1] == '*')) {
+				return i, jsError{i, "a slash that could be read two ways, as a division or a regular expression"}
 			}
-			*out = append(*out, sb.String())
-			i++
-			prev = 'x'
-			continue
-		case c == '`':
-			var sb strings.Builder
-			for i++; i < len(src) && src[i] != '`'; i++ {
-				switch {
-				case src[i] == '\\':
-					i++
-					sb.WriteByte(src[i])
-				case src[i] == '$' && i+1 < len(src) && src[i+1] == '{':
-					sb.WriteByte(0)
-					j, err := jsScan(src, i+2, true, out)
-					if err != nil {
-						return j, err
-					}
-					i = j
-				default:
-					sb.WriteByte(src[i])
-				}
+		case c == '"' || c == '\'' || c == '`':
+			end, err := jsQuotedAt(src, i, out)
+			if err != nil {
+				return end, err
 			}
-			*out = append(*out, sb.String())
-			i++
-			prev = 'x'
+			i, open = end, false
 			continue
 		case c == '{':
 			depth++
@@ -117,18 +150,86 @@ func jsScan(src string, i int, inExpr bool, out *[]string) (int, error) {
 			}
 			depth--
 		}
-		if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
-			prev = c
-			if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c == ')' || c == ']' {
-				prev = 'x'
-			}
+		if strings.IndexByte(cardSpace, c) < 0 {
+			open = c == '(' && (i == 0 || src[i-1] != '\\')
 		}
 		i++
 	}
 	if inExpr {
-		return i, fmt.Errorf("unclosed template expression")
+		return i, jsError{i, "an unterminated template expression"}
 	}
 	return i, nil
+}
+
+// jsRegexp is the offset of the slash that would close, on its line, a regular
+// expression opening at i, or -1 where none would.
+func jsRegexp(src string, i int) int {
+	inClass := false
+	for j := i + 1; j < len(src) && src[j] != '\n'; j++ {
+		switch {
+		case src[j] == '\\':
+			j++
+		case src[j] == '[':
+			inClass = true
+		case src[j] == ']':
+			inClass = false
+		case src[j] == '/' && !inClass:
+			return j
+		}
+	}
+	return -1
+}
+
+// jsQuotedAt reads the literal that opens at i into out, a template's
+// expressions included, and is the offset just past it.
+func jsQuotedAt(src string, i int, out *jsRead) (int, error) {
+	quote, from := src[i], i
+	lit := jsQuoted{at: from}
+	var sb strings.Builder
+	add := func(c byte, at int) {
+		sb.WriteByte(c)
+		lit.offs = append(lit.offs, at)
+	}
+	what := "an unterminated string"
+	if quote == '`' {
+		what = "an unterminated template literal"
+	}
+	for i++; i < len(src) && src[i] != quote; i++ {
+		switch {
+		case src[i] == '\\' && i+1 < len(src):
+			out.blank(i, i+2)
+			i++
+			if n := jsLineBreak(src[i:]); n > 0 { // a continued line adds nothing
+				out.blank(i, i+n)
+				i += n - 1
+				continue
+			}
+			c, ok := jsEscapes[src[i]]
+			if !ok {
+				c = src[i]
+			}
+			add(c, i)
+		case quote == '`' && src[i] == '$' && i+1 < len(src) && src[i+1] == '{':
+			add(0, i)
+			out.blank(i, i+1)
+			j, err := jsScan(src, i+2, true, out)
+			if err != nil {
+				return j, err
+			}
+			i = j
+		case quote != '`' && src[i] == '\n':
+			return from, jsError{from, what}
+		default:
+			out.blank(i, i+1)
+			add(src[i], i)
+		}
+	}
+	if i >= len(src) {
+		return from, jsError{from, what}
+	}
+	lit.end, lit.text = i+1, sb.String()
+	out.literals = append(out.literals, lit)
+	return i + 1, nil
 }
 
 // OBL-USABILITY-001.C2: the reader of the card's visible text keeps what is
@@ -138,7 +239,7 @@ func TestCardVisibleTextIsWhatTheCardShows(t *testing.T) {
 	src := "class SolchargeCard {\n" +
 		"  // a share group in a comment\n" +
 		"  /* standing policy in a block comment */\n" +
-		"  f(d) { const r = /[\"'`]/g; const n = a / b / c;\n" +
+		"  f(d) { const r = d.replace(/[\"'`]/g, \"\"); const n = a / b / c;\n" +
 		"    return `<div class=\"x ${d ? \"on\" : \"\"}\">Seen ${d ? `nested ${\"inner\"}` : 'single'}</div>`; }\n" +
 		"}\nconst STYLE = `hidden`;"
 	got := cardVisible(t, src)

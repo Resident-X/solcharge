@@ -1,0 +1,23 @@
+id: SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS
+type: deliverable
+category: solution
+title: The off-site gates catch the ordinary sends they miss
+status: active
+version: 1
+text: |
+  The claim that no site data leaves the site rests on two gates that each catch less than the claim says, so ordinary code, not disguised, can add a send with every check passing.
+
+  Probed on the program's dial guard: a system-log dial to another host, a datagram written from a listening socket, running a program such as curl, and a raw system-call connect all pass. The three files the guard permits to open sockets are exempt as a whole, so an outbound HTTP request added to one of them would pass (read from the guard, not probed). The loopback check covers one protocol, in one mode, on one platform.
+
+  Probed on the card check: submitting a form whose action was set at run time, navigating the page to an address carrying state, assigning an object's data or a background image from configuration, and setting markup from configuration all pass. The card check states some of these as uncovered.
+
+  The work closes each gap with a gate that fails the build, or records the ones no gate can hold as review-held with what review must check, and states the off-site claim no wider than that. An earlier attestation of the opt-in obligation says the gates fail on any new outbound dial, which these probes contradict.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-LOCAL-CORE-001.C2
+    type: targets
+  - target: PER-OWNER-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

@@ -1,0 +1,13 @@
+id: SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS.C1
+type: criterion
+title: An ordinary new send off site fails a build or is named as review-held
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each way of sending data off site listed in this solution, added to the program or the card, fails a check on every pull request, or is named as held by review together with what the reviewer checks. A guard that permits a file to open sockets still refuses an outbound request added to that file. Near-miss: the program's own listeners, its broker link, its loopback simulator and the card's home-automation service calls pass. Proven by cases of each gate on each listed way and on the shipped program and card.
+  Out of scope: deliberate disguise, and what home automation itself sends.
+links:
+  - target: SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS
+    type: criterion-of

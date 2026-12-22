@@ -3,9 +3,13 @@ type: deliverable
 category: solution
 title: A check refuses a card that reaches off site
 status: active
-version: 1
+version: 2
 text: |
-  Nothing fails the build if the home-automation card starts to reach an off-site service: the dial guard reads only the program's source, and the repository scan refuses only a literal address on an unlisted host, not a protocol-relative one or an allowed host. The card has no such call today. A check on every pull request refuses network calls and external resources in the card.
+  Nothing fails the build if the home-automation card starts to reach an off-site service: the dial guard reads only the program's source, and the repository scan refuses only a literal address on an unlisted host, so a protocol-relative address, an allowed host or a socket built at run time all pass it. The card has no such call today, and neither the card nor any product code changes.
+
+  A fast test beside the card's own tests judges every script the card directory holds, and runs on every pull request because the fast suite does. It reads the source and never executes it, so it does not skip on a host that cannot run JavaScript. One pure judge, source in and findings out, serves both the table of cases and the shipped card. It extends the card tests' existing JavaScript scanner (jsScan in internal/ha/card_logic_test.go) to also yield the code outside comments, strings and regular expressions, and to fail where it cannot read the source correctly, since it now tells a regular expression from a division by one previous character and accepts an unterminated literal; the card tests that read with it still hold, a fixture that writes a regular expression elsewhere than after a parenthesis being rewritten to put it there. No parser dependency and no second toolchain are added. The check does not work out what a run-time value in code would resolve to: the names that load or send are refused in code wherever used, which the card does not need. The check protects the site owner (PER-OWNER-001: nothing leaves the site unchosen), and its findings are read by the maintainer persona, a person or an AI agent who changes the system, so a finding names the file and line, what was found, why it is refused and what to do instead.
+
+  Rejected: widening the dial guard, which parses the program's source and whose result another rule reads; a new checks subcommand, which needs task and workflow wiring the fast suite already gives; tightening the repository scan, which judges leaked names and whose allowed hosts are valid elsewhere; a new scanner of its own.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -13,3 +17,17 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+  - target: OBL-LOCAL-CORE-001.C2
+    type: targets
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 (independent brief reviewer)
+  fingerprint: 74ecba6323daab8839f076d0d7544b59e6d0835b3ecd74ef22dd1e721cebcb69
+  gating_profile: ""

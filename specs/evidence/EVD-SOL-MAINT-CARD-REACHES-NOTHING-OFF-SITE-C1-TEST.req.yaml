@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-22T22:52:25.840969Z"
+artifact:
+  kind: external
+  reference: internal/ha/card_offsite_test.go::TestCardOffSiteRefusedNames,TestCardOffSiteLoadingNamesInCode,TestCardOffSiteOtherHosts,TestCardOffSiteLoadingPositions,TestCardOffSiteReadsCorrectlyOrFails,TestCardOffSiteJudgesEveryScript,TestShippedCardReachesNothingOffSite,TestShippedCardFailsWithAViolationInserted
+  artifact_version: b24e19d760335b98fa51130d4e5801ff16a89278
+attested_by: crun-3febdf5148c2705f
+links:
+  - target: SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE.C1
+    type: satisfies
