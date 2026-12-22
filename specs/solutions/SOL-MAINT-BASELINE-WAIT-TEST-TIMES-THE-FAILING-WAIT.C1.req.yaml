@@ -1,0 +1,12 @@
+id: SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT.C1
+type: criterion
+title: The bound is judged on the wait that fails
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The test measures from the start of the wait that fails and passes on the shipped program. Near-miss: a wait that ends before the bound or after it still fails the test. Out of scope: program behaviour. Proven by the test, with the bound moved each way to show it fails.
+links:
+  - target: SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT
+    type: criterion-of

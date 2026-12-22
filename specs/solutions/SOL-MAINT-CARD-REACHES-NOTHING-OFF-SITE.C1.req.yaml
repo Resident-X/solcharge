@@ -1,0 +1,12 @@
+id: SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE.C1
+type: criterion
+title: The card cannot reach off site unnoticed
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A fetch, request object, socket, beacon, or a resource loaded from another host added to the card fails a fast check, including a protocol-relative address. Near-miss: the card's home-automation service calls and its own inline styles and images pass. Out of scope: what home automation itself sends. Proven by tests of the check on each case and on the shipped card.
+links:
+  - target: SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE
+    type: criterion-of

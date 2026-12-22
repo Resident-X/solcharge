@@ -1,0 +1,15 @@
+id: SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE
+type: deliverable
+category: solution
+title: A check refuses a card that reaches off site
+status: active
+version: 1
+text: |
+  Nothing fails the build if the home-automation card starts to reach an off-site service: the dial guard reads only the program's source, and the repository scan refuses only a literal address on an unlisted host, not a protocol-relative one or an allowed host. The card has no such call today. A check on every pull request refuses network calls and external resources in the card.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-OWNER-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

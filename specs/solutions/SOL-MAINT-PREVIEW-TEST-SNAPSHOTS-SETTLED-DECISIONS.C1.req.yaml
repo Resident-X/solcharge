@@ -1,0 +1,12 @@
+id: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS.C1
+type: criterion
+title: Both preview snapshots come from settled decisions
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Both snapshots are taken after every pending decision has settled, shown by a run that holds a decision in flight and does not report a change. Near-miss: a preview that really changes published state still fails the test. Out of scope: program behaviour.
+links:
+  - target: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS
+    type: criterion-of
