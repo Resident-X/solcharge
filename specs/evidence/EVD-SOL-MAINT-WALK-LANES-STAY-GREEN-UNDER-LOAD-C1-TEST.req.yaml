@@ -1,0 +1,22 @@
+id: EVD-SOL-MAINT-WALK-LANES-STAY-GREEN-UNDER-LOAD-C1-TEST
+type: evidence
+title: Deterministic near-miss, boundary and fix-pinning tests, C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-22T06:57:24Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/release_walk_port_test.go::TestStatusIsNotOnlineWhenTheListenerPortIsHeld,TestFreePortRangeLiesBelowEveryEphemeralRange,TestFreePortSkipsHeldAndGivenPorts
+    - internal/ocpp/skew_profile_test.go::TestACommandIsInForceAtOnceOnAChargerWhoseClockIsBehind,TestACommandLapsesWithinTheFailSafeTimeWhateverTheChargersOffset,TestACommandOnANonIntegralSkewIsInForceAndLapsesInTime
+    - internal/simcp/meter_interval_test.go::TestANewSampleIntervalTakesEffectAtOnce
+    - cmd/solcharge/online_after_control_test.go::TestTheSystemSaysOnlineOnlyOnceItsControlChannelIsServed
+  artifact_version: 428202d35484d9d0602d8f6df9151a84ef5aee70
+text: |
+  The tests listed pass at the delivered version. They cover the criterion's near-miss and boundary cases and pin the two program fixes and the simulated charger fix: a program whose listener port is already held still fails the online wait, naming the port; the port picker's highest possible port is below the lowest ephemeral port of both platforms and it skips held and given ports; a command reaches a charger whose clock is behind by up to the tolerated skew at once, with its lapse instants unchanged; the simulated charger applies a new sample interval at once; the system says it is online only once its control channel is served. No separate timing boundary applies to the walk-script waits: they wait on a state and have no threshold of their own.
+links:
+  - target: SOL-MAINT-WALK-LANES-STAY-GREEN-UNDER-LOAD.C1
+    type: satisfies
