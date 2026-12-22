@@ -1,0 +1,26 @@
+id: EVD-SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK-C1-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK.C1
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-22T08:43:39.727274Z"
+artifact:
+  kind: inline
+  artifact_version: 49aa6bf15cac9c3d8ba55acee70337d7613f1b3f
+attested_by: crun-197dd3f749cbecbc
+text: |-
+  Hosted linux/amd64 demonstration of the two outcomes, run by a temporary workflow job on GitHub-hosted ubuntu, removed before merge (the job is commit b8c5dd8c in this branch's history).
+  Question 1: with a container runtime, does the comparison run and pass? Control: the step requires a '--- PASS:' line for the test, so a skip fails the step.
+  Question 2: with no runtime (empty PATH for the already built test binary), does the run fail naming what is missing? Control: the step requires a non-zero exit, a '--- FAIL:' line and the reason text, so a skip or an unrelated fault fails the step.
+  Runs: GitHub Actions run 51012703270 at commit 3fbe2ead (final code), job succeeded:
+    --- PASS: TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt (18.16s)
+    offsite_differential_test.go:294: off-site independence was not checked: a hosted linux/amd64 run must compare a play with no off-site network against one with it, and could not: no container runtime is on the PATH: neither docker nor podman was found
+    --- FAIL: TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt (0.00s)
+    as wanted: the comparison failed (exit 1) and named the missing runtime
+  Earlier run 51011813300 at commit cc9503b5 passed both steps too.
+  Not shown on a hosted runner: the 'runtime does not answer' and 'image not pulled' reasons, which the fast stub tests cover.
+links:
+  - target: SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK.C1
+    type: satisfies

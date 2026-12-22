@@ -1,0 +1,15 @@
+id: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS
+type: deliverable
+category: solution
+title: The in-process preview test compares only settled decisions
+status: active
+version: 1
+text: |
+  The full run failed once on darwin in internal/loop: the test that a preview changes nothing saw a load's published reason change. From reading the code, the likely cause is the harness: opening the test advances the clock and can match the old plan, and reading state waits for the publisher but not for a decision still in flight, so the first snapshot can be stale. It passed repeatedly locally, so the build confirms the cause before fixing it. Scope: the test harness.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

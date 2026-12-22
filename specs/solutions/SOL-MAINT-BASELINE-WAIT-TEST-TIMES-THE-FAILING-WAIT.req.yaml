@@ -1,0 +1,15 @@
+id: SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT
+type: deliverable
+category: solution
+title: The baseline-wait bound test times the wait it means to judge
+status: active
+version: 1
+text: |
+  The full run fails on both platforms in internal/commission: the test of the baseline wait's bound reports a wait longer than the bound, and it fails every time locally. The program keeps the bound. The test starts timing at the first tick and assumes the first baseline wait is the one that fails, but since the simulated charger applies a new sample interval at once, a first wait succeeds and a second one fails. Scope: the test. No program behaviour changes.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

@@ -1,0 +1,15 @@
+id: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
+type: deliverable
+category: solution
+title: The full run fits its time limit and a timeout names what was running
+status: active
+version: 1
+text: |
+  The hosted linux/amd64 full run failed the release walk with no failing subtest named. The likely cause, inferred from the test phase lasting one second over the configured limit, is that the package hit that limit; the report drops the runner's timeout message and lists only unfinished top-level tests. The build confirms what used the time before changing anything.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

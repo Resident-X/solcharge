@@ -1,0 +1,12 @@
+id: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF.C1
+type: criterion
+title: The full run fits and reports a timeout legibly
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The slow tests finish within the configured limit with headroom on hosted linux/amd64, and a run cut off by the limit reports the timeout message and the subtests still running. Near-miss: an ordinary test failure is reported as before. Out of scope: dropping any check from the full run. Proven by a test of the report on timeout output and by a hosted full run.
+links:
+  - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
+    type: criterion-of

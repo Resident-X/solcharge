@@ -119,7 +119,7 @@ func importGraph(t *testing.T) map[string][]string {
 // one-off requests.
 func TestOffSitePackagesReachTheCoreOnlyThroughTheBoundedEntry(t *testing.T) {
 	var offSite []string
-	for rel := range dialingFiles(t) {
+	for rel := range dialingFiles(t, "../..") {
 		if pkg := path.Dir(rel); strings.HasPrefix(pkg, "internal/") && !slices.Contains(offSite, pkg) {
 			offSite = append(offSite, pkg)
 		}
