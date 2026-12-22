@@ -2,11 +2,19 @@ id: SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE.C1
 type: criterion
 title: The card cannot reach off site unnoticed
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A fetch, request object, socket, beacon, or a resource loaded from another host added to the card fails a fast check, including a protocol-relative address. Near-miss: the card's home-automation service calls and its own inline styles and images pass. Out of scope: what home automation itself sends. Proven by tests of the check on each case and on the shipped card.
+  A fetch, request object, socket, beacon, or a resource loaded from another host added to the card fails a fast check, including a protocol-relative address. Near-miss: the card's home-automation service calls and its own inline styles and images pass. Out of scope: what home automation itself sends, and deliberate disguise (escaped characters, names assembled from parts), which the check's comment states. Proven by tests of the check on each case and on the shipped card.
+
+  Refused, whatever the address: in code, a use of fetch, Request, XMLHttpRequest, WebSocket, WebSocketStream, EventSource, WebTransport, RTCPeerConnection, sendBeacon, import, importScripts, Worker, SharedWorker, Image, Audio, FontFace, eval or Function, and a string that is exactly one of those names. A relative fetch is refused like any other.
+
+  Another host: any "//" in a string or template literal is refused, with no list of allowed hosts, so a plain link to an outside page is refused too. Two exemptions: the payload of a data: address, and the SVG namespace address as an xmlns value or the first argument of createElementNS (the same text as a src fails).
+
+  A loading position (src, srcset, poster, the href of a link, image or use element, url(, @import, and code that assigns or sets one of these) passes only when the literal text of its address fixes the host as the card's own or loads nothing from a host (data:, a # fragment, a same-host path). An address whose host a run-time part could set is refused, including a single leading slash followed at once by a run-time part.
+
+  A script the check cannot read or scan fails it, as does a card directory without the card; there is no skip. The shipped card passes as it is, and fails with a violation inserted near its start, inside a template expression within a method, in its style block and at its end.
 links:
   - target: SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE
     type: criterion-of
