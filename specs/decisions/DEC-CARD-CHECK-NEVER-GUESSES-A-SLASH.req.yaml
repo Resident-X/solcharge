@@ -12,6 +12,12 @@ rationale: |
 
   ## Trade-offs
   Some valid script is refused, for example a division followed on the same line by a quoted string or a line comment. The fix is local (break the line, move the comment, or put the regular expression directly in parentheses) and the failure says so. In return the rule is small and holds no list of contexts to keep complete.
+
+  ## Reversibility
+  The reader is test code behind one function; changing how it reads touches no product code and no released artefact.
+
+  ## Consequences
+  The card is written so that no slash can be read two ways. A review that finds a way to misread a script is answered by refusing more, not by inferring more.
 options_considered:
   - option: Judge a slash from the text after it, and fail where the two readings could differ
     reason_rejected: ""
