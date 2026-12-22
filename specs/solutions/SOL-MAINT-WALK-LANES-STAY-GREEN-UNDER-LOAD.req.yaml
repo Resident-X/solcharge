@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The release walk's online, forced-run and policy cases pass at the repetition bar under load
 status: active
-version: 2
+version: 3
 text: |
   Names and fixes the release walk's remaining failures under load. A hosted repetition of the whole release walk on linux/amd64 (the temporary job run for the unpaired-hold fix, run 50937902684, 90 walks at 1, 2 and 4 processors) passed the heater-follows case in every walk and failed 11 walks in other cases: "the system says it is online: not so within 30s" in the owner-sets-policy, short-day, meetable-deadline, requests-not-allowed and overdue-ends-with-window walks (1 and 2 processors), "a refused forced run drew" in the forced-run walk (4 processors), and "the forced run keeps its draw until its minute is nearly out: stopped holding" in the forced-run walk (1 processor). The daily full run is red on main as well.
 
@@ -12,6 +12,8 @@ text: |
   Online class, cause confirmed from the hosted logs: all five failures show the program unable to listen for chargers because the address was already in use. The rig picks the port by binding port zero and releasing it, so the number comes from the range outbound connections also draw from. The fix is in the one shared port picker the program's tests use: a port below both Linux's and macOS's ephemeral ranges, picked at random and confirmed free by binding it. Rejected: retrying the program's start (a retry inside a test), having the program report a port it chose (a test mode the released program does not have), and a per-walk port registry (outbound connections still collide).
 
   Forced-run classes, cause still to be confirmed on a hosted runner. First, every fatal stop in the walk dumps the broker history and what the charger received; two currently stop with neither.
+
+  Found and fixed during the build. Two failures traced to the program's output and timing, not to anything it decides. A charger command started "now" was not yet in force on a charger whose clock was behind, so the driver now starts it the tolerated clock skew earlier, with the lapse that much later so it lapses at the same instant (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM). The system said it was online before its commissioning channel was served, so it now says so afterwards. The simulated charger now applies a new sample interval at once. Two further failure classes appeared in the repetitions beyond those named above: the refused-stop walk, whose clock cause is inferred from a deterministic reproduction and was not printed by the failing walk, and the commissioning walk after a restart.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
