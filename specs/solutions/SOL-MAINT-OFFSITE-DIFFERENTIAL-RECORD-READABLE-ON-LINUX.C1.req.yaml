@@ -2,11 +2,11 @@ id: SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX.C1
 type: criterion
 title: The off-site differential comparison runs to a verdict on Linux
 status: active
-version: 3
+version: 4
 measurement_type: binary
 verification: test
 text: |
-  The differential test reads both plays' records through one record-reading check and compares them. Positive: on linux/amd64 with a container runtime, the isolated and normal plays record the same and the test passes. Near-miss: a record that is missing, cannot be opened, or is shorter than the minimum length fails, naming which (with the underlying error, or the byte count). Boundary: a record one byte under the minimum fails and one of exactly the minimum is read. Out of scope: what the comparison compares, the isolation it asserts and any program behaviour. Proven for the positive case by a daily full run on linux/amd64 whose log shows this test passing rather than skipped, and for the near-miss and boundary cases by a fast test of the same record-reading check.
+  The differential test reads both plays' records through one record-reading check and compares them. Positive: on linux/amd64 with a container runtime, the isolated and normal plays record the same and the test passes. Near-miss: a record that is missing, cannot be opened, or is shorter than the minimum length fails, naming which (with the underlying error, or the byte count). Boundary: a record one byte under the minimum fails and one of exactly the minimum is read. Out of scope: what the comparison compares, the isolation it asserts and any program behaviour. Proven for the positive case by running this test alone, verbosely, on a hosted linux/amd64 runner, with the log showing it passed rather than skipped; and for the near-miss and boundary cases by a fast test of the same record-reading check.
 links:
   - target: SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX
     type: criterion-of

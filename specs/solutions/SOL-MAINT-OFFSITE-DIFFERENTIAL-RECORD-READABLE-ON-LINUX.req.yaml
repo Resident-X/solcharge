@@ -13,7 +13,7 @@ text: |
 
   Rejected: running the container as the invoking user (under rootless runtimes that id maps elsewhere and needs per-runtime flags), and copying the record out through a second container (another run, whose output mixes with the program's).
 
-  Proof before merge: the daily workflow started by hand on the branch, which runs the full check on linux/amd64 and never counts as the main verdict; its log must show this test passing, since the test also skips when the runtime or image is unavailable.
+  Proof before merge: the full run prints only failures, so it cannot show a pass apart from a skip. A temporary job on the branch runs this one test verbosely on the hosted linux/amd64 runner and is removed before merge. The in-process determinism test reads its own record as the same user and keeps its own read.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
