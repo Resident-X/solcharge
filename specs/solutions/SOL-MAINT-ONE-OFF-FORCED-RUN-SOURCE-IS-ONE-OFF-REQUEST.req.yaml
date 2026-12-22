@@ -31,3 +31,7 @@ links:
     type: justified-by
   - target: DEF-FORCED-RUN
     type: uses-term
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: 4c181e7817382cbca4829f0a7e78cf822dc5eca7eeaadb4fc6e3fd7372519ab6
+  gating_profile: ""
