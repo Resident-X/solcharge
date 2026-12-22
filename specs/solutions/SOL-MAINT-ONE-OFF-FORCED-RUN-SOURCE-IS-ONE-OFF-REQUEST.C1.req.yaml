@@ -2,11 +2,11 @@ id: SOL-MAINT-ONE-OFF-FORCED-RUN-SOURCE-IS-ONE-OFF-REQUEST.C1
 type: criterion
 title: A one-off forced run is published as a one-off request
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Through the running program, a one-off forced run started by the household publishes its demand source as a one-off request from the decision it starts to the decision it ends, while a scheduled forced run in the same policy keeps publishing scheduled forced run and the standing policy keeps publishing standing policy.
+text: |
+  Through the running program, a one-off forced run started by the household publishes its demand source as a one-off request from the decision it starts to the decision before it ends, over a standing demand, over a scheduled forced run and on a load with no demand in force, while a scheduled forced run alone keeps publishing scheduled forced run and the standing policy keeps publishing standing policy.
 links:
   - target: SOL-MAINT-ONE-OFF-FORCED-RUN-SOURCE-IS-ONE-OFF-REQUEST
     type: criterion-of
