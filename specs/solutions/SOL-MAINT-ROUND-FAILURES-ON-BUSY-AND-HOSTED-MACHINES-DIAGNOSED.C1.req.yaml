@@ -1,0 +1,12 @@
+id: SOL-MAINT-ROUND-FAILURES-ON-BUSY-AND-HOSTED-MACHINES-DIAGNOSED.C1
+type: criterion
+title: Each unexplained failure has a cause and no longer depends on the machine
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each listed failure is traced to a cause, and the test or package it lies in gives the same verdict on a busy machine as on a quiet one. Near-miss: a program that breaks the behaviour a test states still fails that test. Proven for each by its cause forced or loaded so that the check fails before the fix and passes after it. Out of scope: the times the checks take when they finish, and how the report prints a cut-off run.
+links:
+  - target: SOL-MAINT-ROUND-FAILURES-ON-BUSY-AND-HOSTED-MACHINES-DIAGNOSED
+    type: criterion-of
