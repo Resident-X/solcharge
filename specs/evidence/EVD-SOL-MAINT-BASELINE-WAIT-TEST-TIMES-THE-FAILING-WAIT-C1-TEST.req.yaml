@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-22T21:01:36.988981Z"
+artifact:
+  kind: external
+  reference: internal/commission/baseline_test.go::TestBaselineWaitIsBoundedAtMaxAgeAndTwoReportIntervals
+  artifact_version: bc0577a4914e768959263d9a1d9d4870e20b59c0
+attested_by: crun-5e5d692beef23f10
+text: |
+  Run on darwin/arm64 at the recorded version, not skipped as slow: the test passes on the shipped program. With the program's bound temporarily one report interval shorter it fails ("the baseline wait ended after 1m8s, want longer than the bound of 1m14s and at most 1m15s"). With the bound one report interval longer it fails ("the baseline wait ended after 1m22s, want longer than the bound of 1m14s and at most 1m15s"). The program was restored after each and its difference confirmed empty.
+links:
+  - target: SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT.C1
+    type: satisfies
