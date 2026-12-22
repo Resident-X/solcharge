@@ -1,0 +1,32 @@
+id: EVD-SOL-MAINT-WALK-LANES-STAY-GREEN-UNDER-LOAD-C1-DEMO
+type: evidence
+title: Hosted repetition of the whole release walk, C1
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-22T06:57:24Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/50983053273
+  artifact_version: e69677cbf760d5a5ae7ccead2bc095d4d9377674
+text: |
+  Hosted repetition of the whole release walk on GitHub-hosted ubuntu-24.04 (linux/amd64), from a temporary branch-only job since removed. Processors pinned with taskset and GOMAXPROCS; 30 walks at each of 1, 2 and 4 processors, six shards of five per count.
+
+  Final bar: run 50983053273 at e69677cbf760d5a5ae7ccead2bc095d4d9377674 (the delivered code; later commits only remove the temporary job): 0 failed of 90.
+
+  Earlier runs, each naming the failure fixed next:
+  - Run 50954826295 (port picker fixed): 86 of 90. No 'online' or bind failures. 'the forced run keeps its draw ... stopped holding' 3 of 30 at 1 processor; 'a refused stop does not hold the load off: stopped holding' 1 of 30 at 2 processors.
+  - Run 50970355319 (merged main): 87 of 90; 'a refused forced run drew' 3 times at 2 and 4 processors.
+  - Run 50976502413: 89 of 90; commission answered 'the system is not running' after a restart, at 1 processor.
+  - Run 50966922105 was cancelled, superseded by the merge.
+
+  Targeted repeat of the refused forced run, run 50978169023: with the old wait, 18 failures in 400 at 4 processors and 0 in 400 at 2; with the new wait, 0 in 400 at each.
+
+  Causes and fixes. (1) 'online not so within 30s': the hosted logs showed 'bind: address already in use' on ephemeral ports; the test port picker now draws below every ephemeral range and bind-probes (observed). (2) Forced run 'stopped holding': the simulated charger applied a new sample interval only after the old one, and the wait read the simulator's draw while the next step also needed the published reason (observed in dumps). (3) 'a refused forced run drew': the charger draws its fail-safe from connecting until the program's first limit; the walk now waits for the pause to be in force (observed, and reproduced by the targeted repeat). (4) Refused stop 'stopped holding': INFERRED, not observed in the failing walk, which did not print the clock offset. A charger reading a cut-down boot time a second behind sees a command starting 'now' as not yet started, so the fail-safe floor governs; reproduced deterministically in the simulator and fixed in the driver. (5) Commissioning after restart: the program said online before serving its control channel (observed); fixed and pinned by a deterministic test.
+
+  The engine's build review did not run for this item: the build run emitted no evidence drafts, so there was nothing for it to judge. This evidence was recorded directly, after the build run's full checks passed at 428202d3, and reviewed independently.
+links:
+  - target: SOL-MAINT-WALK-LANES-STAY-GREEN-UNDER-LOAD.C1
+    type: satisfies

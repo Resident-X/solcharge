@@ -3,12 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -401,16 +404,61 @@ func TestEveryDeviceTypeHasACompiledDriver(t *testing.T) {
 	}
 }
 
-// freePort is a port on the loopback address nothing listens on.
+// The ports freePort may return: above the privileged ports and below the
+// lowest ephemeral port of either supported platform (Linux 32768, macOS
+// 49152), so no outbound connection of the host can hold one between the pick
+// and the program's bind.
+const (
+	freePortLow  = 10000
+	freePortHigh = 32000
+)
+
+// portsGiven are the ports freePort has returned in this test process, so two
+// tests running at once are never handed the same one.
+var portsGiven = struct {
+	sync.Mutex
+	used map[int]bool
+}{used: map[int]bool{}}
+
+// freePort is a port on the loopback address nothing listens on, picked at
+// random below every platform's ephemeral range and confirmed free by a bind
+// on the loopback and the wildcard address (the configurations listen on
+// either).
 func freePort(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	port, err := pickPort(freePortLow, freePortHigh, rand.IntN, bindFree)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = ln.Close() }()
-	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	return port
+	return strconv.Itoa(port)
+}
+
+// pickPort draws ports in [lo, hi] with draw until one has not been given and
+// is free.
+func pickPort(lo, hi int, draw func(n int) int, free func(port int) bool) (int, error) {
+	portsGiven.Lock()
+	defer portsGiven.Unlock()
+	for range 1000 {
+		p := lo + draw(hi-lo+1)
+		if portsGiven.used[p] || !free(p) {
+			continue
+		}
+		portsGiven.used[p] = true
+		return p, nil
+	}
+	return 0, fmt.Errorf("no free port found in %d-%d", lo, hi)
+}
+
+// bindFree is whether the port can be bound on the loopback and wildcard addresses.
+func bindFree(port int) bool {
+	for _, host := range []string{"127.0.0.1", ""} {
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			return false
+		}
+		_ = ln.Close()
+	}
+	return true
 }
 
 // DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT, DEC-ONE-SIMULATED-SITE: the

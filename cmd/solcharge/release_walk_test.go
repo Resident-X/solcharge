@@ -744,6 +744,15 @@ const walkOverridePolicy = "standing_policy:\n  one_off_requests:\n    - load: c
 func walkForcedRun(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	w := walkBegin(t, rel, seed, walkOverridePolicy)
 	var a rwAnswer
+	// The charger draws what its fail-safe gives from the time it connects until
+	// the program's first limit lands, so the walk asks only once that limit, a
+	// pause, is in force on the charger, the program says the load is off and
+	// the charger draws nothing. "Off" and no draw alone are also true before
+	// the charger has connected.
+	w.until("the load is held off before a forced run is asked", 90*time.Second, func() bool {
+		limit, _ := w.cp.LimitNow()
+		return w.cp.Connected() && limit == 0 && w.val("solcharge/load/charger/state") == "off" && w.chargerW() < 100
+	})
 	w.until("a forced run is refused just over the bound", 90*time.Second, func() bool {
 		a = w.ask("charger", map[string]any{"command": "forced_run", "power_w": 3001, "minutes": 1})
 		return !a.Accepted && !strings.Contains(a.reasonsText(), "No session")
@@ -770,7 +779,11 @@ func walkForcedRun(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	// There is no surplus (the site has no solar), yet it draws at the power asked,
 	// and holds it, still the request's, until just before the minute is out (the
 	// request is accepted after t0, so the minute ends no earlier than t0+60 s).
-	w.until("the forced run draws regardless of surplus", 40*time.Second, func() bool { return w.chargerW() >= 2700 && w.chargerW() <= 3000+115 })
+	// The next step holds the draw and the request's reason together, so the wait
+	// is for both: the reason is published after the draw begins.
+	w.until("the forced run draws regardless of surplus", 40*time.Second, func() bool {
+		return w.chargerW() >= 2700 && w.chargerW() <= 3000+115 && strings.Contains(w.val("solcharge/load/charger/reason"), "one-off request")
+	})
 	w.holds("the forced run keeps its draw until its minute is nearly out", time.Until(t0.Add(55*time.Second)), func() bool {
 		return w.chargerW() >= 2700 && strings.Contains(w.val("solcharge/load/charger/reason"), "one-off request")
 	})
@@ -830,7 +843,9 @@ func walkRequestsNotAllowed(t *testing.T, rel walkedRelease, seed *walkSeed) {
 
 	// Surplus is plentiful and the load draws; the refused stop must not hold it off.
 	w.setSolar(4400)
-	w.until("the session is served from surplus", 120*time.Second, func() bool { return w.chargerW() >= 1300 })
+	w.until("the session is served from surplus", 120*time.Second, func() bool {
+		return w.val("solcharge/load/charger/state") == "running" && w.chargerW() >= 1300
+	})
 	s := w.ask("charger", map[string]any{"command": "stop"})
 	if s.Accepted || !strings.Contains(s.reasonsText(), "Stop requests are not allowed for") {
 		t.Fatalf("a stop was not refused for the reason that stops are not allowed: %s", s.raw)

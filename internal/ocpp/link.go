@@ -915,12 +915,19 @@ func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool 
 	if !due {
 		return accepted
 	}
-	lapse := int(d.lapse() / time.Second)
+	// The profile starts the tolerated skew (in whole seconds, rounded up)
+	// before now, so a charger whose clock is behind by up to the skew has it in
+	// force at once and not after the profile it replaced has gone; its
+	// lapse period is that much later, so the instant it lapses is the lapse after
+	// the time it is sent, whatever the charger's offset
+	// (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM).
+	back := (d.skew + time.Second - 1) / time.Second * time.Second
+	lapse := int(d.lapse()/time.Second) + int(back/time.Second)
 	var conf ocppj.StatusConf
 	err := l.call(ocppj.SetChargingProfile, ocppj.SetChargingProfileReq{ConnectorID: 0,
 		CsChargingProfiles: ocppj.ChargingProfile{ChargingProfileID: commandProfileID, StackLevel: 1,
 			ChargingProfilePurpose: ocppj.TxDefaultProfile, ChargingProfileKind: ocppj.Absolute,
-			ChargingSchedule: ocppj.ChargingSchedule{StartSchedule: ocppj.Time(now), ChargingRateUnit: "A",
+			ChargingSchedule: ocppj.ChargingSchedule{StartSchedule: ocppj.Time(now.Add(-back)), ChargingRateUnit: "A",
 				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: a},
 					{StartPeriod: lapse, Limit: d.failSafeA}}}}}, &conf,
 		func() bool { return l.on(gen, at) && (a <= d.floorA() || l.confirmed()) && passed() })
