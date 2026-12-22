@@ -856,3 +856,84 @@ func TestAnAnswerIsShownWithinTheAnswerTimeOrTheRequestIsAnsweredAsNotHandled(t 
 		}
 	})
 }
+
+// JRN-SET-POLICY-001.C4, JRN-UNATTENDED-DAY-001.C3: a peak-import cap that
+// leaves a deadline target out of reach has the charger's will-miss alert
+// published before the deadline, and one with room to spare never does and the
+// target is met. The charger delivers 2760 W at a cap leaving it that room
+// beside the house's 400 W; a power step is 0.5 A at 230 V, 115 W, and the
+// target is what 12 A delivers by the deadline less the charger's 140 s start.
+// Positive: a cap far too low (full draw cannot reach the target: the alert at
+// the first decision) and a cap one power step under the one that suffices
+// (the alert once the charger's measured rate shows it) each publish the alert
+// before the deadline. Near-miss: a cap with room to spare publishes none at any
+// decision up to the deadline, cleared or not, and the record is met.
+func TestACapThatMakesADeadlineUnreachableRaisesTheWillMissAlertBeforeTheDeadline(t *testing.T) {
+	if testing.Short() {
+		t.Skip(slowWalk)
+	}
+	const rateW, powerStep, house = 2760.0, 115.0, relHouseW
+	for _, k := range []struct {
+		what     string
+		capW     int
+		share    float64 // of what 12 A delivers by the deadline, less the start
+		alert    bool
+		atFirst  bool // raised by the first decision, with the charger not yet drawing
+		wantMet  bool
+		explains string
+	}{
+		{"a cap far too low", 2000, 1, true, true, false, "full draw cannot reach the target"},
+		{"a cap one power step short", int(rateW + house - powerStep), 1, true, false, false, "the measured rate shows the miss"},
+		// Half the target at the cap that suffices for all of it: the rate the
+		// charger shows while its energy register catches up with its start
+		// stays well inside what the deadline needs.
+		{"a cap with room to spare", int(rateW + house), 0.5, false, false, true, "no alert at any decision"},
+	} {
+		t.Run(k.what, func(t *testing.T) {
+			w := newPolicyWalk(t, filePolicy)
+			w.run(func() {
+				w.r.pubOn = true
+				c := newCard(w)
+				w.solarOf(0)
+				w.r.advance(10 * time.Second)
+				run := capRun{t0: w.r.vclk.Now()}
+				run.deadline = run.t0.Add(time.Hour).Truncate(time.Minute)
+				run.end = run.deadline.Add(5 * time.Minute)
+				target := w.r.cp.EnergyWh() + k.share*rateW*(run.deadline.Sub(run.t0)-140*time.Second).Hours()
+				if pv, a := c.askPolicy(run.capDoc(k.capW, target)); !pv.Accepted || !a.Accepted {
+					t.Fatalf("the cap: preview %+v, change %+v", pv, a)
+				}
+				const alertTopic = "solcharge/load/charger/alerts/attributes"
+				active := func() bool { return strings.Contains(c.view.get(alertTopic), "deadline-miss") }
+				var raised time.Time
+				first := true
+				for w.r.vclk.Now().Before(run.deadline) {
+					c.caughtUp()
+					if first && k.atFirst && !active() {
+						t.Errorf("under %s the alert is not published at the first decision: %s", k.what, c.view.get(alertTopic))
+					}
+					first = false
+					if active() && raised.IsZero() {
+						raised = w.r.vclk.Now()
+					}
+					if !k.alert && active() {
+						t.Fatalf("under %s the will-miss alert is published at %s, before the deadline %s: %s", k.what, w.r.vclk.Now().Format("15:04:05"), run.deadline.Format("15:04"), c.view.get(alertTopic))
+					}
+					w.r.advance(time.Second)
+				}
+				if k.alert && (raised.IsZero() || !raised.Before(run.deadline)) {
+					t.Errorf("under %s (%s) no will-miss alert was published before the deadline %s", k.what, k.explains, run.deadline.Format("15:04"))
+				}
+				w.r.advance(run.end.Add(30 * time.Second).Sub(w.r.vclk.Now()))
+				c.caughtUp()
+				got := c.view.get("solcharge/load/charger/deadline_outcomes")
+				if k.wantMet && (got != "met" || strings.Contains(c.view.get("solcharge/site/alert_history/attributes"), "deadline-miss")) {
+					t.Errorf("under %s the record reads %q and the alert history %s, want met and no will-miss alert ever", k.what, got, c.view.get("solcharge/site/alert_history/attributes"))
+				}
+				if !k.wantMet && got != "missed" {
+					t.Errorf("under %s the record reads %q, want missed", k.what, got)
+				}
+			})
+		})
+	}
+}

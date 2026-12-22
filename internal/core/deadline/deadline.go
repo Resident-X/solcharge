@@ -271,6 +271,12 @@ type Occurrence struct {
 	// Done is whether the target was reached and the record written; the
 	// occurrence is dropped once its window ends.
 	Done bool `json:"done,omitempty"`
+	// MissDeclared is whether the occurrence's deadline has been declared
+	// missed before it passed: once declared it stands until a known
+	// prediction says the target will be met, so it outlives a pause in the
+	// draw and a restart (DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED).
+	// Optional, so a record kept before it existed still reads unchanged.
+	MissDeclared bool `json:"miss_declared,omitempty"`
 }
 
 // Record is the outcome of one deadline occurrence that ended, in plain words
@@ -452,6 +458,85 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 		j.Met = !j.Expected.After(deadline)
 	}
 	return j
+}
+
+// Answer is what is determined of whether a deadline demand will meet its
+// deadline (DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED).
+type Answer int
+
+const (
+	// AnswerMet: the prediction in force, cautious or known, is not after the deadline.
+	AnswerMet Answer = iota + 1
+	// AnswerMissed: a known prediction is after the deadline, or the target
+	// cannot be reached by it even at the most the load can draw.
+	AnswerMissed
+	// AnswerNotYetKnown: only the cautious default puts the finish after the
+	// deadline and the full achievable draw would meet it.
+	AnswerNotYetKnown
+)
+
+// Determined is the answer for one deadline demand and the time its target is
+// expected, zero while the finish is not yet known or the load can deliver
+// nothing.
+type Determined struct {
+	Answer   Answer
+	Expected time.Time
+	// Known is whether the prediction is known: the load has run the
+	// configured number of times, or is drawing and making progress.
+	Known bool
+}
+
+// Determine is the one three-way judgement of a deadline demand, read by the
+// alert, the load's published expectation, today's plan and the previews
+// (DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED). It is pure.
+//
+// The prediction is known once the learner has its configured number of runs,
+// or while the load is drawing and making progress (achievedW, measured). The
+// prediction in force is the measured rate when there is one, otherwise the
+// learner's, never above achievableW. The deadline is missed when a known
+// prediction is after it, or when full draw (achievableW) cannot reach the
+// target by it (finishing at the deadline is not a miss); a miss declared
+// earlier stands until a known prediction meets the deadline.
+func Determine(cfg Config, l Learner, now, by time.Time, remainingWh, achievableW, achievedW float64, measured, declared bool) Determined {
+	if remainingWh <= 0 {
+		return Determined{Answer: AnswerMet, Expected: now, Known: true}
+	}
+	_, learned := l.Rate(cfg)
+	known := learned || measured
+	ttt := l.TimeToTarget(cfg, remainingWh, achievableW)
+	if measured {
+		ttt = TimeAtRate(remainingWh, achievedW, achievableW, ttt)
+	}
+	var expected time.Time
+	if ttt < Forever {
+		expected = now.Add(ttt)
+	}
+	after := expected.IsZero() || expected.After(by)
+	full := Forever
+	if achievableW > 0 {
+		if d := remainingWh / achievableW * float64(time.Hour); d < float64(Forever) {
+			full = time.Duration(d)
+		}
+	}
+	unreachable := full >= Forever || now.Add(full).After(by)
+	switch {
+	case unreachable:
+		return Determined{Answer: AnswerMissed, Expected: expected, Known: known}
+	case known && after:
+		return Determined{Answer: AnswerMissed, Expected: expected, Known: known}
+	case known:
+		return Determined{Answer: AnswerMet, Expected: expected, Known: known}
+	case declared:
+		// A miss declared earlier stands on a guess too: no time is shown
+		// that would read as meeting the deadline beside it.
+		if !after {
+			expected = time.Time{}
+		}
+		return Determined{Answer: AnswerMissed, Expected: expected}
+	case after:
+		return Determined{Answer: AnswerNotYetKnown}
+	}
+	return Determined{Answer: AnswerMet, Expected: expected}
 }
 
 // JudgeAtMinimum judges a demand with a target and no deadline at the lowest

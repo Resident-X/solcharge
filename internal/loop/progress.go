@@ -20,6 +20,9 @@ const (
 	ExpectedNoTarget  = "no target"
 	ExpectedUnknown   = "not expected"
 	ExpectedPredicted = "expected"
+	// ExpectedNotYetKnown is a deadline demand whose finish is neither met nor
+	// missed yet: no time is shown (DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED).
+	ExpectedNotYetKnown = "finish not yet known"
 )
 
 // forcedRunName is what the demand reads while the household's one-off forced
@@ -56,6 +59,13 @@ type Progress struct {
 	// ImportNeeded that meeting it needs grid import: the latest start has
 	// passed with the target short (DEF-LATEST-START).
 	WillMiss, ImportNeeded bool
+	// NotYetKnown says a deadline demand's finish is not yet known to be met
+	// or missed: no expected time, no miss and no alert. WillMiss and
+	// NotYetKnown are never both set.
+	NotYetKnown bool
+	// start is the occurrence the progress describes, so a look at today
+	// recognises the demand in force.
+	start time.Time
 	// Overdue says the deadline passed with the target short and the demand is
 	// still being served (DEC-MISSED-DEADLINE-STAYS-URGENT).
 	Overdue bool
@@ -74,6 +84,8 @@ func (p Progress) Expectation() string {
 		return ExpectedUnknown
 	case p.Deadline.IsZero():
 		return ExpectedPredicted
+	case p.NotYetKnown:
+		return ExpectedNotYetKnown
 	case p.WillMiss:
 		return ExpectedMissed
 	}
@@ -108,7 +120,7 @@ func (l *Loop) progressOf(name string, out demand.Outcome, served []demand.Serve
 		return p
 	}
 	s := served[i]
-	p.Demand = s.Key
+	p.Demand, p.start = s.Key, s.Start
 	switch {
 	case s.Kind == demand.KindRun:
 		p.Source = SourceForcedRun
@@ -153,9 +165,29 @@ func (l *Loop) progressOf(name string, out demand.Outcome, served []demand.Serve
 		return p
 	}
 	p.Deadline, p.LatestStart = plan.Deadline.In(zone), plan.LatestStart.In(zone)
-	p.WillMiss = p.Expected.IsZero() || p.Expected.After(p.Deadline)
 	p.ImportNeeded = plan.Urgent
-	if occ := l.books[name].Pending[s.Key]; occ != nil {
+	occ := l.books[name].Pending[s.Key]
+	var lr deadline.Learner
+	if x := l.learners[name]; x != nil {
+		lr = *x
+	}
+	rate, measured := st.RateW()
+	j := deadline.Determine(cfg.Deadline, lr, now, plan.Deadline, remaining, cfg.AchievableW(in), rate, measured, occ != nil && occ.MissDeclared)
+	p.WillMiss, p.NotYetKnown = j.Answer == deadline.AnswerMissed, j.Answer == deadline.AnswerNotYetKnown
+	p.Expected = time.Time{}
+	if !j.Expected.IsZero() {
+		p.Expected = j.Expected.In(zone)
+	}
+	if occ != nil {
+		// A declared miss stands until a known prediction meets the deadline;
+		// the occurrence is persisted, so it survives a restart.
+		if occ.MissDeclared != p.WillMiss {
+			// A change to the declaration is written at once, not at the next
+			// write interval: a restart in between would otherwise lose it.
+			occ.MissDeclared = p.WillMiss
+			l.putDeadlines()
+		}
+
 		// What is shown follows the household's stop in force now
 		// (JRN-UNATTENDED-DAY-001.C4): a stop taken up after the deadline
 		// leaves the record a miss but shows the load as stopped, never

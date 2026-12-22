@@ -77,7 +77,8 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 		"deadline missed, now": {Kind: request.Goal, TargetWh: 40000, Deadline: at(20, 7, 0), Expected: at(20, 19, 20), NeedsGrid: true},
 		"deadline missed, later": {Kind: request.Goal, TargetWh: 40000, Deadline: at(20, 7, 0), Expected: at(20, 19, 20),
 			GridFrom: at(19, 22, 0)},
-		"deadline, nothing": {Kind: request.Goal, TargetWh: 8000, Deadline: at(19, 18, 0), CannotDeliver: true, NeedsGrid: true},
+		"deadline, not yet known": {Kind: request.Goal, TargetWh: 8000, Deadline: at(20, 7, 0), NotYetKnown: true, GridFrom: at(20, 5, 10)},
+		"deadline, nothing":       {Kind: request.Goal, TargetWh: 8000, Deadline: at(19, 18, 0), CannotDeliver: true, NeedsGrid: true},
 	} {
 		p.Now = now
 		w, _ := ha.PreviewWords(p)
@@ -135,6 +136,7 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 		"met, grid now":                          {Entry: dl, Applies: true, HasVerdict: true, Met: true, Deadline: at(19, 18, 0), RunFrom: at(19, 11, 0), Expected: at(19, 16, 40), NeedsGrid: true},
 		"met, later":                             {Entry: dl, Applies: true, HasVerdict: true, Met: true, Deadline: at(20, 7, 0), RunFrom: at(20, 3, 0), Expected: at(20, 6, 40), GridFrom: at(20, 3, 40)},
 		"met, window":                            {Entry: min, Applies: true, HasVerdict: true, Met: true, End: at(19, 16, 0), RunFrom: at(19, 11, 0), Expected: at(19, 15, 0)},
+		"not yet known":                          {Entry: dl, Applies: true, HasVerdict: true, NotYetKnown: true, Deadline: at(19, 18, 0), RunFrom: at(19, 11, 0), GridFrom: at(19, 15, 0)},
 		"miss, none":                             {Entry: dl, Applies: true, HasVerdict: true, Deadline: at(19, 18, 0), NeedsGrid: true, RunFrom: at(19, 11, 0)},
 		"miss":                                   {Entry: dl, Applies: true, HasVerdict: true, Deadline: at(19, 18, 0), Expected: at(19, 19, 20), NeedsGrid: true, RunFrom: at(19, 11, 0)},
 	} {
@@ -146,9 +148,11 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 	}
 	all.add("if the deadline is missed", ha.MissedDeadlineWords)
 	for name, today := range map[string][]loop.TodayDemand{
-		"none judged": nil,
-		"none miss":   {{Entry: dl, Applies: true, HasVerdict: true, Met: true}},
-		"one misses":  {{Entry: dl, Applies: true, HasVerdict: true}, {Entry: dl, Applies: true, HasVerdict: true, Met: true}},
+		"none judged":          nil,
+		"none miss":            {{Entry: dl, Applies: true, HasVerdict: true, Met: true}},
+		"one unknown":          {{Entry: dl, Applies: true, HasVerdict: true, NotYetKnown: true}},
+		"one unknown, one met": {{Entry: dl, Applies: true, HasVerdict: true, NotYetKnown: true}, {Entry: dl, Applies: true, HasVerdict: true, Met: true}},
+		"one misses":           {{Entry: dl, Applies: true, HasVerdict: true}, {Entry: dl, Applies: true, HasVerdict: true, Met: true}},
 	} {
 		w, _ := ha.PolicyPreview(today, now)
 		all.add("policy preview, "+name, w)

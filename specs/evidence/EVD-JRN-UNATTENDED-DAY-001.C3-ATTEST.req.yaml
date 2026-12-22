@@ -1,0 +1,20 @@
+id: EVD-JRN-UNATTENDED-DAY-001.C3-ATTEST
+type: evidence
+title: Attestation of JRN-UNATTENDED-DAY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-22T03:52:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-UNATTENDED-DAY-001.C3","synthesised_at":"2026-12-22T03:52:42.445535Z","entries":[{"input_id":"SOL-HA-ALERTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"485d336a3181ef9f4ed541c995b035b7598d8e2f"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"3fd46a44e1c43e97ddaa836019d400402aee99aa"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"},{"input_id":"SOL-MAINT-SCENARIOS-ONE-OFF-OUTCOME-THROUGH-THE-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"0a0f11319b62367bdd7ec7ab6bec07aa0473a294"},{"input_id":"SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"7e17103ce77a426a3c10d7cb5325a7ac8988cea6"},{"input_id":"SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE","kind":"solution","state":"satisfied","status":"active","artifact_version":"633f8a02dd5cb305ab38778d408c27b3f1a2a477"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"ddee724fabcac880fae31827d46e6e44b06d6c7e"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Determination proven at the decision boundary with positive, near-miss and boundary cases (internal/loop/will_miss_determined_test.go: TestATargetOutOfReachAtFullDrawIsMissedAtTheFirstDecision, TestTheRunThatMakesALoadKnownIsTheConfiguredCount, TestAnUnknownLoadReachableAtFullDrawRaisesNoAlertAndShowsNoTime). Told before the deadline, through the running program: cmd/solcharge/program_walks_policy_view_test.go::TestACapThatMakesADeadlineUnreachableRaisesTheWillMissAlertBeforeTheDeadline. The release-archive walk was not re-run for this build (no unpacked release on the host).
+links:
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

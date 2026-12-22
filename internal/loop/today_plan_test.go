@@ -56,8 +56,14 @@ func TestTodaysPlanJudgesADeadlineDemandByItsExpectedCompletion(t *testing.T) {
 		t.Errorf("positive: grid from %s in %s, want %s in the site's zone", d.GridFrom, d.Deadline.Location(), want)
 	}
 
-	if d, _, _ := todayAt(t, t0, eveningWith("12", "[mon]"), "by evening"); !d.HasVerdict || d.Met || !d.Expected.After(d.Deadline) {
+	// 40 kWh cannot be delivered by the deadline even at full draw: missed, at once.
+	if d, _, _ := todayAt(t, t0, eveningWith("40", "[mon]"), "by evening"); !d.HasVerdict || d.Met || d.NotYetKnown || !d.Expected.After(d.Deadline) {
 		t.Errorf("near-miss: %+v, want expected to miss, completion after the deadline", d)
+	}
+	// JRN-UNATTENDED-DAY-001.C3, REQ-HA-LOAD-PROGRESS-001.C2: 12 kWh is late at the
+	// cautious rate but reachable at full draw: neither met nor missed, with no time.
+	if d, _, _ := todayAt(t, t0, eveningWith("12", "[mon]"), "by evening"); !d.HasVerdict || d.Met || !d.NotYetKnown || !d.Expected.IsZero() {
+		t.Errorf("near-miss: %+v, want the finish not yet known, with no expected time", d)
 	}
 	if d, _, _ := todayAt(t, t0, eveningWith("8", "[tue]"), "by evening"); d.Applies || d.HasVerdict || d.DependsOnSurplus {
 		t.Errorf("near-miss: a demand of Tuesday on a Monday is %+v, want it not applying today", d)

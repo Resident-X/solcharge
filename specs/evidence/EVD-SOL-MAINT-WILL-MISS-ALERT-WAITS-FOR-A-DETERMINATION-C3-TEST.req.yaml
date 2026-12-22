@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-22T03:36:04.755649Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/program_walks_policy_view_test.go::TestACapThatMakesADeadlineUnreachableRaisesTheWillMissAlertBeforeTheDeadline
+  artifact_version: ddee724fabcac880fae31827d46e6e44b06d6c7e
+attested_by: crun-ad77ec9a164ed227
+links:
+  - target: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION.C3
+    type: satisfies

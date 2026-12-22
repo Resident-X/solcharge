@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-22T03:36:04.386095Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/will_miss_determined_test.go::TestAnUnknownLoadReachableAtFullDrawRaisesNoAlertAndShowsNoTime,TestAMeasuredRatePastTheDeadlineRaisesTheAlertAtTheDecisionItIsKnown,TestATargetOutOfReachAtFullDrawIsMissedAtTheFirstDecision,TestTheRunThatMakesALoadKnownIsTheConfiguredCount,TestADeclaredMissStandsThroughAPauseAndClearsOnAKnownPrediction,TestADeclaredMissSurvivesARestart,TestADeclaredMissAloneIsWrittenWithoutWaitingForTheWriteInterval
+    - internal/core/deadline/determine_test.go::TestDetermineJudgesMetMissedOrNotYetKnown,TestDetermineMissesATargetNothingCanDeliver,TestADeclaredMissIsPartOfTheOccurrenceRecord
+    - internal/loop/alerts_test.go::TestADeadlineExpectedToBeMissedIsAnAlert
+  artifact_version: ddee724fabcac880fae31827d46e6e44b06d6c7e
+attested_by: crun-ad77ec9a164ed227
+links:
+  - target: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION.C1
+    type: satisfies
