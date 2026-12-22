@@ -1062,3 +1062,96 @@ JSON.stringify(out);`
 		}
 	}
 }
+
+// DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED, REQ-HA-LOAD-PROGRESS-001.C2,
+// OBL-USABILITY-001.C1: run as a home-automation system would run it (on
+// macOS's osascript; skipped elsewhere), a load whose finish is not yet known
+// says it is working out the finish time, calls itself neither late nor on
+// time, and is not shown as bad; "grid now" still shows while grid is needed.
+// Near-miss: on time and late read as before. Today's plan counts a demand
+// whose finish is not yet known neither off track nor on track: it is never
+// called on track while one is not yet known, a demand expected to miss still
+// shows off track, and its row is not shown as bad.
+func TestCardSaysAFinishNotYetKnownIsBeingWorkedOut(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+function line(over) {
+  const states = { "Target": "8000", "Overdue": "off", ...over };
+  const v = (name) => (name in states && states[name] !== null ? { state: states[name], attributes: {} } : undefined);
+  return progressLine(v, 50);
+}
+const plan = { state: "ok", attributes: {} };
+const d = (verdict, extra) => ({ load: "car", demand: "overnight", verdict, today: "x", ...extra });
+function planRows(demands) {
+  const c = scene(false, "unknown", 255);
+  const h = c._hass;
+  h.entities["sensor.plan"] = { entity_id: "sensor.plan", device_id: "s", name: "Standing policy and today's plan" };
+  h.states["sensor.plan"] = { entity_id: "sensor.plan", state: "summary", attributes: { demands } };
+  c._plan = true;
+  c.hass = h;
+  const html = c.shadowRoot.innerHTML;
+  return html.slice(html.indexOf('class="plan"'));
+}
+JSON.stringify({
+  unknown: line({ "Expectation": "finish not yet known", "Expected completion": "unavailable" }),
+  unknownGrid: line({ "Expectation": "finish not yet known", "Expected completion": "unavailable", "Grid import needed": "on" }),
+  onTime: line({ "Expectation": "expected by its deadline" }),
+  late: line({ "Expectation": "will miss its deadline" }),
+  linkUnknown: planLink(plan, [d("met"), d("finish not yet known")]),
+  linkMissAndUnknown: planLink(plan, [d("expected to miss"), d("finish not yet known")]),
+  linkMet: planLink(plan, [d("met"), d("met")]),
+  linkUnknownEnded: planLink(plan, [d("met"), d("met", { outcome: "Met at 07:00." })]),
+  rows: planRows([d("finish not yet known"), d("expected to miss")]),
+});`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	type progress struct {
+		Text string `json:"text"`
+		Bad  bool   `json:"bad"`
+	}
+	var got struct {
+		Unknown, UnknownGrid, OnTime, Late                         progress
+		LinkUnknown, LinkMissAndUnknown, LinkMet, LinkUnknownEnded string
+		Rows                                                       string
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	for name, c := range map[string]struct {
+		got  progress
+		want progress
+	}{
+		"unknown":     {got.Unknown, progress{"50% of 8.0 kWh · working out finish time", false}},
+		"unknownGrid": {got.UnknownGrid, progress{"50% of 8.0 kWh · working out finish time, grid now", false}},
+		"onTime":      {got.OnTime, progress{"50% of 8.0 kWh · on time", false}},
+		"late":        {got.Late, progress{"50% of 8.0 kWh · late", true}},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: the progress line is %+v, want %+v", name, c.got, c.want)
+		}
+	}
+	for name, c := range map[string]struct{ got, want string }{
+		"linkUnknown":        {got.LinkUnknown, `<button class="link" data-act="plan">Today's plan: finish of 1 not yet known</button>`},
+		"linkMissAndUnknown": {got.LinkMissAndUnknown, `<button class="link" data-act="plan">Today's plan: <span class="bad">1 off track</span></button>`},
+		"linkMet":            {got.LinkMet, `<button class="link" data-act="plan">Today's plan: on track</button>`},
+		"linkUnknownEnded":   {got.LinkUnknownEnded, `<button class="link" data-act="plan">Today's plan: on track</button>`},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: the plan link is %s, want %s", name, c.got, c.want)
+		}
+	}
+	if n := strings.Count(got.Rows, `class="pt bad"`); n != 1 {
+		t.Errorf("today's plan marks %d rows as bad, want only the one expected to miss: %s", n, got.Rows)
+	}
+}

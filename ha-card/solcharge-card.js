@@ -781,16 +781,20 @@ function gridStat(e) {
   const label = n > 0 ? "Importing" : n < 0 ? "Exporting" : "Grid";
   return `<div class="stat"><span class="k">${label}</span><span class="v">${esc(kw(Math.abs(n)))}</span></div>`;
 }
-// planLink is today's plan in a few words: on track, or how many demands are expected to miss.
+// planLink is today's plan in a few words: on track, how many demands are expected to miss, or, with none expected to
+// miss, how many have a finish not yet known. A demand whose finish is not yet known is neither off track nor on track,
+// so the plan is called on track only when every judged demand is expected to be met.
 function planLink(plan, demands) {
   if (!has(plan)) return `<button class="link" data-act="plan">Today's plan <span class="muted">${shown(plan)}</span></button>`;
   const judged = demands.filter((d) => d.verdict && !d.outcome);
   const miss = judged.filter((d) => d.verdict === "expected to miss").length;
-  const words = !judged.length ? "" : miss ? `<span class="bad">${miss} off track</span>` : "on track";
+  const unknown = judged.filter((d) => d.verdict === "finish not yet known").length;
+  const words = !judged.length ? "" : miss ? `<span class="bad">${miss} off track</span>` : unknown ? `finish of ${unknown} not yet known` : "on track";
   return `<button class="link" data-act="plan">Today's plan${words ? ": " + words : ""}</button>`;
 }
 // progressLine is how far a load is toward its target, whether it will get there in time, and whether that needs
-// grid import now.
+// grid import now. While the finish is not yet known it says it is working out the finish time, neither late nor on
+// time, and is not shown as bad.
 function progressLine(v, pct) {
   const dl = v(LOAD.deadline);
   const ex = v(LOAD.expectation);
@@ -806,6 +810,7 @@ function progressLine(v, pct) {
   if (od && od.state === "on") [how, bad] = [["overdue", grid, about].filter(Boolean).join(", "), true];
   else if (e === "will miss its deadline") [how, bad] = [["late", grid, about].filter(Boolean).join(", "), true];
   else if (e === "expected by its deadline") how = ["on time", grid, about].filter(Boolean).join(", ");
+  else if (e === "finish not yet known") how = ["working out finish time", grid].filter(Boolean).join(", ");
   else if (e === "not expected") [how, bad] = [["not expected to finish", grid].filter(Boolean).join(", "), has(dl)];
   return { text: text + (how ? " · " + how : ""), bad };
 }
@@ -882,7 +887,7 @@ const STYLE = `<style>
   .ah .link.small { margin-top: 0; }
   button { font: inherit; cursor: pointer; }
   button[disabled] { opacity: .4; cursor: default; }
-  .pill { border: none; border-radius: 999px; padding: 6px 14px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .pill { white-space: nowrap; border: none; border-radius: 999px; padding: 6px 14px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .pill.quiet { background: transparent; color: var(--primary-color); border: 1px solid var(--divider-color); }
   .pill.warn { background: var(--error-color, #c62828); }
   .link { border: none; background: none; padding: 0; color: var(--primary-text-color); text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }

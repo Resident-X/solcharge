@@ -1,0 +1,23 @@
+id: EVD-SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-22T03:36:04.592841Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/will_miss_determined_test.go::TestAnUnknownLoadReachableAtFullDrawRaisesNoAlertAndShowsNoTime
+    - internal/loop/today_plan_test.go::TestTodaysPlanJudgesADeadlineDemandByItsExpectedCompletion
+    - internal/loop/policy_plan_program_test.go::TestAPolicyPreviewGivesTodaysPlanUnderItAndChangesNothing
+    - internal/ha/will_miss_words_test.go::TestAnUnknownFinishIsPublishedAsSuchWithNoExpectedCompletion,TestTodaysPlanCountsAnUnknownFinishNeitherOffTrackNorOnTrack,TestAPreviewOfAnUnknownFinishSaysItIsNotYetKnown
+    - cmd/solcharge/journey_clause_plan_test.go::TestTodaysPlanSaysWhenEachDemandRunsAndWhetherItIsMet
+    - cmd/solcharge/journey_clause_target_test.go::TestTargetPreviewSaysWhetherItWillBeMet
+    - internal/ha/card_logic_test.go::TestCardSaysAFinishNotYetKnownIsBeingWorkedOut,TestCardProgressLineSaysWhenGridIsNeededNow
+  artifact_version: ddee724fabcac880fae31827d46e6e44b06d6c7e
+attested_by: crun-ad77ec9a164ed227
+links:
+  - target: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION.C2
+    type: satisfies

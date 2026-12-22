@@ -160,7 +160,7 @@ func TestThePolicyAndTodaysPlanEntityPresentsEveryDemandOnceAndFollowsAChange(t 
 	}
 
 	// A change of policy, at the next decision, with no clock advance.
-	doc := jsonPolicy(jsonDemand("by evening", `,"target_kwh":12,"deadline":"18:00"`), jsonPlace("by evening"))
+	doc := jsonPolicy(jsonDemand("by evening", `,"target_kwh":40,"deadline":"18:00"`), jsonPlace("by evening"))
 	if ans := p.send(policyCmd, "chg-1", doc); ans["accepted"] != true {
 		t.Fatalf("the policy change was refused: %v", ans)
 	}
@@ -363,7 +363,7 @@ func TestAPolicyPreviewGivesTodaysPlanUnderItAndChangesNothing(t *testing.T) {
 	p := startProgram(t, t0, mixedPolicy, true)
 	planBefore, stateBefore := p.plan(func(planAttrs) bool { return true })
 	before := p.get(policyDocTop)
-	doc := jsonPolicy(jsonDemand("by evening", `,"target_kwh":12,"deadline":"18:00"`), jsonPlace("by evening"))
+	doc := jsonPolicy(jsonDemand("by evening", `,"target_kwh":40,"deadline":"18:00"`), jsonPlace("by evening"))
 	a := p.send(policyCmd, "pp-1", strings.Replace(doc, "}}", `},"preview":true}`, 1))
 	exp, _ := a["expected"].(map[string]any)
 	today, _ := exp["today"].(map[string]any)

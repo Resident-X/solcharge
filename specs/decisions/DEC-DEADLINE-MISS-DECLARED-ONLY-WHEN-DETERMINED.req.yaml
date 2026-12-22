@@ -1,0 +1,33 @@
+id: DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED
+type: decision
+category: tactical
+title: A deadline is declared missed only once that is determined; until then the finish is not yet known
+status: active
+version: 1
+decided_by: david
+text: |
+  Whether a demand will meet its deadline is judged as one of three answers, the same on every surface that says it (the load's published expectation and card line, the alert that a deadline will be missed, today's plan and the preview of a request or policy change): met, missed, or not yet known. A prediction is known once the load has run the configured number of times, or while the load is drawing and making progress. It is missed when a known prediction is after the deadline, or when the target could not be reached by the deadline even at the most the load can draw within its limits and any import cap. It is met when the prediction in force, cautious or known, is not after the deadline. It is not yet known when only the cautious default puts it after the deadline and the full achievable draw would meet it: no miss is said, no alert is raised, no expected completion time is shown, and each surface says the finish is not yet known. A miss once declared for an occurrence stands until a known prediction says the target will be met. The latest start, the need for grid import and the recorded deadline outcome are decided as before, on the learned prediction with its cautious default.
+rationale: |
+  ## Context
+  Until a load is known, its prediction is the slow cautious default, so a car that would charge in three hours was announced as missing a fourteen-hour deadline from the moment it was plugged in, and the alert cleared minutes later. The journey asks for the owner to be told when the system determines a deadline cannot be met; a guess from a default is not a determination.
+
+  ## Trade-offs
+  Owner decision, 2026-12-22: alert at once only when the deadline is truly out of reach, otherwise wait for a known rate; the owner then delegated how the surfaces read, asking for what a user needs to understand what is happening. A load that turns out slow is reported some minutes later than before. Acting cautiously (starting early, using the grid) is unchanged, so no deadline is put at more risk. Saying "not yet known" everywhere was preferred to showing a time past the deadline beside no warning, which contradicts itself.
+
+  ## Consequences
+  A load that is never measured drawing is declared missed only when the full achievable draw can no longer make the deadline; a load not responding to its commands has its own alert.
+options_considered:
+  - option: Declare a miss only from a known rate or an unreachable target, and say not yet known otherwise
+    reason_rejected: ""
+  - option: Declare a miss from the cautious default, as before
+    reason_rejected: false alarms at the start of every run of a load not yet known
+  - option: Declare a miss only once the load is measured drawing
+    reason_rejected: an obviously hopeless deadline is reported minutes late
+chosen: Declare a miss only from a known rate or an unreachable target, and say not yet known otherwise
+links:
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: addresses
+  - target: JRN-SET-POLICY-001.C4
+    type: addresses
+  - target: REQ-HA-LOAD-PROGRESS-001.C2
+    type: addresses

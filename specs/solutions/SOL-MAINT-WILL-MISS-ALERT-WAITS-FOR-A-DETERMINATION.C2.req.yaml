@@ -1,12 +1,12 @@
 id: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION.C2
 type: criterion
-title: A cap that makes a deadline unreachable raises the will-miss alert before the deadline
+title: Every surface says the finish is not yet known until it is
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  Through the program, a peak-import cap too low for a deadline target, or one power step short of enough, publishes the deadline-will-be-missed alert before the deadline; a cap with room to spare publishes no such alert at any decision up to the deadline and the target is met. Thresholds (power step, deadline) are read from the configuration the walk writes. Out of scope: new product behaviour beyond the first criterion's fix.
+text: |
+  While a deadline demand is not yet known to be met or missed, the load publishes that its finish is not yet known and no expected completion, the card line says it is working out the finish time without calling the load late or on time, today's plan and its summary and a preview say the same, a demand in force showing in today's plan the verdict and expected time the load shows, and count it neither off track nor on track, and the contract document states these values. Positive, near-miss (met and missed read as before) and boundary (the decision at which it becomes known) are shown through the published views; the card is checked against screenshots. Out of scope: when a miss is determined and any new card layout.
 links:
   - target: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION
     type: criterion-of

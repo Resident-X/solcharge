@@ -1,12 +1,12 @@
 id: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION.C1
 type: criterion
-title: The will-miss alert is raised only once the program has determined the deadline cannot be met
+title: A miss is declared and alerted only once determined
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  A deadline demand's deadline-will-be-missed alert is not raised while the program has no forecast yet (before the load's first confirmed change and a measured rate), however much room the demand has; it is raised before the deadline once the forecast says the target will not be reached by then. Positive: a forecast past the deadline raises it. Near-miss: a demand with room to spare publishes no such alert at any decision up to the deadline, including its first decisions. Boundary: the decision at which the forecast first passes the deadline.
+text: |
+  A deadline demand is declared missed, and its alert raised before the deadline, only when a known prediction is after the deadline or the full achievable draw cannot reach the target by it. Positive: a known or measured rate past the deadline raises it; a target out of reach at full draw raises it at the first decision. Near-miss: a load not yet known, late on the cautious default but reachable at full draw, raises no alert at any decision while unknown. Boundary: full-draw completion equal to the deadline is not declared missed and one step past it is; the run that makes the load known (the configured count, and one fewer). A declared miss does not clear when the draw pauses, and clears when a known prediction meets the deadline. A stopped occurrence raises none. Out of scope: how the surfaces word it, the latest start, grid import and the recorded outcome.
 links:
   - target: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION
     type: criterion-of

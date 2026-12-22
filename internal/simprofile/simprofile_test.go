@@ -255,6 +255,15 @@ func readFixture(t *testing.T, edits ...[3]string) *config.Installation {
 // run against a device that differs from what its profile declares.
 func newRigSimulated(t *testing.T, wrap func(name string, d load.Driver) load.Driver, simEdits [][3]string, edits ...[3]string) *rig {
 	t.Helper()
+	return newRigPrepared(t, wrap, simEdits, nil, edits...)
+}
+
+// newRigPrepared is newRigSimulated with prepare, where given, run on the
+// simulated devices before the link first connects. Connecting queues the
+// fail-safe refresh on another goroutine, so a deviation that must hold from the
+// first report is set here.
+func newRigPrepared(t *testing.T, wrap func(name string, d load.Driver) load.Driver, simEdits [][3]string, prepare func(*simprofile.Fleet), edits ...[3]string) *rig {
+	t.Helper()
 	inst := readFixture(t, edits...)
 	simInst := inst
 	if simEdits != nil {
@@ -282,6 +291,9 @@ func newRigSimulated(t *testing.T, wrap func(name string, d load.Driver) load.Dr
 	r.site.Measure()
 	stop := r.site.Meter(5*time.Second, func(site.Reading) {})
 	t.Cleanup(stop)
+	if prepare != nil {
+		prepare(r.fleet)
+	}
 	r.fleet.Connect()
 	return r
 }
@@ -494,10 +506,18 @@ func TestEveryGuardedDeviationIsReported(t *testing.T) {
 		{"a run state that disagrees with its draw", func(d *simprofile.Device) { d.FlipRunState(true) }, []string{commission.KindRunState}},
 		{"implausible progress", func(d *simprofile.Device) { d.SetProgressRate(10) }, []string{commission.KindProgress}},
 	}
+	// Once a device has reported the fail-safe armed it stays confirmed until
+	// the link breaks, so withholding the report has to start before the link.
+	fromTheStart := map[string]bool{"a fail-safe never reported": true}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			r := newRig(t)
-			c.set(r.fleet.Device("wa"))
+			var r *rig
+			if fromTheStart[c.name] {
+				r = newRigPrepared(t, nil, nil, func(f *simprofile.Fleet) { c.set(f.Device("wa")) })
+			} else {
+				r = newRig(t)
+				c.set(r.fleet.Device("wa"))
+			}
 			r.sleep(12 * time.Second) // a report interval, so the device's next report carries it
 			rec := r.check("wa")
 			if rec.Passed {

@@ -673,6 +673,7 @@ func (l *Loop) decide() {
 		var ov demand.Override
 		p.in, ov = l.requestsAt(n, p.in, p.cfg, l.reportedLevel(n, snap, p.cfg, now), now)
 		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now, ov)
+		l.progress[n] = l.progress[n].underRequest(p.in.Request)
 		ps = append(ps, p)
 	}
 	// REQ-NO-OVERSTATED-SURPLUS-001.C2: a site measurement taken while any
@@ -1249,20 +1250,27 @@ func (l *Loop) persist(now time.Time) {
 			l.written(err)
 		}
 	}
-	if len(l.deadlined) > 0 {
-		rates, books := map[string]*deadline.Learner{}, map[string]*deadline.Book{}
-		for n, kept := range l.deadlined {
-			if kept {
-				rates[n], books[n] = l.learners[n], l.books[n]
-			}
+	l.putDeadlines()
+}
+
+// putDeadlines hands the writer the learned rates and deadline occurrences of
+// the loads that keep them. The caller holds mu.
+func (l *Loop) putDeadlines() {
+	if l.saver == nil || len(l.deadlined) == 0 {
+		return
+	}
+	rates, books := map[string]*deadline.Learner{}, map[string]*deadline.Book{}
+	for n, kept := range l.deadlined {
+		if kept {
+			rates[n], books[n] = l.learners[n], l.books[n]
 		}
-		if len(books) > 0 {
-			if err := l.saver.PutSection(LearnedRateSection, rates); err != nil {
-				l.written(err)
-			}
-			if err := l.saver.PutSection(DeadlinesSection, books); err != nil {
-				l.written(err)
-			}
+	}
+	if len(books) > 0 {
+		if err := l.saver.PutSection(LearnedRateSection, rates); err != nil {
+			l.written(err)
+		}
+		if err := l.saver.PutSection(DeadlinesSection, books); err != nil {
+			l.written(err)
 		}
 	}
 }
