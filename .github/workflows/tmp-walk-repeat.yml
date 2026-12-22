@@ -57,7 +57,7 @@ jobs:
             else
               fails=$((fails+1))
               echo "::group::run $i at $PROCS processors: FAIL"
-              grep -E -- '--- FAIL|not so within|stopped holding|DUMP|cannot listen|\.go:[0-9]+:' "$log" | head -400
+              cat "$log"
               echo "::endgroup::"
             fi
           done
