@@ -27,87 +27,138 @@ func cardVisible(t *testing.T, card string) string {
 	if from < 0 || to < from {
 		t.Fatal("the card has no class before its styles")
 	}
-	var texts []string
-	if _, err := jsScan(card[from:to], 0, false, &texts); err != nil {
+	read := newJSRead(card[from:to])
+	if _, err := jsScan(card[from:to], 0, false, read); err != nil {
 		t.Fatalf("reading the card's strings: %v", err)
 	}
 	tag := regexp.MustCompile(`<[^>]*>`)
-	for i, s := range texts {
-		texts[i] = tag.ReplaceAllString(s, " ")
+	texts := make([]string, len(read.literals))
+	for i, l := range read.literals {
+		texts[i] = tag.ReplaceAllString(l.text, " ")
 	}
 	return strings.Join(texts, "\n")
 }
 
-// jsScan walks JavaScript source from i, skipping comments and regular
-// expression literals, and adds every string literal and every template
-// literal (its text parts joined by a NUL where an expression stands) to out.
-// With inExpr it stops at the brace that closes a template's expression.
-func jsScan(src string, i int, inExpr bool, out *[]string) (int, error) {
+// jsRead is what jsScan reads out of a script: every literal, and the code with
+// comments, regular expressions and the text of literals blanked to spaces, so
+// that offsets and lines stay the source's own.
+type jsRead struct {
+	code     []byte
+	literals []jsQuoted // in the order they end, so a nested one comes first
+}
+
+// jsQuoted is one string or template literal.
+type jsQuoted struct {
+	at, end int    // the offsets of its opening quote and just past its closing one
+	text    string // its text, a NUL where a template's expression stands
+	offs    []int  // the source offset of each byte of text
+}
+
+// jsError is why source cannot be read correctly, and where.
+type jsError struct {
+	at   int
+	what string
+}
+
+func (e jsError) Error() string { return fmt.Sprintf("%s at %d", e.what, e.at) }
+
+func newJSRead(src string) *jsRead { return &jsRead{code: []byte(src)} }
+
+func (r *jsRead) blank(from, to int) {
+	for i := from; i < to && i < len(r.code); i++ {
+		if r.code[i] != '\n' {
+			r.code[i] = ' '
+		}
+	}
+}
+
+func isJSWord(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c >= 0x80
+}
+
+// The words after which a slash opens a regular expression, and those whose
+// parenthesised header is followed by one that does.
+var (
+	jsBeforeExpr = map[string]bool{
+		"return": true, "typeof": true, "instanceof": true, "in": true, "of": true, "new": true, "delete": true, "void": true,
+		"throw": true, "case": true, "do": true, "else": true, "yield": true, "await": true, "default": true, "extends": true,
+	}
+	jsHeaderWords = map[string]bool{"if": true, "while": true, "for": true}
+)
+
+// jsScan walks JavaScript source from i, reading into out every string literal
+// and template literal and the code around them. With inExpr it stops at the
+// brace that closes a template's expression. It fails on source it cannot read
+// correctly: an unterminated literal, regular expression or comment, and a
+// slash after a closing brace, which may divide or open a regular expression.
+func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 	depth := 0
-	prev := byte('(') // the last significant character: a slash after one of "(,=:[!&|?{};+-*%<>~^" opens a regular expression
+	prev := byte('(') // the last significant character: a slash after one of "(,=:[!&|?{;+-*/%<>~^" opens a regular expression
+	word := ""        // the last significant token when it is a word that is no property name
+	var headers []bool
 	for i < len(src) {
 		c := src[i]
 		switch {
 		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+			from := i
 			for i < len(src) && src[i] != '\n' {
 				i++
 			}
+			out.blank(from, i)
 			continue
 		case c == '/' && i+1 < len(src) && src[i+1] == '*':
 			end := strings.Index(src[i+2:], "*/")
 			if end < 0 {
-				return i, fmt.Errorf("unclosed comment at %d", i)
+				return i, jsError{i, "an unterminated comment"}
 			}
+			out.blank(i, i+end+4)
 			i += end + 4
 			continue
-		case c == '/' && strings.IndexByte("(,=:[!&|?{};+-*%<>~^", prev) >= 0:
-			inClass := false
-			for i++; i < len(src) && (src[i] != '/' || inClass); i++ {
-				switch src[i] {
-				case '\\':
-					i++
-				case '[':
-					inClass = true
-				case ']':
-					inClass = false
-				}
+		case c == '/' && prev == '}':
+			return i, jsError{i, "a slash after a closing brace, which may divide or open a regular expression"}
+		case c == '/' && (strings.IndexByte("(,=:[!&|?{;+-*/%<>~^", prev) >= 0 || jsBeforeExpr[word]):
+			end, err := jsRegexp(src, i)
+			if err != nil {
+				return i, err
 			}
-			i++
+			out.blank(i, end)
+			i, prev, word = end, 'x', ""
+			continue
+		case c == '"' || c == '\'' || c == '`':
+			end, err := jsQuotedAt(src, i, out)
+			if err != nil {
+				return end, err
+			}
+			i, prev, word = end, 'x', ""
+			continue
+		case isJSWord(c):
+			from := i
+			for i < len(src) && isJSWord(src[i]) {
+				i++
+			}
+			switch w := src[from:i]; {
+			case prev == '#' || prev == '.' && !(from >= 3 && src[from-3:from] == "..."):
+				word = "" // a property's name, a keyword or not
+			case w == "await" && word == "for": // "for await ("
+			default:
+				word = w
+			}
 			prev = 'x'
 			continue
-		case c == '"' || c == '\'':
-			var sb strings.Builder
-			for i++; i < len(src) && src[i] != c; i++ {
-				if src[i] == '\\' {
-					i++
-				}
-				sb.WriteByte(src[i])
-			}
-			*out = append(*out, sb.String())
-			i++
-			prev = 'x'
+		case (c == '+' || c == '-') && i+1 < len(src) && src[i+1] == c:
+			i, prev, word = i+2, 'x', "" // a slash after ++ or -- divides
 			continue
-		case c == '`':
-			var sb strings.Builder
-			for i++; i < len(src) && src[i] != '`'; i++ {
-				switch {
-				case src[i] == '\\':
-					i++
-					sb.WriteByte(src[i])
-				case src[i] == '$' && i+1 < len(src) && src[i+1] == '{':
-					sb.WriteByte(0)
-					j, err := jsScan(src, i+2, true, out)
-					if err != nil {
-						return j, err
-					}
-					i = j
-				default:
-					sb.WriteByte(src[i])
-				}
+		case c == '(':
+			headers = append(headers, jsHeaderWords[word])
+		case c == ')':
+			header := false
+			if n := len(headers); n > 0 {
+				header, headers = headers[n-1], headers[:n-1]
 			}
-			*out = append(*out, sb.String())
-			i++
-			prev = 'x'
+			i, prev, word = i+1, 'x', ""
+			if header {
+				prev = '('
+			}
 			continue
 		case c == '{':
 			depth++
@@ -118,17 +169,81 @@ func jsScan(src string, i int, inExpr bool, out *[]string) (int, error) {
 			depth--
 		}
 		if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
-			prev = c
-			if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c == ')' || c == ']' {
+			prev, word = c, ""
+			if c == ']' {
 				prev = 'x'
 			}
 		}
 		i++
 	}
 	if inExpr {
-		return i, fmt.Errorf("unclosed template expression")
+		return i, jsError{i, "an unterminated template expression"}
 	}
 	return i, nil
+}
+
+// jsRegexp is the offset just past the regular expression that opens at i,
+// flags included.
+func jsRegexp(src string, i int) (int, error) {
+	inClass := false
+	for j := i + 1; j < len(src) && src[j] != '\n'; j++ {
+		switch {
+		case src[j] == '\\':
+			j++
+		case src[j] == '[':
+			inClass = true
+		case src[j] == ']':
+			inClass = false
+		case src[j] == '/' && !inClass:
+			for j++; j < len(src) && isJSWord(src[j]); j++ {
+			}
+			return j, nil
+		}
+	}
+	return i, jsError{i, "an unterminated regular expression"}
+}
+
+// jsQuotedAt reads the literal that opens at i into out, a template's
+// expressions included, and is the offset just past it.
+func jsQuotedAt(src string, i int, out *jsRead) (int, error) {
+	quote, from := src[i], i
+	lit := jsQuoted{at: from}
+	var sb strings.Builder
+	add := func(c byte, at int) {
+		sb.WriteByte(c)
+		lit.offs = append(lit.offs, at)
+	}
+	what := "an unterminated string"
+	if quote == '`' {
+		what = "an unterminated template literal"
+	}
+	for i++; i < len(src) && src[i] != quote; i++ {
+		switch {
+		case src[i] == '\\' && i+1 < len(src):
+			out.blank(i, i+2)
+			i++
+			add(src[i], i)
+		case quote == '`' && src[i] == '$' && i+1 < len(src) && src[i+1] == '{':
+			add(0, i)
+			out.blank(i, i+1)
+			j, err := jsScan(src, i+2, true, out)
+			if err != nil {
+				return j, err
+			}
+			i = j
+		case quote != '`' && src[i] == '\n':
+			return from, jsError{from, what}
+		default:
+			out.blank(i, i+1)
+			add(src[i], i)
+		}
+	}
+	if i >= len(src) {
+		return from, jsError{from, what}
+	}
+	lit.end, lit.text = i+1, sb.String()
+	out.literals = append(out.literals, lit)
+	return i + 1, nil
 }
 
 // OBL-USABILITY-001.C2: the reader of the card's visible text keeps what is
