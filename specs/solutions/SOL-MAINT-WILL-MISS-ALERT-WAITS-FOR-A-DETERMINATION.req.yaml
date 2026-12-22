@@ -29,3 +29,7 @@ links:
     type: justified-by
   - target: REQ-HA-LOAD-PROGRESS-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-5 (independent brief reviewer)
+  fingerprint: a550d1827d7c1fdc9e4d2805fc021885ddf932dbb4f045a537df65bc406128de
+  gating_profile: ""
