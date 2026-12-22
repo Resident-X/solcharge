@@ -1,0 +1,12 @@
+id: SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX.C1
+type: criterion
+title: The off-site differential comparison runs to a verdict on Linux
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  On linux/amd64 with a container runtime, the differential test reads both plays' records and compares them. Positive: the isolated and normal plays record the same and the test passes. Near-miss: a record that is missing or too short still fails the test with the reason. Proven by running the test there, in the daily full run.
+links:
+  - target: SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX
+    type: criterion-of

@@ -3,11 +3,15 @@ type: deliverable
 category: solution
 title: The release walk's online, forced-run and policy cases pass at the repetition bar under load
 status: active
-version: 1
+version: 2
 text: |
   Names and fixes the release walk's remaining failures under load. A hosted repetition of the whole release walk on linux/amd64 (the temporary job run for the unpaired-hold fix, run 50937902684, 90 walks at 1, 2 and 4 processors) passed the heater-follows case in every walk and failed 11 walks in other cases: "the system says it is online: not so within 30s" in the owner-sets-policy, short-day, meetable-deadline, requests-not-allowed and overdue-ends-with-window walks (1 and 2 processors), "a refused forced run drew" in the forced-run walk (4 processors), and "the forced run keeps its draw until its minute is nearly out: stopped holding" in the forced-run walk (1 processor). The daily full run is red on main as well.
 
-  Scope: for each failure class, the cause is confirmed first (the broker history and the program's decisions at the failing step, taken in virtual time or on a hosted runner at the failing processor count), then named as the walk's rig or script, the simulated device, or the program, and fixed or recorded as a finding. The walk's assertions and tolerances are not weakened, no sleep is added and no wait or deadline is made longer to hide a cause; a deadline only reports a failure. Out of scope: the heater-follows case and any change to what the program decides.
+  Scope: for each failure class, the cause is confirmed first (the broker history and the program's decisions at the failing step, taken on a hosted runner at the failing processor count, or in virtual time on the in-tree rig where the cause turns out to be in the program; the released program has no clock seam), then named as the walk's rig or script, the simulated device, or the program, and fixed or recorded as a finding. A cause in the rig, the walk's script or the simulated device is fixed here. A cause in what the program decides is filed as its own maintenance item, and this work waits for it. A program input, output or timing cause that changes no decision is fixed here and pinned by a deterministic test. The walk's assertions and tolerances are not weakened, no sleep is added and no wait or deadline is made longer to hide a cause; a deadline only reports a failure. Out of scope: the heater-follows case and any change to what the program decides.
+
+  Online class, cause confirmed from the hosted logs: all five failures show the program unable to listen for chargers because the address was already in use. The rig picks the port by binding port zero and releasing it, so the number comes from the range outbound connections also draw from. The fix is in the one shared port picker the program's tests use: a port below both Linux's and macOS's ephemeral ranges, picked at random and confirmed free by binding it. Rejected: retrying the program's start (a retry inside a test), having the program report a port it chose (a test mode the released program does not have), and a per-walk port registry (outbound connections still collide).
+
+  Forced-run classes, cause still to be confirmed on a hosted runner. First, every fatal stop in the walk dumps the broker history and what the charger received; two currently stop with neither.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from

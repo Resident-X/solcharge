@@ -2,11 +2,11 @@ id: SOL-MAINT-WALK-LANES-STAY-GREEN-UNDER-LOAD.C1
 type: criterion
 title: Each remaining failure of the hosted walk repetition has a named cause and a fix or a recorded finding, and the walk passes at the repetition bar
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Each failure class named above has a confirmed cause and a fix or a recorded finding, and the walk passes at the repetition bar of SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX.C1 (at least 30 repeated runs at each of one, two and four processors on linux/amd64, zero failures). Positive: the walks that failed pass at the bar. Near-miss: a device that does not come online is still reported as not online, so the wait is shown to judge the state it names. Boundary: each fix is shown against the step at which the walk's own bound is exactly met. Proven by running the walk. Out of scope: the heater-follows case.
+  Each failure class named above has a confirmed cause and a fix or a recorded finding (a cause in what the program decides is recorded and fixed under its own item before this is met), and the walk passes at the repetition bar of SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX.C1 (at least 30 repeated runs at each of one, two and four processors on linux/amd64, zero failures). Positive: the walks that failed pass at the bar. Near-miss: a program that cannot take its listener, because the port is already held, still fails the wait with the status it names, so the wait is shown to judge the program's availability. Boundary: the highest port the picker may return is below the lowest ephemeral port of either platform; a timing fix shows its boundary in virtual time on the in-tree rig, or states why none applies. Proven by running the walk. Out of scope: the heater-follows case.
 links:
   - target: SOL-MAINT-WALK-LANES-STAY-GREEN-UNDER-LOAD
     type: criterion-of

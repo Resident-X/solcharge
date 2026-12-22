@@ -1,0 +1,17 @@
+id: SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX
+type: deliverable
+category: solution
+title: The off-site differential test can read what its container records on Linux
+status: active
+version: 1
+text: |
+  The daily full run on linux/amd64 (run 50921647456) failed the off-site differential test: the play on the isolated network "recorded too little", because opening the record the container wrote was refused with permission denied. The test therefore proves nothing where the daily verdict is taken.
+
+  Scope: confirm why the test cannot read the record its own container writes (it can be run on demand on Linux with docker or podman), and fix it in the test so the record is readable there. What the test compares and the isolation it asserts are unchanged, it is not skipped where a container runtime is present, and no program behaviour changes.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: OBL-LOCAL-CORE-001.C1
+    type: targets
