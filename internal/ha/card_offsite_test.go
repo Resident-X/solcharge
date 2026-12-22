@@ -4,10 +4,19 @@ package ha_test
 // every script in the card directory, never running it, and finds what would
 // let the card reach a host other than its own.
 //
+// The check is a list: it refuses what its rules name, and a way of loading or
+// sending that none of them names is not covered. Known and left uncovered,
+// because their names are ordinary words: assigning an object's data or a form's
+// action in code, and a cache's add and addAll. An event handler set with
+// setAttribute("onclick", …) passes too.
+//
+// It infers nothing about what code would load, so the names of what loads are
+// refused wherever code uses them: location.href is refused because href is.
+// Navigating the page away otherwise (window.open, location.assign, an anchor's
+// href in markup) loads nothing into the card and passes.
+//
 // It guards against an unnoticed change, not against disguise: escaped
-// characters and names assembled from parts pass it. Nor does it cover
-// assigning an object's data or a form's action in code, a worklet's addModule
-// or a cache's add.
+// characters and names assembled from parts pass it.
 
 import (
 	"errors"
@@ -27,6 +36,8 @@ type cardKind int
 const (
 	refusedName cardKind = iota
 	refusedNameString
+	loadingName
+	refusedAttribute
 	otherHost
 	unfixedAddress
 	unreadableSource
@@ -44,6 +55,14 @@ var cardAdvice = map[cardKind]struct{ why, instead string }{
 		`a string that is exactly this name can use it indirectly, as window["fetch"] does`,
 		"word the string differently, or remove the indirect use",
 	},
+	loadingName: {
+		"what this names is what the card loads from, and no value that code gives it is judged",
+		"write the address in the card's markup or styles, navigate with location.assign, or word a string differently",
+	},
+	refusedAttribute: {
+		"an event handler or srcdoc attribute holds code or markup that the check does not read",
+		"attach the listener in code with addEventListener, and write the content in the card's own markup",
+	},
 	otherHost: {
 		`"//" can name another host, protocol-relative addresses included, and no host is allowed`,
 		"use a same-host path such as /local/…, and put a link to an outside page in the documentation",
@@ -54,11 +73,11 @@ var cardAdvice = map[cardKind]struct{ why, instead string }{
 	},
 	unreadableSource: {
 		"the check cannot read the script correctly past this point, so it cannot say what the script reaches",
-		"terminate what is left open; after a closing brace, end the statement with ; before a regular expression, or put what is divided in parentheses",
+		"terminate what is left open; after a closing brace, of, yield or await, end the statement with ; or put the regular expression or what is divided in parentheses",
 	},
 	unreadableScript: {
 		"a script that was not read was not checked",
-		"make it a readable file, or remove it from the card directory",
+		"make it a readable file, not a link to a directory, or remove it from the card directory",
 	},
 	noCard: {
 		"the shipped card was not checked",
@@ -86,31 +105,31 @@ var cardRefused = map[string]bool{
 	"fetch": true, "Request": true, "XMLHttpRequest": true, "WebSocket": true, "WebSocketStream": true,
 	"EventSource": true, "WebTransport": true, "RTCPeerConnection": true, "sendBeacon": true, "fetchLater": true,
 	"import": true, "importScripts": true, "Worker": true, "SharedWorker": true, "Image": true, "Audio": true,
-	"FontFace": true, "eval": true, "Function": true,
+	"FontFace": true, "Notification": true, "webkitRTCPeerConnection": true, "addModule": true,
+	"eval": true, "Function": true,
 }
 
-const (
-	svgNamespace = "http://www.w3.org/2000/svg"
-	// The names, as markup or code spells them, whose value the card loads.
-	cardLoadingNames = `src|srcset|imageSrcset|poster|ping|formAction|href(?:\s*\.\s*baseVal)?`
-	cardAssignment   = `\s*(\|\||&&|\?\?|\+)?=`
-)
+// cardLoading is the names, in lower case, of what takes an address or markup to
+// load: refused in code and as a string in any letter case. xlink:href, being no
+// word, is met only as a string.
+var cardLoading = map[string]bool{
+	"src": true, "srcset": true, "imagesrcset": true, "poster": true, "ping": true, "formaction": true,
+	"srcdoc": true, "href": true, "xlink:href": true,
+}
+
+const svgNamespace = "http://www.w3.org/2000/svg"
 
 var (
-	cardWord       = regexp.MustCompile(`[$_\p{L}\p{N}]+`)
-	cardMember     = regexp.MustCompile(`\.\s*(` + cardLoadingNames + `)` + cardAssignment)
-	cardKey        = regexp.MustCompile(`[{,]\s*(` + cardLoadingNames + `)\s*:`)
-	cardComputed   = regexp.MustCompile("\\[\\s*[\"'`]")
-	cardComputedOn = regexp.MustCompile(`^\s*\]` + cardAssignment)
-	cardSetCall    = regexp.MustCompile(`\bsetAttribute(NS)?\s*\(`)
-	cardNSBefore   = regexp.MustCompile(`(createElementNS\s*\(|\.\s*xmlns\s*=|[{,]\s*xmlns\s*:)\s*$`)
-	cardXMLNS      = regexp.MustCompile(`((?:^|[\s"'\x00])xmlns(?::[\w-]+)?\s*=\s*["']?)` + regexp.QuoteMeta(svgNamespace) + `(["'\s>)]|$)`)
-	cardData       = regexp.MustCompile(`(?i)data:(?:image|font)/[\w.+\x00-]*((?:;[\w.+\x00-]+(?:=[\w.+"\x00-]*)?)*),`)
-	cardDataKind   = regexp.MustCompile(`(?i)^data:(?:image|font)/`)
-	cardBase64     = regexp.MustCompile(`^[A-Za-z0-9+/=\x00]*`)
-	cardCSS        = regexp.MustCompile(`(?i)url\(|image-set\(|@import`)
-	cardRunTimeW   = regexp.MustCompile(`^\s*\x00[wx]\s*$`)
-	cardLoadingOne = regexp.MustCompile(`^(?:` + cardLoadingNames + `)$`)
+	cardWord     = regexp.MustCompile(`[$_\p{L}\p{N}]+`)
+	cardNSBefore = regexp.MustCompile(`(createElementNS\s*\(|\.\s*xmlns\s*=|[{,]\s*xmlns\s*:)\s*$`)
+	cardXMLNS    = regexp.MustCompile(`((?:^|[\s"'\x00])xmlns(?::[\w-]+)?\s*=\s*["']?)` + regexp.QuoteMeta(svgNamespace) + `(["'\s>)]|$)`)
+	cardData     = regexp.MustCompile(`(?i)data:(?:image|font)/[\w.+\x00-]*((?:;[\w.+\x00-]+(?:=[\w.+"\x00-]*)?)*),`)
+	cardDataKind = regexp.MustCompile(`(?i)^data:(?:image|font)/`)
+	cardBase64   = regexp.MustCompile(`^[A-Za-z0-9+/=\x00]*`)
+	cardCSS      = regexp.MustCompile(`(?i)url\(|image-set\(|@import`)
+	cardRunTimeW = regexp.MustCompile(`^\s*\x00[wx]\s*$`)
+	// cardDropped is what a browser drops from anywhere in an address.
+	cardDropped = strings.NewReplacer("\t", "", "\n", "", "\r", "")
 )
 
 // cardJudge is the reading of one script and what it has found so far.
@@ -118,13 +137,12 @@ type cardJudge struct {
 	file, src string
 	read      *jsRead
 	code      string
-	quotedAt  map[int]jsQuoted
 	findings  []cardFinding
 }
 
 // judgeCard is what the check refuses in one script's source.
 func judgeCard(file, src string) []cardFinding {
-	j := &cardJudge{file: file, src: src, read: newJSRead(src), quotedAt: map[int]jsQuoted{}}
+	j := &cardJudge{file: file, src: src, read: newJSRead(src)}
 	if _, err := jsScan(src, 0, false, j.read); err != nil {
 		var at jsError
 		errors.As(err, &at)
@@ -132,14 +150,10 @@ func judgeCard(file, src string) []cardFinding {
 		return j.findings
 	}
 	j.code = string(j.read.code)
-	for _, l := range j.read.literals {
-		j.quotedAt[l.at] = l
-	}
 	j.names()
 	for _, l := range j.read.literals {
 		j.literal(l)
 	}
-	j.assignments()
 	slices.SortStableFunc(j.findings, func(a, b cardFinding) int { return a.line - b.line })
 	return j.findings
 }
@@ -150,17 +164,23 @@ func (j *cardJudge) add(at int, kind cardKind, found string) {
 
 func (j *cardJudge) names() {
 	for _, m := range cardWord.FindAllStringIndex(j.code, -1) {
-		if name := j.code[m[0]:m[1]]; cardRefused[name] {
+		switch name := j.code[m[0]:m[1]]; {
+		case cardRefused[name]:
 			j.add(m[0], refusedName, "a use of "+name+" in code")
+		case cardLoading[strings.ToLower(name)]:
+			j.add(m[0], loadingName, "a use of "+name+" in code")
 		}
 	}
 }
 
-// literal judges one literal's text: as a name, for another host, and for the
-// addresses its markup and styles load.
+// literal judges one literal's text: as a name, for another host, and for what
+// its markup and styles load or run.
 func (j *cardJudge) literal(l jsQuoted) {
-	if cardRefused[l.text] {
+	switch {
+	case cardRefused[l.text]:
 		j.add(l.at, refusedNameString, `the string "`+l.text+`"`)
+	case cardLoading[strings.ToLower(l.text)]:
+		j.add(l.at, loadingName, `the string "`+l.text+`"`)
 	}
 	at := func(i int) int {
 		if i < len(l.offs) {
@@ -182,7 +202,11 @@ func (j *cardJudge) literal(l jsQuoted) {
 	if cardDataAddress(l.text) {
 		return // an address, not markup or styles
 	}
-	for _, a := range append(markupAddresses(l.text), styleAddresses(l.text)...) {
+	markup, attributes := readMarkup(l.text)
+	for _, a := range attributes {
+		j.add(at(a.at), refusedAttribute, "the "+a.name+" attribute in markup")
+	}
+	for _, a := range append(markup, styleAddresses(l.text)...) {
 		j.address(at(a.at), a.name, a.value)
 	}
 }
@@ -243,7 +267,7 @@ func maskExempt(text string) string {
 }
 
 // cardAddress is one value the card loads from, as its literal fixes it: a NUL
-// stands for each run-time part.
+// stands for each run-time part. It also places an attribute that is refused.
 type cardAddress struct {
 	name, value string
 	at          int // its offset in the literal's text
@@ -273,25 +297,30 @@ func quotedOrBare(s string, i int, stop string) (value string, next int) {
 	return s[i:] + "\x00", len(s)
 }
 
+// markupLoads reports an attribute the element loads from. An empty tag, or one
+// ending in a NUL, is an element the text does not show.
 func markupLoads(tag, name string) bool {
 	switch name {
-	case "src", "srcset", "imagesrcset", "poster", "ping", "formaction":
+	case "src", "srcset", "imagesrcset", "poster", "ping", "formaction", "background":
 		return true
 	case "href", "xlink:href":
-		return tag == "" || tag == "link" || tag == "image" || tag == "use" // "": the text does not show the element
+		switch tag {
+		case "", "link", "image", "use", "base", "feimage":
+			return true
+		}
+		return strings.HasSuffix(tag, "\x00")
 	case "data":
-		return tag == "object"
+		return strings.TrimSuffix(tag, "\x00") == "object"
 	case "action":
-		return tag == "form"
+		return strings.TrimSuffix(tag, "\x00") == "form"
 	}
 	return false
 }
 
-// markupAddresses is the values of the loading attributes in the text, whole
-// markup or a fragment of it.
-func markupAddresses(s string) []cardAddress {
+// readMarkup is the values of the loading attributes in the text, whole markup
+// or a fragment of it, and its event-handler and srcdoc attributes.
+func readMarkup(s string) (loads, refused []cardAddress) {
 	const ends = cardSpace + "\"'<>/=\x00"
-	var out []cardAddress
 	tag, inText := "", false
 	for i := 0; i < len(s); {
 		c := s[i]
@@ -304,6 +333,9 @@ func markupAddresses(s string) []cardAddress {
 			}
 			tag, inText = strings.ToLower(s[i+1:i+1+n]), false
 			i += n + 1
+			if i < len(s) && s[i] == 0 {
+				tag += "\x00" // a run-time part goes on with the element's name
+			}
 		case c == '>':
 			inText = true
 			i++
@@ -312,7 +344,7 @@ func markupAddresses(s string) []cardAddress {
 			if n < 0 {
 				n = len(s) - i
 			}
-			name := strings.ToLower(s[i : i+n])
+			nameAt, name := i, strings.ToLower(s[i:i+n])
 			i += n
 			eq := skipSpace(s, i)
 			if eq >= len(s) || s[eq] != '=' {
@@ -321,14 +353,17 @@ func markupAddresses(s string) []cardAddress {
 			at := skipSpace(s, eq+1)
 			value, next := quotedOrBare(s, at, cardSpace+">")
 			i = next
-			if markupLoads(tag, name) {
-				out = append(out, cardAddress{name, value, at})
+			switch {
+			case name == "srcdoc" || len(name) > 2 && strings.HasPrefix(name, "on"):
+				refused = append(refused, cardAddress{name: name, at: nameAt})
+			case markupLoads(tag, name):
+				loads = append(loads, cardAddress{name, value, at})
 			}
 		default:
 			i++
 		}
 	}
-	return out
+	return loads, refused
 }
 
 // styleAddresses is what url(, image-set( and @import name in the text.
@@ -429,7 +464,7 @@ func cardCandidates(name, value string) []string {
 // ownHost reports an address whose literal text fixes its host as the card's
 // own, or loads nothing from a host.
 func ownHost(address string) bool {
-	a := strings.ReplaceAll(strings.Trim(address, cardSpace), `\`, "/")
+	a := strings.ReplaceAll(cardDropped.Replace(strings.Trim(address, cardSpace)), `\`, "/")
 	fixed, _, runTime := strings.Cut(a, "\x00")
 	switch {
 	case strings.HasPrefix(a, "#") || cardDataAddress(a):
@@ -463,92 +498,6 @@ func (j *cardJudge) address(at int, name, value string) {
 	}
 }
 
-// assignments judges the code that assigns or sets a loading name.
-func (j *cardJudge) assignments() {
-	for _, m := range cardMember.FindAllStringSubmatchIndex(j.code, -1) {
-		if m[1] < len(j.code) && (j.code[m[1]] == '=' || j.code[m[1]] == '>') {
-			continue // a comparison
-		}
-		appends := m[4] >= 0 && j.code[m[4]:m[5]] == "+"
-		j.assigned(j.code[m[2]:m[3]], m[1], appends)
-	}
-	for _, m := range cardKey.FindAllStringSubmatchIndex(j.code, -1) {
-		j.assigned(j.code[m[2]:m[3]], m[1], false)
-	}
-	for _, m := range cardComputed.FindAllStringIndex(j.code, -1) {
-		l, ok := j.quotedAt[m[1]-1]
-		if !ok || !cardLoadingOne.MatchString(l.text) {
-			continue
-		}
-		on := cardComputedOn.FindStringSubmatchIndex(j.code[l.end:])
-		if on == nil || strings.HasPrefix(j.code[l.end+on[1]:], "=") {
-			continue
-		}
-		j.assigned(l.text, l.end+on[1], on[2] >= 0 && j.code[l.end+on[2]:l.end+on[3]] == "+")
-	}
-	for _, m := range cardSetCall.FindAllStringSubmatchIndex(j.code, -1) {
-		args := j.arguments(m[1])
-		name := 0
-		if m[2] >= 0 {
-			name = 1 // setAttributeNS(namespace, name, value)
-		}
-		if len(args) < name+2 {
-			continue
-		}
-		l, ok := j.quotedAt[skipSpace(j.code, args[name])]
-		if attr := strings.ToLower(l.text); ok && markupLoads("", attr) {
-			j.assigned(attr, args[name+1], false)
-		}
-	}
-}
-
-// arguments is where each argument of the call starts, i being just past its
-// opening parenthesis.
-func (j *cardJudge) arguments(i int) []int {
-	out := []int{i}
-	for depth := 0; i < len(j.code); i++ {
-		switch j.code[i] {
-		case '(', '[', '{':
-			depth++
-		case ')', ']', '}':
-			if depth == 0 {
-				return out
-			}
-			depth--
-		case ',':
-			if depth == 0 {
-				out = append(out, i+1)
-			}
-		}
-	}
-	return out
-}
-
-// assigned judges the value code gives a loading name from offset i. Only a
-// literal fixes anything, and what follows it is a run-time part.
-func (j *cardJudge) assigned(name string, i int, appends bool) {
-	i = skipSpace(j.code, i)
-	l, ok := j.quotedAt[i]
-	if !ok || appends {
-		j.add(i, unfixedAddress, "a value for "+name+" that is not written out")
-		return
-	}
-	value := l.text
-	if !j.ends(l.end) {
-		value += "\x00"
-	}
-	j.address(i, name, value)
-}
-
-// ends reports that the expression ending at i goes no further.
-func (j *cardJudge) ends(i int) bool {
-	next := skipSpace(j.code, i)
-	if next == len(j.code) || strings.IndexByte(";),}]:", j.code[next]) >= 0 {
-		return true
-	}
-	return strings.Contains(j.code[i:next], "\n") && strings.IndexByte("+-*/%.[(`?&|^=<>!", j.code[next]) < 0
-}
-
 // judgeCardDir is what the check refuses in every script the directory holds.
 func judgeCardDir(dir string) []cardFinding {
 	var out []cardFinding
@@ -564,6 +513,13 @@ func judgeCardDir(dir string) []cardFinding {
 		if err != nil {
 			out = append(out, cardFinding{file: name, kind: unreadableScript, found: "what could not be read (" + err.Error() + ")"})
 			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			// The walk does not follow it, so what it holds would go unread.
+			if to, err := os.Stat(p); err == nil && to.IsDir() {
+				out = append(out, cardFinding{file: name, kind: unreadableScript, found: "a symbolic link to a directory"})
+				return nil
+			}
 		}
 		ext := strings.ToLower(filepath.Ext(p))
 		if d.IsDir() || ext != ".js" && ext != ".mjs" && ext != ".cjs" {
@@ -597,6 +553,8 @@ type cardWant struct {
 var cardAdviceWant = map[cardKind][2]string{
 	refusedName:       {"open a connection, load a resource or run code", "go through Home Assistant"},
 	refusedNameString: {"use it indirectly", "word the string differently"},
+	loadingName:       {"no value that code gives it is judged", "write the address in the card's markup or styles"},
+	refusedAttribute:  {"holds code or markup", "attach the listener in code"},
 	otherHost:         {"can name another host", "use a same-host path"},
 	unfixedAddress:    {"does not fix the host as the card's own", "write a same-host path"},
 	unreadableSource:  {"cannot read the script correctly", "terminate what is left open"},
@@ -646,7 +604,8 @@ func runCardCases(t *testing.T, cases []cardCase) {
 func TestCardOffSiteRefusedNames(t *testing.T) {
 	var cases []cardCase
 	for _, name := range strings.Fields("fetch Request XMLHttpRequest WebSocket WebSocketStream EventSource WebTransport " +
-		"RTCPeerConnection sendBeacon fetchLater import importScripts Worker SharedWorker Image Audio FontFace eval Function") {
+		"RTCPeerConnection sendBeacon fetchLater import importScripts Worker SharedWorker Image Audio FontFace Notification " +
+		"webkitRTCPeerConnection addModule eval Function") {
 		cases = append(cases,
 			cardCase{name + " in code", "const a = 1;\nx = window." + name + ";", []cardWant{{2, refusedName, "a use of " + name}}},
 			cardCase{name + " as a string", "const a = 1;\nwindow[\"" + name + "\"](u);", []cardWant{{2, refusedNameString, `"` + name + `"`}}},
@@ -659,6 +618,8 @@ func TestCardOffSiteRefusedNames(t *testing.T) {
 		cardCase{"a longer name", `this._fetched = prefetch(Requests, imported, "Request command", "Grid import", "fetch ");`, nil},
 		cardCase{"a name in a comment", "// fetch new WebSocket(\"//example.org\")\n/* import eval */ let a;", nil},
 		cardCase{"a name in a regular expression", `const r = /fetch|eval/g;`, nil},
+		cardCase{"a cache's add and addAll", `c.add(u); c.addAll(list);`, nil},
+		cardCase{"an event handler set as an attribute", `e.setAttribute("onclick", h); e.onerror = f;`, nil},
 	)
 	runCardCases(t, cases)
 }
@@ -686,7 +647,7 @@ func TestCardOffSiteOtherHosts(t *testing.T) {
 		{"the namespace to createElementNS", `document.createElementNS("http://www.w3.org/2000/svg", "path");`, nil},
 		{"the namespace set as xmlns", `e.setAttribute("xmlns", "http://www.w3.org/2000/svg");`, nil},
 		{"the namespace as a src", `i.src = "http://www.w3.org/2000/svg";`,
-			[]cardWant{{1, otherHost, `"//"`}, {1, unfixedAddress, "www.w3.org"}}},
+			[]cardWant{{1, loadingName, "src"}, {1, otherHost, `"//"`}}},
 		{"the namespace in a src attribute", `x = '<img src="http://www.w3.org/2000/svg">';`,
 			[]cardWant{{1, otherHost, `"//"`}, {1, unfixedAddress, "www.w3.org"}}},
 		{"the namespace on its own", `const ns = "http://www.w3.org/2000/svg";`, host(1)},
@@ -694,7 +655,7 @@ func TestCardOffSiteOtherHosts(t *testing.T) {
 		{"a longer namespace", `x = '<svg xmlns="http://www.w3.org/2000/svg.example.org">';`, host(1)},
 		{"an image data: payload", `x = '<img src="data:image/png;base64,iVBO////">';`, nil},
 		{"run-time parts of an image data: address", "x = `<img src=\"data:image/${ext};base64,${head}////\">`;", nil},
-		{"an image data: payload assigned", `i.src = "data:image/svg+xml,<svg xmlns='x'>//</svg>";`, nil},
+		{"an image data: payload in code", `const u = "data:image/svg+xml,<svg xmlns='x'>//</svg>";`, nil},
 		{"a font data: payload", "x = `@font-face { src: url(data:font/woff2;base64,d09G//8) }`;", nil},
 		{"a quoted data: payload", "x = `a { background: url(\"data:image/svg+xml;utf8,<svg a='//'/>\") }`;", nil},
 		{"after a data: payload", `x = '<img src="data:image/png;base64,AA" alt="//example.org">';`, host(1)},
@@ -719,6 +680,10 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		{"formaction", `<button formaction="`, `">`},
 		{"a link's href", `<link rel="stylesheet" href="`, `">`},
 		{"an image's href", `<image href="`, `"/>`},
+		{"a base's href", `<base href="`, `">`},
+		{"a feImage's href", `<feImage href="`, `"/>`},
+		{"the href of an element named in part at run time", `<a${x} href="`, `">`},
+		{"a background", `<body background="`, `">`},
 		{"a use's href", `<use xlink:href="`, `"/>`},
 		{"an href with no element shown", ` href="`, `"`},
 		{"an object's data", `<object data="`, `">`},
@@ -742,6 +707,8 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		{"./${n}", true}, {"img/${n}.png", true}, {"/a${n}", true}, {"/local/${n}", true}, {"?v=${n}", true}, {"", true},
 		{"/${n}", false}, {"icon-${n}.png", false}, {"ht${n}", false}, {"data:${m};base64,AA", false},
 		{"data:image${m}", false}, {"data:text/css,a", false}, {"javascript:x", false}, {`/\\example.org`, false},
+		{"/\t/example.org", false}, {"/\n/example.org", false}, {"/\r/example.org", false}, {`/\t/example.org`, false},
+		{`/\n/example.org`, false}, {`/\r/example.org`, false}, {"/\t${n}", false}, {"/a\t${n}", true}, {`/local/\ta.png`, true},
 	} {
 		want := bad("src address")
 		if c.ok {
@@ -766,33 +733,72 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		cardCase{"a run-time width", markup(`<img srcset="/a.png ${w}w">`), nil},
 		cardCase{"a run-time descriptor", markup(`<img srcset="/a.png 1x ${more}">`), bad("${…}")},
 	)
-	for _, lhs := range []string{"i.src =", "i.srcset =", "i.imageSrcset =", "v.poster =", "a.ping =", "b.formAction =",
-		"a.href =", "location.href =", "a.href.baseVal =", "i[\"src\"] =", "i.src ||=", "({src:", "Object.assign(i, {a, href:"} {
-		end := ";"
-		if strings.Contains(lhs, "{") {
-			end = "});"
-		}
-		cases = append(cases,
-			cardCase{lhs + " a run-time value", lhs + " u" + end, bad("not written out")},
-			cardCase{lhs + " a same-host path", lhs + " \"/local/a\"" + end, nil},
-		)
+	refused := func(name string) []cardWant {
+		return []cardWant{{1, refusedAttribute, "the " + name + " attribute"}}
 	}
-	for _, call := range []string{`e.setAttribute("src", `, `e.setAttribute("href", `, `e.setAttributeNS(null, "xlink:href", `} {
+	for _, escape := range []string{`\n`, `\t`, `\r`, `\f`} {
 		cases = append(cases,
-			cardCase{call + " a run-time value", call + "u);", bad("not written out")},
-			cardCase{call + " a same-host path", call + "\"/local/a\");", nil},
+			cardCase{"an attribute after the escape " + escape, "x = `<img" + escape + "src=\"${u}\">`;", bad("src address")},
+			cardCase{"a quoted attribute after the escape " + escape, "x = '<img" + escape + "src=\"' + u + '\">';", bad("src address")},
 		)
 	}
 	cases = append(cases,
-		cardCase{"a literal with a run-time tail", `i.src = "/" + u;`, bad(`address "/${…}"`)},
-		cardCase{"a literal fixed before its tail", `i.src = "/local/" + u;`, nil},
-		cardCase{"a tail on the next line", "i.src = \"/\"\n  + u;", bad("src address")},
-		cardCase{"no semicolon", "i.src = \"a.png\"\ni.alt = \"\";", nil},
-		cardCase{"appending", `i.src += "/a";`, bad("not written out")},
-		cardCase{"a srcset that adds a host", `i.srcset = "data:image/png,a 1x, x:y 2x";`, bad(`"x:y"`)},
-		cardCase{"comparing", `if (i.src === u || a.href !== v || b.src == w) {}`, nil},
-		cardCase{"reading", `const s = i.src, h = a["href"]; e.setAttribute("title", u); e.getAttribute("src");`, nil},
+		cardCase{"an event handler", markup(`<img src="/a.png" onerror="f()">`), refused("onerror")},
+		cardCase{"an event handler set at run time", markup(`<button onclick=${h}>x</button>`), refused("onclick")},
+		cardCase{"an event handler in capitals", markup(`<svg/OnLoad='f()'>`), refused("onload")},
+		cardCase{"an event handler split by concatenation", `x = ' onclick="' + h + '"';`, refused("onclick")},
+		cardCase{"a srcdoc", markup(`<iframe srcdoc="<p>x</p>">`), refused("srcdoc")},
+		cardCase{"a srcdoc set at run time", markup(`<iframe srcdoc="${d}">`), refused("srcdoc")},
+		cardCase{"the shortest event handler name", markup(`<p onx="1">`), refused("onx")},
+		cardCase{"attributes that only hold on", markup(`<p on="x" data-onclick="y" data-srcdoc="z" title="onclick=">onclick=1</p>`), nil},
+		cardCase{"an href of an element shown before a run-time attribute", markup(`<a ${x} href="${u}">x</a>`), nil},
+		cardCase{"an object's data after a run-time part", markup(`<object${x} data="${u}">`), bad("data address")},
+		cardCase{"a form's action after a run-time part", markup(`<form${x} action="${u}">`), bad("action address")},
+	)
+	runCardCases(t, cases)
+}
+
+// PER-OWNER-001.C5: the names of what loads are refused wherever code uses them,
+// read or written, and as exact strings, in any letter case; no value is judged.
+func TestCardOffSiteLoadingNamesInCode(t *testing.T) {
+	code := func(name string) []cardWant { return []cardWant{{1, loadingName, "a use of " + name}} }
+	str := func(name string) []cardWant { return []cardWant{{1, loadingName, `the string "` + name + `"`}} }
+	var cases []cardCase
+	for _, name := range strings.Fields("src srcset imageSrcset poster ping formAction srcdoc href SRC SrcSet Href formaction") {
+		cases = append(cases,
+			cardCase{name + " written", "i." + name + " = \"/local/a\";", code(name)},
+			cardCase{name + " read", "const s = i." + name + ";", code(name)},
+			cardCase{name + " as a string", `e.setAttribute("` + name + `", u);`, str(name)},
+		)
+	}
+	for _, name := range []string{"xlink:href", "XLink:HREF"} {
+		cases = append(cases, cardCase{name + " as a string", `e.setAttributeNS(ns, "` + name + `", u);`, str(name)})
+	}
+	for _, c := range []struct{ src, name string }{
+		{`Object.assign(i, {src});`, "src"},
+		{`[i.src] = [u];`, "src"},
+		{`({a: i.href} = o);`, "href"},
+		{`i.attributes.src.value = u;`, "src"},
+		{`location.href = "/x";`, "href"},
+		{`a.href.baseVal = u;`, "href"},
+		{`i.src ||= u;`, "src"},
+	} {
+		cases = append(cases, cardCase{c.src, c.src, code(c.name)})
+	}
+	for _, c := range []struct{ src, name string }{
+		{`Object.assign(i, {"src": u});`, "src"},
+		{`Object.assign(i, {["src"]: u});`, "src"},
+		{`Reflect.set(i, "src", u);`, "src"},
+		{"e.setAttribute(`srcdoc`, u);", "srcdoc"},
+	} {
+		cases = append(cases, cardCase{c.src, c.src, str(c.name)})
+	}
+	cases = append(cases,
+		cardCase{"in a template's expression", "x = `<p>${i.src}</p>`;", code("src")},
+		cardCase{"longer names", `i.srcs = hrefs + _href + $src + pinged + i.source; f("src ", " href", "xlink:href2", "data-src", "a ping");`, nil},
+		cardCase{"names in a comment and a regular expression", "// i.src = u\nconst r = /href/;", nil},
 		cardCase{"a form's action and an object's data in code", `f.action = u; o.data = u;`, nil},
+		cardCase{"navigating by a method", `location.assign(u); history.pushState(null, "", u);`, nil},
 	)
 	runCardCases(t, cases)
 }
@@ -803,13 +809,34 @@ func TestCardOffSiteReadsCorrectlyOrFails(t *testing.T) {
 	call := []cardWant{{2, refusedName, "fetch"}}
 	unread := func(line int, what string) []cardWant { return []cardWant{{line, unreadableSource, what}} }
 	var cases []cardCase
-	for _, before := range []string{"return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do",
-		"else", "yield", "await", "default", "extends", "if (a)", "while (f(a))", "for (;;)", "for await (const a of b)",
-		"a = b /", "a = +", "a+++", "=>", "{"} {
+	for _, before := range []string{"return", "typeof", "instanceof", "in", "new", "delete", "void", "throw", "case", "do",
+		"else", "default", "extends", "break", "continue", "debugger", "break out", "continue out", "if (a)", "while (f(a))",
+		"for (;;)", "for await (const a of b)", "with (a)", "f(...", "[...", "// c\u2028return", "a = b /", "a = +", "a+++",
+		"=>", "{"} {
 		cases = append(cases, cardCase{"a regular expression after " + before, "x " + before + " /[\"`]/.test(s);\nfetch(u);", call})
 	}
-	for _, before := range []string{"a++", "a--", "a", "a.return", "a.if(b)", "this.#of", "f(a)", "await (a)", "a[0]", "1.", `"s"`, "`t`", "/r/g"} {
-		cases = append(cases, cardCase{"a division after " + before, "a;\nx = " + before + " / 2; fetch(u); y = \"`/\";", call})
+	for _, before := range []string{"a++", "a--", "a", "a.return", "a.if(b)", "this.#of", "a.await", "f(a)", "await (a)", "(of)",
+		"a.with(0, 1)", "a[0]", "1.", `"s"`, "`t`", "/r/g", "break\nfoo"} {
+		src := "a;\nx = " + before + " / 2; fetch(u); y = \"`/\";"
+		want := call
+		if strings.Contains(before, "\n") {
+			want = []cardWant{{3, refusedName, "fetch"}}
+		}
+		cases = append(cases, cardCase{"a division after " + before, src, want})
+	}
+	for _, word := range []string{"of", "yield", "await"} {
+		what := unread(2, "a slash after "+word)
+		cases = append(cases,
+			cardCase{"a regular expression after " + word, "a;\n" + word + " /[\"`]/.test(s); fetch(u);", what},
+			cardCase{"a division by " + word, "const " + word + " = 4;\na = " + word + " / 2 + \"/\"; fetch(u); y = \"\\\"\";", what},
+			cardCase{"a comment after " + word, "for (a " + word + " // \"\n/* ' */ b) {}\nfetch(u);", []cardWant{{3, refusedName, "fetch"}}},
+		)
+	}
+	for _, opener := range []string{"[/*]", "[//]", `"`} {
+		cases = append(cases, cardCase{"a spread of /" + opener + "/", "a;\nx = [.../" + opener + "/.source]; fetch(u); /* */", call})
+	}
+	for name, end := range map[string]string{"CR": "\r", "U+2028": "\u2028", "U+2029": "\u2029"} {
+		cases = append(cases, cardCase{"a comment ending at " + name, "// c" + end + "fetch(u);", []cardWant{{1, refusedName, "fetch"}}})
 	}
 	cases = append(cases,
 		cardCase{"a slash after a closing brace", "const a = 1;\nif (b) {} /\"/.test(s); fetch(u);", unread(2, "a slash after a closing brace")},
@@ -818,7 +845,7 @@ func TestCardOffSiteReadsCorrectlyOrFails(t *testing.T) {
 		cardCase{"an unterminated string at the end", `b = 'x\`, unread(1, "unterminated string")},
 		cardCase{"an unterminated template", "a;\nb = `x\n\n", unread(2, "unterminated template literal")},
 		cardCase{"an unterminated template expression", "b = `${a", unread(1, "unterminated template expression")},
-		cardCase{"an unterminated regular expression", "a;\nb = /x\ny/;", unread(2, "unterminated regular expression")},
+		cardCase{"an unterminated regular expression", "a;\nb = /x\"\nfetch(u);", unread(2, "unterminated regular expression")},
 		cardCase{"an unterminated comment", "a;\n/* x", unread(2, "unterminated comment")},
 		cardCase{"an unterminated literal inside a template", "b = `\n${\"x}`;", unread(2, "unterminated string")},
 	)
@@ -865,6 +892,22 @@ func TestCardOffSiteJudgesEveryScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkCardFindings(t, "ha-card/lost.js", judgeCardDir(dir), []cardWant{{0, unreadableScript, "could not be read"}})
+	})
+	t.Run("a link to a directory", func(t *testing.T) {
+		dir := dirWith(t, map[string]string{card: "let a;"})
+		elsewhere := dirWith(t, map[string]string{"helper.js": "fetch(u);"})
+		if err := os.Symlink(elsewhere, filepath.Join(dir, "lib")); err != nil {
+			t.Fatal(err)
+		}
+		checkCardFindings(t, "ha-card/lib", judgeCardDir(dir), []cardWant{{0, unreadableScript, "a symbolic link to a directory"}})
+	})
+	t.Run("a link to a script", func(t *testing.T) {
+		dir := dirWith(t, map[string]string{card: "let a;"})
+		elsewhere := dirWith(t, map[string]string{"helper.js": "fetch(u);"})
+		if err := os.Symlink(filepath.Join(elsewhere, "helper.js"), filepath.Join(dir, "linked.js")); err != nil {
+			t.Fatal(err)
+		}
+		checkCardFindings(t, "ha-card/linked.js", judgeCardDir(dir), []cardWant{{1, refusedName, "fetch"}})
 	})
 }
 

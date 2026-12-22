@@ -76,21 +76,28 @@ func isJSWord(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c >= 0x80
 }
 
-// The words after which a slash opens a regular expression, and those whose
-// parenthesised header is followed by one that does.
+// The keywords that can only precede an expression, so a slash after one opens a
+// regular expression; the words that are a keyword or a name, after which a
+// slash cannot be told apart; and those whose parenthesised header is followed
+// by a regular expression. jsEscapes is the escapes that stand for a line break
+// or a tab.
 var (
 	jsBeforeExpr = map[string]bool{
-		"return": true, "typeof": true, "instanceof": true, "in": true, "of": true, "new": true, "delete": true, "void": true,
-		"throw": true, "case": true, "do": true, "else": true, "yield": true, "await": true, "default": true, "extends": true,
+		"return": true, "typeof": true, "instanceof": true, "in": true, "new": true, "delete": true, "void": true,
+		"throw": true, "case": true, "do": true, "else": true, "default": true, "extends": true,
+		"break": true, "continue": true, "debugger": true,
 	}
-	jsHeaderWords = map[string]bool{"if": true, "while": true, "for": true}
+	jsEitherWay   = map[string]bool{"of": true, "yield": true, "await": true}
+	jsHeaderWords = map[string]bool{"if": true, "while": true, "for": true, "with": true}
+	jsEscapes     = map[byte]byte{'n': '\n', 't': '\t', 'r': '\r', 'f': '\f'}
 )
 
 // jsScan walks JavaScript source from i, reading into out every string literal
 // and template literal and the code around them. With inExpr it stops at the
 // brace that closes a template's expression. It fails on source it cannot read
 // correctly: an unterminated literal, regular expression or comment, and a
-// slash after a closing brace, which may divide or open a regular expression.
+// slash after a closing brace, of, yield or await, which may divide or open a
+// regular expression.
 func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 	depth := 0
 	prev := byte('(') // the last significant character: a slash after one of "(,=:[!&|?{;+-*/%<>~^" opens a regular expression
@@ -100,11 +107,15 @@ func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 		c := src[i]
 		switch {
 		case c == '/' && i+1 < len(src) && src[i+1] == '/':
-			from := i
-			for i < len(src) && src[i] != '\n' {
-				i++
+			n := strings.IndexAny(src[i:], "\n\r\u2028\u2029") // where a line ends
+			if n < 0 {
+				n = len(src) - i
 			}
-			out.blank(from, i)
+			out.blank(i, i+n)
+			i += n
+			continue
+		case strings.HasPrefix(src[i:], "\u2028") || strings.HasPrefix(src[i:], "\u2029"):
+			i += len("\u2028") // a line's end, no part of a word
 			continue
 		case c == '/' && i+1 < len(src) && src[i+1] == '*':
 			end := strings.Index(src[i+2:], "*/")
@@ -114,8 +125,15 @@ func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 			out.blank(i, i+end+4)
 			i += end + 4
 			continue
-		case c == '/' && prev == '}':
-			return i, jsError{i, "a slash after a closing brace, which may divide or open a regular expression"}
+		case c == '/' && (prev == '}' || jsEitherWay[word]):
+			after := word
+			if prev == '}' {
+				after = "a closing brace"
+			}
+			return i, jsError{i, "a slash after " + after + ", which may divide or open a regular expression"}
+		case strings.HasPrefix(src[i:], "..."):
+			i, prev, word = i+3, '(', "" // a spread opens an expression
+			continue
 		case c == '/' && (strings.IndexByte("(,=:[!&|?{;+-*/%<>~^", prev) >= 0 || jsBeforeExpr[word]):
 			end, err := jsRegexp(src, i)
 			if err != nil {
@@ -137,9 +155,11 @@ func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 				i++
 			}
 			switch w := src[from:i]; {
-			case prev == '#' || prev == '.' && !(from >= 3 && src[from-3:from] == "..."):
+			case prev == '#' || prev == '.':
 				word = "" // a property's name, a keyword or not
 			case w == "await" && word == "for": // "for await ("
+			case (word == "break" || word == "continue") && strings.HasSuffix(strings.TrimRight(src[:from], " \t"), word):
+				// a label on the same line: the statement still ends at it
 			default:
 				word = w
 			}
@@ -222,7 +242,11 @@ func jsQuotedAt(src string, i int, out *jsRead) (int, error) {
 		case src[i] == '\\' && i+1 < len(src):
 			out.blank(i, i+2)
 			i++
-			add(src[i], i)
+			c, ok := jsEscapes[src[i]]
+			if !ok {
+				c = src[i]
+			}
+			add(c, i)
 		case quote == '`' && src[i] == '$' && i+1 < len(src) && src[i+1] == '{':
 			add(0, i)
 			out.blank(i, i+1)
