@@ -1,0 +1,20 @@
+id: EVD-REQ-SELF-STOPPED-LOAD-001.C2-ATTEST2
+type: evidence
+title: Attestation of REQ-SELF-STOPPED-LOAD-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-22T01:49:36Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-STOPPED-LOAD-001.C2","synthesised_at":"2026-12-22T01:49:36.579511Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED","kind":"solution","state":"satisfied","status":"active","artifact_version":"f1106c9550f260518d6e767696172ec47aa1e92c"},{"input_id":"SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1afbbdd34575a972409fbceb110ff68bac145d9b"},{"input_id":"SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"452e85a0d1ef87bf107030807291811756c469b8"},{"input_id":"SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"0feec5080bb9499eac90cfff1c7048ff8612841d"},{"input_id":"SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"911c5b846ca8f6fbd8ac9e8f98a96449b0e4687b"},{"input_id":"SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND","kind":"solution","state":"satisfied","status":"active","artifact_version":"9fc317ec8d1bc87ff8a1a3f2d7630276c63574af"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Refute pass (fresh agent) found every clause proven through the decision boundary in virtual time and the release walks, with positive, near-miss and boundary cases; the unpaired-hold solution adds the alternate-decision, spent-retry and changed-command boundaries and the heater-follows walk (hosted repetition 90 of 90 for the case). Reading of 'changing state' as a start or resume the load does not follow.
+links:
+  - target: REQ-SELF-STOPPED-LOAD-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 2
