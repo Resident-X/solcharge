@@ -64,6 +64,8 @@ Row fields: `ts`, `sol` (solution id), `round` (1 = first build), `step`, `model
 | `readiness` | Step 1 readiness pass — only this prompt |
 | `premise` | WF-BUILD's `verify_slice_premise` executor (never logged as `readiness` or `implement`) |
 | `implement` | Step 2 implementer — only the `implement_slice` response of round 1 |
+| `brief-review` | Step 1b brief review |
+| `held-submission` | Step 5 worker that submits the held response |
 | `gate` | Step 3 run-and-report worker |
 | `review` | Step 4 `reviewer_review` |
 | `fix` | Step 5 fix agent |
