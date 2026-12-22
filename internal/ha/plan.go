@@ -164,7 +164,7 @@ func todayWords(t loop.TodayDemand, now time.Time) (words, verdict string) {
 	}
 	switch {
 	case t.NotYetKnown:
-		return plain.Sentences("Its finish is not yet known", "It is working out when it will finish", "Not yet known whether it will be in time for "+by, grid), loop.ExpectedNotYetKnown
+		return plain.Sentences("Not yet known if it will be done by "+by, grid), loop.ExpectedNotYetKnown
 	case t.Met:
 		return plain.Sentences(fmt.Sprintf("Runs from %s", at(t.RunFrom, now)), fmt.Sprintf("%s expected by %s", kwh(e.TargetWh), at(t.Expected, now)),
 			"In time for "+by, grid), "met"
@@ -387,7 +387,7 @@ func previewWords(p loop.RequestPreview) (string, any) {
 		if !p.NeedsGrid {
 			grid = fmt.Sprintf("Grid import from %s if still short.", at(p.GridFrom, now))
 		}
-		return fmt.Sprintf("Its finish is not yet known. It is working out when it will finish. Not yet known whether it will meet %s. %s", deadline, grid), d
+		return fmt.Sprintf("Not yet known if it will be done by %s. %s", deadline, grid), d
 	}
 	if p.Met {
 		// A met target says whether meeting it needs grid import, in the words

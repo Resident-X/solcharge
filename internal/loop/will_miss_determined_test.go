@@ -177,3 +177,34 @@ func TestADeclaredMissSurvivesARestart(t *testing.T) {
 	}
 	r2.loop.Stop()
 }
+
+// JRN-UNATTENDED-DAY-001.C3: a miss declared stands across a restart even when
+// nothing else in the saved state changed since the last write: the
+// declaration alone is written at once, inside the write interval.
+func TestADeclaredMissAloneIsWrittenWithoutWaitingForTheWriteInterval(t *testing.T) {
+	dir := t.TempDir()
+	s := newStepIn(t, dir, eveningTarget("12"))
+	s.step(time.Second, 0)
+	s.step(time.Second, 0)
+	s.step(time.Second, 0) // the first write has been made by now
+	for i := 0; i < 3; i++ {
+		s.step(time.Second, 1000)
+	}
+	if l := s.step(time.Second, 1000); !hasDeadlineAlert(l) || !l.Progress.WillMiss {
+		t.Fatalf("the miss is not declared: %+v", l.Progress)
+	}
+	now := s.r.clock.Now()
+	s.stop() // no step past the write interval
+	s.r.loop.Stop()
+	r2, v2 := progressRig(t, now, dir, eveningTarget("12"))
+	r2.site.SetSolar(simsite.Constant(4000))
+	r2.loop.Start()
+	l, ok := v2.car(now)
+	if !ok {
+		t.Fatal("no decision after the restart")
+	}
+	if !l.Progress.WillMiss || l.Progress.NotYetKnown || !hasDeadlineAlert(l) {
+		t.Errorf("after the restart %+v alerts %v, want the declared miss kept", l.Progress, l.Alerts)
+	}
+	r2.loop.Stop()
+}

@@ -158,7 +158,12 @@ func (l *Loop) progressOf(name string, out demand.Outcome, served []demand.Serve
 	if occ != nil {
 		// A declared miss stands until a known prediction meets the deadline;
 		// the occurrence is persisted, so it survives a restart.
-		occ.MissDeclared = p.WillMiss
+		if occ.MissDeclared != p.WillMiss {
+			// A change to the declaration is written at once, not at the next
+			// write interval: a restart in between would otherwise lose it.
+			occ.MissDeclared = p.WillMiss
+			l.putDeadlines()
+		}
 
 		// What is shown follows the household's stop in force now
 		// (JRN-UNATTENDED-DAY-001.C4): a stop taken up after the deadline

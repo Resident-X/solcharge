@@ -45,7 +45,7 @@ func TestTodaysPlanCountsAnUnknownFinishNeitherOffTrackNorOnTrack(t *testing.T) 
 	miss := loop.TodayDemand{Entry: dl, Applies: true, State: loop.TodayActive, HasVerdict: true, Deadline: now.Add(7 * time.Hour), RunFrom: now, Expected: now.Add(9 * time.Hour)}
 
 	words, verdict := ha.TodayWords(unknown, now)
-	if verdict != "finish not yet known" || strings.Contains(words, "Will miss") || strings.Contains(words, "In time for") || !strings.HasPrefix(words, "Its finish is not yet known.") {
+	if verdict != "finish not yet known" || strings.Contains(words, "Will miss") || strings.Contains(words, "In time for") || !strings.HasPrefix(words, "Not yet known if it will be done by") {
 		t.Errorf("an unknown finish reads %q with verdict %q", words, verdict)
 	}
 	for _, c := range []struct {
@@ -78,7 +78,7 @@ func TestAPreviewOfAnUnknownFinishSaysItIsNotYetKnown(t *testing.T) {
 	now := time.Date(2026, 12, 19, 11, 0, 0, 0, time.UTC)
 	p := loop.RequestPreview{Now: now, Kind: request.Goal, TargetWh: 8000, Deadline: now.Add(7 * time.Hour), NotYetKnown: true, NeedsGrid: true}
 	words, detail := ha.PreviewWords(p)
-	if strings.Contains(words, "Will miss") || strings.Contains(words, "Will meet") || !strings.HasPrefix(words, "Its finish is not yet known.") {
+	if strings.Contains(words, "Will miss") || strings.Contains(words, "Will meet") || !strings.HasPrefix(words, "Not yet known if it will be done by") {
 		t.Errorf("the preview reads %q", words)
 	}
 	b, _ := json.Marshal(detail)

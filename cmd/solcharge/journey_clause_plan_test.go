@@ -147,7 +147,7 @@ func TestTodaysPlanSaysWhenEachDemandRunsAndWhetherItIsMet(t *testing.T) {
 		early := c.previewOnly(policyTopic, `"policy":`+doc("1.38", "10:59"))
 		p := previewPlan(early)
 		if d := p.demand("charge"); !early.Accepted || verdict(d) != "finish not yet known" ||
-			!strings.HasPrefix(words(d), "Its finish is not yet known. It is working out when it will finish. ") || strings.Contains(words(d), "Will miss") ||
+			!strings.HasPrefix(words(d), "Not yet known if it will be done by ") || strings.Contains(words(d), "Will miss") ||
 			p.Summary != "finish of 1 not yet known" || early.Words != "With this standing policy, finish of 1 not yet known today." {
 			fail("a deadline a minute before the expected time was previewed as %q, plan %+v", early.Words, p)
 		}
