@@ -9,11 +9,11 @@ text: |
 
   Cause, confirmed by probe: on the hosted Linux runner the container runtime runs as root, so the record the child play writes with owner-only permission belongs to root and the test's own user cannot read it. Runtimes that map ownership back to the invoking user hide this.
 
-  Scope: the child play writes its record readable by other users (mode 0644), in the test code (cmd/solcharge/release_determinism_test.go). The reading side keeps refusing a missing record and one under its existing minimum length, and names which of the two it found (for a short record, its byte count); that check is a small helper with a fast test covering a missing record, one just under the minimum and one at it. What the test compares and the isolation it asserts are unchanged, it is not skipped where a container runtime is present, and no program behaviour changes.
+  Scope: the child play writes its record readable by other users (mode 0644), in the test code (cmd/solcharge/release_determinism_test.go). The reading side keeps refusing a missing record and one under its existing minimum length, and names which it found: missing, unopenable (with the error) or short (with its byte count). That check is a small helper, used by the differential test, with a fast test covering a missing record, an unopenable one, one just under the minimum and one at it. What the test compares and the isolation it asserts are unchanged, it is not skipped where a container runtime is present, and no program behaviour changes.
 
   Rejected: running the container as the invoking user (under rootless runtimes that id maps elsewhere and needs per-runtime flags), and copying the record out through a second container (another run, whose output mixes with the program's).
 
-  Proof before merge: the daily workflow started by hand on the branch, which runs the full check on linux/amd64 and never counts as the main verdict.
+  Proof before merge: the daily workflow started by hand on the branch, which runs the full check on linux/amd64 and never counts as the main verdict; its log must show this test passing, since the test also skips when the runtime or image is unavailable.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
