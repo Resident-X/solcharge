@@ -21,3 +21,7 @@ links:
     type: justified-by
   - target: OBL-LOCAL-CORE-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: 31049a02a5fb31438332dcc896e8829c75825f074e68d1e0fea8c2a51072210f
+  gating_profile: ""
