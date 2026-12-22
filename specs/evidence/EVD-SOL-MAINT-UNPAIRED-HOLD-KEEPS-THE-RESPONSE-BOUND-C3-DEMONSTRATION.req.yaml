@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND-C3-DEMONSTRATION
+type: evidence
+title: Hosted repetition of the release walk's heater-follows case, C3
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-22T01:46:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/50937902684
+  artifact_version: 9fc317ec8d1bc87ff8a1a3f2d7630276c63574af
+text: |
+  Demonstration on a GitHub-hosted linux/amd64 runner (hosted run 50937902684, a temporary branch-only job that never reaches the main branch and whose branch is deleted). The whole release walk was run 90 times: 30 at each of 1, 2 and 4 processors (pinned with taskset and GOMAXPROCS), five shards of six runs each. The heater-follows case ran in all 90 walks and passed in all 90: no walk failed in it, and no walk failed in the installer's journey, which would have stopped the other journeys from running. Eleven of the 90 walks failed in other cases, all untouched by this change: "the system says it is online: not so within 30s" in the owner-sets-policy, short-day, meetable-deadline, requests-not-allowed and overdue-ends-with-window walks (1 and 2 processors), "a refused forced run drew" in the forced-run walk (4 processors) and "the forced run keeps its draw until its minute is nearly out: stopped holding" in the forced-run walk (1 processor). Those are owned by a separate maintenance solution that names and fixes them. An earlier run of the same job (50917590838) on the commit before the walk step was rewritten failed the case in 90 of 90 walks at the same step, so the case's failure and its fix are both shown; the cause (the walk's timing, not the program) was named from a per-decision trace in real time and in virtual time. The tested commit is the branch commit named in the artifact version; the throwaway branch added only the temporary workflow file.
+links:
+  - target: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND.C3
+    type: satisfies
