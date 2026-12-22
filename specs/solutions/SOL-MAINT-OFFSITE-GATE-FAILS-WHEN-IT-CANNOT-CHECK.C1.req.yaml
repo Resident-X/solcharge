@@ -2,11 +2,11 @@ id: SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK.C1
 type: criterion
 title: The off-site checks fail when they cannot check
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A breach of off-site independence cannot pass unchecked. Positive: with a container runtime, the hosted linux/amd64 full run makes the comparison and passes, and a resolver or default-transport call added outside the permitted files fails the dial guard. Near-miss: with no runtime or no image there, the full run fails naming the reason, while a local run skips. Out of scope: program behaviour. Proven by tests of the skip-or-fail decision and of the dial guard on each added call.
+  A breach of off-site independence cannot pass unchecked. Positive: with a container runtime, the hosted linux/amd64 full run makes the comparison and passes, and a resolver or default-transport call added outside the permitted files fails the dial guard. Near-miss: with no runtime or no image there, the full run fails naming which was missing (no runtime on the path, the runtime not answering, or the image not pulled, the last two with the runtime's own output), while a local run and the macOS runner skip; a call that neither looks a name up nor dials, such as a listen, passes the guard. Out of scope: program behaviour, and calls added inside the permitted files. Proven by fast tests of the skip-or-fail decision, of each reason named and of the dial guard on each added call, including under an aliased import; and by a temporary hosted linux/amd64 job, removed before merge, whose verbose log shows the comparison passing with a runtime and failing with the reason without one.
 links:
   - target: SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK
     type: criterion-of
