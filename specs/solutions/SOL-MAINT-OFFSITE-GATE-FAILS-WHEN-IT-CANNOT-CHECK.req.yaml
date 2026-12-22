@@ -29,3 +29,7 @@ links:
     type: justified-by
   - target: DEC-CI-GITHUB-HOSTED-RUNNERS
     type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-6 independent brief reviewer
+  fingerprint: 6e30b0aa408876cc1338c920758d5875fc937af1a2f6e18ec677da0f222ad0e6
+  gating_profile: ""
