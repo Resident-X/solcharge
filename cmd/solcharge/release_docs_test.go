@@ -3,11 +3,18 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -206,14 +213,14 @@ func TestSetupDocumentationNamesOnlyRealCommandsAndSettings(t *testing.T) {
 // dials are the message broker link (the broker address the file names), the
 // simulated charge point, which dials the loopback address the simulation mode
 // listens on, and the commission command's local control channel, which dials a
-// socket in the state directory the file names, on this host only; nothing else starts an outbound connection or request, so there is
-// no feature that sends site data off site.
+// socket in the state directory the file names, on this host only; nothing else starts an outbound connection or request
+// or looks a name up, so there is no feature that sends site data off site.
 func TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName(t *testing.T) {
 	allowed := map[string]bool{"internal/broker/broker.go": true, "internal/simcp/simcp.go": true, "internal/ctlchan/ctlchan.go": true}
 	found := dialingFiles(t)
 	for rel, what := range found {
 		if !allowed[rel] {
-			t.Errorf("%s starts an outbound connection: %s", rel, what)
+			t.Errorf("%s starts an outbound connection or looks a name up: %s", rel, what)
 		}
 	}
 	for f := range allowed {
@@ -223,13 +230,122 @@ func TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName(t *testing.T) 
 	}
 }
 
+// dialPattern matches, in a file's text, the calls that start an outbound
+// connection or request.
+var dialPattern = regexp.MustCompile(`net\.Dial|net\.Dialer|DialContext|DialTimeout|http\.Get|http\.Post|http\.Head|http\.NewRequest|http\.Client|http\.DefaultClient|websocket\.Dial|mqtt\.NewClient|net\.LookupHost|smtp\.|rpc\.Dial|tls\.Dial`)
+
+// dialSelectors are the further names, by import path, that look a name up or
+// send a request through a transport. The net package's Lookup functions are
+// matched by their prefix, so one a later toolchain adds is caught too.
+var dialSelectors = map[string][]string{
+	"net":               {"Resolver", "DefaultResolver", "ResolveTCPAddr", "ResolveUDPAddr", "ResolveIPAddr"},
+	"net/http":          {"DefaultTransport", "Transport"},
+	"net/http/httputil": {"ReverseProxy", "NewSingleHostReverseProxy"},
+}
+
+// outboundCall judges one file's source: the first call in it that starts an
+// outbound connection or request or looks a name up, or empty when it has none.
+// The names in dialSelectors are matched by import path and selector, so an
+// aliased import is caught.
+func outboundCall(src []byte) (string, error) {
+	if m := dialPattern.Find(src); m != nil {
+		return string(m), nil
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution)
+	if err != nil {
+		return "", err
+	}
+	imported := map[string]string{} // local name -> import path
+	for _, im := range f.Imports {
+		p, _ := strconv.Unquote(im.Path.Value)
+		local := path.Base(p)
+		if im.Name != nil {
+			local = im.Name.Name
+		}
+		imported[local] = p
+	}
+	found := ""
+	ast.Inspect(f, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok || found != "" {
+			return found == ""
+		}
+		x, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		from, name := imported[x.Name], sel.Sel.Name
+		if slices.Contains(dialSelectors[from], name) || from == "net" && strings.HasPrefix(name, "Lookup") {
+			found = from + "." + name
+		}
+		return true
+	})
+	return found, nil
+}
+
+// OBL-LOCAL-CORE-001.C1, OBL-LOCAL-CORE-001.C2: the dial guard's judge catches each call that
+// looks a name up or sends a request through a transport, under the package's
+// own name and under an alias, and still each call it matches by text; a call
+// that does neither passes, so the guard can neither pass vacuously nor refuse
+// the program's own listeners.
+func TestTheDialGuardCatchesEachOutboundCall(t *testing.T) {
+	judge := func(imports, expr string) string {
+		t.Helper()
+		got, err := outboundCall([]byte("package p\n\nimport " + imports + "\n\nvar x = " + expr + "\n"))
+		if err != nil {
+			t.Fatalf("%s with %s: %v", expr, imports, err)
+		}
+		return got
+	}
+	for pkg, names := range map[string][]string{
+		"net": {"LookupAddr", "LookupCNAME", "LookupHost", "LookupIP", "LookupMX", "LookupNS", "LookupPort", "LookupSRV", "LookupTXT",
+			"Resolver", "DefaultResolver", "ResolveTCPAddr", "ResolveUDPAddr", "ResolveIPAddr"},
+		"net/http":          {"DefaultTransport", "Transport"},
+		"net/http/httputil": {"ReverseProxy", "NewSingleHostReverseProxy"},
+	} {
+		for _, name := range names {
+			if got := judge(strconv.Quote(pkg), path.Base(pkg)+"."+name); !strings.HasSuffix(got, "."+name) {
+				t.Errorf("%s.%s: the guard found %q", pkg, name, got)
+			}
+			if got := judge("aliased "+strconv.Quote(pkg), "aliased."+name); got != pkg+"."+name {
+				t.Errorf("%s.%s under an aliased import: the guard found %q", pkg, name, got)
+			}
+		}
+	}
+	for _, call := range []string{"net.Dial", "net.Dialer", "d.DialContext", "net.DialTimeout", "http.Get", "http.Post", "http.Head", "http.NewRequest",
+		"http.Client", "http.DefaultClient", "websocket.Dial", "mqtt.NewClient", "net.LookupHost", "smtp.SendMail", "rpc.Dial", "tls.Dial"} {
+		if got := judge(`"fmt"`, call); got == "" || !strings.Contains(call, got) {
+			t.Errorf("%s: the guard found %q", call, got)
+		}
+	}
+	for _, c := range []struct{ imports, expr string }{
+		{`"net"`, "net.Listen"},
+		{`"net"`, "net.ListenConfig{}"},
+		{`"net"`, "net.ParseIP"},
+		{`"net"`, "net.JoinHostPort"},
+		{`"net/http"`, "http.ListenAndServe"},
+		{`"net/http"`, "http.Server{}"},
+		{`"net/http/httputil"`, "httputil.DumpRequest"},
+		{`"example.org/other/net"`, "net.DefaultResolver"}, // another package of the same name
+		{`"net"`, "site.LookupIP"},                         // the name on something that is not the package
+		{`"net"`, `"net.DefaultResolver"`},                 // the name in a string
+	} {
+		if got := judge(c.imports, c.expr); got != "" {
+			t.Errorf("%s with %s neither dials nor looks a name up, but the guard found %q", c.expr, c.imports, got)
+		}
+	}
+	if got, err := outboundCall([]byte("package p\nfunc {")); err == nil {
+		t.Errorf("source that cannot be read was judged %q, want an error", got)
+	}
+}
+
 // dialingFiles walks the artefact's non-test source and returns each file that
-// starts an outbound connection or request, with the first match. The walk is
-// the one the dial guard and the off-site import rule share, so a newly
-// permitted dial is judged off-site with no second list to keep.
+// starts an outbound connection or request or looks a name up, with the call
+// the judge found. The walk is the one the dial guard and the off-site import
+// rule share, so a newly permitted dial is judged off-site with no second list
+// to keep.
 func dialingFiles(t *testing.T) map[string]string {
 	t.Helper()
-	dial := regexp.MustCompile(`net\.Dial|net\.Dialer|DialContext|DialTimeout|http\.Get|http\.Post|http\.Head|http\.NewRequest|http\.Client|http\.DefaultClient|websocket\.Dial|mqtt\.NewClient|net\.LookupHost|smtp\.|rpc\.Dial|tls\.Dial`)
 	found := map[string]string{}
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -246,8 +362,12 @@ func dialingFiles(t *testing.T) map[string]string {
 		if err != nil {
 			return err
 		}
-		if dial.Match(b) {
-			found[filepath.ToSlash(rel)] = dial.FindString(string(b))
+		call, err := outboundCall(b)
+		if err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+		if call != "" {
+			found[filepath.ToSlash(rel)] = call
 		}
 		return nil
 	})

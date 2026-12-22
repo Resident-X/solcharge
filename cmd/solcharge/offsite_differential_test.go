@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -72,27 +73,152 @@ func TestAPlaysRecordIsReadOrTheFailureNamesWhy(t *testing.T) {
 	}
 }
 
-// containerRuntime is the container program on this host, or the reason the
-// differential run cannot be made here.
-func containerRuntime(t *testing.T) string {
-	t.Helper()
+// containerRuntime is the container program on this host, with the image ready
+// to run, or the reason the differential run cannot be made here, which says on
+// its own what was missing. A runtime that does not answer is passed over for
+// the next; the first that answers is the one used, so an image it cannot pull
+// is the reason, not a cause to try the next.
+func containerRuntime() (string, error) {
+	var missing []error
 	for _, rt := range []string{"docker", "podman"} {
 		path, err := exec.LookPath(rt)
 		if err != nil {
 			continue
 		}
-		if err := exec.Command(path, "info").Run(); err != nil {
+		if out, err := exec.Command(path, "info").CombinedOutput(); err != nil {
+			missing = append(missing, fmt.Errorf("the container runtime %s is on the PATH but does not answer: `%s info` gave %w: %s", rt, rt, err, bytes.TrimSpace(out)))
 			continue
 		}
 		if exec.Command(path, "image", "exists", offsiteImage).Run() != nil && exec.Command(path, "image", "inspect", offsiteImage).Run() != nil {
 			if out, err := exec.Command(path, "pull", "-q", offsiteImage).CombinedOutput(); err != nil {
-				t.Skipf("the %s image cannot be pulled by %s: %v: %s", offsiteImage, rt, err, out)
+				missing = append(missing, fmt.Errorf("the container image %s is not on this host and could not be pulled: `%s pull` gave %w: %s", offsiteImage, rt, err, bytes.TrimSpace(out)))
+				return "", errors.Join(missing...)
 			}
 		}
-		return path
+		return path, nil
 	}
-	t.Skip("no container runtime (docker or podman) is available here: the differential run is made where there is one, and in the daily full run")
-	return ""
+	if len(missing) == 0 {
+		return "", errors.New("no container runtime is on the PATH: neither docker nor podman was found")
+	}
+	return "", errors.Join(missing...)
+}
+
+// mustCompare reports whether a run has to make the differential comparison, so
+// that one it cannot make is a failure and not a skip: a hosted run on
+// linux/amd64, where the daily full run is made (DEC-CI-GITHUB-HOSTED-RUNNERS).
+// It reads only what the environment says it is, so no flag or workflow setting
+// can turn the failure back into a skip.
+func mustCompare(hosted bool, goos, goarch string) bool {
+	return hosted && goos == "linux" && goarch == "amd64"
+}
+
+// OBL-LOCAL-CORE-001.C1: a comparison that cannot be made fails only on a hosted
+// linux/amd64 run; a local run and the hosted macOS runner may skip it.
+func TestTheOffSiteComparisonMustBeMadeOnlyOnAHostedLinuxAmd64Run(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		hosted       bool
+		goos, goarch string
+		want         bool
+	}{
+		{"the hosted linux/amd64 run", true, "linux", "amd64", true},
+		{"a local linux/amd64 run", false, "linux", "amd64", false},
+		{"the hosted macOS runner", true, "darwin", "arm64", false},
+		{"hosted on linux, another architecture", true, "linux", "arm64", false},
+		{"hosted on amd64, another system", true, "darwin", "amd64", false},
+		{"a local macOS run", false, "darwin", "arm64", false},
+	} {
+		if got := mustCompare(c.hosted, c.goos, c.goarch); got != c.want {
+			t.Errorf("%s: must compare is %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// OBL-LOCAL-CORE-001.C1: the reason a comparison cannot be made names what was
+// missing (no runtime on the path, each runtime found that does not answer, or
+// the image not pulled), the last two with the runtime's own output; and a
+// runtime that answers with the image is used, docker before podman.
+func TestTheReasonTheOffSiteComparisonCannotBeMadeNamesWhatIsMissing(t *testing.T) {
+	const (
+		silent   = `echo "${0##*/}: cannot reach the engine" >&2; exit 1`
+		ready    = `case "$1" in pull) echo "pulled an image it had" >&2; exit 1;; esac`
+		pulls    = `case "$1" in image) exit 1;; esac`
+		noImage  = `case "$1" in image) exit 1;; pull) echo "${0##*/}: registry unreachable" >&2; exit 1;; esac`
+		noneSaid = "no container runtime is on the PATH"
+	)
+	for _, c := range []struct {
+		name           string
+		docker, podman string // the stub's script, or empty for not on the path
+		use            string // the runtime used, or empty for none
+		want, not      []string
+	}{
+		{"none on the path", "", "", "", []string{noneSaid, "docker", "podman"}, nil},
+		{"one, not answering", "", silent, "", []string{"podman is on the PATH but does not answer", "exit status 1", "podman: cannot reach the engine"}, []string{noneSaid, "docker"}},
+		{"both, neither answering", silent, silent, "", []string{"docker is on the PATH but does not answer", "docker: cannot reach the engine", "podman is on the PATH but does not answer", "podman: cannot reach the engine"}, []string{noneSaid}},
+		{"the image not pulled", noImage, "", "", []string{"image " + offsiteImage, "could not be pulled", "exit status 1", "docker: registry unreachable"}, []string{noneSaid, "does not answer"}},
+		{"the first answers without the image: the second is not tried", noImage, ready, "", []string{"could not be pulled", "docker: registry unreachable"}, []string{"podman"}},
+		{"the first does not answer, the second has no image", silent, noImage, "", []string{"docker is on the PATH but does not answer", "docker: cannot reach the engine", "could not be pulled", "podman: registry unreachable"}, nil},
+		{"the first does not answer, the second is used", silent, ready, "podman", nil, nil},
+		{"both ready: the first is used", ready, ready, "docker", nil, nil},
+		{"the image is pulled when it is not there", pulls, "", "docker", nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, script := range map[string]string{"docker": c.docker, "podman": c.podman} {
+				if script == "" {
+					continue
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", dir)
+			got, err := containerRuntime()
+			if c.use != "" {
+				if err != nil || got != filepath.Join(dir, c.use) {
+					t.Fatalf("the runtime is %q with %v, want %s", got, err, c.use)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("the runtime %q was given, want a reason there is none", got)
+			}
+			reason := err.Error()
+			for _, w := range c.want {
+				if !strings.Contains(reason, w) {
+					t.Errorf("the reason is %q, want it to say %q", reason, w)
+				}
+			}
+			for _, w := range c.not {
+				if strings.Contains(reason, w) {
+					t.Errorf("the reason is %q, want nothing of %q", reason, w)
+				}
+			}
+		})
+	}
+}
+
+// OBL-LOCAL-CORE-001.C1: the comparison itself, run where there is no container
+// runtime, fails with the reason when the environment says it is a hosted
+// linux/amd64 run and skips with the reason otherwise. It stops before anything
+// is built or run in a container, so it is fast; the failing half is reached
+// only when this test runs on linux/amd64, as the build checks do.
+func TestTheOffSiteComparisonWithNoRuntimeFailsWhereItMustBeMade(t *testing.T) {
+	for _, hosted := range []string{"true", ""} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt$", "-test.count=1", "-test.v")
+		cmd.Env = append(os.Environ(), "PATH="+t.TempDir(), "GITHUB_ACTIONS="+hosted, relPlayEnv+"=")
+		out, err := cmd.CombinedOutput()
+		mustFail, verdict := hosted == "true" && runtime.GOOS == "linux" && runtime.GOARCH == "amd64", "--- SKIP"
+		if mustFail {
+			verdict = "--- FAIL"
+		}
+		if (err != nil) != mustFail || !strings.Contains(string(out), verdict) {
+			t.Errorf("GITHUB_ACTIONS=%q on %s/%s: the run ended with %v, want %s:\n%s", hosted, runtime.GOOS, runtime.GOARCH, err, verdict, out)
+		}
+		if !strings.Contains(string(out), "no container runtime is on the PATH") {
+			t.Errorf("GITHUB_ACTIONS=%q: the run does not say what was missing:\n%s", hosted, out)
+		}
+	}
 }
 
 // OBL-LOCAL-CORE-001.C1: the deterministic play of the synthetic day, run as a
@@ -101,7 +227,8 @@ func containerRuntime(t *testing.T) string {
 // as with the container's normal network, so no off-site connection changes
 // what the core does. Slow: it builds a program and runs two containers, so it
 // runs in the daily full run and on demand (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY),
-// and skips where no container runtime is available.
+// and where it cannot be made it fails on a hosted linux/amd64 run and skips
+// anywhere else, saying what was missing.
 func TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: builds a static test program and runs two containers; runs in the daily full run and on demand")
@@ -109,7 +236,13 @@ func TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt(t *testing.T) {
 	if os.Getenv(relPlayEnv) != "" {
 		t.Skip("a child play")
 	}
-	rt := containerRuntime(t)
+	rt, err := containerRuntime()
+	if err != nil {
+		if mustCompare(os.Getenv("GITHUB_ACTIONS") == "true", runtime.GOOS, runtime.GOARCH) {
+			t.Fatalf("off-site independence was not checked: a hosted linux/amd64 run must compare a play with no off-site network against one with it, and could not: %v", err)
+		}
+		t.Skipf("the comparison of a play with no off-site network against one with it cannot be made here (a hosted linux/amd64 run would fail): %v", err)
+	}
 	out := t.TempDir()
 	build := exec.Command("go", "test", "-c", "-o", filepath.Join(out, "solcharge.test"), ".")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+runtime.GOARCH)
