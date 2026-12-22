@@ -1,0 +1,12 @@
+id: SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG.C1
+type: criterion
+title: A test broker always finishes shutting down
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A test's broker shuts down however its clients disconnect at the same time: a case that disconnects clients while the broker closes completes, repeatedly, where the shutdown can hang today. No longer time limit, retry or sleep. Out of scope: program behaviour.
+links:
+  - target: SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG
+    type: criterion-of
