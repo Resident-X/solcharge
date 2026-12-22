@@ -133,6 +133,9 @@ var (
 	cardBase64   = regexp.MustCompile(`^[A-Za-z0-9+/=\x00]*`)
 	cardCSS      = regexp.MustCompile(`(?i)url\(|image-set\(|@import`)
 	cardRunTimeW = regexp.MustCompile(`^\s*\x00[wx]\s*$`)
+	// cardAttribute is a whole name, as markup reads one, and the '=' that
+	// gives it a value.
+	cardAttribute = regexp.MustCompile(`([^ \t\r\n\f"'<>/=\x00]+)[ \t\r\n\f]*=[ \t\r\n\f]*`)
 	// cardDropped is what a browser drops from anywhere in an address.
 	cardDropped = strings.NewReplacer("\t", "", "\n", "", "\r", "")
 )
@@ -204,14 +207,14 @@ func (j *cardJudge) literal(l jsQuoted) {
 			j.add(at(i), otherHost, fmt.Sprintf(`"//" in the string %q`, shown(l.text[i:])))
 		}
 	}
-	if cardDataAddress(l.text) {
-		return // an address, not markup or styles
-	}
-	markup, attributes := readMarkup(l.text)
-	for _, a := range attributes {
+	loads, refused := markupAttributes(l.text)
+	for _, a := range refused {
 		j.add(at(a.at), refusedAttribute, "the "+a.name+" attribute in markup")
 	}
-	for _, a := range append(markup, styleAddresses(l.text)...) {
+	if !cardDataAddress(l.text) { // an address holds no styles
+		loads = append(loads, styleAddresses(l.text)...)
+	}
+	for _, a := range loads {
 		j.address(at(a.at), a.name, a.value)
 	}
 }
@@ -302,98 +305,50 @@ func quotedOrBare(s string, i int, stop string) (value string, next int) {
 	return s[i:] + "\x00", len(s)
 }
 
-// markupLoads reports an attribute the element loads from. An empty tag, or one
-// ending in a NUL, is an element the text does not show.
-func markupLoads(tag, name string) bool {
-	unshown := tag == "" || strings.HasSuffix(tag, "\x00")
+// markupLoads reports that the attribute named at i is one that loads. For an
+// href, data or action that depends on the element, named after the nearest '<'
+// before it; with no such name, or one with a run-time part, it is not shown and
+// the attribute is judged.
+func markupLoads(s string, i int, name string) bool {
+	var elements []string
 	switch name {
 	case "src", "srcset", "imagesrcset", "poster", "ping", "formaction", "background":
 		return true
 	case "href", "xlink:href":
-		return unshown || slices.Contains([]string{"link", "image", "use", "base", "feimage"}, tag)
+		elements = []string{"link", "image", "use", "base", "feimage"}
 	case "data":
-		return unshown || tag == "object"
+		elements = []string{"object"}
 	case "action":
-		return unshown || tag == "form"
+		elements = []string{"form"}
+	default:
+		return false
 	}
-	return false
-}
-
-// readMarkup is the values of the loading attributes in the text, whole markup
-// or a fragment of it, and its event-handler and srcdoc attributes. It reads the
-// text left to right, and every tag afresh from its '<', so no value, comment or
-// unterminated quote before a tag hides it
-// (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH).
-func readMarkup(s string) (loads, refused []cardAddress) {
-	loads, refused = readAttributes(s, 0, false)
-	for i := range len(s) {
-		if !opensTag(s, i) {
-			continue
+	open := strings.LastIndexByte(s[:i], '<')
+	if open < 0 {
+		return true
+	}
+	tag := s[open+1 : i]
+	if n := strings.IndexAny(tag, cardSpace+"\"'<>/=\x00"); n >= 0 {
+		if tag[n] == 0 {
+			return true
 		}
-		moreLoads, moreRefused := readAttributes(s, i, true)
-		loads, refused = addNew(loads, moreLoads), addNew(refused, moreRefused)
+		tag = tag[:n]
 	}
-	return loads, refused
+	return tag == "" || slices.Contains(elements, strings.ToLower(tag))
 }
 
-// addNew appends to found what it does not already hold.
-func addNew(found, more []cardAddress) []cardAddress {
-	for _, a := range more {
-		if !slices.Contains(found, a) {
-			found = append(found, a)
-		}
-	}
-	return found
-}
-
-func opensTag(s string, i int) bool {
-	return s[i] == '<' && i+1 < len(s) && strings.IndexByte(cardSpace+"=\"'", s[i+1]) < 0
-}
-
-// readAttributes reads the text from i, as readMarkup reports it; with oneTag it
-// stops at the '>' that closes the tag.
-func readAttributes(s string, i int, oneTag bool) (loads, refused []cardAddress) {
-	const ends = cardSpace + "\"'<>/=\x00"
-	tag, inText := "", false
-	for i < len(s) && (!oneTag || !inText) {
-		c := s[i]
-		letter := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-		switch {
-		case opensTag(s, i):
-			n := strings.IndexAny(s[i+1:], ends)
-			if n < 0 {
-				n = len(s) - i - 1
-			}
-			tag, inText = strings.ToLower(s[i+1:i+1+n]), false
-			i += n + 1
-			if i < len(s) && s[i] == 0 {
-				tag += "\x00" // a run-time part goes on with the element's name
-			}
-		case c == '>':
-			inText = true
-			i++
-		case !inText && letter && (i == 0 || strings.IndexByte(cardSpace+"\"'/\x00", s[i-1]) >= 0):
-			n := strings.IndexAny(s[i:], ends)
-			if n < 0 {
-				n = len(s) - i
-			}
-			nameAt, name := i, strings.ToLower(s[i:i+n])
-			i += n
-			eq := skipSpace(s, i)
-			if eq >= len(s) || s[eq] != '=' {
-				continue
-			}
-			at := skipSpace(s, eq+1)
-			value, next := quotedOrBare(s, at, cardSpace+">")
-			i = next
-			switch {
-			case name == "srcdoc" || len(name) > 2 && strings.HasPrefix(name, "on"):
-				refused = append(refused, cardAddress{name: name, at: nameAt})
-			case markupLoads(tag, name):
-				loads = append(loads, cardAddress{name, value, at})
-			}
-		default:
-			i++
+// markupAttributes is the values of the loading attributes in the text, and its
+// event-handler and srcdoc attributes. It keeps no markup state: a name and '='
+// are judged wherever they stand, so no comment, quote, tag or text before them
+// hides them (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH).
+func markupAttributes(s string) (loads, refused []cardAddress) {
+	for _, m := range cardAttribute.FindAllStringSubmatchIndex(s, -1) {
+		switch name := strings.ToLower(s[m[2]:m[3]]); {
+		case name == "srcdoc" || len(name) > 2 && strings.HasPrefix(name, "on"):
+			refused = append(refused, cardAddress{name: name, at: m[0]})
+		case markupLoads(s, m[0], name):
+			value, _ := quotedOrBare(s, m[1], cardSpace+">")
+			loads = append(loads, cardAddress{name, value, m[1]})
 		}
 	}
 	return loads, refused
@@ -765,7 +720,15 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		cardCase{"an anchor's href set at run time", markup(`<a title="a>b" href="${u}">x</a>`), nil},
 		cardCase{"a data- attribute", markup(`<img data-src="${u}">`), nil},
 		cardCase{"another element's data and action", markup(`<p data="${u}" action="${u}">`), nil},
-		cardCase{"words in the text", markup(`<p>src=${u}</p>`), nil},
+		cardCase{"a loading attribute in words in the text", markup(`<p>src=${u}</p>`), bad("src address")},
+		cardCase{"spaces around the equals sign", markup("<img src \t=\n\"${u}\">"), []cardWant{{2, unfixedAddress, "src address"}}},
+		cardCase{"the tail of a longer name", markup(`<img _src="${u}" x?src="${u}" foo:href="${u}">`), nil},
+		cardCase{"after a value holding '>' in a name set partly at run time", markup(`<img data-${k}="a>b" src="${u}">`), bad("src address")},
+		cardCase{"after a value holding '>' in a name set at run time", markup(`<img ${k}=">" src="${u}">`), bad("src address")},
+		cardCase{"after a value holding '>' in another name", markup(`<img _x=">" src="${u}" onerror="f()">`),
+			[]cardWant{{1, refusedAttribute, "the onerror attribute"}, {1, unfixedAddress, "src address"}}},
+		cardCase{"in a literal that starts inside a value", `x = '<img alt="' + a + ' >" src="' + u + '">';`, bad("src address")},
+		cardCase{"after an image data: address", markup(`data:image/png,AA"><img src="${u}">`), bad("src address")},
 		cardCase{"an attribute after a run-time element", markup(`<p></p><${t} src="${u}">`), bad("src address")},
 		cardCase{"markup split by concatenation", `x = '<img src="' + u + '">';`, bad("src address")},
 		cardCase{"an action split by concatenation", `x = ' action="' + u;`, bad("action address")},
@@ -796,7 +759,8 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		cardCase{"a srcdoc", markup(`<iframe srcdoc="<p>x</p>">`), refused("srcdoc")},
 		cardCase{"a srcdoc set at run time", markup(`<iframe srcdoc="${d}">`), refused("srcdoc")},
 		cardCase{"the shortest event handler name", markup(`<p onx="1">`), refused("onx")},
-		cardCase{"attributes that only hold on", markup(`<p on="x" data-onclick="y" data-srcdoc="z" title="onclick=">onclick=1</p>`), nil},
+		cardCase{"attributes that only hold on", markup(`<p on="x" data-onclick="y" data-srcdoc="z" title="onclick">on=1</p>`), nil},
+		cardCase{"a handler's name and '=' inside a value", markup(`<p title="onclick=">x</p>`), refused("onclick")},
 		cardCase{"an href of an element shown before a run-time attribute", markup(`<a ${x} href="${u}">x</a>`), nil},
 		cardCase{"an object's data after a run-time part", markup(`<object${x} data="${u}">`), bad("data address")},
 		cardCase{"a form's action after a run-time part", markup(`<form${x} action="${u}">`), bad("action address")},
