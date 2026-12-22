@@ -440,7 +440,6 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		say(stderr, "%s: %v\n", path, err)
 		return exitRefused
 	}
-	pub.Attach(link)
 	intake.Attach(link)
 	prof.Attach(link)
 	// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: the installer's local
@@ -451,6 +450,10 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	if err != nil {
 		say(stderr, "%s: the control channel cannot be served, so no load can be commissioned while the system runs: %v\n", path, err)
 	}
+	// The system says it is online only once its control channel is served, so
+	// whoever sees it online can commission at once; a channel that could not be
+	// served is reported above and the system goes on.
+	pub.Attach(link)
 	stopped()
 	// A check under way ends at its load's floor and is kept as failed, before
 	// the links it is commanded over and the state writer close
