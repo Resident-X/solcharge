@@ -1,0 +1,19 @@
+id: SOL-MAINT-WALK-LANES-STAY-GREEN-UNDER-LOAD
+type: deliverable
+category: solution
+title: The release walk's online, forced-run and policy cases pass at the repetition bar under load
+status: active
+version: 1
+text: |
+  Names and fixes the release walk's remaining failures under load. A hosted repetition of the whole release walk on linux/amd64 (the temporary job run for the unpaired-hold fix, run 50937902684, 90 walks at 1, 2 and 4 processors) passed the heater-follows case in every walk and failed 11 walks in other cases: "the system says it is online: not so within 30s" in the owner-sets-policy, short-day, meetable-deadline, requests-not-allowed and overdue-ends-with-window walks (1 and 2 processors), "a refused forced run drew" in the forced-run walk (4 processors), and "the forced run keeps its draw until its minute is nearly out: stopped holding" in the forced-run walk (1 processor). The daily full run is red on main as well.
+
+  Scope: for each failure class, the cause is confirmed first (the broker history and the program's decisions at the failing step, taken in virtual time or on a hosted runner at the failing processor count), then named as the walk's rig or script, the simulated device, or the program, and fixed or recorded as a finding. The walk's assertions and tolerances are not weakened, no sleep is added and no wait or deadline is made longer to hide a cause; a deadline only reports a failure. Out of scope: the heater-follows case and any change to what the program decides.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: PER-MAINTAINER-001.C2
+    type: targets

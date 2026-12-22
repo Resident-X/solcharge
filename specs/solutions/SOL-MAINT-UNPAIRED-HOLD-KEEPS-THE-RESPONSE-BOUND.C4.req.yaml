@@ -1,0 +1,12 @@
+id: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND.C4
+type: criterion
+title: A load whose only retry was spent earlier in its session is alerted at the retry interval after its last resume when it stops again
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load with sessions whose only retry was spent earlier in the session, and which later reports running without following its command, is alerted as not responding once it is judged to have left and the configured retry interval since its last resume has passed. Positive: a second stop in the same session with the retry spent is alerted at that bound. Near-miss: one decision before the bound it is not. Boundary: exactly at the bound it is. A new session restores the retry (it is resumed again, not alerted at once). Proven through the decision boundary in virtual time. Out of scope: changing the retry rule.
+links:
+  - target: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND
+    type: criterion-of

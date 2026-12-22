@@ -6,7 +6,7 @@ version: 2
 measurement_type: binary
 verification: test
 text: |
-  Decisions that send no new command (an unchanged command, including one held for an unpaired measurement) leave the load's response time and retry spacing timed from its last change or resume; a changed command or a resume restarts them once. Positive: repeated holds for an unpaired measurement leave the alert bound where the last real command or resume put it. Near-miss: a changed command value restarts the timing. Boundary: the first decision after a hold that changes the command restarts it exactly once, and the alert falls due at that restart plus the configured interval, not one decision either side. Proven through the decision boundary in virtual time. Out of scope: the pairing rule.
+  Decisions that send no new command (an unchanged command, including one held for an unpaired measurement) leave the load's response time timed from its last change or resume and its retry spacing timed from its last resume; a changed command restarts the response time once, and a resume restarts the retry spacing. Positive: repeated holds for an unpaired measurement leave the alert bound where the last resume put it. Near-miss: a changed command value restarts the response time but does not move the alert bound. Boundary: the first decision after a hold that changes the command restarts the response time exactly once, and the alert still falls due at the last resume plus the configured interval, not one decision either side. Proven through the decision boundary in virtual time. Out of scope: the pairing rule.
 links:
   - target: SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND
     type: criterion-of
