@@ -750,6 +750,15 @@ func (cp *ChargePoint) DrawW(time.Time) float64 {
 	return w
 }
 
+// LimitNow is the current limit in force on it now, in amperes, the profiles'
+// own answer before the vehicle's and the charger's own caps, and its clock's
+// offset from the injected one: what a test dumps to see what it was held to.
+func (cp *ChargePoint) LimitNow() (limitA float64, offset time.Duration) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	return cp.limitLocked(cp.now()), cp.offset
+}
+
 // Metering is one set of meter values it sent: its own record of what it
 // told the central system, by its own clock.
 type Metering struct {
@@ -870,6 +879,20 @@ func (cp *ChargePoint) meterTick() {
 	cp.meterT = cp.o.Clock.AfterFunc(cp.meterEvery, cp.meterTick)
 }
 
+// setMeterEveryLocked sets the sample interval and, where the meter is running,
+// has the next sample that interval from now, as a charger applies a new sample
+// interval at once, not after the one it was running on.
+func (cp *ChargePoint) setMeterEveryLocked(every time.Duration) {
+	if every == cp.meterEvery {
+		return
+	}
+	cp.meterEvery = every
+	if cp.meterT != nil && cp.ws != nil {
+		cp.meterT.Stop()
+		cp.meterT = cp.o.Clock.AfterFunc(every, cp.meterTick)
+	}
+}
+
 // meterLocked sends its sampled values: power, current, voltage and energy.
 func (cp *ChargePoint) meterLocked() {
 	at := cp.now()
@@ -946,8 +969,13 @@ func (cp *ChargePoint) setClock(s string) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 	if cp.skew == 0 {
+		// The central system gives the time in whole seconds, cut down, and
+		// the answer is read a moment after it was made, so a clock that is
+		// right reads up to a second and the answer's delay behind: that is
+		// no skew, and taken for one it would hold a command that starts at
+		// the whole second of its sending out of force for up to a second.
 		cp.offset = t.Sub(cp.o.Clock.Now()).Truncate(time.Second)
-		if cp.offset < time.Second && cp.offset > -time.Second {
+		if cp.offset < time.Second && cp.offset > -2*time.Second {
 			cp.offset = 0
 		}
 	}
@@ -1077,7 +1105,7 @@ func (cp *ChargePoint) answerLocked(m ocppj.Message) ([]byte, func()) {
 		switch req.Key {
 		case ocppj.MeterValueSampleInterval:
 			if n, err := strconv.Atoi(req.Value); err == nil && n > 0 {
-				cp.meterEvery = time.Duration(n) * time.Second
+				cp.setMeterEveryLocked(time.Duration(n) * time.Second)
 			}
 			return status(m, "Accepted"), nil
 		case ocppj.MeterValuesSampledData:

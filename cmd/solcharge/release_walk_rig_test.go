@@ -273,7 +273,12 @@ func (w *rwSite) since(topic string, t0 time.Time) []rwMsg {
 // condition that holds sooner passes the same (DEC-BUILD-TIME-REPORTED-NOT-JUDGED).
 func (w *rwSite) until(what string, within time.Duration, cond func() bool) {
 	w.t.Helper()
-	if !w.waitFor(within, cond) {
+	start := time.Now()
+	if w.waitFor(within, cond) {
+		// What each wait that passed saw, so a draw that was only passing
+		// through is told from one that held.
+		w.t.Logf("UNTIL passed %q after %.1fs: charger %.0f W, heater %.0f W, charger state %q", what, time.Since(start).Seconds(), w.chargerW(), w.heaterW(), w.val("solcharge/load/charger/state"))
+	} else {
 		w.t.Fatalf("%s: not so within %s\ncharger %.0f W, %q / %q; heater %.0f W, %q / %q\n%s", what, within, w.chargerW(), w.val("solcharge/load/charger/state"), w.val("solcharge/load/charger/reason"),
 			w.heaterW(), w.val("solcharge/load/heater/state"), w.val("solcharge/load/heater/reason"), w.proc.log())
 	}
@@ -563,6 +568,8 @@ func (w *rwSite) dump() {
 		}
 		w.t.Logf("DUMP charger sent meter values %6.1fs ago %.0f W %s", end.Sub(m.At).Seconds(), m.PowerW, m.Status)
 	}
+	lim, off := w.cp.LimitNow()
+	w.t.Logf("DUMP charger limit in force %.1f A, profiles installed %v, clock offset %v", lim, w.cp.Profiles(), off)
 	w.t.Logf("DUMP charger now: %.0f W, connected %v; since the walk began %d meter reports", w.chargerW(), w.cp.Connected(), len(w.cp.Metered()))
 	for _, c := range w.cp.Calls() {
 		if end.Sub(c.At) > walkChargerCallsWindow {
