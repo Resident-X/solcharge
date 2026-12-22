@@ -1,0 +1,18 @@
+id: DEC-FORCED-RUN-KEEPS-THE-DEMAND-NAME
+type: decision
+title: A one-off forced run is shown as a one-off request while the demand it runs beside keeps its name
+status: active
+version: 2
+text: |
+  While a household one-off forced run is in force, the load's published demand source reads "one-off request", whatever else is in force. A household one-off forced run changes only the demand source. The demand name, target, deadline, progress, expected completion, overdue display and missed-deadline alert are those of the demand that would be shown without the run, whether that is a standing demand, a one-off target or a scheduled forced run, worked out as they would be without it, with the energy the run draws counted. Where no demand would be shown, the demand reads "one-off forced run" and carries no target.
+rationale: |
+  A forced run is a one-off request (DEF-FORCED-RUN), so the source names it. The energy it draws still counts toward the standing demand's target, so keeping that demand's name keeps the progress, deadline, overdue display and alerts attached to the need they belong to; the forced-run switch and the reason line already say a run is on. Naming the run as the demand would put a target that is not the run's own beneath its name. Owner's choice, 2026-12-22.
+options_considered:
+  - option: Keep the standing demand's name; only the source says one-off request
+    reason_rejected: ""
+  - option: The demand always reads one-off forced run
+    reason_rejected: it sits above a target and progress that are not the run's own
+chosen: Keep the standing demand's name; only the source says one-off request
+links:
+  - target: REQ-HA-LOAD-PROGRESS-001.C1
+    type: addresses
