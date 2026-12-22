@@ -3,11 +3,17 @@ type: deliverable
 category: solution
 title: The off-site differential test can read what its container records on Linux
 status: active
-version: 1
+version: 2
 text: |
   The daily full run on linux/amd64 (run 50921647456) failed the off-site differential test: the play on the isolated network "recorded too little", because opening the record the container wrote was refused with permission denied. The test therefore proves nothing where the daily verdict is taken.
 
-  Scope: confirm why the test cannot read the record its own container writes (it can be run on demand on Linux with docker or podman), and fix it in the test so the record is readable there. What the test compares and the isolation it asserts are unchanged, it is not skipped where a container runtime is present, and no program behaviour changes.
+  Cause, confirmed by probe: on the hosted Linux runner the container runtime runs as root, so the record the child play writes with owner-only permission belongs to root and the test's own user cannot read it. Runtimes that map ownership back to the invoking user hide this.
+
+  Scope: the child play writes its record readable by other users (mode 0644), in the test code (cmd/solcharge/release_determinism_test.go). The reading side keeps refusing a missing record and one under its existing minimum length, and names which it found: missing, unopenable (with the error) or short (with its byte count). That check is a small helper, used by the differential test, with a fast test covering a missing record, an unopenable one, one just under the minimum and one at it. What the test compares and the isolation it asserts are unchanged, it is not skipped where a container runtime is present, and no program behaviour changes.
+
+  Rejected: running the container as the invoking user (under rootless runtimes that id maps elsewhere and needs per-runtime flags), and copying the record out through a second container (another run, whose output mixes with the program's).
+
+  Proof before merge: the full run prints only failures, so it cannot show a pass apart from a skip. A temporary job on the branch runs this one test verbosely on the hosted linux/amd64 runner and is removed before merge. The in-process determinism test reads its own record as the same user and keeps its own read.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +21,7 @@ links:
     type: justified-by
   - target: OBL-LOCAL-CORE-001.C1
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: 31049a02a5fb31438332dcc896e8829c75825f074e68d1e0fea8c2a51072210f
+  gating_profile: ""

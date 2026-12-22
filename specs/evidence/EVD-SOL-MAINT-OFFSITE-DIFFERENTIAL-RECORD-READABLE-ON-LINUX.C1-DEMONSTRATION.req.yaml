@@ -1,0 +1,15 @@
+id: EVD-SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX.C1-DEMONSTRATION
+type: evidence
+title: The off-site differential test passes on a hosted linux/amd64 runner
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-22T07:45:01Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/51003111209
+links:
+  - target: SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX.C1
+    type: satisfies

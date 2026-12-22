@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-22T07:48:05.640612Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/offsite_differential_test.go::TestAPlaysRecordIsReadOrTheFailureNamesWhy
+  artifact_version: 5cd9662ed0a3961a810db618cb7f4bcae6a36e20
+attested_by: crun-5e07e20ed47c7ece
+links:
+  - target: SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX.C1
+    type: satisfies

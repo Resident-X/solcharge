@@ -1,0 +1,19 @@
+id: SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK
+type: deliverable
+category: solution
+title: The off-site independence checks fail when they cannot check
+status: active
+version: 1
+text: |
+  Two gaps let a breach of off-site independence pass the checks that are meant to catch it. The off-site differential test skips when there is no working container runtime or the image cannot be pulled, and the full run counts only failures, so the daily run on linux/amd64 stays green without having compared anything. The dial guard, the check that runs on every pull request, matches a fixed list of calls that leaves out name lookups through the resolver and requests through the default HTTP transport.
+
+  Scope: on the linux/amd64 full run in the hosted checks, a differential comparison that cannot be made fails the run and says why; a local run and the macOS runner may still skip. The dial guard reports the resolver and default-transport calls. No program behaviour changes. The compared day exercises no deadline demand or one-off request; widening it is for this work to judge against the obligation.
+
+  The existing attestation of the obligation was recorded before these gaps were found and before the comparison had ever reached a verdict on Linux; the obligation is to be attested again once this is delivered.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-LOCAL-CORE-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
