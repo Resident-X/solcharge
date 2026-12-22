@@ -2,11 +2,11 @@ id: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS.C1
 type: criterion
 title: Preview snapshots include everything published before them
 status: active
-version: 3
+version: 4
 measurement_type: binary
 verification: test
 text: |
-  No harness read of published state is judged before the reader has received everything the program had published, answers included: a read that does not poll for the value it asserts waits for that first. This covers both preview snapshots, the read after the real request, the plan and held-now reads and the direct reads that follow a wait on another topic. The harness republishes after an answer as the program does, and the preview comparison leaves out only the site's latest-answers entity and its attributes. Positive: with delivery held, the snapshot waits, and once released no change is reported. Near-miss: a preview that really changes published state through a decision, and a change the intake holds without a decision, each fail the comparison naming the topic. Boundary: a real change whose delivery is held across the second snapshot is still reported. If the reader never catches up, the test fails and says so. No sleep, longer wait, retry or weakened assertion. Out of scope: program behaviour.
+  In the harness that runs a program on a broker, what the test's reader holds is read in one way only, which waits first until the reader has received everything the program had published, answers included. Every assertion, every poll and both preview snapshots read through it, so a value the reader already held cannot satisfy a poll before delivery; only the wait for the answer to a request just sent does not. The harness republishes after an answer as the program does, and of the load and site topics the preview comparison leaves out only the site's latest-answers entity and its attributes. Positive: with delivery held, a snapshot and a poll for a value already held both wait, and once released the preview reports no change. Near-miss: a preview that really changes published state through a decision, and a change the intake holds without a decision, each fail the comparison naming the topic. Boundary: a real change whose delivery is held across the second snapshot is still reported. If the reader never catches up, the test fails and says so. No sleep, longer wait, retry or weakened assertion. Out of scope: program behaviour.
 links:
   - target: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS
     type: criterion-of
