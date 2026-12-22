@@ -673,6 +673,7 @@ func (l *Loop) decide() {
 		var ov demand.Override
 		p.in, ov = l.requestsAt(n, p.in, p.cfg, l.reportedLevel(n, snap, p.cfg, now), now)
 		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now, ov)
+		l.progress[n] = l.progress[n].underRequest(p.in.Request)
 		ps = append(ps, p)
 	}
 	// REQ-NO-OVERSTATED-SURPLUS-001.C2: a site measurement taken while any
