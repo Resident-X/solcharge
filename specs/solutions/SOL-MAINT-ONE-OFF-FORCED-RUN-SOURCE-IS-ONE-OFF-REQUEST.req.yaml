@@ -3,17 +3,17 @@ type: deliverable
 category: solution
 title: A household's one-off forced run is published as a one-off request
 status: active
-version: 2
+version: 3
 text: |
   Restores REQ-HA-LOAD-PROGRESS-001.C1 for the one-off forced run: the presentation states whether the demand in force comes from the standing policy, a scheduled forced run or a one-off request, and a household's one-off forced run (started from the card or home automation, not from a schedule) is a one-off request.
 
   The fault, traced in the code: the loop's progress judgement (internal/loop/progress.go) judges only standing entries and the one-off target and never reads the accepted request that holds the forced run. While one is in force the load therefore publishes standing policy (standing demand active), scheduled forced run (scheduled run active), or none (window closed, every demand reached, or a load with no standing demands, which returns early in internal/loop/loop.go). The publisher also forces the source to none when the demand name is empty (internal/ha/progress.go).
 
-  Settled: while a one-off forced run is in force the source reads one-off request, over a standing demand and over a scheduled forced run, since the run outranks both. The standing demand keeps its name, target, deadline, progress, expected completion, overdue display and will-miss alert unchanged, and the energy drawn still counts toward it. With no standing demand in force the demand reads one-off forced run with no target.
+  Settled: while a one-off forced run is in force the source reads one-off request, over a standing demand, a one-off target and a scheduled forced run, since the run outranks them all. A household one-off forced run changes only the demand source. The demand name, target, deadline, progress, expected completion, overdue display and missed-deadline alert are those of the demand that would be shown without the run, whether that is a standing demand, a one-off target or a scheduled forced run, worked out as they would be without it, with the energy the run draws counted. Where no demand would be shown, the demand reads "one-off forced run" and carries no target.
 
   Placement: extend the loop's one source judgement, applied once after progress is worked out so that it covers the two none paths as well. Rejected: a case only in the demand-kind switch (misses both none paths); an override in the publisher (a second judgement outside the decision); adding the run to the served demands (feeds the deadline model and change control).
 
-  Proof: fast loop cases for each row of the fault above, and one program walk (positive: a one-off forced run reads one-off request; near-miss: a scheduled forced run in the same policy still reads scheduled forced run; boundary: the decision made as the run is accepted and the decision at its end instant, which already reads the standing source).
+  Proof: fast loop cases for each row of the fault above, the run beside a one-off target on a load with no active standing demand, the run over a scheduled forced run with and without a standing demand beneath it, the unchanged missed-deadline alert, and one program walk (positive: a one-off forced run reads one-off request; near-miss: a scheduled forced run in the same policy still reads scheduled forced run; boundary: the decision made as the run is accepted and the decision at its end instant, which already reads the standing source).
 
   Scope: the loop's source judgement, the demand name when no demand is in force, the tests, and the demand and demand_source rows of docs/MQTT.md. Out of scope: other wording and presentation fields, and any command.
 links:

@@ -2,11 +2,11 @@ id: SOL-MAINT-ONE-OFF-FORCED-RUN-SOURCE-IS-ONE-OFF-REQUEST.C2
 type: criterion
 title: A one-off forced run keeps the served demand's name and figures
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  While a one-off forced run is in force, the published demand is the standing demand being served, with its target, deadline, progress, expected completion and overdue unchanged, or one-off forced run with no target when no demand is in force.
+  While a one-off forced run is in force, the published demand name, target, deadline, progress, expected completion and overdue, and the missed-deadline alert, are those of the demand that would be shown without the run (a standing demand, a one-off target or a scheduled forced run), worked out as without it with the run's draw counted; where no demand would be shown, the demand reads one-off forced run with no target. Scope: the demand name, its figures and its alert.
 links:
   - target: SOL-MAINT-ONE-OFF-FORCED-RUN-SOURCE-IS-ONE-OFF-REQUEST
     type: criterion-of
