@@ -870,6 +870,7 @@ func TestCardOffSiteReadsCorrectlyOrFails(t *testing.T) {
 		cardCase{"an escaped parenthesis and a space elsewhere", `x = /\( /; fetch(u); a = b / 2;`, found(1)},
 		cardCase{"HTML comment marks in a literal and in comments", "x = `<!-- a -->`; // <!-- -->\n/* --> */ fetch(u);", found(2)},
 		cardCase{"a first line for the shell", "#!/usr/bin/env node `\nfetch(u);\n//`", found(2)},
+		cardCase{"a first line for the shell behind a byte-order mark", "\ufeff#! /*\nfetch(u);\n// */\n", found(2)},
 		cardCase{"a comment among a statement's words", "for (a of // \"\n/* ' */ b) {}\nfetch(u);", found(3)},
 		cardCase{"a comment after a closing brace", "if (b) {} // \"\n{} /* ' */\nfetch(u);", found(3)},
 		cardCase{"an unterminated string", "a;\nb = \"x\nfetch(u);\";", unread(2, "unterminated string")},

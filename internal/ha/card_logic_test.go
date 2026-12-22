@@ -93,7 +93,7 @@ func jsScan(src string, i int, inExpr bool, out *jsRead) (int, error) {
 	for i < len(src) {
 		c := src[i]
 		switch {
-		case strings.HasPrefix(src[i:], "//") || i == 0 && strings.HasPrefix(src, "#!"):
+		case strings.HasPrefix(src[i:], "//") || strings.HasPrefix(src[i:], "#!") && (i == 0 || src[:i] == "\ufeff"): // decoding strips a leading mark
 			n := strings.IndexAny(src[i:], "\n\r\u2028\u2029") // where a line ends
 			if n < 0 {
 				n = len(src) - i
