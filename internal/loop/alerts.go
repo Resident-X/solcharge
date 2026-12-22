@@ -206,7 +206,7 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 		if l.uncomm[p.name] {
 			holds[AlertUncommissioned] = plain.Sentences(p.name+" is not commissioned", "It is not started or raised until it is", fmt.Sprintf("Run solcharge commission %s %s to commission it", l.o.ConfigFile, p.name))
 		}
-		if pr := l.progress[p.name]; pr.WillMiss && !pr.Stopped && !pr.Deadline.IsZero() {
+		if pr := l.progress[p.name]; pr.WillMiss && !pr.NotYetKnown && !pr.Stopped && !pr.Deadline.IsZero() {
 			holds[AlertDeadline] = deadlineAlert(p.name, pr.Deadline, now, l.o.Loads.Zone())
 		}
 		switch w, v := l.noProgressAlert(p, snap, r, now); v {

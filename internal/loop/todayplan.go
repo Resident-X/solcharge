@@ -44,9 +44,13 @@ type TodayDemand struct {
 	// demand can first run today.
 	HasVerdict bool
 	Met        bool
-	Reached    bool
-	Expected   time.Time
-	RunFrom    time.Time
+	// NotYetKnown says a deadline demand is neither met nor missed yet: Met is
+	// false, Expected is zero and the demand counts neither off track nor on
+	// track (DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED).
+	NotYetKnown bool
+	Reached     bool
+	Expected    time.Time
+	RunFrom     time.Time
 	// NeedsGrid says the demand is urgent when it can first run, so it draws
 	// from the grid then; GridFrom is its latest start, when grid draw begins
 	// if the target is still short, zero when it needs grid at once.
@@ -89,6 +93,9 @@ type todayFacts struct {
 	ov      demand.Override
 	// surplusW is the expected surplus; nil, unknown, until a forecast gives it.
 	surplusW *float64
+	// live is the load's progress at its latest decision: a demand in force
+	// shows the verdict and time the load shows.
+	live Progress
 }
 
 // todayOf is what each of the load's standing entries does today. It never
@@ -169,9 +176,12 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 	if e.HasDeadline {
 		by = e.DeadlineOn(f.zone, s)
 	}
+	inForce := false
 	if td.State == TodayActive {
 		if i := slices.IndexFunc(served, func(sv demand.Served) bool { return sv.Key == e.Name }); i >= 0 {
-			target, delivered, by = served[i].TargetWh, served[i].DeliveredWh, served[i].By
+			sv := served[i]
+			target, delivered, by = sv.TargetWh, sv.DeliveredWh, sv.By
+			inForce = f.inForce(sv)
 		}
 	}
 	td.Deadline = by.In(f.zone)
@@ -207,10 +217,21 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 			prior = deadline.Standing{Urgent: occ.Urgent, UrgentAt: occ.UrgentAt, LatestStart: occ.LatestStart}
 		}
 		j := deadline.PlanDemand(f.cfg.Deadline, f.learner, facts, by, remaining, prior, f.surplusW)
-		td.HasVerdict, td.Met = true, j.Met
-		td.Expected = j.Expected.In(f.zone)
-		if j.Expected.IsZero() {
-			td.Expected = time.Time{}
+		td.HasVerdict = true
+		if inForce {
+			// The demand in force shows what the load shows
+			// (DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED).
+			td.Met, td.NotYetKnown = !f.live.WillMiss && !f.live.NotYetKnown, f.live.NotYetKnown
+			td.Expected = f.live.Expected
+		} else {
+			occ := f.pending(e.Name, s)
+			d := deadline.Determine(f.cfg.Deadline, f.learner, at, by, remaining, facts.AchievableW, 0, false,
+				occ != nil && td.State == TodayActive && occ.MissDeclared)
+			td.Met, td.NotYetKnown = d.Answer == deadline.AnswerMet, d.Answer == deadline.AnswerNotYetKnown
+			td.Expected = d.Expected.In(f.zone)
+			if d.Expected.IsZero() {
+				td.Expected = time.Time{}
+			}
 		}
 		td.NeedsGrid = j.Plan.Urgent
 		if !j.Plan.Urgent {
@@ -225,6 +246,13 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 	default:
 		td.DependsOnSurplus = true
 	}
+}
+
+// inForce is whether the served demand is the one the load's latest decision
+// is serving: the same demand, occurrence and target.
+func (f todayFacts) inForce(sv demand.Served) bool {
+	return f.live.Demand == sv.Key && f.live.HasTarget && !f.live.Deadline.IsZero() &&
+		f.live.start.Equal(sv.Start) && f.live.TargetWh == sv.TargetWh
 }
 
 // pending is the deadline occurrence the book holds for the demand in the
@@ -279,7 +307,7 @@ func (l *Loop) todayFor(name string, entries []demand.Entry, ov demand.Override,
 	if len(entries) == 0 {
 		return nil
 	}
-	f := todayFacts{zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name]}
+	f := todayFacts{zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
 	if lr := l.learners[name]; lr != nil {
 		f.learner = *lr
 	}
@@ -346,8 +374,11 @@ type RequestPreview struct {
 	CannotDeliver bool
 	Deadline      time.Time
 	Met           bool
-	NeedsGrid     bool
-	GridFrom      time.Time
+	// NotYetKnown says the deadline demand is neither met nor missed yet; Met
+	// is false and Expected is zero (DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED).
+	NotYetKnown bool
+	NeedsGrid   bool
+	GridFrom    time.Time
 	// A forced run's power and end: Until is its stated end, zero for none, and
 	// EnergyWh the energy it stops at where that bounds it.
 	PowerW   float64
@@ -452,18 +483,30 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 		p.Expected = now.Add(ttt).In(zone)
 		return
 	}
-	f := todayFacts{book: l.books[name]}
+	f := todayFacts{book: l.books[name], live: l.progress[name]}
 	var prior deadline.Standing
-	if occ := f.pending(s.Key, s.Start); occ != nil {
+	occ := f.pending(s.Key, s.Start)
+	if occ != nil {
 		prior = deadline.Standing{Urgent: occ.Urgent, UrgentAt: occ.UrgentAt, LatestStart: occ.LatestStart}
 	}
 	facts := deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now)}
 	j := deadline.PlanDemand(cfg.Deadline, lr, facts, s.By, remaining, prior, nil)
-	p.Deadline, p.Met, p.NeedsGrid = s.By.In(zone), j.Met, j.Plan.Urgent
-	if j.Expected.IsZero() {
+	p.Deadline, p.NeedsGrid = s.By.In(zone), j.Plan.Urgent
+	var expected time.Time
+	switch {
+	case f.inForce(s):
+		// The demand already in force shows what the load shows.
+		p.Met, p.NotYetKnown, expected = !f.live.WillMiss && !f.live.NotYetKnown, f.live.NotYetKnown, f.live.Expected
+	default:
+		d := deadline.Determine(cfg.Deadline, lr, now, s.By, remaining, facts.AchievableW, 0, false, occ != nil && occ.MissDeclared)
+		p.Met, p.NotYetKnown, expected = d.Answer == deadline.AnswerMet, d.Answer == deadline.AnswerNotYetKnown, d.Expected
+	}
+	switch {
+	case p.NotYetKnown:
+	case expected.IsZero():
 		p.CannotDeliver = true
-	} else {
-		p.Expected = j.Expected.In(zone)
+	default:
+		p.Expected = expected.In(zone)
 	}
 	if !j.Plan.Urgent {
 		p.GridFrom = j.Plan.LatestStart.In(zone)

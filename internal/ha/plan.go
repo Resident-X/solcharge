@@ -163,6 +163,8 @@ func todayWords(t loop.TodayDemand, now time.Time) (words, verdict string) {
 		by = fmt.Sprintf("the end of its window at %s", at(t.End, now))
 	}
 	switch {
+	case t.NotYetKnown:
+		return plain.Sentences("Its finish is not yet known", "It is working out when it will finish", "Not yet known whether it will be in time for "+by, grid), loop.ExpectedNotYetKnown
 	case t.Met:
 		return plain.Sentences(fmt.Sprintf("Runs from %s", at(t.RunFrom, now)), fmt.Sprintf("%s expected by %s", kwh(e.TargetWh), at(t.Expected, now)),
 			"In time for "+by, grid), "met"
@@ -217,22 +219,37 @@ const noJudged = "no demand to judge today"
 // planSummary is the one line the entity's state shows: how many of the
 // demands judged today are expected to miss.
 func planSummary(today []loop.TodayDemand) string {
-	judged, miss := 0, 0
+	judged, miss, unknown := 0, 0, 0
 	for _, t := range today {
 		if t.Applies && t.State != loop.TodayEnded && t.HasVerdict {
-			judged++
-			if !t.Met {
+			switch {
+			case t.NotYetKnown:
+				unknown++ // neither off track nor on track
+			case !t.Met:
+				judged++
 				miss++
+			default:
+				judged++
 			}
 		}
 	}
+	var base string
 	switch {
-	case judged == 0:
+	case judged == 0 && unknown == 0:
 		return noJudged
+	case judged == 0:
 	case miss == 0:
-		return fmt.Sprintf("none of %d expected to miss", judged)
+		base = fmt.Sprintf("none of %d expected to miss", judged)
+	default:
+		base = fmt.Sprintf("%d of %d expected to miss", miss, judged)
 	}
-	return fmt.Sprintf("%d of %d expected to miss", miss, judged)
+	switch {
+	case unknown == 0:
+		return base
+	case base == "":
+		return fmt.Sprintf("finish of %d not yet known", unknown)
+	}
+	return fmt.Sprintf("%s, finish of %d not yet known", base, unknown)
 }
 
 // planDoc is the entity's attributes and a policy preview's detail: every
@@ -356,11 +373,22 @@ func previewWords(p loop.RequestPreview) (string, any) {
 		d.Outcome = "expected"
 		return fmt.Sprintf("%s expected by %s.", kwh(p.TargetWh), at(p.Expected, now)), d
 	}
-	d.Deadline, d.Met, d.GridNow, d.IfMissed = stamp(p.Deadline), yes(p.Met), yes(p.NeedsGrid), missedDeadlineWords
+	d.Deadline, d.GridNow, d.IfMissed = stamp(p.Deadline), yes(p.NeedsGrid), missedDeadlineWords
+	if !p.NotYetKnown {
+		d.Met = yes(p.Met)
+	}
 	if !p.NeedsGrid {
 		d.GridFrom = stamp(p.GridFrom)
 	}
 	deadline := deadlineAt("the", p.Deadline, now)
+	if p.NotYetKnown {
+		d.Outcome = loop.ExpectedNotYetKnown
+		grid := "Needs grid import now."
+		if !p.NeedsGrid {
+			grid = fmt.Sprintf("Grid import from %s if still short.", at(p.GridFrom, now))
+		}
+		return fmt.Sprintf("Its finish is not yet known. It is working out when it will finish. Not yet known whether it will meet %s. %s", deadline, grid), d
+	}
 	if p.Met {
 		// A met target says whether meeting it needs grid import, in the words
 		// today's plan uses: none now and from when while the latest start is

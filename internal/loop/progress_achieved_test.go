@@ -42,7 +42,7 @@ type seenAt struct {
 // decision of step i, and returns every decision's view of the car.
 func runAchieved(t *testing.T, policy string, start time.Time, steps int, wh func(i int) float64) (*rig, []seenAt) {
 	t.Helper()
-	r, v := progressRig(t, start, t.TempDir(), policy)
+	r, v := progressRig(t, start, knownRateDir(t, 1380), policy)
 	r.site.SetSolar(simsite.Constant(4000))
 	r.loop.Start()
 	stop := r.meter(time.Second)
@@ -71,7 +71,7 @@ func hasDeadlineAlert(l loop.LoadView) bool {
 	return slices.Contains(kinds(l.Alerts), loop.AlertDeadline)
 }
 
-// learnedAt is when the cautious 1380 W rate reaches the target from the
+// learnedAt is when the load's known 1380 W rate reaches the target from the
 // remaining energy.
 func learnedAt(at time.Time, remainingWh float64) time.Time { return at.Add(hours(remainingWh / 1380)) }
 
@@ -223,7 +223,7 @@ func indexOf(s, sub string) int {
 // and until progress resumes; the same demand on successive decisions keeps the
 // achieved rate.
 func TestViewAOneOffRequestRestartsTheStretchOfTheDemandItReplaces(t *testing.T) {
-	r, v := progressRig(t, t0, t.TempDir(), achievedPolicy)
+	r, v := progressRig(t, t0, knownRateDir(t, 1380), achievedPolicy)
 	r.site.SetSolar(simsite.Constant(4000))
 	r.loop.Start()
 	stop := r.meter(time.Second)
@@ -342,7 +342,13 @@ type stepAchieved struct {
 func newStepAchieved(t *testing.T) *stepAchieved { return newStepPolicy(t, achievedPolicy) }
 
 func newStepPolicy(t *testing.T, policy string) *stepAchieved {
-	r, v := progressRig(t, t0, t.TempDir(), policy)
+	return newStepIn(t, knownRateDir(t, 1380), policy)
+}
+
+// newStepIn is a stepped rig with the state directory dir, so its learned rate
+// is what the directory holds.
+func newStepIn(t *testing.T, dir, policy string) *stepAchieved {
+	r, v := progressRig(t, t0, dir, policy)
 	r.site.SetSolar(simsite.Constant(4000))
 	r.loop.Start()
 	s := &stepAchieved{t: t, r: r, v: v, stop: r.meter(time.Second)}

@@ -64,8 +64,11 @@ func TestTargetPreviewSaysWhetherItWillBeMet(t *testing.T) {
 		if edge := c.previewOnly(command, target(expected)); !edge.Accepted || edge.Expected["outcome"] != "met" || edge.Expected["met"] != true {
 			fail("a deadline at the expected time was previewed as %+v", edge)
 		}
+		// A deadline a second before the expected time of a load not yet known,
+		// which full draw still reaches, is not yet known: no miss is said and no
+		// time or verdict is given (DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED).
 		if early := c.previewOnly(command, target(expected.Add(-time.Second))); !early.Accepted ||
-			early.Expected["outcome"] != "expected to miss" || early.Expected["met"] != false {
+			early.Expected["outcome"] != "finish not yet known" || early.Expected["met"] != nil || early.Expected["expected_at"] != nil {
 			fail("a deadline a second before the expected time was previewed as %+v", early)
 		}
 

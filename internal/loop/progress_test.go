@@ -62,6 +62,22 @@ func progressRig(t *testing.T, start time.Time, dir, policy string) (*rig, *view
 	return r, v
 }
 
+// knownRateDir is a state directory holding a learned rate of w watts for the
+// car from the configured number of runs, so its prediction is known
+// (DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED).
+func knownRateDir(t *testing.T, w float64) string {
+	t.Helper()
+	dir := t.TempDir()
+	f, err := state.Empty().With(loop.LearnedRateSection, map[string]deadline.Learner{"car": {Samples: []float64{w, w, w}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func progressAt(t *testing.T, v *views, at time.Time) loop.Progress {
 	t.Helper()
 	l, ok := v.car(at)
@@ -182,7 +198,7 @@ func TestViewExpectedTimeEqualToTheDeadlineIsExpectedByIt(t *testing.T) {
 		{"expected time a second after it", time.Hour + time.Second, true},
 	} {
 		start := t0.Add(c.offset)
-		r, v := progressRig(t, start, t.TempDir(), policy)
+		r, v := progressRig(t, start, knownRateDir(t, 1380), policy)
 		r.loop.Start()
 		g := progressAt(t, v, start)
 		if g.WillMiss != c.wantMiss || (g.Expectation() == loop.ExpectedMissed) != c.wantMiss {

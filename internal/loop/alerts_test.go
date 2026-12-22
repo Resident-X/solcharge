@@ -511,7 +511,7 @@ func TestADeadlineExpectedToBeMissedIsAnAlert(t *testing.T) {
 			start := t0.Add(c.offset)
 			v := &views{}
 			r := newRigAt(t, start, windowText(policy), load.Passes{"car": true}, nil, func(o *loop.Options) {
-				o.StateDir, o.WriteInterval, o.MaxUnaccounted, o.MaxSessions = t.TempDir(), time.Minute, 4, 3
+				o.StateDir, o.WriteInterval, o.MaxUnaccounted, o.MaxSessions = knownRateDir(t, 1380), time.Minute, 4, 3
 				o.Observe, o.MaxAlerts = v.set, 5
 			})
 			r.site.SetHouse(simsite.Constant(500))
@@ -625,7 +625,7 @@ func TestALostLoadKeepsEveryAlertItCannotJudge(t *testing.T) {
 		start := t0.Add(time.Hour + time.Second)
 		v := &views{}
 		r := newRigAt(t, start, windowText(policy), load.Passes{"car": true}, nil, func(o *loop.Options) {
-			o.StateDir, o.WriteInterval, o.MaxUnaccounted, o.MaxSessions = t.TempDir(), time.Minute, 4, 3
+			o.StateDir, o.WriteInterval, o.MaxUnaccounted, o.MaxSessions = knownRateDir(t, 1380), time.Minute, 4, 3
 			o.Observe, o.MaxAlerts = v.set, 5
 		})
 		r.site.SetHouse(simsite.Constant(500))

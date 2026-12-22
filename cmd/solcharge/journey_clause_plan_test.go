@@ -140,13 +140,15 @@ func TestTodaysPlanSaysWhenEachDemandRunsAndWhetherItIsMet(t *testing.T) {
 			p.Summary != "none of 1 expected to miss" {
 			fail("a deadline at the expected time was previewed as %q, plan %+v", edge.Words, p)
 		}
-		// Boundary: a deadline a minute before the expected time is expected to
-		// miss, and the summary counts it.
+		// Near-miss (JRN-SET-POLICY-001.C6, DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED):
+		// a deadline a minute before the expected time of a load not yet known,
+		// which full draw still reaches, is neither met nor missed: the plan says
+		// its finish is not yet known, and the summary counts it neither way.
 		early := c.previewOnly(policyTopic, `"policy":`+doc("1.38", "10:59"))
 		p := previewPlan(early)
-		if d := p.demand("charge"); !early.Accepted || verdict(d) != "expected to miss" ||
-			!strings.HasPrefix(words(d), "Will miss its 10:59 deadline. 1.38 kWh expected by 11:00. ") ||
-			p.Summary != "1 of 1 expected to miss" || early.Words != "With this standing policy, 1 of 1 expected to miss today." {
+		if d := p.demand("charge"); !early.Accepted || verdict(d) != "finish not yet known" ||
+			!strings.HasPrefix(words(d), "Its finish is not yet known. It is working out when it will finish. ") || strings.Contains(words(d), "Will miss") ||
+			p.Summary != "finish of 1 not yet known" || early.Words != "With this standing policy, finish of 1 not yet known today." {
 			fail("a deadline a minute before the expected time was previewed as %q, plan %+v", early.Words, p)
 		}
 		// Positive: a target the charger cannot reach by its deadline is an
