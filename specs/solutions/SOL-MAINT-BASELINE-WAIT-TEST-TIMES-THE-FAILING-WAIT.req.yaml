@@ -3,9 +3,13 @@ type: deliverable
 category: solution
 title: The baseline-wait bound test times the wait it means to judge
 status: active
-version: 1
+version: 2
 text: |
-  The full run fails on both platforms in internal/commission: the test of the baseline wait's bound reports a wait longer than the bound, and it fails every time locally. The program keeps the bound. The test starts timing at the first tick and assumes the first baseline wait is the one that fails, but since the simulated charger applies a new sample interval at once, a first wait succeeds and a second one fails. Scope: the test. No program behaviour changes.
+  The full run fails on both platforms in internal/commission: the test of the baseline wait's bound reports a wait longer than the bound, and it fails every time locally. The program keeps the bound. The test flips the load on every poll of the check, so whether two reports one interval apart agree depends on their phase; since the simulated charger applies a new sample interval at once, the first baseline wait now succeeds, a second one fails, and the test's clock covers both. Scope: that one test and its comment in internal/commission. It keeps its name and stays marked slow, and no program behaviour changes.
+
+  It reuses what the test rig and the simulated charger already provide: suspending the load, and the charger's own records of the reports it sent and the commands it received. The load is driven from the reports: suspended on the check's first wait, before time moves, then flipped once after each new report, so no two consecutive reports can agree and the first baseline wait must fail. That wait starts at the check's first wait. The test shows from the charger's records, and fails otherwise, that every consecutive pair of reports from the last one before the check differs by more than a control step, and that the charger received no new command after the check began, so no step was taken and there was only one wait. The measured wait is longer than the bound and at most one poll of the check longer: a wait still running at the bound goes on. A failure states the measured wait, the bound and the allowed window.
+
+  Rejected: a hook or notice in the program marking the wait (changes the program and trusts it); reading the start from the finding or the record (trusts the program); timing from the last command received (other waits lie between); widening the tolerance (hides the fault).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -13,3 +17,11 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6), run crun-f1a5312761a3e2df
+  fingerprint: 2af53d9c1b67e47ef9b1a9fe10393ac31cecb01c5f6154decc980d0e7f35fbb1
+  gating_profile: ""

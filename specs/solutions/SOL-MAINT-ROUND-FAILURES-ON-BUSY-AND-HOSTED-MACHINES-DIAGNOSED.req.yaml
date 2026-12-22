@@ -1,0 +1,17 @@
+id: SOL-MAINT-ROUND-FAILURES-ON-BUSY-AND-HOSTED-MACHINES-DIAGNOSED
+type: deliverable
+category: solution
+title: Unexplained round failures on busy and hosted machines are diagnosed and removed
+status: active
+version: 1
+text: |
+  A build round's checks have failed on tests in packages the change did not touch, and the tests then passed alone. On darwin/arm64 with the load average well above the processor count: TestHomeAutomationRestartAnnouncesAgain in internal/ha failed an assertion, and TestForcedRunForAnAmountOfEnergyEndsWhenThatEnergyIsDelivered in internal/loop and TestACutGoesAheadWhileTheLoadIsMidChange in internal/reqscenario were listed with no message. On the hosted linux/amd64 runner, internal/loop ran to about the configured package time limit, several times its usual length, and listed TestAWindowEndingAtMidnightIsJudgedForToday with no message. A test listed with no message is how the report shows a package that stopped partway, so those three may name only what was running, not what was at fault. No cause is diagnosed. Scope: diagnose each occurrence and remove its cause. A program defect found on the way is fixed and said to be one.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
+    type: depends-on

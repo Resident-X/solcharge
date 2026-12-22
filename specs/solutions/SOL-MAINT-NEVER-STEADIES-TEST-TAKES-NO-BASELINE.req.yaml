@@ -1,0 +1,15 @@
+id: SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE
+type: deliverable
+category: solution
+title: The never-steadies commissioning test drives a load that never steadies
+status: active
+version: 1
+text: |
+  The commissioning test of a load whose draw never steadies flips the load on every poll of the check, so whether two reports agree depends on their phase: a baseline is taken, a step is commanded, and the check ends not ready on a later wait. The test passes without driving what its comment states, and it is among the tests cited for the baseline wait ending not ready. Scope: that test in internal/commission. The load is driven from its own reports, as in the bound test beside it, so no baseline can be taken. No program behaviour changes.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
