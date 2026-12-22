@@ -15,6 +15,10 @@ import (
 
 const offsiteImage = "debian:12-slim"
 
+// offsitePlatform is the platform of the image and of the static test program
+// run in it: Linux on this host's architecture.
+const offsitePlatform = "linux/" + runtime.GOARCH
+
 // minPlayRecord is the least a play's record can be and still hold a day to
 // compare.
 const minPlayRecord = 1000
@@ -77,7 +81,8 @@ func TestAPlaysRecordIsReadOrTheFailureNamesWhy(t *testing.T) {
 // to run, or the reason the differential run cannot be made here, which says on
 // its own what was missing. A runtime that does not answer is passed over for
 // the next; the first that answers is the one used, so an image it cannot pull
-// is the reason, not a cause to try the next.
+// is the reason, not a cause to try the next. An image held for another platform
+// is not the one wanted, so it is pulled for this one.
 func containerRuntime() (string, error) {
 	var missing []error
 	for _, rt := range []string{"docker", "podman"} {
@@ -89,9 +94,10 @@ func containerRuntime() (string, error) {
 			missing = append(missing, fmt.Errorf("the container runtime %s is on the PATH but does not answer: `%s info` gave %w: %s", rt, rt, err, bytes.TrimSpace(out)))
 			continue
 		}
-		if exec.Command(path, "image", "exists", offsiteImage).Run() != nil && exec.Command(path, "image", "inspect", offsiteImage).Run() != nil {
-			if out, err := exec.Command(path, "pull", "-q", offsiteImage).CombinedOutput(); err != nil {
-				missing = append(missing, fmt.Errorf("the container image %s is not on this host and could not be pulled: `%s pull` gave %w: %s", offsiteImage, rt, err, bytes.TrimSpace(out)))
+		held, err := exec.Command(path, "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", offsiteImage).Output()
+		if err != nil || string(bytes.TrimSpace(held)) != offsitePlatform {
+			if out, err := exec.Command(path, "pull", "-q", "--platform", offsitePlatform, offsiteImage).CombinedOutput(); err != nil {
+				missing = append(missing, fmt.Errorf("the container image %s for %s is not on this host and could not be pulled: `%s pull` gave %w: %s", offsiteImage, offsitePlatform, rt, err, bytes.TrimSpace(out)))
 				return "", errors.Join(missing...)
 			}
 		}
@@ -101,6 +107,48 @@ func containerRuntime() (string, error) {
 		return "", errors.New("no container runtime is on the PATH: neither docker nor podman was found")
 	}
 	return "", errors.Join(missing...)
+}
+
+// runInImage runs a command in the image on one network and returns what the
+// command wrote to standard output. What the runtime or the command says on
+// standard error is never part of it: it is given only with a failure.
+func runInImage(rt, network string, options []string, command ...string) (string, error) {
+	args := append([]string{"run", "--rm", "--platform", offsitePlatform, "--network", network}, options...)
+	args = append(append(args, offsiteImage), command...)
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(rt, args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("%w\n%s%s", err, stdout.Bytes(), stderr.Bytes())
+	}
+	return stdout.String(), nil
+}
+
+// OBL-LOCAL-CORE-001.C1: what a container lists is read from its standard output
+// alone, so a warning of the runtime's is not taken for a network interface; the
+// image is run for this host's platform; and a failed run gives both outputs.
+func TestTheOffSiteContainersOutputIsReadWithoutTheRuntimesWarnings(t *testing.T) {
+	rt := filepath.Join(t.TempDir(), "docker")
+	script := `#!/bin/sh
+echo "WARNING: a warning of the runtime" >&2
+[ "$*" = "run --rm --platform ` + offsitePlatform + ` --network none -w /repo ` + offsiteImage + ` ls /sys/class/net" ] || { echo "asked to: $*"; exit 1; }
+echo lo
+`
+	if err := os.WriteFile(rt, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := runInImage(rt, "none", []string{"-w", "/repo"}, "ls", "/sys/class/net"); err != nil || got != "lo\n" {
+		t.Errorf("the container's output is %q with %v, want the interface alone", got, err)
+	}
+	_, err := runInImage(rt, "none", nil, "false")
+	if err == nil {
+		t.Fatal("a run that failed gave no failure")
+	}
+	for _, w := range []string{"exit status 1", "a warning of the runtime", "asked to: run"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("the failure is %q, want it to say %q", err, w)
+		}
+	}
 }
 
 // mustCompare reports whether a run has to make the differential comparison, so
@@ -141,10 +189,13 @@ func TestTheOffSiteComparisonMustBeMadeOnlyOnAHostedLinuxAmd64Run(t *testing.T) 
 // runtime that answers with the image is used, docker before podman.
 func TestTheReasonTheOffSiteComparisonCannotBeMadeNamesWhatIsMissing(t *testing.T) {
 	const (
-		silent   = `echo "${0##*/}: cannot reach the engine" >&2; exit 1`
-		ready    = `case "$1" in pull) echo "pulled an image it had" >&2; exit 1;; esac`
-		pulls    = `case "$1" in image) exit 1;; esac`
-		noImage  = `case "$1" in image) exit 1;; pull) echo "${0##*/}: registry unreachable" >&2; exit 1;; esac`
+		silent  = `echo "${0##*/}: cannot reach the engine" >&2; exit 1`
+		ready   = `case "$1" in image) echo ` + offsitePlatform + `;; pull) echo "pulled an image it had" >&2; exit 1;; esac`
+		pulls   = `case "$1" in image) exit 1;; esac`
+		noImage = `case "$1" in image) exit 1;; pull) echo "${0##*/}: registry unreachable" >&2; exit 1;; esac`
+		// The image is held for another platform: only a pull for this one gives it.
+		other    = `case "$*" in image*) echo linux/other;; "pull -q --platform ` + offsitePlatform + ` ` + offsiteImage + `") ;; pull*) echo "asked to: $*" >&2; exit 1;; esac`
+		otherOff = `case "$1" in image) echo linux/other;; pull) echo "${0##*/}: registry unreachable" >&2; exit 1;; esac`
 		noneSaid = "no container runtime is on the PATH"
 	)
 	for _, c := range []struct {
@@ -162,6 +213,8 @@ func TestTheReasonTheOffSiteComparisonCannotBeMadeNamesWhatIsMissing(t *testing.
 		{"the first does not answer, the second is used", silent, ready, "podman", nil, nil},
 		{"both ready: the first is used", ready, ready, "docker", nil, nil},
 		{"the image is pulled when it is not there", pulls, "", "docker", nil, nil},
+		{"the image held for another platform is pulled for this one", other, "", "docker", nil, nil},
+		{"the image held for another platform, and not pulled", otherOff, "", "", []string{"image " + offsiteImage + " for " + offsitePlatform, "could not be pulled", "docker: registry unreachable"}, []string{noneSaid, "does not answer"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -254,10 +307,9 @@ func TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt(t *testing.T) {
 	}
 	play := func(network, name string) string {
 		t.Helper()
-		args := []string{"run", "--rm", "--network", network, "-v", repo + ":/repo:ro", "-v", out + ":/out", "-w", "/repo/cmd/solcharge",
-			"-e", relPlayEnv + "=/out/" + name, offsiteImage, "/out/solcharge.test", "-test.run=^TestReleasePlayChildSynthetic$", "-test.count=1"}
-		if b, err := exec.Command(rt, args...).CombinedOutput(); err != nil {
-			t.Fatalf("the play on network %q: %v\n%s", network, err, b)
+		options := []string{"-v", repo + ":/repo:ro", "-v", out + ":/out", "-w", "/repo/cmd/solcharge", "-e", relPlayEnv + "=/out/" + name}
+		if _, err := runInImage(rt, network, options, "/out/solcharge.test", "-test.run=^TestReleasePlayChildSynthetic$", "-test.count=1"); err != nil {
+			t.Fatalf("the play on network %q: %v", network, err)
 		}
 		record, err := readPlayRecord(filepath.Join(out, name))
 		if err != nil {
@@ -266,11 +318,11 @@ func TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt(t *testing.T) {
 		return record
 	}
 	interfaces := func(network string) []string {
-		b, err := exec.Command(rt, "run", "--rm", "--network", network, offsiteImage, "ls", "/sys/class/net").CombinedOutput()
+		listed, err := runInImage(rt, network, nil, "ls", "/sys/class/net")
 		if err != nil {
-			t.Fatalf("listing the interfaces on network %q: %v\n%s", network, err, b)
+			t.Fatalf("listing the interfaces on network %q: %v", network, err)
 		}
-		return strings.Fields(string(b))
+		return strings.Fields(listed)
 	}
 	// The isolation is real: with none, loopback is the only interface, and
 	// the normal network has another.

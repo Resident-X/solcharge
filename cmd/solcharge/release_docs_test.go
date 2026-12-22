@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"net/netip"
 	"os"
 	"path"
@@ -217,7 +218,7 @@ func TestSetupDocumentationNamesOnlyRealCommandsAndSettings(t *testing.T) {
 // or looks a name up, so there is no feature that sends site data off site.
 func TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName(t *testing.T) {
 	allowed := map[string]bool{"internal/broker/broker.go": true, "internal/simcp/simcp.go": true, "internal/ctlchan/ctlchan.go": true}
-	found := dialingFiles(t)
+	found := dialingFiles(t, "../..")
 	for rel, what := range found {
 		if !allowed[rel] {
 			t.Errorf("%s starts an outbound connection or looks a name up: %s", rel, what)
@@ -395,19 +396,44 @@ func TestTheDialGuardCatchesEachOutboundCall(t *testing.T) {
 	}
 }
 
-// dialingFiles walks the artefact's non-test source and returns each file that
-// starts an outbound connection or request or looks a name up, with the call
-// the judge found. The walk is the one the dial guard and the off-site import
+// OBL-LOCAL-CORE-001.C1, OBL-LOCAL-CORE-001.C2: the walk hands each non-test file to the
+// judge, so a lookup only the judge sees (under an aliased import, which the
+// text pattern misses) is found in a file, and a file that only listens and a
+// test file that dials are not.
+func TestTheDialGuardJudgesEachFileItWalks(t *testing.T) {
+	root := t.TempDir()
+	for rel, src := range map[string]string{
+		"internal/lookup/lookup.go":      "package lookup\n\nimport n \"net\"\n\nvar r = n.DefaultResolver\n",
+		"internal/listen/listen.go":      "package listen\n\nimport \"net\"\n\nvar l = net.Listen\n",
+		"internal/listen/listen_test.go": "package listen\n\nimport \"net\"\n\nvar d = net.Dial\n",
+	} {
+		file := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{"internal/lookup/lookup.go": "net.DefaultResolver"}
+	if got := dialingFiles(t, root); !maps.Equal(got, want) {
+		t.Errorf("the walk found %v, want %v", got, want)
+	}
+}
+
+// dialingFiles walks the non-test source under root, the repository's for the
+// artefact, and returns each file that starts an outbound connection or request
+// or looks a name up, with the call the judge found. The walk is the one the dial guard and the off-site import
 // rule share, so a newly permitted dial is judged off-site with no second list
 // to keep.
-func dialingFiles(t *testing.T) map[string]string {
+func dialingFiles(t *testing.T, root string) map[string]string {
 	t.Helper()
 	found := map[string]string{}
-	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel("../..", path)
+		rel, _ := filepath.Rel(root, path)
 		if d.IsDir() && (rel == "engine" || rel == ".git" || rel == "dist" || rel == ".tools" || rel == "internal/broker/brokertest") {
 			return filepath.SkipDir
 		}
