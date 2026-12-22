@@ -1,0 +1,12 @@
+id: SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE.C1
+type: criterion
+title: The walk delivery wait covers everything published before it
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A walk test's wait for delivery returns only when the reader has received everything the program had published: with the program's last message held before fan-out, the wait does not return. If a marker is shown unable to overtake, the barriers are left and that is recorded as the evidence. No sleep, longer wait or retry. Out of scope: program behaviour.
+links:
+  - target: SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE
+    type: criterion-of

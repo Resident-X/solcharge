@@ -1,0 +1,17 @@
+id: SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG
+type: deliverable
+category: solution
+title: A test's broker shutdown cannot hang
+status: active
+version: 1
+text: |
+  A repeated test run can hang while a test's broker shuts down, and then runs to the package time limit. The broker library the tests run inside them (the latest release) takes one read lock twice while listing a listener's clients, so a client disconnecting at that moment deadlocks the shutdown. Seen twice in repeated runs of internal/loop, with a goroutine blocked taking the write lock; that this lock order is the cause is likely from reading the library, not proven. The test broker serves tests only. A hang of this kind may explain a package timeout on a loaded runner, which is not established.
+
+  Scope: the test broker helper and the tests' cleanup order. Confirm the cause first, then make a test's broker shutdown unable to hang, without a longer time limit or a retry. Out of scope: the program's broker link.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

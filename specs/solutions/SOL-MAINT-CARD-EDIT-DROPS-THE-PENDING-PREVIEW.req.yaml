@@ -1,0 +1,19 @@
+id: SOL-MAINT-CARD-EDIT-DROPS-THE-PENDING-PREVIEW
+type: deliverable
+category: solution
+title: An edit after a policy preview withdraws its Confirm
+status: active
+version: 1
+text: |
+  In the card's standing-policy editor, moving a demand or changing a share group after the change has been previewed leaves the preview and its Confirm on screen, and Confirm sends the order that was previewed, not the one now shown. A person can therefore confirm a change that differs from what is in front of them. Found by reading the card and reproduced by driving it.
+
+  Scope: the card drops a pending policy preview as soon as the editor's content changes (order, share group membership and share figures), so only a new preview can be confirmed. The card's tests also pin what they do not today, each of which could be broken with every test still passing: no Confirm before the answer to this preview, on another request's answer or on a refusal, and a confirmed command equal to the previewed one apart from its identifier and preview mark. Out of scope: what the program answers to a preview.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
+    type: depends-on
