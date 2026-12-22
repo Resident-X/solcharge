@@ -77,7 +77,9 @@ func TestReleasePlayChildSynthetic(t *testing.T) {
 	if err := realdays.WriteSyntheticDay(&b, recordDay(p)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(out, []byte(relDigest(p)+b.String()), 0o600); err != nil {
+	// OBL-LOCAL-CORE-001.C1: readable by other users, because a container
+	// runtime running as root owns the record the off-site comparison reads.
+	if err := os.WriteFile(out, []byte(relDigest(p)+b.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

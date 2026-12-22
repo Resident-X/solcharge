@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +13,64 @@ import (
 )
 
 const offsiteImage = "debian:12-slim"
+
+// minPlayRecord is the least a play's record can be and still hold a day to
+// compare.
+const minPlayRecord = 1000
+
+// readPlayRecord reads the record a play wrote, or says which way it cannot be
+// compared: missing, not openable, or too short.
+func readPlayRecord(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", fmt.Errorf("the record is missing: %w", err)
+	case err != nil:
+		return "", fmt.Errorf("the record cannot be opened: %w", err)
+	case len(b) < minPlayRecord:
+		return "", fmt.Errorf("the record is too short: %d bytes, want at least %d", len(b), minPlayRecord)
+	}
+	return string(b), nil
+}
+
+// OBL-LOCAL-CORE-001.C1: the two plays are compared only on records that were
+// read whole enough: a missing, unopenable or short one fails, naming which.
+func TestAPlaysRecordIsReadOrTheFailureNamesWhy(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, n int) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(strings.Repeat("x", n)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// A path through a file cannot be opened by any user, root included.
+	unopenable := filepath.Join(write("file", 1), "record")
+	for _, c := range []struct {
+		name, path string
+		want       []string
+	}{
+		{"missing", filepath.Join(dir, "absent"), []string{"is missing", "no such file"}},
+		{"unopenable", unopenable, []string{"cannot be opened", "not a directory"}},
+		{"one byte under the minimum", write("under", minPlayRecord-1), []string{"too short", "999 bytes"}},
+	} {
+		got, err := readPlayRecord(c.path)
+		if err == nil {
+			t.Errorf("%s: the record was read (%d bytes), want a failure", c.name, len(got))
+			continue
+		}
+		for _, w := range c.want {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: the failure is %q, want it to say %q", c.name, err, w)
+			}
+		}
+	}
+	got, err := readPlayRecord(write("at", minPlayRecord))
+	if err != nil || len(got) != minPlayRecord {
+		t.Errorf("a record of exactly the minimum: read %d bytes with %v, want %d and no failure", len(got), err, minPlayRecord)
+	}
+}
 
 // containerRuntime is the container program on this host, or the reason the
 // differential run cannot be made here.
@@ -66,11 +127,11 @@ func TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt(t *testing.T) {
 		if b, err := exec.Command(rt, args...).CombinedOutput(); err != nil {
 			t.Fatalf("the play on network %q: %v\n%s", network, err, b)
 		}
-		b, err := os.ReadFile(filepath.Join(out, name))
-		if err != nil || len(b) < 1000 {
-			t.Fatalf("the play on network %q recorded too little: %v", network, err)
+		record, err := readPlayRecord(filepath.Join(out, name))
+		if err != nil {
+			t.Fatalf("the play on network %q: %v", network, err)
 		}
-		return string(b)
+		return record
 	}
 	interfaces := func(network string) []string {
 		b, err := exec.Command(rt, "run", "--rm", "--network", network, offsiteImage, "ls", "/sys/class/net").CombinedOutput()
