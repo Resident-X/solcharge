@@ -320,15 +320,46 @@ func markupLoads(tag, name string) bool {
 }
 
 // readMarkup is the values of the loading attributes in the text, whole markup
-// or a fragment of it, and its event-handler and srcdoc attributes.
+// or a fragment of it, and its event-handler and srcdoc attributes. It reads the
+// text left to right, and every tag afresh from its '<', so no value, comment or
+// unterminated quote before a tag hides it
+// (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH).
 func readMarkup(s string) (loads, refused []cardAddress) {
+	loads, refused = readAttributes(s, 0, false)
+	for i := range len(s) {
+		if !opensTag(s, i) {
+			continue
+		}
+		moreLoads, moreRefused := readAttributes(s, i, true)
+		loads, refused = addNew(loads, moreLoads), addNew(refused, moreRefused)
+	}
+	return loads, refused
+}
+
+// addNew appends to found what it does not already hold.
+func addNew(found, more []cardAddress) []cardAddress {
+	for _, a := range more {
+		if !slices.Contains(found, a) {
+			found = append(found, a)
+		}
+	}
+	return found
+}
+
+func opensTag(s string, i int) bool {
+	return s[i] == '<' && i+1 < len(s) && strings.IndexByte(cardSpace+"=\"'", s[i+1]) < 0
+}
+
+// readAttributes reads the text from i, as readMarkup reports it; with oneTag it
+// stops at the '>' that closes the tag.
+func readAttributes(s string, i int, oneTag bool) (loads, refused []cardAddress) {
 	const ends = cardSpace + "\"'<>/=\x00"
 	tag, inText := "", false
-	for i := 0; i < len(s); {
+	for i < len(s) && (!oneTag || !inText) {
 		c := s[i]
 		letter := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 		switch {
-		case c == '<' && i+1 < len(s) && strings.IndexByte(cardSpace+"=\"'", s[i+1]) < 0:
+		case opensTag(s, i):
 			n := strings.IndexAny(s[i+1:], ends)
 			if n < 0 {
 				n = len(s) - i - 1
@@ -632,7 +663,7 @@ func TestCardOffSiteRefusedNames(t *testing.T) {
 func TestCardOffSiteOtherHosts(t *testing.T) {
 	host := func(line int) []cardWant { return []cardWant{{line, otherHost, `"//"`}} }
 	both := []cardWant{{1, otherHost, `"//"`}, {1, unfixedAddress, "example.org"}}
-	runCardCases(t, []cardCase{
+	cases := []cardCase{
 		{"an absolute address", `const u = "https://example.org/x";`, host(1)},
 		{"a protocol-relative address", `const u = "//example.org/x";`, host(1)},
 		{"a host the repository allows", `const u = "https://github.com/x";`, host(1)},
@@ -664,7 +695,14 @@ func TestCardOffSiteOtherHosts(t *testing.T) {
 		{"after a data: payload", `x = '<img src="data:image/png;base64,AA" alt="//example.org">';`, host(1)},
 		{"another data: kind", `const u = "data:text/html,<a href=//example.org>";`, host(1)},
 		{"a same-host image path", "x = `<img src=\"/local/a.png\">`;", nil},
-	})
+		{"a continued same-host path", "const u = \"/local\\\n/a.png\";", nil},
+		{"a continued template's address", "x = `/\\\n/example.org`;", host(1)},
+	}
+	// A backslash before a line break adds nothing to a string's text.
+	for name, end := range map[string]string{"LF": "\n", "CRLF": "\r\n", "CR": "\r", "U+2028": "\u2028", "U+2029": "\u2029"} {
+		cases = append(cases, cardCase{"an address continued over " + name, "const u = \"/\\" + end + "/example.org\";", host(1)})
+	}
+	runCardCases(t, cases)
 }
 
 // PER-OWNER-001.C5: a loading position passes only when its literal text fixes
@@ -763,6 +801,21 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		cardCase{"an object's data after a run-time part", markup(`<object${x} data="${u}">`), bad("data address")},
 		cardCase{"a form's action after a run-time part", markup(`<form${x} action="${u}">`), bad("action address")},
 	)
+	// Nothing before a tag hides it (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH).
+	for _, before := range []struct{ name, text string }{
+		{"a comment's double quote", `<!-- a=" -->`},
+		{"a comment's single quote", `<!-- title=' -->`},
+		{"prose with a quote", `Mode=" `},
+	} {
+		cases = append(cases,
+			cardCase{"an image after " + before.name, markup(before.text + `<img src="${u}">`), bad("src address")},
+			cardCase{"a link after " + before.name, markup(before.text + `<link href="${u}">`), bad("href address")},
+			cardCase{"a handler after " + before.name, markup(before.text + `<img src="${u}" onerror="f()">`),
+				[]cardWant{{1, refusedAttribute, "the onerror attribute"}, {1, unfixedAddress, "src address"}}},
+			cardCase{"another scheme after " + before.name, markup(before.text + `<img src="https:x">`), bad("https:x")},
+		)
+	}
+	cases = append(cases, cardCase{"an image after a closed comment", markup(`<!-- a --><img src="/a/b.png">`), nil})
 	runCardCases(t, cases)
 }
 

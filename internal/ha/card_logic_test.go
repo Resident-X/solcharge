@@ -79,6 +79,16 @@ func isJSWord(c byte) bool {
 // jsEscapes is the escapes that stand for a line break or a tab.
 var jsEscapes = map[byte]byte{'n': '\n', 't': '\t', 'r': '\r', 'f': '\f'}
 
+// jsLineBreak is the length of the line terminator s starts with, or 0.
+func jsLineBreak(s string) int {
+	for _, end := range []string{"\r\n", "\n", "\r", "\u2028", "\u2029"} {
+		if strings.HasPrefix(s, end) {
+			return len(end)
+		}
+	}
+	return 0
+}
+
 // jsScan walks JavaScript source from i, reading into out every string literal
 // and template literal and the code around them. With inExpr it stops at the
 // brace that closes a template's expression. It never guesses what a slash is
@@ -189,6 +199,11 @@ func jsQuotedAt(src string, i int, out *jsRead) (int, error) {
 		case src[i] == '\\' && i+1 < len(src):
 			out.blank(i, i+2)
 			i++
+			if n := jsLineBreak(src[i:]); n > 0 { // a continued line adds nothing
+				out.blank(i, i+n)
+				i += n - 1
+				continue
+			}
 			c, ok := jsEscapes[src[i]]
 			if !ok {
 				c = src[i]
