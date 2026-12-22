@@ -1,12 +1,12 @@
 id: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS.C1
 type: criterion
-title: Both preview snapshots come from settled decisions
+title: Preview snapshots include everything published before them
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Both snapshots are taken after every pending decision has settled, shown by a run that holds a decision in flight and does not report a change. Near-miss: a preview that really changes published state still fails the test. Out of scope: program behaviour.
+  Both preview snapshots are taken only after everything the program published for its decisions has reached the test's reader, and the plan and held-now reads of the same harness wait on the same barrier. Positive: with a delivery held, the snapshot waits, and once released no change is reported. Near-miss: a preview that really changes published state still fails the comparison, naming the topic. Boundary: a real change whose delivery is held across the second snapshot is still reported. If the reader never catches up, the test fails and says so. No sleep, longer wait, retry or weakened assertion. Out of scope: program behaviour.
 links:
   - target: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS
     type: criterion-of

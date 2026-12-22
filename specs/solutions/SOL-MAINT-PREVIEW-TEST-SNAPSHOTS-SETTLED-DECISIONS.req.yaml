@@ -1,15 +1,29 @@
 id: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS
 type: deliverable
 category: solution
-title: The in-process preview test compares only settled decisions
+title: The in-process preview test compares only what its reader has fully received
 status: active
-version: 1
+version: 2
 text: |
-  The full run failed once on darwin in internal/loop: the test that a preview changes nothing saw a load's published reason change. From reading the code, the likely cause is the harness: opening the test advances the clock and can match the old plan, and reading state waits for the publisher but not for a decision still in flight, so the first snapshot can be stale. It passed repeatedly locally, so the build confirms the cause before fixing it. Scope: the test harness.
+  The preview test in internal/loop (a preview changes nothing) failed in the full run on darwin with a load's published reason changed, and fails locally in roughly one run in ten when sibling tests run alongside (11 of 120 at one and two processors). The product is right; the test reads too early. No control decision is in flight at the first snapshot: the virtual clock runs every timer, decision and publisher hand-off on the calling goroutine. What lags is delivery. The publisher counts its round done when the broker acknowledges it, and the broker acknowledges before fanning a message out to the test's own reader, which is a separate connection that nothing waits for. The first snapshot can therefore miss messages or hold old ones, and the second can miss a real change.
+
+  Scope: the in-process MQTT test harness in internal/loop. Extend the harness's program-on-a-broker seam (progress_oneoff_program_test.go) with one barrier for "the reader has received what the program published": wait for no publishing round pending, publish a marker on the program's own broker link, wait for the reader to receive it, confirm still no round pending, then read. The program's link is required: the broker handles one client's packets in order and the reader delivers in order, so a marker from any other client could overtake the last message of a round. The marker is unique per call, not retained, and outside the load and site topics the test compares. A reader that never catches up fails the test. The barrier serves both preview snapshots, the read after the real request, and the plan and held-now reads of the same harness, which have the same gap. Reads that poll for an expected value stay as they are.
+
+  Proof: the held case holds delivery at the reader's handler, not a decision. The near-miss uses a faulty double of the intake's request-loop interface whose preview also makes the real request, so the program needs no change; the comparison returns its differences so the test can assert them. The cause is confirmed before the fix by running the held-delivery case against the unfixed reads and seeing it fail. The repair is then repeated at least 30 times at each of one, two and four processors on darwin with no failure.
+
+  Rejected: counting decisions in flight (there are none, and it would change the program); waiting until two reads agree, or sleeping (depends on timing); publishing the marker from the broker's own inline client (not a strict barrier here). Comments cite the requirement criteria the test restores. Out of scope: program behaviour.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
   - target: OBL-USABILITY-001.C3
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
     type: justified-by
