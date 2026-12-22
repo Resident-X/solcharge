@@ -2,11 +2,11 @@ id: SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT.C1
 type: criterion
 title: The bound is judged on the wait that fails
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The test measures from the start of the wait that fails and passes on the shipped program. Near-miss: a wait that ends before the bound or after it still fails the test. Out of scope: program behaviour. Proven by the test, with the bound moved each way to show it fails.
+  The test measures from the start of the wait that fails and passes on the shipped program, having shown from the simulated charger's own records that no two consecutive reports agreed and that it received no new command after the check began. It accepts a wait longer than the bound and at most one poll of the check longer. Near-miss: with the program's bound temporarily one report interval shorter, and again one longer, the test fails. Out of scope: program behaviour. Proven by the test, run so that it is not skipped as slow, with the output of both moved-bound failures recorded and the program restored.
 links:
   - target: SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT
     type: criterion-of
