@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-22T08:43:39.633615Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/offsite_differential_test.go::TestTheOffSiteComparisonMustBeMadeOnlyOnAHostedLinuxAmd64Run,TestTheReasonTheOffSiteComparisonCannotBeMadeNamesWhatIsMissing,TestTheOffSiteComparisonWithNoRuntimeFailsWhereItMustBeMade,TestTheOffSiteContainersOutputIsReadWithoutTheRuntimesWarnings
+    - cmd/solcharge/release_docs_test.go::TestTheDialGuardCatchesEachOutboundCall,TestTheDialGuardJudgesEachFileItWalks,TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName
+  artifact_version: 49aa6bf15cac9c3d8ba55acee70337d7613f1b3f
+attested_by: crun-197dd3f749cbecbc
+links:
+  - target: SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK.C1
+    type: satisfies
