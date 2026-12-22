@@ -35,7 +35,13 @@ func twoLoads(t *testing.T, heater func(string) string, sim func(*simcp.ChargePo
 // Monday 09:00 when it is zero.
 func twoLoadsAt(t *testing.T, start time.Time, heater func(string) string, sim func(*simcp.ChargePoint)) *relRig {
 	t.Helper()
-	r := newRelRig(t, shortDay().tuning, start, relOpt{profiles: true, sim: sim,
+	return twoLoadsTuned(t, shortDay().tuning, start, heater, sim)
+}
+
+// twoLoadsTuned is the same under the given tuning.
+func twoLoadsTuned(t *testing.T, tuning string, start time.Time, heater func(string) string, sim func(*simcp.ChargePoint)) *relRig {
+	t.Helper()
+	r := newRelRig(t, tuning, start, relOpt{profiles: true, sim: sim,
 		files: map[string]string{"heater.yaml": dayHeaterProfile},
 		cfg: func(cfg string) string {
 			entry := dayHeaterLoad

@@ -961,3 +961,104 @@ JSON.stringify(r);`
 		}
 	}
 }
+
+// OBL-USABILITY-001.C3: run as shipped (on macOS's osascript; skipped elsewhere),
+// the card sends each action first as a preview and shows the answer it is
+// given with a Confirm button, sends the real command only when Confirm is
+// pressed, and sends nothing further for an action left unconfirmed, whether it
+// is left alone or cancelled. The actions are a target and its withdrawal, a
+// forced run and its withdrawal, a stop and its withdrawal and a policy change.
+func TestCardSendsEachActionAsAPreviewFirstAndTheRealCommandOnlyOnConfirm(t *testing.T) {
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardScene, "%s", string(b), 1) + `
+const ev = { stopPropagation() {} };
+const sent = () => calls.map((x) => JSON.parse(x[1] === "publish" ? x[2].payload : x[2].value));
+function answered(c, id, words) {
+  c._hass.entities["sensor.a"] = { entity_id: "sensor.a", device_id: "s", name: "Latest answers" };
+  c._hass.states["sensor.a"] = { entity_id: "sensor.a", state: "1", attributes: { answers: [{ id, accepted: true, preview: true, words }] } };
+  c.hass = c._hass;
+}
+const actions = [
+  ["target", "load:car", (c) => { c._form["car.kwh"] = 1.5; }],
+  ["clear-target", "load:car"],
+  ["forced", "load:car", (c) => { c._form["car.minutes"] = 30; }],
+  ["end-forced", "load:car"],
+  ["stop", "load:car"],
+  ["end-stop", "load:car"],
+  ["save", "site", (c) => { c._openEditor(); }],
+];
+const out = {};
+for (const [name, place, setup] of actions) {
+  const r = {};
+  for (const confirm of [true, false]) {
+    const c = scene(true, "unknown", 255);
+    if (setup) setup(c);
+    calls = [];
+    c._act({ act: name, load: "car" }, ev);
+    const first = sent();
+    answered(c, first[0] && first[0].id, "Expect words for " + name + ".");
+    const shown = c.shadowRoot.innerHTML;
+    const beforeChoice = calls.length;
+    c._render();
+    const idle = calls.length;
+    let after = idle;
+    if (confirm) { c._act({ act: "confirm", place }, ev); after = calls.length; }
+    else { c._act({ act: "cancel", place }, ev); c._render(); after = calls.length; }
+    r[confirm ? "confirmed" : "left"] = { first, shown, beforeChoice, idle, after, all: sent() };
+  }
+  out[name] = r;
+}
+JSON.stringify(out);`
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	res, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, res)
+	}
+	type run struct {
+		First        []map[string]any
+		Shown        string
+		BeforeChoice int
+		Idle, After  int
+		All          []map[string]any
+	}
+	var got map[string]struct{ Confirmed, Left run }
+	if err := json.Unmarshal(res, &got); err != nil {
+		t.Fatalf("reading %s: %v", res, err)
+	}
+	if len(got) != 7 {
+		t.Fatalf("the card ran %d of the 7 actions: %s", len(got), res)
+	}
+	for name, g := range got {
+		for _, v := range []struct {
+			what string
+			r    run
+		}{{"confirmed", g.Confirmed}, {"left", g.Left}} {
+			r := v.r
+			if len(r.First) != 1 || r.First[0]["preview"] != true {
+				t.Errorf("%s (%s): the action first sent %v, want one command carrying the preview flag", name, v.what, r.First)
+				continue
+			}
+			if !strings.Contains(r.Shown, "Expect words for "+name+".") || !strings.Contains(r.Shown, `data-act="confirm"`) {
+				t.Errorf("%s (%s): once answered the card shows no answer with Confirm: %s", name, v.what, r.Shown)
+			}
+			if r.BeforeChoice != 1 || r.Idle != 1 {
+				t.Errorf("%s (%s): the card sent %d then %d calls before Confirm was pressed, want 1", name, v.what, r.BeforeChoice, r.Idle)
+			}
+		}
+		c, l := g.Confirmed, g.Left
+		if c.After != 2 || len(c.All) != 2 || c.All[1]["preview"] != nil || c.All[1]["command"] != c.All[0]["command"] {
+			t.Errorf("%s: Confirm made the calls %v, want the same command again with no preview flag", name, c.All)
+		}
+		if l.After != 1 {
+			t.Errorf("%s: an action left unconfirmed made %d calls, want only its preview", name, l.After)
+		}
+	}
+}

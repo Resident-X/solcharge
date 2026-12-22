@@ -1,7 +1,7 @@
 id: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C10
 type: criterion
 title: A cap that makes a deadline unreachable raises the will-miss alert before the deadline
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
@@ -10,3 +10,5 @@ text: |-
 links:
   - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW
     type: criterion-of
+attributes:
+  deprecation_reason: 'The will-miss alert arm waits on the alert fix: the delivered alert is raised at the first decision of every deadline run while its forecast is unknown, so it cannot be told from a cap that makes the deadline unreachable; it moves to a maintenance solution that fixes the alert and carries its own walk'

@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW-C8-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C8
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-21T22:38:48.877836Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/program_walks_policy_view_test.go::TestADeadlineDemandIsOverdueUntilItsWindowOrSessionEnds
+  artifact_version: cd4fb118b271f460a134fd2792861ff9b5aa45ab
+attested_by: crun-1ee032930531c34d
+links:
+  - target: SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW.C8
+    type: satisfies

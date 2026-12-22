@@ -1,0 +1,12 @@
+id: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION.C2
+type: criterion
+title: A cap that makes a deadline unreachable raises the will-miss alert before the deadline
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the program, a peak-import cap too low for a deadline target, or one power step short of enough, publishes the deadline-will-be-missed alert before the deadline; a cap with room to spare publishes no such alert at any decision up to the deadline and the target is met. Thresholds (power step, deadline) are read from the configuration the walk writes. Out of scope: new product behaviour beyond the first criterion's fix.
+links:
+  - target: SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION
+    type: criterion-of
