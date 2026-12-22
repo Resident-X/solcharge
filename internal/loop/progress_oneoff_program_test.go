@@ -2,9 +2,13 @@ package loop_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,16 +30,127 @@ import (
 // command goes in on the load's command topic and the retained progress
 // entities are read back.
 type requestProgram struct {
-	t      *testing.T
-	r      *rig
-	views  views // every decision's view, as the program's own count of the latest start
-	pub    *ha.Publisher
-	w      mqtt.Client
+	t         *testing.T
+	r         *rig
+	views     views // every decision's view, as the program's own count of the latest start
+	pub       *ha.Publisher
+	link      *broker.Link // the program's own
+	publog    publisherLog
+	stopMeter func()
+	w         mqtt.Client // the reader
+	got       inbox       // what the reader has received
+	marks     atomic.Int64
+	n         int
+}
+
+// inbox is what the reader has received. The messages it holds are read through
+// [requestProgram.read] alone, which waits first for delivery; the one
+// exception is the answer to a request just sent ([inbox.answered]), which the
+// reader cannot already hold.
+type inbox struct {
 	mu     sync.Mutex
 	last   map[string]string
 	answer map[string]string
 	count  map[string]int // how many answers each id has had
-	n      int
+	marks  map[string]bool
+
+	// While delivery is held, every message but an answer waits in waiting, in
+	// order; queued is closed once a read's marker waits behind them.
+	holding bool
+	waiting [][2]string
+	queued  chan struct{}
+}
+
+const (
+	answerTopic = "solcharge/answer"
+	// markerTopic carries a read's marker: outside the load and site topics.
+	markerTopic = "harness/marker"
+)
+
+func (b *inbox) receive(topic, payload string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.holding || topic == answerTopic {
+		b.apply(topic, payload)
+		return
+	}
+	b.waiting = append(b.waiting, [2]string{topic, payload})
+	if topic == markerTopic && b.queued != nil {
+		close(b.queued)
+		b.queued = nil
+	}
+}
+
+// apply stores one message; the caller holds mu.
+func (b *inbox) apply(topic, payload string) {
+	b.last[topic] = payload
+	if topic == markerTopic {
+		b.marks[payload] = true
+	}
+	if topic == answerTopic {
+		var a struct{ ID string }
+		if json.Unmarshal([]byte(payload), &a) == nil {
+			b.answer[a.ID] = payload
+			b.count[a.ID]++
+		}
+	}
+}
+
+// hold keeps what is delivered from now on, answers apart, from the reader
+// until [inbox.release]. The channel is closed once a read's marker is kept.
+func (b *inbox) hold() <-chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	queued := make(chan struct{})
+	b.holding, b.queued = true, queued
+	return queued
+}
+
+// release delivers what was held, in the order it arrived.
+func (b *inbox) release() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, m := range b.waiting {
+		b.apply(m[0], m[1])
+	}
+	b.holding, b.waiting, b.queued = false, nil, nil
+}
+
+// marked reports whether the reader has the marker.
+func (b *inbox) marked(mark string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.marks[mark]
+}
+
+// answered is the latest answer under the id and how many it has had.
+func (b *inbox) answered(id string) (string, int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.answer[id], b.count[id]
+}
+
+// publisherLog keeps the publisher's report of a failure to publish: a failed
+// publish leaves no round pending, so a read asks this too.
+type publisherLog struct {
+	mu      sync.Mutex
+	failure string
+}
+
+func (l *publisherLog) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.failure = strings.TrimSpace(string(b))
+	if strings.HasSuffix(l.failure, "works again") {
+		l.failure = ""
+	}
+	return len(b), nil
+}
+
+func (l *publisherLog) failing() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.failure
 }
 
 const carTopic = "solcharge/load/car/"
@@ -54,6 +169,9 @@ func (l lateRequests) PreviewRequest(n string, q request.Request) (loop.RequestP
 func (l lateRequests) PreviewWithdraw(n string, k request.Kind) (loop.RequestPreview, error) {
 	return (*l.r).loop.PreviewWithdraw(n, k)
 }
+func (l lateRequests) Held(n string, k request.Kind) bool {
+	return *l.r != nil && (*l.r).loop.Held(n, k)
+}
 
 func startRequestProgram(t *testing.T, start time.Time, policy string) *requestProgram {
 	t.Helper()
@@ -68,30 +186,18 @@ func startProgram(t *testing.T, start time.Time, policy string, owner bool) *req
 }
 
 // startProgramOn is [startProgram] on the installation configuration site
-// instead of the fixture.
-func startProgramOn(t *testing.T, start time.Time, policy string, owner bool, site string) *requestProgram {
+// instead of the fixture. Each wrap stands between the intake and the loop.
+func startProgramOn(t *testing.T, start time.Time, policy string, owner bool, site string, wrap ...func(lateRequests) ha.RequestLoop) *requestProgram {
 	t.Helper()
 	b := brokertest.Start(t)
-	p := &requestProgram{t: t, last: map[string]string{}, answer: map[string]string{}, count: map[string]int{}}
+	p := &requestProgram{t: t, got: inbox{last: map[string]string{}, answer: map[string]string{}, count: map[string]int{}, marks: map[string]bool{}}}
 	p.w = mqtt.NewClient(mqtt.NewClientOptions().AddBroker(b.URL).SetClientID("watcher").SetCleanSession(true))
 	if tok := p.w.Connect(); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatal("the watcher cannot connect")
 	}
 	t.Cleanup(func() { p.w.Disconnect(100) })
 	if tok := p.w.Subscribe("#", 1, func(_ mqtt.Client, m mqtt.Message) {
-		p.mu.Lock()
-		p.last[m.Topic()] = string(m.Payload())
-		if m.Topic() == "solcharge/answer" {
-			var a struct {
-				ID       string
-				Accepted bool
-			}
-			if json.Unmarshal(m.Payload(), &a) == nil {
-				p.answer[a.ID] = string(m.Payload())
-				p.count[a.ID]++
-			}
-		}
-		p.mu.Unlock()
+		p.got.receive(m.Topic(), string(m.Payload()))
 	}); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatal("the watcher cannot subscribe")
 	}
@@ -111,8 +217,13 @@ func startProgramOn(t *testing.T, start time.Time, policy string, owner bool, si
 			floor, ceiling := inst.PowerLimits(i)
 			ls = append(ls, ha.RequestLoad{Name: ld.Name, FloorW: floor, CeilingW: ceiling, Policy: inst.Policy().OneOffOf(ld.Name)})
 		}
-		ro := ha.RequestOptions{Clock: o.Clock, Base: "solcharge", Loop: lateRequests{&rg}, Loads: ls,
-			MaxTargetKWh: inst.Policy().MaxTargetKWh, AnswerTime: inst.Tuning().AnswerTime}
+		var requests ha.RequestLoop = lateRequests{&rg}
+		for _, w := range wrap {
+			requests = w(lateRequests{&rg})
+		}
+		ro := ha.RequestOptions{Clock: o.Clock, Base: "solcharge", Loop: requests, Loads: ls,
+			MaxTargetKWh: inst.Policy().MaxTargetKWh, AnswerTime: inst.Tuning().AnswerTime,
+			Changed: func() { p.pub.Refresh() }}
 		if owner {
 			ro.Policy = &ha.PolicyOptions{Start: inst.Policy(), Source: ha.SourceFile, Check: inst.CheckPolicy,
 				Apply:   func(q config.Policy, doc json.RawMessage) { rg.loop.SetPolicy(q, doc) },
@@ -120,14 +231,16 @@ func startProgramOn(t *testing.T, start time.Time, policy string, owner bool, si
 		}
 		intake = ha.NewIntake(ro)
 		ho := ha.Options{Clock: o.Clock, Names: config.HomeAutomation{BaseTopic: "solcharge", DiscoveryPrefix: "homeassistant", NodeID: "solcharge"},
-			Interval: bound, Wait: time.Second, Requests: intake}
+			Interval: bound, Wait: time.Second, Requests: intake, Log: &p.publog}
 		if owner {
 			ho.Policy = intake
 		}
 		p.pub = ha.New(ho)
 		o.Observe = func(ob loop.Observation) { p.pub.Observe(ob); p.views.set(ob) }
+		o.MaxAlerts = inst.Tuning().AlertHistoryLen
 	})
 	rg = p.r
+	p.pub.ReadAlerts(p.r.loop.Alerts)
 	l, err := broker.Connect(broker.Options{URL: b.URL, ClientID: "solcharge-program", Topics: append(p.pub.Topics(), intake.Topics()...),
 		Retry: 20 * time.Millisecond, Will: p.pub.Will(), OnConnect: p.pub.Connected}, func(m broker.Message) {
 		if intake.Handles(m.Topic) {
@@ -139,33 +252,99 @@ func startProgramOn(t *testing.T, start time.Time, policy string, owner bool, si
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.link = l
 	p.pub.Attach(l)
 	intake.Attach(l)
 	t.Cleanup(func() { intake.Close(); p.pub.Close(); l.Close() })
 	p.r.site.SetHouse(simsite.Constant(500))
 	p.r.site.SetSolar(simsite.Constant(0))
 	p.r.loop.Start()
-	stop := p.r.meter(time.Second)
-	t.Cleanup(func() { stop(); p.r.loop.Stop() })
+	p.stopMeter = p.r.meter(time.Second)
+	t.Cleanup(func() { p.stopMeter(); p.r.loop.Stop() })
 	return p
 }
 
-func (p *requestProgram) get(topic string) string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.last[topic]
-}
+// catchUp bounds a read's wait for delivery and a poll's for a value; it only
+// reports a failure.
+const catchUp = 5 * time.Second
 
-// settle waits, in real time, for the publisher to have published the round
-// and the topic to hold the value; the virtual clock is not touched.
-func (p *requestProgram) settle(leaf, want string) {
-	p.t.Helper()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
-		if !p.pub.RoundPending() && p.get(carTopic+leaf) == want {
-			return
+// read is the one way to read what the reader holds: it first waits until the
+// reader has received everything the program had published, answers included.
+// With no publishing round pending it publishes a marker on the program's own
+// link, which the broker and the reader both keep in order behind all that the
+// program published there before it, waits for the reader to have it, and reads
+// if still no round is pending. It never ends the test, so it may run off the
+// test goroutine (PER-MAINTAINER-001.C2).
+func (p *requestProgram) read(bound time.Duration) (map[string]string, error) {
+	end := time.Now().Add(bound)
+	var why string
+	for ; time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if why = p.unpublished(); why != "" {
+			continue
+		}
+		mark := strconv.FormatInt(p.marks.Add(1), 10)
+		if err := p.link.Publish(markerTopic, []byte(mark), false, time.Until(end)); err != nil {
+			why = "the program's link did not take the marker: " + err.Error()
+			continue // the link connects in the background
+		}
+		for !p.got.marked(mark) {
+			if !time.Now().Before(end) {
+				return nil, fmt.Errorf("the reader has not received what the program published within %s", bound)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if why = p.unpublished(); why == "" {
+			p.got.mu.Lock()
+			defer p.got.mu.Unlock()
+			return maps.Clone(p.got.last), nil
 		}
 	}
-	p.t.Fatalf("%s is %q, want %q", leaf, p.get(carTopic+leaf), want)
+	return nil, fmt.Errorf("the reader has not caught up within %s: %s", bound, why)
+}
+
+// unpublished says why the program's view may not all be published yet, or
+// nothing.
+func (p *requestProgram) unpublished() string {
+	if p.pub.RoundPending() {
+		return "a publishing round is pending"
+	}
+	return p.publog.failing()
+}
+
+// view is [requestProgram.read], failing the test when the reader never catches
+// up.
+func (p *requestProgram) view() map[string]string {
+	p.t.Helper()
+	v, err := p.read(catchUp)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return v
+}
+
+func (p *requestProgram) get(topic string) string {
+	p.t.Helper()
+	return p.view()[topic]
+}
+
+// poll waits, in real time, until ok holds of what is read; the virtual clock
+// is not touched.
+func (p *requestProgram) poll(ok func(map[string]string) bool) (v map[string]string, err error) {
+	for end := time.Now().Add(catchUp); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		if v, err = p.read(catchUp); err != nil || ok(v) {
+			return v, err
+		}
+	}
+	return v, errors.New("it never did")
+}
+
+// settle waits until the load's topic holds the value.
+func (p *requestProgram) settle(leaf, want string) {
+	p.t.Helper()
+	v, err := p.poll(func(v map[string]string) bool { return v[carTopic+leaf] == want })
+	if err != nil {
+		p.t.Fatalf("%s is %q, want %q: %v", leaf, v[carTopic+leaf], want, err)
+	}
 }
 
 // unavailable waits for the entity to be shown as not applying.
@@ -174,25 +353,31 @@ func (p *requestProgram) unavailable(leaf string) {
 	p.settle(leaf+"/availability", ha.Offline)
 }
 
-// command sends a command on the load's command topic and returns its answer.
-func (p *requestProgram) command(body string) string {
+// request sends a command and returns its answer. The wait for the answer is
+// the one that does not go through [requestProgram.read]: the reader cannot
+// already hold it, as the answers it holds under the id are counted before the
+// command is sent.
+func (p *requestProgram) request(topic, id, body string) string {
 	p.t.Helper()
-	p.n++
-	id := fmt.Sprintf("c%d", p.n)
+	_, was := p.got.answered(id)
 	payload := strings.Replace(body, "{", fmt.Sprintf(`{"id":%q,`, id), 1)
-	if tok := p.w.Publish(carTopic+"command", 1, false, payload); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
+	if tok := p.w.Publish(topic, 1, false, payload); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		p.t.Fatal("the command was not sent")
 	}
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
-		p.mu.Lock()
-		a, ok := p.answer[id]
-		p.mu.Unlock()
-		if ok {
+		if a, n := p.got.answered(id); n > was {
 			return a
 		}
 	}
 	p.t.Fatalf("no answer to %s", payload)
 	return ""
+}
+
+// command sends a command on the load's command topic and returns its answer.
+func (p *requestProgram) command(body string) string {
+	p.t.Helper()
+	p.n++
+	return p.request(carTopic+"command", fmt.Sprintf("c%d", p.n), body)
 }
 
 func (p *requestProgram) target(kwh float64, by time.Time) {

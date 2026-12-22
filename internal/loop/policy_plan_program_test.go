@@ -65,39 +65,24 @@ type planAttrs struct {
 func (p *requestProgram) plan(ok func(planAttrs) bool) (planAttrs, string) {
 	p.t.Helper()
 	var a planAttrs
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	v, err := p.poll(func(v map[string]string) bool {
 		a = planAttrs{}
-		if !p.pub.RoundPending() && json.Unmarshal([]byte(p.get(planTopic)), &a) == nil && a.Summary != "" && ok(a) {
-			return a, p.get(planTopic + "/summary")
-		}
+		return json.Unmarshal([]byte(v[planTopic]), &a) == nil && a.Summary != "" && ok(a)
+	})
+	if err != nil {
+		p.t.Fatalf("the plan entity never matched; it holds %s: %v", v[planTopic], err)
 	}
-	p.t.Fatalf("the plan entity never matched; it holds %s", p.get(planTopic))
-	return a, ""
+	return a, v[planTopic+"/summary"]
 }
 
 func (p *requestProgram) send(topic, id, body string) map[string]any {
 	p.t.Helper()
-	p.mu.Lock()
-	was := p.count[id]
-	p.mu.Unlock()
-	payload := strings.Replace(body, "{", fmt.Sprintf(`{"id":%q,`, id), 1)
-	if tok := p.w.Publish(topic, 1, false, payload); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
-		p.t.Fatal("the command was not sent")
+	a := p.request(topic, id, body)
+	var m map[string]any
+	if err := json.Unmarshal([]byte(a), &m); err != nil {
+		p.t.Fatalf("answer %q is not JSON: %v", a, err)
 	}
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
-		p.mu.Lock()
-		n, a := p.count[id], p.answer[id]
-		p.mu.Unlock()
-		if n > was {
-			var m map[string]any
-			if err := json.Unmarshal([]byte(a), &m); err != nil {
-				p.t.Fatalf("answer %q is not JSON: %v", a, err)
-			}
-			return m
-		}
-	}
-	p.t.Fatalf("no answer to %s", payload)
-	return nil
+	return m
 }
 
 func jsonPolicy(demands, priority string) string {
@@ -181,23 +166,7 @@ func TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame(t 
 	p := startProgram(t, t0, mixedPolicy, true)
 	p.open()
 	p.plan(func(planAttrs) bool { return true })
-	state := func() map[string]string {
-		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
-			if !p.pub.RoundPending() {
-				break
-			}
-		}
-		out := map[string]string{}
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		for k, v := range p.last {
-			if strings.HasPrefix(k, "solcharge/load/") && !strings.HasSuffix(k, "/command") || strings.HasPrefix(k, "solcharge/site/") && !strings.HasSuffix(k, "/command") {
-				out[k] = v
-			}
-		}
-		return out
-	}
-	before := state()
+	before := p.state()
 	by := t0.Add(8 * time.Hour)
 	body := fmt.Sprintf(`{"command":"target","kwh":3,"by":%q,"preview":true}`, by.Format(time.RFC3339))
 	first := p.send(carTopic+"command", "pv-1", body)
@@ -222,12 +191,8 @@ func TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame(t 
 	if again := p.send(carTopic+"command", "pv-1", body); again["preview"] != true {
 		t.Errorf("the same preview sent again was answered %v", again)
 	}
-	if after := state(); !reflect.DeepEqual(before, after) {
-		for k := range after {
-			if before[k] != after[k] {
-				t.Errorf("a preview changed %s from %q to %q", k, before[k], after[k])
-			}
-		}
+	for _, d := range differences(before, p.state()) {
+		t.Errorf("a preview changed %s", d)
 	}
 
 	// Sent for real under the id the preview used: accepted, and the load's
@@ -261,7 +226,7 @@ func TestAPreviewedTargetIsAnsweredAndChangesNothingAndTheRealOneGivesTheSame(t 
 	latest := p.get(carTopic + "request_answer")
 	p.send(carTopic+"command", "pv-2", `{"command":"stop","preview":true}`)
 	p.send(carTopic+"command", "pv-3", `{"command":"target","kwh":2,"preview":true}`)
-	if now := state(); now[carTopic+"request_answer"] != latest {
+	if now := p.state(); now[carTopic+"request_answer"] != latest {
 		t.Errorf("a preview became the load's latest answer: %q, was %q", now[carTopic+"request_answer"], latest)
 	}
 }
@@ -345,13 +310,8 @@ func TestEveryCommandKindIsPreviewedAndARefusedChangeIsAnsweredAsARealRefusal(t 
 }
 
 func (p *requestProgram) heldNow(kind string) bool {
-	k := map[string]string{"forced_run": "forced_run", "stop": "stop"}[kind]
-	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
-		if !p.pub.RoundPending() {
-			break
-		}
-	}
-	return p.get(carTopic+k) == "ON"
+	p.t.Helper()
+	return p.get(carTopic+kind) == "ON"
 }
 
 // OBL-USABILITY-001.C3, JRN-SET-POLICY-001.C6: a policy change sent as a

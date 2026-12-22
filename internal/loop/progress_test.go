@@ -44,6 +44,13 @@ func (v *views) car(at time.Time) (loop.LoadView, bool) {
 }
 
 // last is the newest observation.
+// count is how many decisions have been observed.
+func (v *views) count() int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return len(v.list)
+}
+
 func (v *views) last() loop.Observation {
 	v.mu.Lock()
 	defer v.mu.Unlock()
