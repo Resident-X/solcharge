@@ -969,13 +969,8 @@ func (cp *ChargePoint) setClock(s string) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 	if cp.skew == 0 {
-		// The central system gives the time in whole seconds, cut down, and
-		// the answer is read a moment after it was made, so a clock that is
-		// right reads up to a second and the answer's delay behind: that is
-		// no skew, and taken for one it would hold a command that starts at
-		// the whole second of its sending out of force for up to a second.
 		cp.offset = t.Sub(cp.o.Clock.Now()).Truncate(time.Second)
-		if cp.offset < time.Second && cp.offset > -2*time.Second {
+		if cp.offset < time.Second && cp.offset > -time.Second {
 			cp.offset = 0
 		}
 	}

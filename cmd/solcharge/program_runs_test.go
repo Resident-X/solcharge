@@ -502,8 +502,8 @@ func parseProfile(t *testing.T, c simcp.Call) (start time.Time, limit float64, o
 }
 
 // chargerCommand is one limit command the simulated charger itself received,
-// at the instant the program timed it (the profile's own start, which is the
-// program's clock, not the charger's).
+// at the instant the program timed it (the profile's own start, put on by the
+// skew it is back-dated by, which is the program's clock, not the charger's).
 type chargerCommand struct {
 	at    time.Time
 	level float64
@@ -515,6 +515,15 @@ type chargerCommand struct {
 func chargerCommands(t *testing.T, r *relRig, from int) []chargerCommand {
 	t.Helper()
 	var out []chargerCommand
+	// A command's profile starts the tolerated clock skew, in whole seconds
+	// rounded up, before the program sent it; the instant the program timed it
+	// is that start plus the same.
+	inst, code := read(r.path, io.Discard, io.Discard)
+	if inst == nil {
+		t.Fatalf("the file is refused: %d", code)
+	}
+	skew := time.Duration(float64(inst.Load(0).FailSafeAfter) * inst.Tuning().ClockSkewShare)
+	back := (skew + time.Second - 1) / time.Second * time.Second
 	calls := r.cp.Calls()
 	if from > len(calls) {
 		from = len(calls)
@@ -524,7 +533,7 @@ func chargerCommands(t *testing.T, r *relRig, from int) []chargerCommand {
 			continue
 		}
 		if st, lv, ok := parseProfile(t, c); ok {
-			out = append(out, chargerCommand{at: st, level: lv})
+			out = append(out, chargerCommand{at: st.Add(back), level: lv})
 		}
 	}
 	return out
