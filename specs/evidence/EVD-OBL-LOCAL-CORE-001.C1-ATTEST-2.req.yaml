@@ -1,0 +1,30 @@
+id: EVD-OBL-LOCAL-CORE-001.C1-ATTEST-2
+type: evidence
+title: Attestation of OBL-LOCAL-CORE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-22T08:49:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-LOCAL-CORE-001.C1","synthesised_at":"2026-12-22T08:49:19.259549Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2dc1e5666462c1e59f1b96b1452c25490bd92880"},{"input_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"d4ad61358b563d3539a8375699384e0326603805"},{"input_id":"SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"5cd9662ed0a3961a810db618cb7f4bcae6a36e20"},{"input_id":"SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"49aa6bf15cac9c3d8ba55acee70337d7613f1b3f"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"SOL-RELEASE-ON-DEMAND","kind":"solution","state":"satisfied","status":"active","artifact_version":"5efa9a9e0fa2aafdb2a3c77ed00057392a8af047"},{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 re-attestation of OBL-LOCAL-CORE-001.C1.
+
+  Final-state intent: with every off-site connection unreachable the system makes the same decisions, sends the same commands, records the same energy and publishes the same home-automation state, given the same inputs.
+
+  Enforcement: gate. The core and loop purity tests and the dial guard (with the off-site import rule) fail every pull request on a violation; the full run compares a play with no off-site network against one with it and, on hosted linux/amd64, now fails when it cannot compare (hosted run 51012703270 at 3fbe2ead: passed with a runtime, failed naming the reason without one). The earlier attestation predates both the fail-closed behaviour and the comparison's first verdict on Linux.
+
+  Intent fit: decisions and energy sit in the pure core; commands and published state are covered by the dial guard on calls and by the comparison over a real charger link and broker. An independent refute pass did not refute.
+
+  Acknowledged scope boundary, held by review: the guard is a list of named calls and permits whole files, so subprocesses, raw sockets, connectionless sends and further dials inside a permitted file are not caught; the compared day has no deadline demand, one-off request or profile device and compares only the last message per topic; no seeded violation shows the comparison failing; the broker is taken to be on site; the comparison runs daily after merge, not before it.
+
+  Decision: attest.
+links:
+  - target: OBL-LOCAL-CORE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 2
