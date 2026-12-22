@@ -1,0 +1,15 @@
+id: SOL-MAINT-THREE-TESTS-SAME-VERDICT-ON-A-BUSY-MACHINE
+type: deliverable
+category: solution
+title: Three tests give the same verdict on a busy machine
+status: active
+version: 1
+text: |
+  On darwin/arm64, with the machine's load average well above its processor count, one run of a build round's checks failed three tests in packages the change did not touch, and each then passed alone three times: TestHomeAutomationRestartAnnouncesAgain in internal/ha, TestForcedRunForAnAmountOfEnergyEndsWhenThatEnergyIsDelivered in internal/loop and TestACutGoesAheadWhileTheLoadIsMidChange in internal/reqscenario. The cause is not diagnosed. Scope: diagnose each and make its verdict independent of how busy the machine is. A program defect found on the way is fixed and said to be one.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

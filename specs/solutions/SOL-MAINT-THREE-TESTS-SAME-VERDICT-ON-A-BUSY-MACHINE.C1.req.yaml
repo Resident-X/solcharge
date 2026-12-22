@@ -1,0 +1,12 @@
+id: SOL-MAINT-THREE-TESTS-SAME-VERDICT-ON-A-BUSY-MACHINE.C1
+type: criterion
+title: The three tests judge the program, not the machine's load
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each of the three tests gives the same verdict on a busy machine as on a quiet one. Near-miss: a program that breaks the behaviour a test states still fails that test. Proven for each by its diagnosed cause forced or loaded so that the test fails before the fix and passes after it. Out of scope: tests other than these three, and the times the checks take.
+links:
+  - target: SOL-MAINT-THREE-TESTS-SAME-VERDICT-ON-A-BUSY-MACHINE
+    type: criterion-of
