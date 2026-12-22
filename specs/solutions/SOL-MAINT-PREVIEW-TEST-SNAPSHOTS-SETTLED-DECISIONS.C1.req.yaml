@@ -2,11 +2,11 @@ id: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS.C1
 type: criterion
 title: Preview snapshots include everything published before them
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  Both preview snapshots are taken only after everything the program published for its decisions has reached the test's reader, and the plan and held-now reads of the same harness wait on the same barrier. Positive: with a delivery held, the snapshot waits, and once released no change is reported. Near-miss: a preview that really changes published state still fails the comparison, naming the topic. Boundary: a real change whose delivery is held across the second snapshot is still reported. If the reader never catches up, the test fails and says so. No sleep, longer wait, retry or weakened assertion. Out of scope: program behaviour.
+  No harness read of published state is judged before the reader has received everything the program had published, answers included: a read that does not poll for the value it asserts waits for that first. This covers both preview snapshots, the read after the real request, the plan and held-now reads and the direct reads that follow a wait on another topic. The harness republishes after an answer as the program does, and the preview comparison leaves out only the site's latest-answers entity and its attributes. Positive: with delivery held, the snapshot waits, and once released no change is reported. Near-miss: a preview that really changes published state through a decision, and a change the intake holds without a decision, each fail the comparison naming the topic. Boundary: a real change whose delivery is held across the second snapshot is still reported. If the reader never catches up, the test fails and says so. No sleep, longer wait, retry or weakened assertion. Out of scope: program behaviour.
 links:
   - target: SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS
     type: criterion-of
