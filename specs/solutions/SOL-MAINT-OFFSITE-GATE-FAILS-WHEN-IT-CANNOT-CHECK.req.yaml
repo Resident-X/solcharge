@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The off-site independence checks fail when they cannot check
 status: active
-version: 2
+version: 3
 text: |
   Two gaps let a breach of off-site independence pass the checks that are meant to catch it. The off-site differential test skips when there is no working container runtime or the image cannot be pulled, and the full run counts only failures, so the daily run on linux/amd64 stays green without having compared anything. The dial guard, the check that runs on every pull request, matches a fixed list of calls that leaves out name lookups through the resolver and requests through the default HTTP transport.
 
@@ -14,10 +14,18 @@ text: |
   The guard adds: in net, the Lookup functions, Resolver, DefaultResolver and the ResolveTCPAddr, ResolveUDPAddr and ResolveIPAddr functions; in net/http, DefaultTransport and Transport; in net/http/httputil, ReverseProxy and NewSingleHostReverseProxy. The added calls are matched by import path and selector, as the core's purity test does, so an aliased import is caught; every existing pattern is kept and the permitted files stay detected. The guard's judge of one file's source is separated from the walk over the tree so each call can be tested.
 
   The existing attestation of the obligation was recorded before these gaps were found and before the comparison had ever reached a verdict on Linux; the obligation is to be attested again once this is delivered.
+
+  Placement: both checks are tests of the command package and existing seams are extended; no workflow, task file or checks-runner change stays after merge. containerRuntime in offsite_differential_test.go returns a runtime or the reason there is none, a pure function of (hosted, operating system, architecture) picks skip or fail, and the short-mode skip stays first. Where both runtimes exist today's order is kept, falling through when one does not answer and reporting the reason for each found. dialingFiles in release_docs_test.go gains a pure judge of one file's source and keeps its file-to-match result, which the off-site import rule also reads.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
   - target: OBL-LOCAL-CORE-001.C1
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
     type: justified-by
