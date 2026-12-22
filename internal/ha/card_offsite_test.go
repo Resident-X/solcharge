@@ -308,7 +308,8 @@ func quotedOrBare(s string, i int, stop string) (value string, next int) {
 // markupLoads reports that the attribute named at i is one that loads. For an
 // href, data or action that depends on the element, named after the nearest '<'
 // before it; with no such name, or one with a run-time part, it is not shown and
-// the attribute is judged.
+// the attribute is judged. It is judged too where the text from that '<' leaves a
+// quote open, as the '<' may then stand inside another attribute's value.
 func markupLoads(s string, i int, name string) bool {
 	var elements []string
 	switch name {
@@ -334,7 +335,9 @@ func markupLoads(s string, i int, name string) bool {
 		}
 		tag = tag[:n]
 	}
-	return tag == "" || slices.Contains(elements, strings.ToLower(tag))
+	before := s[open:i]
+	quoteOpen := strings.Count(before, `"`)%2 != 0 || strings.Count(before, "'")%2 != 0
+	return quoteOpen || tag == "" || slices.Contains(elements, strings.ToLower(tag))
 }
 
 // markupAttributes is the values of the loading attributes in the text, and its
@@ -718,6 +721,10 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 	}
 	cases = append(cases,
 		cardCase{"an anchor's href set at run time", markup(`<a title="a>b" href="${u}">x</a>`), nil},
+		cardCase{"an anchor's href after a closed quote", markup(`<a title="x" href="${u}">x</a>`), nil},
+		cardCase{"a link's href after a '<' in a double-quoted value", markup(`<link title="<a" href="${u}">`), bad("href address")},
+		cardCase{"a link's href after a '<' in a single-quoted value", markup(`<link title='<a' href="${u}">`), bad("href address")},
+		cardCase{"an object's data after a '<' in a quoted value", markup(`<object title="<p" data="${u}">`), bad("data address")},
 		cardCase{"a data- attribute", markup(`<img data-src="${u}">`), nil},
 		cardCase{"another element's data and action", markup(`<p data="${u}" action="${u}">`), nil},
 		cardCase{"a loading attribute in words in the text", markup(`<p>src=${u}</p>`), bad("src address")},
