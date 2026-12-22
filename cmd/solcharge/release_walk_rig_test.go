@@ -179,6 +179,13 @@ func newWalkSiteTimed(t *testing.T, rel walkedRelease, tm rwTimings, policy stri
 	t.Cleanup(func() { w.obs.Disconnect(100) })
 	go w.meter(ctx)
 	go w.dialer(ctx)
+	// Every fatal stop of a walk, whichever line made it, leaves the broker's
+	// history and what the charger received and sent in the log.
+	t.Cleanup(func() {
+		if t.Failed() {
+			w.dump()
+		}
+	})
 	return w
 }
 
@@ -267,7 +274,6 @@ func (w *rwSite) since(topic string, t0 time.Time) []rwMsg {
 func (w *rwSite) until(what string, within time.Duration, cond func() bool) {
 	w.t.Helper()
 	if !w.waitFor(within, cond) {
-		w.dump()
 		w.t.Fatalf("%s: not so within %s\ncharger %.0f W, %q / %q; heater %.0f W, %q / %q\n%s", what, within, w.chargerW(), w.val("solcharge/load/charger/state"), w.val("solcharge/load/charger/reason"),
 			w.heaterW(), w.val("solcharge/load/heater/state"), w.val("solcharge/load/heater/reason"), w.proc.log())
 	}
@@ -289,7 +295,6 @@ func (w *rwSite) holds(what string, for_ time.Duration, cond func() bool) {
 	w.t.Helper()
 	for end := time.Now().Add(for_); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
 		if !cond() {
-			w.dump()
 			w.t.Fatalf("%s: stopped holding\ncharger %.0f W, %q / %q\n%s", what, w.chargerW(), w.val("solcharge/load/charger/state"), w.val("solcharge/load/charger/reason"), w.proc.log())
 		}
 	}
@@ -548,6 +553,17 @@ const walkChargerCallsWindow = 3 * time.Minute
 // commanded the charger (JRN-OUTAGE-001.C1).
 func (w *rwSite) dump() {
 	end := time.Now()
+	// The charger's own meter reports, by the times it sent them, beside what
+	// the program published, to tell a slipped report cadence of the simulated
+	// charger from the program judging the report late (the release walk's
+	// forced-run failures).
+	for _, m := range w.cp.Metered() {
+		if end.Sub(m.At) > walkChargerCallsWindow {
+			continue
+		}
+		w.t.Logf("DUMP charger sent meter values %6.1fs ago %.0f W %s", end.Sub(m.At).Seconds(), m.PowerW, m.Status)
+	}
+	w.t.Logf("DUMP charger now: %.0f W, connected %v; since the walk began %d meter reports", w.chargerW(), w.cp.Connected(), len(w.cp.Metered()))
 	for _, c := range w.cp.Calls() {
 		if end.Sub(c.At) > walkChargerCallsWindow {
 			continue
