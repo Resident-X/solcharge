@@ -1,0 +1,27 @@
+id: DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH
+type: decision
+category: tactical
+title: The card's off-site check never guesses what a slash is, and fails what could be read two ways
+status: active
+version: 1
+text: |
+  The check on the home-automation card reads the card's source itself and never guesses what a slash is. A slash directly after an opening parenthesis opens a regular expression. Any other slash is judged from the text that follows it on its line: where reading it as a regular expression or as a division could leave the reader in different states, the script fails; otherwise it is read as code. Nothing about the words or punctuation before a slash is inferred beyond that one parenthesis.
+rationale: |
+  ## Context
+  The card is judged without being run, so the reader must tell a regular expression from a division; a wrong reading swallows real code into a string or comment and a refused call passes unseen. The first builds decided by the character or word before the slash. Each review found another context that rule had not listed (a spread, a keyword used as a name, a declaration without a semicolon, a space outside ASCII, an HTML comment mark).
+
+  ## Trade-offs
+  Some valid script is refused, for example a division followed on the same line by a quoted string or a line comment. The fix is local (break the line, move the comment, or put the regular expression directly in parentheses) and the failure says so. In return the rule is small and holds no list of contexts to keep complete.
+options_considered:
+  - option: Judge a slash from the text after it, and fail where the two readings could differ
+    reason_rejected: ""
+  - option: A JavaScript parser library
+    reason_rejected: the dependency decision allows libraries only for protocols and formats the system must speak
+  - option: Infer the reading from the character or word before the slash
+    reason_rejected: every review found another context the list missed, each hiding a refused call
+  - option: Accept division only after an operand on the same line
+    reason_rejected: still rests on word and context inference, and HTML comment marks and a hashbang defeat it
+chosen: Judge a slash from the text after it, and fail where the two readings could differ
+links:
+  - target: SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE.C1
+    type: addresses

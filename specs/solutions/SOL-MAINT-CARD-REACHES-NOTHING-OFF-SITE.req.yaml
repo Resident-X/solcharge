@@ -25,6 +25,8 @@ links:
     type: justified-by
   - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by
+  - target: DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH
+    type: justified-by
 brief_confirmation:
   confirmer: claude-sonnet-5-6 (independent brief reviewer)
   fingerprint: b30e17b7c03317f13788f99d4bc6cbdc64b3f530d153f472b1cdeb26f7519718
