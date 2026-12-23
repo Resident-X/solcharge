@@ -2,27 +2,27 @@ id: SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS.C1
 type: criterion
 title: An ordinary new send off site fails a build or is named as review-held
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  Each way of sending data off site that this solution lists, added to the program or the card, fails the fast checks on every pull request, or is one of the review-held items below. Each gate refuses a plain name or shape and infers nothing about what the code would do. A finding names the file, the line and what was found, and says what to do instead.
+  Each way of sending data off site that this solution lists, added to the program or the card, fails the fast checks on every pull request, or is one of the review-held items below. Each gate refuses a plain name or shape and infers nothing about what the code would do. A finding names the file, the line and what was found, and says what to do instead; one for too few uses of a listed dialling name names the file, the name and both counts, and one from the loopback check names the protocol and addresses.
 
-  Program, judged on every non-test file of every package the shipped program imports, whatever its build constraints:
-  - From net or a package under it (net/url excepted), crypto/tls, log/syslog, os/exec, syscall, plugin, unsafe, C, expvar or any package outside the standard library (the YAML parser excepted), a file uses only the names on its own list; a dot import of one of them fails; so does os.StartProcess.
+  Program, judged on every non-test file of every package of this module that the shipped program imports, whatever its build constraints:
+  - From net or a package under it (net/url excepted), crypto/tls, log/syslog, os/exec, syscall, plugin, unsafe, C, expvar or any package outside the standard library (the YAML parser excepted), a file uses only the names on its own list; a dot import of one of them fails, as does a blank import of one that is not on the file's list; so does os.StartProcess.
   - A file that dials uses each dialling name, as a package name or as a method on any value, exactly as many times as its list states.
   - The check of which packages dial also counts the system-log and the packet and file-descriptor connection names.
-  - The loopback check judges UDP sockets as well as TCP, by the rule the clean-host run applies. It covers the simulation mode on Linux only, and says so.
+  - The loopback check judges UDP sockets as well as TCP, by the rule the clean-host run applies. It covers the simulation mode on Linux only, and an unconnected UDP socket bound to every interface passes it; it says both.
 
   Card, in code outside comments and regular expressions:
-  - Refused by exact name, as a word in code and as a string equal to it: location, navigation, submit, requestSubmit, action, data, caches, style, background, backgroundImage, cssText, attributeStyleMap, CSSStyleSheet, adoptedStyleSheets, insertRule, replaceSync, setAttribute, setAttributeNS, outerHTML, insertAdjacentHTML, setHTML, setHTMLUnsafe, parseFromString, createContextualFragment, write, writeln.
-  - open is refused directly after a dot and directly before an opening parenthesis.
+  - Refused by exact name, as a word in code and as a string equal to it: location, navigation, submit, requestSubmit, action, data, caches, style, background, backgroundImage, cssText, attributeStyleMap, CSSStyleSheet, adoptedStyleSheets, insertRule, replaceSync, setAttribute, setAttributeNS, httpEquiv, outerHTML, insertAdjacentHTML, setHTML, setHTMLUnsafe, parseFromString, createContextualFragment, write, writeln.
+  - open is refused wherever it stands directly after a dot, and wherever it stands directly before an opening parenthesis; either alone is enough.
   - innerHTML passes only as an assignment of one template literal ended by a semicolon; the string "innerHTML" is refused.
   - An http-equiv attribute in markup is refused.
 
   Review-held, with what the reviewer checks:
   - The address handed to a listed dial or listen, including an option that adds one: it is one the configuration names, or loopback.
-  - A run-time part inside the card's markup: it is escaped, is markup the card itself wrote, or is a number.
+  - A run-time part inside the card's markup, or in text given to a style element built in code: it is escaped, is markup the card itself wrote, or is a number.
   - A member reached by a computed name, or by a string the gate does not refuse, such as window["open"]: it does not load, send or navigate.
   - A change to a gate's lists or shapes: what the newly permitted name can send, and to where.
 
