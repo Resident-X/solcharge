@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: The walk tests' delivery marker cannot arrive early
 status: active
-version: 1
+version: 2
 text: |
-  Some walk tests in cmd/solcharge wait for the reader to have received what the program published by sending a marker from the broker's own inline client. The broker acknowledges a publisher before fanning its message out, and the marker comes from another client, so it can overtake the last message of a publishing round; the read that follows can then be early. Reasoned from the broker library; no such failure has been observed.
+  Some walk tests in cmd/solcharge wait for the reader to have received what the program published by sending a marker from the broker's own inline client. The broker acknowledges a publisher before fanning its message out, and the marker comes from another client, so it can overtake the last message of a publishing round; the read that follows can then be early. Reasoned from the broker library, and since seen once, on the hosted macOS full run 51255862714: the home-automation journey walk read a load's energy today as above its total, the two being published one after the other, which is the read this overtaking gives.
 
   Scope: the walk harness's marker barriers. Confirm that a marker can overtake, then make the barriers strict. Out of scope: program behaviour.
 links:
