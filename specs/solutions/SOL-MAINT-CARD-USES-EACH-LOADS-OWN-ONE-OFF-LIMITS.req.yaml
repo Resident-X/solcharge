@@ -1,0 +1,19 @@
+id: SOL-MAINT-CARD-USES-EACH-LOADS-OWN-ONE-OFF-LIMITS
+type: deliverable
+category: solution
+title: The card reads each load's own one-off limits whatever its name
+status: active
+version: 1
+text: |
+  On a load whose name holds a hyphen or other punctuation, the card can show the standing policy's forced-run power limit in the power field and then send a forced run without it, so Start with the field untouched is refused and no run starts. The card finds the limit by the load's short name when it sends, and its own short name differs from the one the program gives the load's device. Found by reading the card and the program; not yet driven.
+
+  Scope: wherever the card reads a load's one-off limits (what it shows, what it sends, and the check that a changed limit withdraws a pending forced-run preview) it reads the limits of that load, for every name the configuration accepts. Out of scope: the program's short names, which home automation entities already carry.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-OVERRIDE-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-HA-CARD
+    type: depends-on

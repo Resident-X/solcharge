@@ -1,0 +1,12 @@
+id: SOL-MAINT-CARD-USES-EACH-LOADS-OWN-ONE-OFF-LIMITS.C1
+type: criterion
+title: An untouched power field sends the power it shows
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  An untouched forced-run power field sends the power it shows, whatever the load is called: the card reads that load's own one-off limits where it shows, sends and checks them. Positive: a load whose name holds a hyphen starts a forced run at the policy's limit without the field being touched. Near-miss: a second load whose name differs only in punctuation does not lend it its limit. A typed power is sent as typed. Out of scope: the program's short names.
+links:
+  - target: SOL-MAINT-CARD-USES-EACH-LOADS-OWN-ONE-OFF-LIMITS
+    type: criterion-of
