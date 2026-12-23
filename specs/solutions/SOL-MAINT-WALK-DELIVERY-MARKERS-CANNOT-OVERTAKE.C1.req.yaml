@@ -2,13 +2,13 @@ id: SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE.C1
 type: criterion
 title: Every walk read waits for everything published before it
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  Every read a release-rig walk makes of its reader returns only once that reader has received everything the program had published, each reader waiting for its own delivery. Positive: with the program's last message acknowledged and held at the broker before fan-out, a read does not return until it is released, and then shows that message. Near-miss: in the same hold, a marker from any other client arrives first, so it would not do. Boundary: two values published one after the other, with the second held, are read as one round's. A reader that never catches up fails the test and says so. The marker appears in none of the rig's records of what the program published. No sleep, longer wait, retry or weakened assertion. Out of scope: program behaviour.
+  Every read a release-rig walk makes of its reader returns only once that reader has received everything the program had published, each reader waiting for its own delivery. The reader is the walk reader, which holds the newest value on each topic; the answer log and the two device-reading watchers that count deliveries are not it. Positive: with the program's last message acknowledged and held at the broker before fan-out, a read does not return until it is released, and then shows that message. Near-miss: in the same hold, a marker from any other client arrives first, so it would not do. Boundary: two values published one after the other, with the second held, are read as one round's, by one wait and then both values taken under one lock. A reader that never catches up fails the test and says which reader and why. The read does not settle the rig. The marker goes on the newest link the program has not closed, waiting within the bound while none is live, to a topic outside solcharge/ and homeassistant/ with a payload unique to the call, which each reader subscribes to explicitly; it appears in none of the rig's records of what the program published. No sleep, longer wait, retry or weakened assertion. Out of scope: program behaviour.
 
-  Proof: a fast test on the rig with no program running, a link standing for the program's. The hold ends when that link is asked to carry the marker; a read that returns before then fails the test. Run by name with `go test ./cmd/solcharge -count=1 -v -timeout 60s -run`, it shows PASS, not SKIP. The affected slow walks are also run once without `-short`.
+  Proof: a fast test on the rig with no program running, a link standing for the program's. The hold ends when that link is asked to carry the marker; a read that returns before then fails the test. The never-catches-up case calls the inner read, which takes a bound and returns an error naming the reader and the reason (the outer read turns it into a test failure), with delivery never released, and releases the hold before the test broker closes. Run by name with `go test ./cmd/solcharge -count=1 -v -timeout 60s -run`, it shows PASS, not SKIP. The affected slow walks are also run once without `-short`.
 links:
   - target: SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE
     type: criterion-of
