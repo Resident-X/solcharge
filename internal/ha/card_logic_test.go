@@ -1256,3 +1256,571 @@ JSON.stringify({
 		t.Errorf("today's plan marks %d rows as bad, want only the one expected to miss: %s", n, got.Rows)
 	}
 }
+
+// cardPage is the shipped card (%s) on a stand-in page: the card's own markup
+// is parsed into elements that carry its listeners, and a person's input
+// reaches them as the events a browser gives, in its order. A press makes its
+// click only if what was pressed is still on the page, focus is lost with a
+// field that is replaced, timers run only as time passes, and every request
+// gets its own identifier. The site has two loads, "car" and "pool", and a
+// policy of four demands, the last two in a share group.
+const cardPage = `
+var now = 0, timers = [], seq = 0;
+Date.now = () => now;
+Math.random = () => (++seq + 0.5) / 1000;
+globalThis.setTimeout = (f, ms) => { timers.push({ f, at: now + (ms || 0), n: ++seq }); return seq; };
+globalThis.clearTimeout = (n) => { timers = timers.filter((t) => t.n !== n); };
+function pass(ms) {
+  const to = now + ms;
+  for (;;) {
+    const t = timers.filter((x) => x.at <= to).sort((a, b) => a.at - b.at || a.n - b.n)[0];
+    if (!t) break;
+    timers = timers.filter((x) => x !== t);
+    now = t.at;
+    t.f();
+  }
+  now = to;
+}
+class Target {
+  constructor() { this.on = []; }
+  addEventListener(t, f, capture) { this.on.push({ t, f, capture: !!capture }); }
+  removeEventListener(t, f, capture) { this.on = this.on.filter((l) => !(l.t === t && l.f === f && l.capture === !!capture)); }
+  hear(ev, capture) { for (const l of [...this.on]) if (l.t === ev.type && (capture === null || l.capture === capture)) l.f(ev); }
+}
+var window = new Target();
+const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+class El extends Target {
+  constructor(tag, attrs, parent) {
+    super();
+    Object.assign(this, { tagName: tag.toUpperCase(), attrs, parent, kids: [], text: "", dataset: {}, style: {}, validity: { badInput: false }, value: attrs.value || "" });
+    for (const k of Object.keys(attrs)) if (k.startsWith("data-")) this.dataset[k.slice(5)] = attrs[k];
+  }
+  get all() { return this.kids.flatMap((k) => [k, ...k.all]); }
+  get shown() { return this.text + this.kids.map((k) => k.shown).join(" "); }
+  get live() { let e = this; while (e.parent) e = e.parent; return e instanceof Root; }
+  set innerHTML(html) {
+    this.kids.forEach((k) => (k.parent = null));
+    this.kids = [];
+    this.text = "";
+    let at = this;
+    for (const m of html.replace(/<style>[^]*?<\/style>/g, "").matchAll(/<(\/?)([a-z-]+)((?:\s+[a-z-]+(?:="[^"]*")?)*)\s*>|([^<]+)/g)) {
+      if (m[4]) at.text += unesc(m[4]);
+      else if (m[1]) {
+        if (at.tagName !== m[2].toUpperCase()) throw new Error("unbalanced " + m[0]);
+        if (at.tagName === "SELECT") at.value = (at.kids.find((k) => "selected" in k.attrs) || at.kids[0]).attrs.value;
+        at = at.parent;
+      } else {
+        const attrs = {};
+        for (const a of m[3].matchAll(/([a-z-]+)(?:="([^"]*)")?/g)) attrs[a[1]] = unesc(a[2] || "");
+        const el = new El(m[2], attrs, at);
+        at.kids.push(el);
+        if (el.tagName !== "INPUT") at = el;
+      }
+    }
+    if (at !== this) throw new Error("unclosed " + at.tagName);
+  }
+  querySelectorAll(sel) {
+    const ways = sel.split(",").map((s) => {
+      const m = s.match(/^([a-z]*)\[([a-z-]+)(?:="([^"]*)")?\]$/);
+      if (!m) throw new Error("the stand-in page cannot select " + s);
+      return (e) => (!m[1] || e.tagName === m[1].toUpperCase()) && m[2] in e.attrs && (m[3] === undefined || e.attrs[m[2]] === m[3]);
+    });
+    return this.all.filter((e) => ways.some((w) => w(e)));
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  focus() { focusOn(this); }
+  // More to read is taller: enough to tell one block's height from another's.
+  getBoundingClientRect() { return { height: this.shown.length }; }
+}
+class Root extends El {
+  constructor() { super("root", {}, null); this.focused = null; }
+  get activeElement() { return this.focused && this.focused.live ? this.focused : null; }
+}
+var page;
+class HTMLElement { attachShadow() { return (this.shadowRoot = page = new Root()); } }
+var customElements = { define() {} };
+function fire(el, type) {
+  const ev = { type, target: el, stopPropagation() { this.stopped = true; } };
+  window.hear(ev, true);
+  if (!el) return window.hear(ev, false);
+  const path = [];
+  for (let e = el; e; e = e.parent) path.push(e);
+  for (const e of [...path].reverse()) if (e !== el) e.hear(ev, true);
+  el.hear(ev, null);
+  const bubbles = type !== "focus" && type !== "blur";
+  for (const e of path.slice(1)) if (bubbles && !ev.stopped) e.hear(ev, false);
+  if (bubbles && !ev.stopped) window.hear(ev, false);
+}
+const isField = (e) => !!e && (e.tagName === "INPUT" || e.tagName === "SELECT");
+function focusOn(el) {
+  const old = page.activeElement;
+  if (old === el) return;
+  if (old && old.dirty) { old.dirty = false; fire(old, "change"); }
+  page.focused = null;
+  if (old) fire(old, "blur");
+  page.focused = el;
+  if (el) fire(el, "focus");
+}
+` + "%s" + `
+var calls = [];
+const sent = () => calls.map((x) => JSON.parse(x[1] === "publish" ? x[2].payload : x[2].value));
+const last = () => sent()[calls.length - 1];
+let world, card;
+const answersList = () => world.states["sensor.a"].attributes.answers;
+// update is home automation giving the card its state again.
+function update() { card.hass = { ...world, callService: (d, s, data) => calls.push([d, s, data]) }; }
+function start() {
+  now = 0; timers = []; calls = []; window.on = [];
+  const dev = (id, i, name) => ({ id, identifiers: [["mqtt", i]], name, via_device_id: id === "s" ? undefined : "s" });
+  world = { user: { is_admin: true }, devices: { s: dev("s", "solcharge", "solcharge"), c: dev("c", "solcharge_car", "car"), p: dev("p", "solcharge_pool", "pool") }, entities: {}, states: {} };
+  const add = (id, d, name, state, attributes) => {
+    world.entities[id] = { entity_id: id, device_id: d, name };
+    world.states[id] = { entity_id: id, state, attributes };
+  };
+  const d = (load, weight) => ({ load, demand: "d", ...(weight ? { weight } : {}) });
+  add("sensor.p", "s", "Standing policy", "configuration", { policy: { priority: [d("a"), d("b"), { group: [d("x", 60), d("y", 40)] }],
+    one_off_requests: [{ load: "car", forced_run_max_w: 7000 }] } });
+  add("sensor.a", "s", "Latest answers", "0", { answers: [] });
+  for (const l of ["c", "p"]) {
+    add("text." + l, l, "Request command", "unknown", { max: 255 });
+    add("sensor.t" + l, l, "Target", "none", {});
+  }
+  card = new SolchargeCard();
+  card.setConfig({});
+  update();
+  click(q('[data-load="car"]'));
+}
+function q(sel) { const e = page.querySelector(sel); if (!e) throw new Error("not on the card: " + sel); return e; }
+const btn = (act) => q('[data-act="' + act + '"]');
+const nth = (act, i) => page.querySelectorAll('[data-act="' + act + '"]').find((e) => e.dataset.i === String(i));
+const field = (n) => q('[data-field="' + n + '"]');
+const share = (i) => q('[data-share="' + i + '"]');
+const offers = (act) => page.querySelectorAll('[data-act="' + act + '"]').length > 0;
+const confirmable = () => offers("confirm");
+// down and up are a mouse button's; the page's own work runs between them.
+function down(el) { fire(el, "pointerdown"); fire(el, "mousedown"); focusOn(isField(el) || el.tagName === "BUTTON" ? el : null); pass(1); }
+function up(el) { fire(el, "pointerup"); fire(el, "mouseup"); if (el.live) fire(el, "click"); pass(1); }
+function click(el) { down(el); pass(80); up(el); }
+// tap is a touch: the finger lifts before any field is left, and the click comes later still. mid runs in each gap.
+function tap(el, mid) {
+  fire(el, "pointerdown"); mid(); pass(80);
+  fire(el, "pointerup"); mid(); pass(200);
+  if (el.live) { fire(el, "mousedown"); focusOn(isField(el) || el.tagName === "BUTTON" ? el : null); }
+  mid(); pass(20);
+  if (el.live) { fire(el, "mouseup"); fire(el, "click"); }
+  pass(1);
+}
+// type puts a value in the field that has focus; choose picks a list's option in its popup, as a keyboard can too.
+function type(el, v) { if (page.activeElement !== el) throw new Error("typing in a field without focus"); el.value = v; el.dirty = true; fire(el, "input"); pass(1); }
+function choose(el, v) { el.value = v; fire(el, "input"); fire(el, "change"); pass(1); }
+function enter(el, v) { click(el); type(el, v); }
+// part types some of a time: its value stays empty, so the browser makes no input event. up is where the key is released.
+function part(el, up) { if (page.activeElement !== el) throw new Error("typing in a field without focus"); fire(el, "keydown"); el.validity.badInput = true; up(); pass(1); }
+function leave() { focusOn(null); pass(1); }
+function answer(id, a) { answersList().push({ id, accepted: true, preview: true, words: "Expected.", ...a }); update(); pass(1); }
+const accept = () => answer(last().id);
+const sorted = (v) => Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
+const body = (c) => { const { id, preview, ...rest } = c; return JSON.stringify(sorted(rest)); };
+const on = (id, name, d) => { world.entities[id] = { entity_id: id, device_id: d, name }; world.states[id] = { entity_id: id, state: "on", attributes: {} }; update(); };
+let bad;
+const want = (ok, what) => { if (!ok) bad.push(what); };
+const results = {};
+function check(name, f) { bad = []; try { start(); f(); } catch (e) { bad.push("" + e); } results[name] = bad; }
+// The requests the card can preview, each with how a person asks for it. from is the form it is built from.
+const requests = {
+  target: { from: "target", ask() { enter(field("car.kwh"), "5"); click(btn("target")); } },
+  "target by": { from: "target", ask() { enter(field("car.by"), "07:00"); click(btn("target")); } },
+  "clear target": { ask() { world.states["sensor.tc"].state = "9000"; update(); click(btn("clear-target")); } },
+  "forced run": { from: "forced", ask() { click(btn("forced")); } },
+  "forced run for energy": { from: "forced", ask() { choose(field("car.end"), "energy"); type(field("car.energy"), "3"); click(btn("forced")); } },
+  "cancel forced run": { ask() { on("switch.f", "Forced run", "c"); click(btn("end-forced")); } },
+  stop: { ask() { click(btn("stop")); } },
+  resume: { ask() { on("switch.s", "Stop", "c"); click(btn("end-stop")); } },
+  policy: { ask() { click(btn("edit")); click(nth("down", 0)); click(btn("save")); } },
+};
+`
+
+// runCardPage runs the checks a script makes on cardPage and reports each one
+// that did not hold; names is every check it must have run.
+func runCardPage(t *testing.T, checks string, names ...string) {
+	t.Helper()
+	osa, err := exec.LookPath("osascript")
+	if err != nil {
+		t.Skip("no osascript: the card's own functions are checked on macOS only")
+	}
+	b, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(cardPage, "%s", string(b), 1) + checks + "\nJSON.stringify(results);"
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, osa, "-l", "JavaScript", "-e", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running the card: %v\n%s", err, out)
+	}
+	var got map[string][]string
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("reading %s: %v", out, err)
+	}
+	if len(got) != len(names) {
+		t.Errorf("%d checks ran, want %d", len(got), len(names))
+	}
+	for _, n := range names {
+		bad, ran := got[n]
+		if !ran {
+			t.Errorf("%s: not run", n)
+		}
+		for _, b := range bad {
+			t.Errorf("%s: %s", n, b)
+		}
+	}
+}
+
+var cardRequests = []string{"target", "target by", "clear target", "forced run", "forced run for energy", "cancel forced run", "stop", "resume", "policy"}
+
+// OBL-USABILITY-001.C3: Confirm is offered only on the accepted answer to the
+// preview it sends, never before an answer, on another request's answer or on
+// a refusal, and it sends the previewed command whole, changed only in its
+// identifier and preview mark. The command confirmed keeps its answer through
+// a later edit.
+func TestCardConfirmsOnlyTheAcceptedAnswerToThePreviewItSends(t *testing.T) {
+	runCardPage(t, `
+for (const [name, r] of Object.entries(requests)) check(name, () => {
+  r.ask();
+  want(calls.length === 1 && last().preview === true, "asking sent " + JSON.stringify(sent()));
+  const asked = last();
+  want(!confirmable(), "Confirm is offered before an answer");
+  answer("card-other");
+  want(!confirmable(), "Confirm is offered on another request's answer");
+  answer(asked.id, { accepted: false, preview: undefined, words: undefined, reasons: ["No."] });
+  want(!confirmable() && page.shown.includes("Refused:"), "a refusal offers Confirm or is not shown");
+  start();
+  r.ask();
+  const again = last();
+  accept();
+  want(confirmable(), "the accepted preview offers no Confirm");
+  click(btn("confirm"));
+  want(calls.length === 2 && !("preview" in last()) && last().id !== again.id, "Confirm sent " + JSON.stringify(sent()));
+  want(body(last()) === body(again), "Confirm sent " + body(last()) + ", previewed " + body(again));
+  want(!confirmable(), "Confirm is offered again once pressed");
+  answer(last().id, { preview: undefined });
+  const done = page.querySelectorAll('[data-act="cancel"]').length;
+  if (name === "policy") click(nth("down", 0));
+  else enter(field("car.kwh"), "8");
+  leave();
+  want(done === 1 && offers("cancel"), "the confirmed command's answer went with an edit");
+});
+`, cardRequests...)
+}
+
+// OBL-USABILITY-001.C3: an edit to the load form a previewed request came from
+// withdraws the preview and its Confirm at once, a field left empty at preview
+// included, while the field keeps its focus and is not replaced; an answer
+// that comes later brings nothing back, and previewing again sends what is on
+// screen. Near-miss: an edit to another form or another load leaves the
+// Confirm, and so does any edit while the request was built from no field. A
+// time typed in part is an edit too, though its value is still empty.
+func TestCardLoadFormEditWithdrawsItsOwnPreviewOnly(t *testing.T) {
+	names := append([]string{}, cardRequests[:len(cardRequests)-1]...)
+	runCardPage(t, `
+const edits = [["car.kwh", "12", "target"], ["car.by", "08:30", "target"], ["car.minutes", "45", "forced"], ["car.energy", "4", "forced"], ["car.kw", "3", "forced"], ["car.end", "", "forced"], ["pool.kwh", "2", ""]];
+for (const [name, r] of Object.entries(requests)) if (name !== "policy") check(name, () => {
+  let done = 0;
+  for (const state of ["accepted", "refused", "unanswered"]) for (const [f, v, form] of edits) {
+    start();
+    r.ask();
+    const asked = last();
+    if (state === "accepted") accept();
+    if (state === "refused") answer(asked.id, { accepted: false, reasons: ["No."] });
+    if (f.startsWith("pool.")) {
+      // Another load's form, with the first load's preview still pending.
+      click(q('[data-load="pool"]'));
+      enter(field(f), v);
+      click(q('[data-load="car"]'));
+    } else {
+      if (!page.querySelector('[data-field="' + f + '"]')) continue;
+      const el = field(f);
+      click(el);
+      if (f === "car.end") { el.value = el.value === "energy" ? "minutes" : "energy"; fire(el, "input"); }
+      else type(el, v);
+      want(el.live && page.activeElement === el, state + ": typing in " + f + " lost the field");
+    }
+    done++;
+    const pending = q('[data-answer="load:car"]').shown.trim() !== "";
+    want(pending === (form !== r.from), state + ": after an edit to " + f + " the preview is " + (pending ? "still shown" : "gone"));
+    want(confirmable() === (state === "accepted" && form !== r.from), state + ": after an edit to " + f + " Confirm is " + (confirmable() ? "offered" : "not offered"));
+    if (state === "unanswered") {
+      leave();
+      accept();
+      want(confirmable() === (form !== r.from), "a late answer after an edit to " + f + (confirmable() ? " offers Confirm" : " offers none"));
+    }
+  }
+  want(done >= 9, "only " + done + " edits were made");
+});
+check("previewed again", () => {
+  requests.target.ask();
+  accept();
+  enter(field("car.kwh"), "12");
+  click(btn("target"));
+  want(calls.length === 2 && last().preview === true && last().kwh === 12, "Set sent " + JSON.stringify(last()));
+  accept();
+  click(btn("confirm"));
+  want(calls.length === 3 && last().kwh === 12, "Confirm sent " + JSON.stringify(last()));
+});
+// A time typed in part shows on screen while its value is still empty.
+const partly = (ask, up) => { ask(); accept(); const el = field("car.by"); click(el); fire(el, "keyup"); want(confirmable(), "a key that changed nothing withdrew the preview"); part(el, () => up(el)); return el; };
+check("a time typed in part", () => {
+  for (const state of ["accepted", "unanswered"]) {
+    start();
+    requests.target.ask();
+    if (state === "accepted") accept();
+    const el = field("car.by");
+    click(el);
+    part(el, () => fire(el, "keyup"));
+    want(!confirmable() && q('[data-answer="load:car"]').shown.trim() === "", state + ": the preview stays with a time typed in part");
+    want(el.live && page.activeElement === el, state + ": the time being typed lost its field");
+    if (state === "unanswered") accept();
+    want(!confirmable(), state + ": Confirm is offered with a time typed in part");
+  }
+});
+check("a time typed in part, its key released elsewhere", () => {
+  partly(requests.target.ask, () => { focusOn(field("car.kwh")); fire(field("car.kwh"), "keyup"); });
+  want(!confirmable(), "Confirm is offered with a time typed in part");
+});
+check("a time typed in part beside another request", () => {
+  partly(requests["forced run"].ask, (el) => fire(el, "keyup"));
+  want(confirmable(), "a time the previewed request does not use withdrew it");
+});
+// The power field, left untouched, shows the policy's limit.
+check("a new power limit", () => {
+  const limit = (w) => { world.states["sensor.p"] = { ...world.states["sensor.p"], attributes: { policy: { ...world.states["sensor.p"].attributes.policy, one_off_requests: [{ load: "car", forced_run_max_w: w }] } } }; update(); };
+  requests["forced run"].ask();
+  accept();
+  update();
+  want(confirmable() && field("car.kw").value === "7", "the same limit withdrew the preview");
+  limit(6000);
+  want(!confirmable() && field("car.kw").value === "6", "the power shown changed and the earlier preview can be confirmed");
+  enter(field("car.kw"), "3");
+  click(btn("forced"));
+  accept();
+  limit(5000);
+  want(confirmable() && field("car.kw").value === "3", "a limit that is not shown withdrew the preview");
+});
+`, append(names, "previewed again", "a time typed in part", "a time typed in part, its key released elsewhere",
+		"a time typed in part beside another request", "a new power limit")...)
+}
+
+// OBL-USABILITY-001.C3: every edit in the standing-policy editor (an order, a
+// share group joined or left, a share typed, cleared or not a number)
+// withdraws the preview and its Confirm at once, whether it is unanswered,
+// accepted or refused, and offers Cancel and Save again; the first press of
+// Save previews the policy as edited, and an edit undone needs a new preview
+// too. A share being typed keeps its field, and the field keeps its place.
+func TestCardPolicyEditWithdrawsThePreviewAndOffersSave(t *testing.T) {
+	runCardPage(t, `
+const order = (c) => JSON.stringify(c.policy.priority.map((e) => (e.group ? e.group.map((m) => m.load + m.weight) : e.load)));
+const edits = {
+  "move down": [() => click(nth("down", 0)), '["b","a",["x60","y40"]]'],
+  "move up": [() => click(nth("up", 1)), '["b","a",["x60","y40"]]'],
+  "move and back": [() => { click(nth("down", 0)); click(nth("up", 1)); }, '["a","b",["x60","y40"]]'],
+  "join a share group": [() => click(nth("join", 0)), '[["a50","b50"],["x60","y40"]]'],
+  "leave a share group": [() => click(nth("join", 2)), '["a","b","x","y"]'],
+  "type a share": [() => enter(share(2), "70"), '["a","b",["x70","y30"]]'],
+  "clear a share": [() => enter(share(2), ""), '["a","b",["x60","y40"]]'],
+  "a share not a number": [() => enter(share(2), "-"), '["a","b",["x60","y40"]]'],
+};
+for (const [name, [edit, wanted]] of Object.entries(edits)) check(name, () => {
+  for (const state of ["accepted", "refused", "unanswered"]) {
+    start();
+    click(btn("edit"));
+    click(btn("save"));
+    const asked = last();
+    if (state === "accepted") accept();
+    if (state === "refused") answer(asked.id, { accepted: false, reasons: ["No."] });
+    want(!offers("save") && confirmable() === (state === "accepted"), state + ": the preview is not shown as pending");
+    edit();
+    want(!confirmable() && offers("save") && page.querySelectorAll('[data-act="close-dialog"]').length === 3, state + ": after the edit Confirm is still offered, or Cancel and Save are not");
+    if (name.includes("share") && !name.includes("group")) want(page.activeElement === share(2), state + ": the share being typed lost its field");
+    if (state === "unanswered") {
+      answer(asked.id);
+      want(!confirmable() && offers("save"), "a late answer to the withdrawn preview offers Confirm");
+    }
+    update();
+    click(btn("save"));
+    want(calls.length === 2 && last().preview === true && order(last()) === wanted, state + ": Save sent " + (calls.length > 1 ? order(last()) : "nothing"));
+    accept();
+    want(confirmable(), state + ": the new preview offers no Confirm");
+    click(btn("confirm"));
+    want(calls.length === 3 && !last().preview && order(last()) === wanted, state + ": Confirm sent " + order(last()));
+  }
+});
+check("cancel after typing", () => {
+  click(btn("edit"));
+  click(btn("save"));
+  accept();
+  enter(share(2), "70");
+  click(page.querySelectorAll('[data-act="close-dialog"]')[2]);
+  want(!offers("save") && calls.length === 1, "Cancel did not close the editor");
+});
+// The editor is centred and scrolls, so a foot that shrank would move the share being typed.
+check("the share typed in does not move", () => {
+  const foot = () => q('[data-answer="site"]');
+  click(btn("edit"));
+  click(btn("save"));
+  accept();
+  const tall = foot().getBoundingClientRect().height;
+  enter(share(2), "7");
+  want(foot().getBoundingClientRect().height !== tall, "the check cannot tell the two feet apart");
+  const kept = () => foot().kids[0].attrs.style;
+  want(kept() === "min-height:" + tall + "px", "the foot was " + tall + "px and now keeps " + kept());
+  type(share(2), "70");
+  want(kept() === "min-height:" + tall + "px", "the next key let the foot go to " + kept());
+  leave();
+  update();
+  want(kept() === undefined, "a full redraw kept the old height");
+});
+`, "move down", "move up", "move and back", "join a share group", "leave a share group", "type a share", "clear a share", "a share not a number", "cancel after typing", "the share typed in does not move")
+}
+
+// OBL-USABILITY-001.C3: a redraw the person did not cause (a home-automation
+// update, the reply timer of a sent command, one released by leaving a field)
+// waits while a field has focus or a press is under way, so it takes away
+// neither the field being typed in, nor the next one, nor the button being
+// pressed; it is drawn once both are over, however the press ended.
+func TestCardRedrawNeverTakesAControlFromUnderThePerson(t *testing.T) {
+	runCardPage(t, `
+let ticks = 0;
+// news is an update that shows on the card once it is drawn; drawn is whether it has been.
+const news = () => { world.states["sensor.r"] = { entity_id: "sensor.r", state: "on", attributes: { reason: "News " + ++ticks + "." } }; world.entities["sensor.r"] = { entity_id: "sensor.r", device_id: "c", name: "Reason" }; update(); };
+const drawn = () => page.shown.includes("News " + ticks + ".");
+check("an update while typing", () => {
+  const el = field("car.kwh");
+  enter(el, "5");
+  news();
+  pass(1000);
+  want(el.live && page.activeElement === el && !drawn(), "the field was redrawn");
+  leave();
+  want(drawn() && field("car.kwh").value === "5", "the waiting redraw was not drawn on leaving the field");
+});
+check("the reply timer", () => {
+  click(btn("stop"));
+  const el = field("car.kwh");
+  enter(el, "5");
+  pass(16000);
+  want(el.live && !page.shown.includes("No reply"), "the reply timer redrew the field");
+  leave();
+  want(page.shown.includes("No reply"), "the missing reply was never shown");
+  click(btn("stop"));
+  pass(14900);
+  const b = btn("stop");
+  down(b);
+  pass(1000);
+  want(b.live, "the reply timer took the button being pressed");
+  up(b);
+  want(calls.length === 3, "the press did nothing");
+});
+check("on to the next field", () => {
+  const next = field("car.by");
+  enter(field("car.kwh"), "5");
+  news();
+  focusOn(next); // the Tab key
+  pass(1);
+  want(next.live && page.activeElement === next && !drawn(), "the next field was redrawn");
+  enter(field("car.kw"), "3");
+  want(!drawn(), "the next field pressed was redrawn");
+  const end = field("car.end");
+  focusOn(end); // a list reached with the Tab key, no press on it
+  pass(1);
+  want(end.live && page.activeElement === end && !drawn(), "the list moved to was redrawn");
+  leave();
+  want(drawn(), "the waiting redraw was not drawn on leaving the last field");
+});
+check("first press after typing", () => {
+  enter(field("car.kwh"), "5");
+  news();
+  click(btn("target"));
+  want(calls.length === 1 && last().kwh === 5, "Set sent " + JSON.stringify(sent()));
+  want(drawn(), "the press's own redraw was not drawn");
+});
+check("first press of Save after a share", () => {
+  click(btn("edit"));
+  click(btn("save"));
+  accept();
+  enter(share(2), "70");
+  news();
+  const b = btn("save");
+  down(b);
+  news();
+  pass(700); // held longer than a release waits for its click
+  want(b.live, "Save was redrawn under the press");
+  up(b);
+  want(calls.length === 2 && last().preview === true && last().policy.priority[2].group[0].weight === 70, "Save sent " + JSON.stringify(last()));
+});
+check("a touch", () => {
+  enter(field("car.kwh"), "5");
+  tap(btn("target"), news);
+  want(calls.length === 1 && last().kwh === 5, "Set sent " + JSON.stringify(sent()));
+  const next = field("car.by");
+  tap(next, news);
+  want(next.live && page.activeElement === next, "the field touched was redrawn");
+  leave();
+  pass(500);
+  want(drawn(), "redraws stopped after a touch");
+});
+const waits = (name, begin, end, ms) => check(name, () => {
+  const b = btn("stop");
+  begin(b);
+  news();
+  want(b.live && !drawn(), "the button being pressed was redrawn");
+  end(b);
+  pass(ms);
+  want(drawn(), "the waiting redraw was not drawn once the press ended");
+  news();
+  want(drawn(), "redraws stopped after the press");
+  want(calls.length === 0, "a press that made no click sent a command");
+  want(window.on.length === 0, "the press left listeners behind");
+});
+waits("released outside the card", down, () => { fire(null, "pointerup"); fire(null, "mouseup"); }, 600);
+waits("released outside the card with a click there", down, () => { fire(null, "pointerup"); fire(null, "click"); }, 1);
+waits("cancelled", (b) => fire(b, "pointerdown"), () => fire(null, "pointercancel"), 1);
+waits("a menu opened on it", down, (b) => fire(b, "contextmenu"), 1);
+check("released on what does nothing", () => {
+  const el = q('[data-answer="load:car"]').parent;
+  down(el);
+  news();
+  want(!drawn(), "redrawn during the press");
+  up(el);
+  want(drawn(), "not drawn once the click was handled");
+});
+// The end's list opens over the page and keeps the release of the press that opened it.
+check("the forced run's end chosen", () => {
+  const el = field("car.end");
+  down(el);
+  news();
+  want(el.live, "the list was redrawn while open");
+  choose(el, "energy");
+  want(drawn(), "choosing the end did not redraw at once");
+  const amount = field("car.energy");
+  want(page.activeElement === amount, "the amount is not ready to type in");
+  type(amount, "3");
+  news();
+  want(amount.live && !drawn(), "the amount was redrawn");
+  leave();
+  want(drawn(), "redraws stopped after choosing the end");
+});
+check("the forced run's end left as it was", () => {
+  const el = field("car.end");
+  down(el);
+  news();
+  pass(5000);
+  want(el.live && !drawn(), "the list was redrawn while open");
+  leave();
+  want(drawn(), "redraws stopped after the list was closed");
+  news();
+  want(drawn(), "a later update was not drawn");
+});
+`, "an update while typing", "the reply timer", "on to the next field", "first press after typing", "first press of Save after a share",
+		"a touch", "released outside the card", "released outside the card with a click there", "cancelled", "a menu opened on it",
+		"released on what does nothing", "the forced run's end chosen", "the forced run's end left as it was")
+}

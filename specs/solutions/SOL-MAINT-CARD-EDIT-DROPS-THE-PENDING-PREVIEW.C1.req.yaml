@@ -2,11 +2,11 @@ id: SOL-MAINT-CARD-EDIT-DROPS-THE-PENDING-PREVIEW.C1
 type: criterion
 title: Confirm sends only what was previewed and is on screen
 status: active
-version: 1
+version: 4
 measurement_type: binary
 verification: test
 text: |
-  What the person confirms is what was previewed and what is on screen: an edit to the policy editor after a preview removes its Confirm until the edited policy is previewed again, and Confirm is offered only on the accepted answer to the preview it sends. Positive: an unedited preview is confirmed with the previewed command. Near-miss: an order or share change after the preview, another request's answer, a refusal and an unanswered preview each offer no Confirm. Out of scope: the program's answers.
+  What the person confirms is what was previewed and what is on screen: an edit to the policy editor, or to any field of the load form the previewed request came from (one left empty at preview included), withdraws that preview and its Confirm at once, until it is previewed again; Confirm is offered only on the accepted answer to the preview it sends. Withdrawing does not get in the way of the edit or of what follows it: a redraw the person did not cause (a home automation update, a reply timer, one released by leaving a field) takes away neither a field being typed in, nor the next field moved to, nor a button being pressed; and in the policy editor Save is offered at once, after a typed share figure too, and its first press previews the edited policy. Positive: an unedited preview is confirmed with the same command apart from its identifier and preview mark, and a waiting redraw is drawn once no field has focus and no press is under way. Near-miss: an order or share group change, a typed or cleared share figure, a changed or newly filled request field, another request's answer, a refusal and an unanswered preview each offer no Confirm; an edit to a field of another form or another load, and any field edit while the preview is of a request built from no field, leaves the Confirm. A command already confirmed keeps its answer. Out of scope: the program's answers, and keyboard focus on a button.
 links:
   - target: SOL-MAINT-CARD-EDIT-DROPS-THE-PENDING-PREVIEW
     type: criterion-of

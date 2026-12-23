@@ -1,0 +1,12 @@
+id: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT.C1
+type: criterion
+title: Each withdrawal preview's words are asserted and borne out
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  For each of the three withdrawals (target, forced run, stop), a walk of the program asserts that its preview names what is withdrawn and what governs afterwards, and that the load then does that once the withdrawal is sent for real. Positive: a withdrawal after which a standing demand governs, and one after which none does, each say so. Near-miss: a preview with other words fails the walk. Out of scope: the withdrawal that changes nothing.
+links:
+  - target: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT
+    type: criterion-of
