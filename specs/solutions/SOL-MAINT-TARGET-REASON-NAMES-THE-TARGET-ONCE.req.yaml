@@ -3,11 +3,15 @@ type: deliverable
 category: solution
 title: A target's reason names the target's ending once
 status: active
-version: 1
+version: 2
 text: |
   The urgent and deadline-passed reasons of a one-off target say its ending twice, for example that it holds until its target is reached or the target is reached or the session ends, because the request's own ending words already include the target being reached and the deadline reason adds it again.
 
   Work: the deadline reason does not repeat an ending the request's words already give. Scope: the urgent and deadline-passed reasons. Out of scope: other reason wording.
+
+  Placement: extend the deadline reason in the decision core's demand package. Its caller passes the complete ending clause and it adds no ending of its own: for a one-off target, over a standing demand or alone, the request's ending words as given; for a standing demand, its target ending and the window end, worded as they are now for urgent and for passed. Code locus: internal/core/demand/demand.go (the deadline reason and its two one-off call paths); tests in internal/core/demand, internal/core and internal/ha, and in internal/loop only if the no-session case is proven there. The request package, the MQTT description and the card do not change.
+
+  Rejected: removing the target ending from the request's ending words (the reasons of a target that is not urgent need it); finding and removing the duplicate by string match (it depends on another package's wording); a second ending field on the request view (it widens a contract for one sentence).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +19,15 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
+    type: justified-by
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: 5e41cf49734f01dabac9c76d14b482475f05da3120dfeb84aea39550ae82a34f
+  gating_profile: ""

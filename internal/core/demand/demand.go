@@ -624,8 +624,8 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 				plain.Sentence(ov.Text+" replaces its target"), "It holds "+ov.Ends)
 		}
 		if p, ok := plans[e.Name]; ok {
-			ends := fmt.Sprintf("the window ends at %s", end.In(loc).Format("15:04"))
 			target := e.TargetWh
+			ends := standingEnds(p, target, fmt.Sprintf("the window ends at %s", end.In(loc).Format("15:04")))
 			if over {
 				ends, target = strings.TrimPrefix(ov.Ends, "until "), ov.TargetWh
 			}
@@ -662,11 +662,23 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 	return out
 }
 
+// standingEnds is the complete ending clause of a standing deadline demand that
+// is urgent: its target reached, or its window ending. The target is named by
+// its amount until the deadline has passed, when the reason has already said it
+// (REQ-LATE-DEADLINE-001).
+func standingEnds(p deadline.Plan, targetWh float64, window string) string {
+	if p.Passed {
+		return "the target is reached or " + window
+	}
+	return "its " + plain.Energy(targetWh) + " target is reached or " + window
+}
+
 // deadlineReason says in plain words where a deadline demand stands and what
 // ends it: surplus only until its latest start, then the grid as needed to
 // reach the target by the deadline; urgent from the latest start, and still
-// urgent when the deadline has passed, until the target is reached or what
-// ends it does (REQ-LATE-DEADLINE-001, DEF-LATEST-START).
+// urgent when the deadline has passed, until what ends is given: the complete
+// ending clause, the target's included, to which it adds none of its own
+// (REQ-LATE-DEADLINE-001, DEF-LATEST-START).
 func deadlineReason(loc *time.Location, name string, targetWh float64, p deadline.Plan, ends, base string) string {
 	at := func(t time.Time) string { return t.In(loc).Format("15:04 on 2 Jan") }
 	target := "its " + plain.Energy(targetWh) + " target"
@@ -674,10 +686,10 @@ func deadlineReason(loc *time.Location, name string, targetWh float64, p deadlin
 	switch {
 	case p.Urgent && p.Passed:
 		return plain.Sentences(fmt.Sprintf("%s: its %s deadline has passed with %s not reached", name, at(p.Deadline), target),
-			"It stays urgent", draws, "This holds until the target is reached or "+ends)
+			"It stays urgent", draws, "This holds until "+ends)
 	case p.Urgent:
 		return plain.Sentences(fmt.Sprintf("%s: urgent, or it would miss its %s deadline", name, at(p.Deadline)),
-			draws, "This holds until "+target+" is reached or "+ends)
+			draws, "This holds until "+ends)
 	}
 	return plain.Sentences(base, "Its deadline is "+at(p.Deadline), fmt.Sprintf("Surplus only until %s, then the grid as needed", at(p.LatestStart)))
 }
