@@ -2,11 +2,12 @@ id: SOL-MAINT-FORCED-RUN-ENERGY-END-PROVEN-AT-THE-OUTPUT.C1
 type: criterion
 title: Commands and reasons show the forced run ending at its energy amount
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Judged by the command and reason at the loop's output for a forced run for an amount of energy: while more than 1 Wh remains undelivered the load draws the requested power for the forced run (positive); 1 Wh short it still does (near-miss); with exactly the amount delivered it is back on its demands (boundary).
+  Judged by the command and reason at the loop's output, in virtual time, for a forced run for an amount of energy entered through the loop's request path: while more than 1 Wh remains undelivered the load draws the requested power for the forced run (positive); 1 Wh short it still does (near-miss); with exactly the amount delivered it is back on its demands (boundary).
+  Delivered is the load's total in the energy record since the run was accepted, judged as of the previous decision. The requested power is a whole command step. The reason contains "A one-off request sets the load" while the run holds and not at its end; no full sentence or following binding is pinned. Back on its demands means the demands' level: with no surplus, at most the floor at the boundary decision and off within 3 minutes, not necessarily off at the boundary itself. The test is fast, runs in the requirement scenario harness, and a skipped case is not a pass.
   Out of scope: changing behaviour, and the other ways a forced run ends.
 links:
   - target: SOL-MAINT-FORCED-RUN-ENERGY-END-PROVEN-AT-THE-OUTPUT

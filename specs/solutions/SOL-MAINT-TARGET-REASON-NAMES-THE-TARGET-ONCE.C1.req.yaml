@@ -2,11 +2,21 @@ id: SOL-MAINT-TARGET-REASON-NAMES-THE-TARGET-ONCE.C1
 type: criterion
 title: Urgent and deadline-passed reasons state each ending once
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The urgent reason and the deadline-passed reason of a one-off target, with and without a session, each contain the words "is reached" exactly once and still name the session's end where there is a session. Out of scope: other reason wording.
+  The urgent reason and the deadline-passed reason of a one-off target, with and without a session, over a standing demand and alone, each contain the words "is reached" exactly once and still name the session's end where there is a session. Out of scope: other reason wording.
+
+  Settled:
+  - The request's ending words stay and the deadline reason's own repeat goes, so the urgent one-off reason no longer states the target's amount; no sentence is added to carry it.
+  - Standing demands are unchanged: their urgent and deadline-passed sentences are pinned as they read now, naming the target ending and the window end.
+  - A demand past its deadline stays urgent with the same endings: its target reached, or its window or session ending.
+  - A one-off target either replaces a standing demand's target or is served alone; both are covered. A load with no session is told of no session end.
+  - Each case counts the words in the full reason of a single load, with the ending words produced by taking a real request, not written by hand. The no-session case may be proven in the demand package or through the loop.
+  - A target with a stated end needs no case of its own, since a household cannot set one.
+  - Package tests prove this criterion; they do not attest the wider requirement that everything is said in the site's own terms.
+  - Tests cite the requirements they verify, never this work item.
 links:
   - target: SOL-MAINT-TARGET-REASON-NAMES-THE-TARGET-ONCE
     type: criterion-of

@@ -74,6 +74,7 @@
 //	Rig.RequestTarget(wh, by) a one-off target with a deadline, through the loop's request path
 //	Load.RequestTarget(wh, by) the second load's one-off target, through the loop's request path
 //	Rig.RequestForcedFor(w, d) a one-off forced run at w for d, through the loop's request path
+//	Rig.AskForcedEnergy(w, wh) a one-off forced run at w until wh watt-hours are delivered, through the loop's request path
 //	Rig.RegisterWh()         the load's energy register now; LoadModel.Yield the share of its draw the register counts
 //	LoadModel.RegisterStepWh the register moves in whole steps; Rig.StickRegister(bool) its readings keep the value, Rig.QuietRegister(bool) they stop arriving, Rig.AgeRegister(d) each arrives d old, Rig.SetYield(y) its share of the draw changes, zero for none, Rig.GarbleRegister(bool) its readings are no number; Rig.CapLoad(w) the load draws no more than w, Rig.SetVoltage(v) it reports the voltage v, Rig.ReplaceDevice(id) it reports another device identity
 //	Setup.ResponseTime       the load's response time as the installation states it

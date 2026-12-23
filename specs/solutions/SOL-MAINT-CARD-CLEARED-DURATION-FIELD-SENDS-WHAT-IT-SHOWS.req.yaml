@@ -1,0 +1,19 @@
+id: SOL-MAINT-CARD-CLEARED-DURATION-FIELD-SENDS-WHAT-IT-SHOWS
+type: deliverable
+category: solution
+title: A cleared forced-run duration field sends nothing it does not show
+status: active
+version: 1
+text: |
+  On the card, a forced run's duration field that the person clears stays blank, yet Start still sends 60 minutes, so the request carries a duration the screen does not show. It is the same shape as the cleared forced-run power field.
+
+  Scope: the forced-run duration field of the card and what it sends. An untouched field shows 60 and sends 60; a cleared one sends no duration, and the program's existing refusal of a forced run with no end answers it. Out of scope: the other fields and the program's judging and wording of the request.
+
+  Code locus: the forced_run case and the duration field in ha-card/solcharge-card.js; cases in internal/ha/card_logic_test.go.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

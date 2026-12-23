@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-TARGET-REASON-NAMES-THE-TARGET-ONCE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-TARGET-REASON-NAMES-THE-TARGET-ONCE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T09:15:51.166912Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/demand/reason_ending_test.go::TestAOneOffTargetsDeadlineReasonSaysItsEndingOnce
+    - internal/core/deadlines_test.go::TestOneOffDeadlineIsCarriedByTheHighestPriorityActiveDemand,TestOneOffTargetWithNoStandingDemandIsServedByItsDeadline
+  artifact_version: c902f2132e783e8bc2c1a9fb8d7a9879d9f33220
+attested_by: crun-753f09d45c4186bd
+links:
+  - target: SOL-MAINT-TARGET-REASON-NAMES-THE-TARGET-ONCE.C1
+    type: satisfies

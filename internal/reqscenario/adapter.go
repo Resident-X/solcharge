@@ -1649,6 +1649,13 @@ func (r *Rig) AskForced(w float64, d time.Duration) error {
 	return r.lp.Request(carName, request.Request{Kind: request.Forced, W: w, For: d})
 }
 
+// AskForcedEnergy is a one-off request to run the load at w watts whatever the
+// surplus until wh watt-hours are delivered, made through the loop's request
+// path as AskForced is.
+func (r *Rig) AskForcedEnergy(w, wh float64) error {
+	return r.lp.Request(carName, request.Request{Kind: request.Forced, W: w, EnergyWh: wh})
+}
+
 // WithdrawForced withdraws the one-off forced run through the loop's request path.
 func (r *Rig) WithdrawForced() error { return r.lp.Withdraw(carName, request.Forced) }
 
