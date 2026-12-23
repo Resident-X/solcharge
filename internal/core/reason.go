@@ -43,6 +43,7 @@ var reasons = map[Binding]string{
 	BindingSharedRank:          "Surplus is shared with the other loads of its rank.",
 	BindingGiveWay:             "A lower-ranked load has to give way first.",
 	BindingOneChange:           "Another load is started or raised this step.",
+	BindingSiteHardLimit:       "The site's hard limit holds the load down.",
 	BindingBattery:             "The battery is covering the site's draw. This demand is kept off it. The load draws only solar surplus until the battery stops discharging.",
 }
 

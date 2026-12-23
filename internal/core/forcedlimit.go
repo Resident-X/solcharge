@@ -1,0 +1,196 @@
+package core
+
+import (
+	"math"
+	"strings"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/continuous"
+	"github.com/Resident-X/solcharge/internal/core/plain"
+)
+
+// Room is the draw a limit leaves a load, in watts; unset for no limit.
+type Room struct {
+	Set bool
+	W   float64
+}
+
+// MaxSource is what sets the most a load may be commanded to.
+type MaxSource int
+
+// The maxima, in the order one is named where two give the same level.
+const (
+	MaxByLoadLimit MaxSource = iota
+	MaxBySiteLimit
+	MaxByDevice
+)
+
+// The names a limit on a forced run goes by (OBL-USABILITY-001.C2).
+const (
+	limitLoadHard   = "the load's hard limit"
+	limitSiteHard   = "the site's hard limit"
+	limitDevice     = "the device's maximum"
+	limitSiteImport = "the site's import limit"
+	limitPeakCap    = "the policy's peak-import cap"
+)
+
+// ForcedLimit is the limit that holds a forced run below its power
+// (DEF-FORCED-RUN). Its zero value is none.
+type ForcedLimit struct {
+	// By names the limit; empty for none.
+	By string
+	// LevelW is the level the run runs at, zero where it does not run.
+	LevelW float64
+	// Scheduled is whether the run is the standing policy's scheduled one and
+	// not a one-off request.
+	Scheduled bool
+}
+
+// Holds reports whether a limit holds the run.
+func (l ForcedLimit) Holds() bool { return l.By != "" }
+
+// Words says that the run is limited, to what and by which limit, or that it
+// does not run and which limit holds it (REQ-LIMITED-FORCED-RUN-002.C1).
+func (l ForcedLimit) Words() string {
+	if !(l.LevelW > 0) {
+		return "The forced run is not running. " + strings.ToUpper(l.By[:1]) + l.By[1:] + " leaves no room for it."
+	}
+	return "The forced run is limited to " + plain.Power(math.Round(l.LevelW)) + " by " + l.By + "."
+}
+
+// wattTolerance forgives the rounding error of a level worked out in watts.
+const wattTolerance = 1e-6
+
+// runPowerW is the power of a forced run of the guaranteed draw g: the
+// requested power at the load's own step, whatever the load's maximum.
+func (cfg Config) runPowerW(ctl continuous.Config, g float64) float64 {
+	if cfg.Kind == KindOnOff {
+		return cfg.Load.OnW
+	}
+	ctl.MaxW = math.Inf(1)
+	return ctl.GuaranteedLevel(g)
+}
+
+// fitW is the highest level the load can be given within room watts: a whole
+// step of it, the floor where only that fits, and off where the floor does not
+// (REQ-LIMITED-FORCED-RUN-001.C3).
+func (cfg Config) fitW(ctl continuous.Config, room float64) float64 {
+	floor := cfg.Load.FloorW
+	if room+wattTolerance < floor {
+		return 0
+	}
+	if cfg.Kind == KindOnOff {
+		return cfg.Load.OnW
+	}
+	st := math.Max(ctl.StepW, ctl.AppliedStepW)
+	if !(st > 0) {
+		st = 1
+	}
+	return math.Max(math.Floor((room+wattTolerance)/st)*st, floor)
+}
+
+// roomRule is the rule the site's hard limit gives a forced run: on where the
+// room it leaves is below the run's power, at the highest level that fits
+// (REQ-LIMITED-FORCED-RUN-001.C1).
+func (cfg Config) roomRule(ctl continuous.Config, in Inputs, now time.Time) rule {
+	req, _ := effectiveRequest(in)
+	if req.Kind != RequestForced || !in.SiteRoom.Set {
+		return rule{}
+	}
+	w := cfg.fitW(ctl, in.SiteRoom.W)
+	return rule{on: w+wattTolerance < cfg.runPowerW(ctl, cfg.guaranteedDraw(in, now)), w: w}
+}
+
+// forcedLimit is the limit that holds the forced run at w below its power, and
+// the binding that names it: of the load's maximum, the site's hard limit's
+// room and the import cap that lowered it (b), the one giving the lowest level,
+// hard limits before import limits where two give the same one. None where the
+// level w is not that limit's: something else holds the run there
+// (REQ-LIMITED-FORCED-RUN-002.C1, .C2).
+func (cfg Config) forcedLimit(k controller, ctl continuous.Config, in Inputs, b Binding, w float64, now time.Time) (ForcedLimit, Binding) {
+	req, scheduled := effectiveRequest(in)
+	if req.Kind != RequestForced {
+		return ForcedLimit{}, b
+	}
+	g := cfg.guaranteedDraw(in, now)
+	power := cfg.runPowerW(ctl, g)
+	if !(w+wattTolerance < power) {
+		return ForcedLimit{}, b
+	}
+	type candidate struct {
+		w    float64
+		by   string
+		bind Binding
+	}
+	// In the order one is named on a tie.
+	var at [3]*candidate
+	room := cfg.roomRule(ctl, in, now)
+	if m := k.requestLevel(g); m+wattTolerance < power {
+		c := &candidate{w: m, by: limitLoadHard, bind: limitBinding(continuousLimit(continuous.Maximum))}
+		switch cfg.Load.MaxSetBy {
+		case MaxBySiteLimit:
+			c.by, c.bind = limitSiteHard, bindingOfRule(ruleForcedRoom)
+			at[1] = c
+		case MaxByDevice:
+			c.by = limitDevice
+			at[2] = c
+		default:
+			at[0] = c
+		}
+	}
+	if room.on && (at[1] == nil || room.w < at[1].w) {
+		at[1] = &candidate{w: room.w, by: limitSiteHard, bind: bindingOfRule(ruleForcedRoom)}
+	}
+	var low *candidate
+	for _, c := range at {
+		if c != nil && (low == nil || c.w+wattTolerance < low.w) {
+			low = c
+		}
+	}
+	// The import caps fit the level themselves, so the cap holds the run where
+	// it is what lowered it.
+	if b == bindingOfRule(ruleCapReduction) && (low == nil || w+wattTolerance < low.w) {
+		low = &candidate{w: w, by: limitPeakCap, bind: b}
+		if cfg.ImportLimitW > 0 && lowestCap(cfg.ImportLimitW, in.PeakCapW) == cfg.ImportLimitW {
+			low.by = limitSiteImport
+		}
+	}
+	if low == nil || math.Abs(low.w-w) > wattTolerance {
+		return ForcedLimit{}, b
+	}
+	return ForcedLimit{By: low.by, LevelW: w, Scheduled: scheduled}, low.bind
+}
+
+// nameForcedLimit gives the decision the limit that holds its forced run, and
+// the words for it. Stale data, faults, a lost link, protections and an
+// unconfirmed fail-safe outrank them
+// (REQ-LIMITED-FORCED-RUN-002.C1).
+func (t *tick) nameForcedLimit(d *Decision) {
+	if !t.in.Available || t.in.Fault || d.Command.None() {
+		return
+	}
+	outranking := Binding("")
+	switch {
+	case !(t.siteFresh && t.drawFresh):
+		outranking = bindingOfRule(ruleStale)
+	case !t.in.FailSafeConfirmed:
+		outranking = bindingOfRule(ruleFailSafe)
+	}
+	if outranking != "" {
+		// The room's rule lowers under them too, and is not what is named.
+		if d.Binding == bindingOfRule(ruleForcedRoom) {
+			d.Binding = outranking
+			d.Reason = reason(d.Binding, d.Hold, t.now)
+		}
+		return
+	}
+	switch d.Binding {
+	case BindingLost, BindingFault, BindingProtection, BindingAlternative:
+		return
+	}
+	lim, b := t.cfg.forcedLimit(t.k, t.ctl, t.in, d.Binding, d.Command.W(), t.now)
+	if !lim.Holds() {
+		return
+	}
+	d.Limit, d.Binding, d.Reason = lim, b, lim.Words()
+}

@@ -105,6 +105,7 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 			Alternative:     d.Alternative,
 			FailSafeTime:    l.FailSafeAfter,
 			FailSafeW:       failSafeW,
+			MaxSetBy:        in.maxSetBy(i),
 			AlwaysAvailable: d.AlwaysAvailable,
 			CapacityWh:      l.CapacityKWh * 1000,
 			Efficiency:      l.Efficiency,

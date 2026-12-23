@@ -77,6 +77,7 @@ const (
 	ruleAllocGiveWay
 	ruleOneChange
 	ruleBatteryHold
+	ruleForcedRoom
 	// ruleEnd is one past the last rule: each rule before it has an entry.
 	ruleEnd
 )
@@ -108,6 +109,7 @@ type lowerCtx struct {
 	// it is held at, and when the data went stale.
 	cmdW         float64
 	alloc        Allocation
+	room         rule
 	noDemand     bool
 	drawFresh    bool
 	allowanceW   float64
@@ -234,6 +236,10 @@ func init() {
 		// No standing demand covers the time: off, within the protections below.
 		{rule: ruleNoDemand, binding: BindingNoDemand, phase: phasePropose,
 			lower: func(c lowerCtx) rule { return rule{on: c.noDemand, w: 0} }},
+		// A forced run held to the highest step the site's hard limit leaves room
+		// for (DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS).
+		{rule: ruleForcedRoom, binding: BindingSiteHardLimit, phase: phasePropose,
+			lower: func(c lowerCtx) rule { return c.room }},
 		// The cross-load allocator's ceiling, named by what holds the load back
 		// (DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST).
 		{rule: ruleAllocAwaiting, binding: BindingAwaitingLoadReading, phase: phasePropose, lower: allocCeiling(allocate.WaitAwaiting)},

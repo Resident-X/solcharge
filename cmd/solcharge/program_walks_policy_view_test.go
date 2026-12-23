@@ -536,8 +536,8 @@ func siteLimitAmps(t *testing.T, path string, amps float64) float64 {
 // leaving the charger room; a policy change then arrives and the run is read
 // across it. Positive: room one watt over the run's draw, and room exactly
 // equal to it, leave the run at its draw before and after the change.
-// Near-miss: room one watt short holds it to the step below, its 6 A floor,
-// before and after. The charger's own limit, 32 A, is never passed by any
+// Near-miss: room one watt short runs it at the step below, its 6 A floor,
+// before and after (REQ-LIMITED-FORCED-RUN-001.C1). The charger's own limit, 32 A, is never passed by any
 // command it is given, with a run at that limit in force across the change.
 func TestAForcedRunAcrossAPolicyChangeIsHeldToTheRoomTheSiteLimitLeaves(t *testing.T) {
 	if testing.Short() {
@@ -582,6 +582,9 @@ func TestAForcedRunAcrossAPolicyChangeIsHeldToTheRoomTheSiteLimitLeaves(t *testi
 				ch, hh := w.drawsAfter(4 * time.Minute)
 				if !within(ch, before, 15) || !within(hh, heaterW, 50) {
 					t.Errorf("the change moved the loads: the charger from %.0f W to %.0f W, the heater to %.0f W", before, ch, hh)
+				}
+				if k.reduced && !within(ch, runW-115, 15) {
+					t.Errorf("with %s the run draws %.0f W, want the step below, %.0f W", k.what, ch, runW-115)
 				}
 				if got := ch < runW-15; got != k.reduced {
 					t.Errorf("with %s the run draws %.0f W, reduced %v, want reduced %v (site limit %.4f A)", k.what, ch, got, k.reduced, limit)

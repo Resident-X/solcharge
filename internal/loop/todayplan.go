@@ -2,6 +2,7 @@ package loop
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"time"
@@ -77,6 +78,9 @@ type TodayDemand struct {
 	StopExpected time.Time
 	StopUnknown  bool
 	BoundMet     bool
+	// Limit is the limit that holds a scheduled forced run in force below its
+	// power; its zero value is none.
+	Limit core.ForcedLimit
 }
 
 // todayFacts are what a look at today needs of one load, all of it read, none
@@ -157,7 +161,15 @@ func (f todayFacts) runStop(td *TodayDemand, e demand.Entry, s, en time.Time) {
 	if e.Bound == demand.BoundDuration {
 		left = e.Duration - occ.Ran
 	} else {
-		left = f.learner.TimeToTarget(f.cfg.Deadline, e.EnergyWh-occ.EnergyWh, e.PowerW)
+		powerW := e.PowerW
+		if td.Limit.Holds() {
+			powerW = math.Min(powerW, td.Limit.LevelW)
+		}
+		if !(powerW > 0) {
+			td.StopUnknown = true
+			return
+		}
+		left = f.learner.TimeToTarget(f.cfg.Deadline, e.EnergyWh-occ.EnergyWh, powerW)
 		if left >= deadline.Forever {
 			td.StopUnknown = true
 			return
@@ -315,6 +327,29 @@ func (l *Loop) todayFor(name string, entries []demand.Entry, ov demand.Override,
 		f.occ = tr.Occ
 	}
 	return todayOf(name, entries, f)
+}
+
+// holdToday gives the scheduled forced run in force, of the load's entries
+// of today, the limit that holds it below its power at this decision, and
+// reckons an energy bound's end at no more than that level
+// (REQ-LIMITED-FORCED-RUN-002.C1). The caller holds mu.
+func (l *Loop) holdToday(today []TodayDemand, name, entry string, lim core.ForcedLimit, cfg core.Config, now time.Time) {
+	f := todayFacts{zone: l.o.Loads.Zone(), now: now, cfg: cfg}
+	if lr := l.learners[name]; lr != nil {
+		f.learner = *lr
+	}
+	if tr := l.windows[name]; tr != nil {
+		f.occ = tr.Occ
+	}
+	for i := range today {
+		td := &today[i]
+		if td.Load != name || td.Entry.Name != entry || td.Entry.Kind != demand.KindRun || td.State != TodayActive || td.BoundMet {
+			continue
+		}
+		td.Limit, td.StopExpected, td.StopUnknown = lim, time.Time{}, false
+		// The span as [spanToday] gave it, whose end the stop never passes.
+		f.runStop(td, td.Entry, td.Start, td.End)
+	}
 }
 
 // todaySnap is the snapshot's view of one load at a decision.

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"slices"
 
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/device"
 	"go.yaml.in/yaml/v3"
 )
@@ -80,6 +81,26 @@ func (in *Installation) CommandCeiling(i int) float64 {
 		return min(l.Declaration.Max, limitA*l.Variant.MinV)
 	}
 	return min(l.Declaration.Max, limitA)
+}
+
+// maxSetBy is which of the three maxima of load i gives its command ceiling
+// ([Installation.CommandCeiling]) its lowest whole step: its own hard limit,
+// the site's or its device type's, named in that order on a tie
+// (REQ-LIMITED-FORCED-RUN-002.C1).
+func (in *Installation) maxSetBy(i int) core.MaxSource {
+	l := in.loads[i]
+	loadA, siteA, step := l.HardLimitA, in.site.HardLimitA, l.StepA
+	if l.Declaration.Unit == device.Watts {
+		loadA, siteA, step = loadA*l.Variant.MinV, siteA*l.Variant.MinV, l.Resolution
+	}
+	level := stepDown(in.CommandCeiling(i), step)
+	switch {
+	case stepDown(loadA, step) <= level:
+		return core.MaxByLoadLimit
+	case stepDown(siteA, step) <= level:
+		return core.MaxBySiteLimit
+	}
+	return core.MaxByDevice
 }
 
 // FloorAboveHardLimit reports whether a floor or on draw of x, in the load's

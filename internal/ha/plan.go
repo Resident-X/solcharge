@@ -201,6 +201,9 @@ func runWords(t loop.TodayDemand, now time.Time) string {
 		return fmt.Sprintf("Ran at %s until %s was drawn.", p, limit)
 	}
 	end := at(t.End, now)
+	if t.Limit.Holds() {
+		return heldRunWords(t, limit, now)
+	}
 	switch {
 	case t.StopUnknown:
 		end = fmt.Sprintf("%s is drawn or %s", limit, end)
@@ -211,6 +214,26 @@ func runWords(t loop.TodayDemand, now time.Time) string {
 		return fmt.Sprintf("Runs at %s until %s.", p, end)
 	}
 	return fmt.Sprintf("Runs at %s from %s until %s.", p, at(t.Start, now), end)
+}
+
+// heldRunWords says what a scheduled forced run in force does while a limit
+// holds it below its power: the status's own sentence, then when it ends, by
+// the energy and the window's end where an energy bound's end cannot be
+// reckoned, as when it is off (REQ-LIMITED-FORCED-RUN-002.C1).
+func heldRunWords(t loop.TodayDemand, limit string, now time.Time) string {
+	end, off := at(t.End, now), !(t.Limit.LevelW > 0)
+	switch {
+	case !t.StopUnknown && !t.StopExpected.IsZero():
+		end = at(t.StopExpected, now)
+	case t.StopUnknown && off:
+		return fmt.Sprintf("%s It is due to end when %s is drawn or at %s.", t.Limit.Words(), limit, end)
+	case t.StopUnknown:
+		end = fmt.Sprintf("%s is drawn or %s", limit, end)
+	}
+	if off {
+		return fmt.Sprintf("%s It is due to end at %s.", t.Limit.Words(), end)
+	}
+	return fmt.Sprintf("%s It runs until %s.", t.Limit.Words(), end)
 }
 
 // noJudged is the plan's one line when no demand is judged today.

@@ -158,7 +158,7 @@ func TestPrecedenceTableShape(t *testing.T) {
 			lowering = append(lowering, e.rule)
 		}
 	}
-	want := []ruleID{ruleRestartLost, ruleRestartFault, ruleCapReduction, ruleImportCut, ruleStale, ruleFailSafe, ruleFound, ruleFloorHold, ruleNoDemand,
+	want := []ruleID{ruleRestartLost, ruleRestartFault, ruleCapReduction, ruleImportCut, ruleStale, ruleFailSafe, ruleFound, ruleFloorHold, ruleNoDemand, ruleForcedRoom,
 		ruleAllocAwaiting, ruleAllocGuaranteed, ruleAllocHigher, ruleAllocShared, ruleAllocGiveWay, ruleAllocProtected, ruleAllocated}
 	if !slices.Equal(lowering, want) {
 		t.Errorf("the rules that lower a proposal apply in order %v, want %v", lowering, want)

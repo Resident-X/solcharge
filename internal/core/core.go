@@ -54,6 +54,10 @@
 //     between the latest measured import and that cap holds a start or rise
 //     back, or holds a start off where it is below the floor.
 //
+//   - [BindingSiteHardLimit] ("site-hard-limit"): the site's hard limit holds
+//     a forced run below its power or off, by the room the other loads leave
+//     it or as the most the load may be given ([ForcedLimit]).
+//
 //   - [BindingImportCut] ("import-cut"): a fresh site measurement shows
 //     import beyond the load's entitlement, and the command is cut, in
 //     response to that measurement alone, to bring the balance it shows to
@@ -314,6 +318,9 @@ const (
 	// standing policy keeps the demand off it, so the load draws only surplus
 	// (REQ-BATTERY-DRAW-001.C4).
 	BindingBattery Binding = "battery-covering-draw"
+	// BindingSiteHardLimit: the site's hard limit holds a forced run below its
+	// power (REQ-LIMITED-FORCED-RUN-002.C1).
+	BindingSiteHardLimit Binding = "site-hard-limit"
 )
 
 // Bindings returns the documented binding-constraint set.
@@ -321,7 +328,8 @@ func Bindings() []Binding {
 	return []Binding{BindingStale, BindingUnavailable, BindingNoSustainedSurplus, BindingLatest, BindingHysteresis,
 		BindingMaximum, BindingUnconfirmed, BindingHeadroom, BindingAwaitingLoadReading, BindingImportCap,
 		BindingImportCut, BindingCycling, BindingRequest, BindingScheduledRun, BindingNoDemand, BindingProtection, BindingAlternative, BindingLost,
-		BindingFault, BindingFailSafe, BindingGuaranteedDraw, BindingHigherRank, BindingSharedRank, BindingGiveWay, BindingOneChange, BindingBattery}
+		BindingFault, BindingFailSafe, BindingGuaranteedDraw, BindingHigherRank, BindingSharedRank, BindingGiveWay, BindingOneChange, BindingBattery,
+		BindingSiteHardLimit}
 }
 
 // instruction is which kind of instruction a [Command] is.
@@ -408,6 +416,8 @@ type Load struct {
 	// the most it draws under that fail-safe.
 	FailSafeTime time.Duration
 	FailSafeW    float64
+	// MaxSetBy is what sets the most the load may be commanded to.
+	MaxSetBy MaxSource
 	// AlwaysAvailable declares a load that is always available, so it has no
 	// sessions (DEF-SESSION).
 	AlwaysAvailable bool
@@ -582,6 +592,9 @@ type Inputs struct {
 	// Link is when the load's current link was established, zero while it
 	// has none or where its driver does not say.
 	Link time.Time
+	// SiteRoom is what the other loads leave of the site's hard limit, as the
+	// load gate counts them; unset for no limit.
+	SiteRoom Room
 	// Alloc is what the cross-load allocator lets the load do; unset, nothing
 	// beyond the load's own controller limits it.
 	Alloc Allocation
@@ -758,6 +771,9 @@ type Decision struct {
 	// Reason is the decision's binding constraint in plain words, with the
 	// protection that holds the load and when it ends where one does.
 	Reason string
+	// Limit is the limit that holds a forced run below its power, and the level
+	// it runs at; its zero value where none is said.
+	Limit ForcedLimit
 	// Resume is set when the command is sent as a resume of a load that has
 	// left its commanded state, distinct from the routine refresh of the same
 	// command.
@@ -828,6 +844,19 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 		}
 	}
 	d := t.d
+	// A limited forced run keeps its own words, with what ends a one-off
+	// request and no standing demand's sentence.
+	if !d.Limit.Holds() {
+		sayWhatGoverns(&d, in, now)
+	} else if req, scheduled := effectiveRequest(in); !scheduled && req.Ends != "" {
+		d.Reason += " It holds " + req.Ends + "."
+	}
+	return d, t.next
+}
+
+// sayWhatGoverns adds to the decision's reason what governs the command beside
+// its binding: a standing demand, a one-off request or the allocator's wait.
+func sayWhatGoverns(d *Decision, in Inputs, now time.Time) {
 	// Where a standing demand governs the command, its reason says what
 	// governs and what ends it (REQ-DEMAND-WINDOWS-001.C2); every other
 	// binding keeps its own reason.
@@ -866,7 +895,6 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 	if in.Alloc.Set && in.Alloc.Why != "" && allocBinding(d.Binding, in.Alloc.Wait) {
 		d.Reason = plain.Sentence(in.Alloc.Why)
 	}
-	return d, t.next
 }
 
 // advanceStretches runs the start and end of the over-cap stretches once at
@@ -1455,6 +1483,7 @@ func (t *tick) record() {
 	}
 	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, entitled, now)
 	cfg.countSelfStops(prev, next, t.selfStopped, cfg.stoppedAfterRunning(next.Protect, in), in, now)
+	t.nameForcedLimit(&d)
 	if t.selfStopped && !t.resumed {
 		d.StoppedByItself = true
 		d.RestartAt, d.RestartSpent = cfg.restartDue(next, now)
@@ -1795,7 +1824,7 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	lc := lowerCtx{cfg: cfg, next: next, failSafeConfirmed: in.FailSafeConfirmed, found: foundRunning, fresh: fresh,
 		capRule: rule{on: capOn, w: capW}, reductions: kp.reductions, cmdW: cmdW,
 		noDemand: in.Standing.None() && req.Kind == RequestNone, drawFresh: drawFresh, allowanceW: allowanceW,
-		guaranteedFn: k.requestLevel, now: now, alloc: in.Alloc}
+		guaranteedFn: k.requestLevel, now: now, alloc: in.Alloc, room: cfg.roomRule(ctl, in, now)}
 	var inForce []lowered
 	w := base.w
 	for _, e := range precedence {
@@ -2109,8 +2138,14 @@ func (cfg Config) GuaranteedLevelW(in Inputs, prev State, now time.Time) float64
 	if !(g >= cfg.Load.FloorW) || !(g > 0) {
 		return 0
 	}
-	k := cfg.controllerFor(cfg.controlFor(prev, in.Observed.StepW))
-	return math.Min(k.requestLevel(g), cfg.CeilingW())
+	ctl := cfg.controlFor(prev, in.Observed.StepW)
+	w := math.Min(cfg.controllerFor(ctl).requestLevel(g), cfg.CeilingW())
+	// REQ-SURPLUS-PASSES-ON-001.C2: no more is reserved for a forced run than
+	// the site's hard limit leaves it room to take.
+	if r := cfg.roomRule(ctl, in, now); r.on {
+		w = math.Min(w, r.w)
+	}
+	return w
 }
 
 // StartNeedW is the surplus the load's own start rule needs before it starts
@@ -2177,6 +2212,7 @@ func HeldForOneChange(cfg Config, d Decision, prev State, by string) Decision {
 		d.Command = cfg.Levels().Command(0)
 	}
 	d.Binding = BindingOneChange
+	d.Limit = ForcedLimit{}
 	d.Reason = "Another load, " + by + ", is started or raised first this step."
 	d.Resume = false
 	return d

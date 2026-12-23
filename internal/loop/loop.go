@@ -1095,7 +1095,16 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 	}
 	o.Site = l.ledger.Site.Totals
 	for _, p := range ps {
+		from := len(o.Today)
 		o.Today = append(o.Today, l.today[p.name]...)
+		// The plan names the limit only where the status does: a check's words
+		// outrank it, and a one-off request's limit is not the scheduled run's.
+		l.fmu.Lock()
+		outranked := p.claimed || l.failedCheck[p.name] != ""
+		l.fmu.Unlock()
+		if p.d.Limit.Holds() && p.d.Limit.Scheduled && !outranked {
+			l.holdToday(o.Today[from:], p.name, p.in.Standing.Entry, p.d.Limit, p.cfg, now)
+		}
 	}
 	o.Today = rankedToday(o.Today)
 	l.o.Observe(o)
