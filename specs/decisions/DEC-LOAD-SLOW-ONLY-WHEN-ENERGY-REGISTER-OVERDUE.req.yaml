@@ -6,12 +6,12 @@ status: active
 version: 3
 decided_by: david
 decided_on: "2026-12-23"
-text: |
+text: |-
   The owner's two answers of 2026-12-23: a deadline load whose energy register has not moved is predicted at its expected (learned or cautious) rate until the register should have moved, and urgency raised wrongly this way is dropped. Accepted cost: a stalled load is noticed later, and a load whose register has never moved is not caught before its predicted latest start.
 
-  The register's step is the largest single increase seen while observing a run, kept across restarts. The load is slow only when the energy expected since the last movement exceeds that step; exactly equal is not slow. Once overdue, the rate is at most the energy measured plus one step over the time counted, so it falls gradually and never straight to zero. With no step seen, the expected rate stands. A stale or unreadable register is never evidence of slowness: only a newly received, unchanged reading is, fresh by the stale-measurement rule.
+  The register's step is the largest single increase seen while observing a run, kept across restarts. The load is slow only when the energy expected since the last movement exceeds that step; exactly equal is not slow. The energy expected is summed decision by decision at the expected rate, never above what the load can then receive: its hard limits and any import cap, and, while it is urgent, the level it is commanded. It is counted only from a reading of the run to the receipt of a later one, so nothing before a run's first reading counts. Once overdue, the rate is at most the energy measured plus one step over the time counted, so it falls gradually and never straight to zero. With no step seen, the expected rate stands. A stale or unreadable register is never evidence of slowness: only a newly received, unchanged reading is, fresh by the stale-measurement rule.
 
-  Pace is measured from one register movement to a later one; a span with a decision gap, a register restart or draw below the expected rate is discarded. Only movement-to-movement rates from runs that meet the minimum are learned.
+  Pace is measured from one register movement to a later one; a span with a decision gap, a register restart or draw below the expected rate is discarded. Only movement-to-movement rates from runs that meet the minimum are learned, and pace and learned rates take only spans drawn at the load's own learned or cautious rate: a span held lower by what the load can receive still judges urgency, but teaches nothing about the load.
 
   Only urgency raised by an overdue register may drop, and it is marked so in the saved occurrence. It is judged once, at the first fully counted register movement: if the latest start is then still ahead it drops, otherwise it becomes ordinary held urgency. A drop clears the urgent time, the held latest start and the time booked to miss causes; import already drawn stays intended. A missed deadline stays urgent. Saved urgency with no mark holds until its occurrence ends.
 rationale: |
