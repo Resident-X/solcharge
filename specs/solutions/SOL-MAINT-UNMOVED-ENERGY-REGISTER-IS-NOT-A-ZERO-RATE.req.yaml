@@ -56,6 +56,6 @@ links:
   - target: REQ-LATE-DEADLINE-001.C3
     type: targets
 brief_confirmation:
-  confirmer: claude-sonnet-5-6 (independent brief reviewer)
-  fingerprint: f7b16dbbde5b1435ed6b23dd344a77b4cee54e7df4775873cd1f8e7edd324559
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: 6aacebe3e0bd9fc5a8b943cd7b90f427a35d2b5403615b0c4f0906e64e98a786
   gating_profile: ""
