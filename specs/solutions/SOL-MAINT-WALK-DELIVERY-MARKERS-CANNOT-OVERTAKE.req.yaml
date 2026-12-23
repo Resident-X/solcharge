@@ -1,17 +1,27 @@
 id: SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE
 type: deliverable
 category: solution
-title: The walk tests' delivery marker cannot arrive early
+title: The walk tests read only what their reader has received
 status: active
-version: 2
+version: 3
 text: |
-  Some walk tests in cmd/solcharge wait for the reader to have received what the program published by sending a marker from the broker's own inline client. The broker acknowledges a publisher before fanning its message out, and the marker comes from another client, so it can overtake the last message of a publishing round; the read that follows can then be early. Reasoned from the broker library, and since seen once, on the hosted macOS full run 51255862714: the home-automation journey walk read a load's energy today as above its total, the two being published one after the other, which is the read this overtaking gives.
+  Some walk tests in cmd/solcharge wait for the reader to have received what the program published by sending a marker from the broker's own inline client. The broker acknowledges a publisher before fanning its message out, and the marker comes from another client, so it can overtake the last message of a publishing round; the read that follows can then be early. Confirmed: with fan-out held after the acknowledgement, the inline marker arrives first every time. The hosted failure in run 51255862714 is the wider form: a load's energy today read above its total because the read had no marker before it and fell between the two deliveries.
 
-  Scope: the walk harness's marker barriers. Confirm that a marker can overtake, then make the barriers strict. Out of scope: program behaviour.
+  Scope: the walk reader in cmd/solcharge, which holds the newest value on each topic. It has one way to read what it holds, which first waits for a marker sent on the program's own broker link, each reader for its own delivery; both existing barriers use it. The marker is not retained, goes to a topic the program does not subscribe to and enters none of the rig's records. The wait allows for a link still connecting; a reader that never catches up fails the test and says what it did not receive. Out of scope: program behaviour, and the released-binary walk, which has its own observer.
+rationale: |
+  Placement: extend the existing walk reader on the release rig; one strict delivery wait replaces both barriers, and their comments go with them (the plan walk's claims the reader sends its own marker; it does not). A marker on the program's link is handled by the broker only after that link's earlier messages have been fanned out.
+
+  Rejected: making only the two existing markers strict, which leaves the hosted failure in place; adding a wait before each unfenced read, a list to get wrong; counting deliveries at the broker, a second mechanism where a proven one exists; sleeping, or waiting until two reads agree, which depends on timing.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
   - target: PER-MAINTAINER-001.C2
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by

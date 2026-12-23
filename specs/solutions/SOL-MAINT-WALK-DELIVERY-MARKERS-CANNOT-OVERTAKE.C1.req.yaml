@@ -1,12 +1,14 @@
 id: SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE.C1
 type: criterion
-title: The walk delivery wait covers everything published before it
+title: Every walk read waits for everything published before it
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A walk test's wait for delivery returns only when the reader has received everything the program had published: with the program's last message held before fan-out, the wait does not return. If a marker is shown unable to overtake, the barriers are left and that is recorded as the evidence. No sleep, longer wait or retry. Out of scope: program behaviour.
+  Every read a release-rig walk makes of its reader returns only once that reader has received everything the program had published, each reader waiting for its own delivery. Positive: with the program's last message acknowledged and held at the broker before fan-out, a read does not return until it is released, and then shows that message. Near-miss: in the same hold, a marker from any other client arrives first, so it would not do. Boundary: two values published one after the other, with the second held, are read as one round's. A reader that never catches up fails the test and says so. The marker appears in none of the rig's records of what the program published. No sleep, longer wait, retry or weakened assertion. Out of scope: program behaviour.
+
+  Proof: a fast test on the rig with no program running, a link standing for the program's. The hold ends when that link is asked to carry the marker; a read that returns before then fails the test. Run by name with `go test ./cmd/solcharge -count=1 -v -timeout 60s -run`, it shows PASS, not SKIP. The affected slow walks are also run once without `-short`.
 links:
   - target: SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE
     type: criterion-of
