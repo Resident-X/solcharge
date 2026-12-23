@@ -1,0 +1,12 @@
+id: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF.C5
+type: criterion
+title: The parts of a split package together run every test and report apart
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Where the full run runs a package in parts, the parts are built from one list so that every test of the package runs in exactly one of them, and they run side by side with the rest of the run. Each part's time and failure lines name the part, so that no part's result replaces or merges with another's in the run log, the run summary or the daily result, and one part failing or cut off does not stop or hide another. Near-miss: a test added or renamed without being listed runs in the part that takes the rest, and a module without the split package runs as one. Proven by tests of the part selections and of a full run over a sample module with a failing and a cut-off part. Out of scope: splitting the package's files.
+links:
+  - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
+    type: criterion-of

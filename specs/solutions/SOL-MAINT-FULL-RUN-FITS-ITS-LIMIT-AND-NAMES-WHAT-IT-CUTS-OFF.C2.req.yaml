@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  The full run prints, on a pass and on a failure, each test package's elapsed time beside the configured hard limit and names its slowest tests, counting the time of the tests run side by side inside one test. Where a package is run in parts, each part's time is printed and every part's results are reported, none replacing another's, and one part failing or cut off does not stop or hide another. Printing a time never fails the run. Proven by tests of the printed lines over passing and failing runner output. Out of scope: judging any time against a target.
+  The full run prints, on a pass and on a failure, each test package's elapsed time beside the configured hard limit and names its slowest tests, counting the time of the tests run side by side inside one test. Where a package is run in parts, each part's time is printed. Printing a time never fails the run. Proven by tests of the printed lines over passing and failing runner output. Out of scope: judging any time against a target.
 links:
   - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
     type: criterion-of
