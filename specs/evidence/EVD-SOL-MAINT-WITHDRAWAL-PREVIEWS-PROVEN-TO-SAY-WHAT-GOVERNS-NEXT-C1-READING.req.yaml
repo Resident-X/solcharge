@@ -1,0 +1,17 @@
+id: EVD-SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT-C1-READING
+type: evidence
+title: Reading of the withdrawal preview description against the served words
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-23T08:33:56Z"
+artifact:
+  kind: external
+  references:
+    - docs/MQTT.md
+    - internal/ha/plan.go
+  artifact_version: fe1df3200d5d251483d0b948c840c17c29128e12
+links:
+  - target: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT.C1
+    type: satisfies
