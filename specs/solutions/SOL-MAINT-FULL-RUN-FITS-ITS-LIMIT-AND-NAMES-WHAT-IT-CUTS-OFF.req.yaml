@@ -3,9 +3,13 @@ type: deliverable
 category: solution
 title: The full run fits its time limit and a timeout names what was running
 status: active
-version: 1
+version: 2
 text: |
-  The hosted linux/amd64 full run failed the release walk with no failing subtest named. The likely cause, inferred from the test phase lasting one second over the configured limit, is that the package hit that limit; the report drops the runner's timeout message and lists only unfinished top-level tests. The build confirms what used the time before changing anything.
+  The hosted linux/amd64 full run is cut off by its configured per-package time limit, and the hosted run logs show three causes. The scenario package plays every generated class and seed one after another, and the multi-load days cost far more than the rest; the shared simulated load rescans every past command for each simulated second, one confirmed contributor. The program-level package, with the release walk and its other slow tests, sits at the limit with no hang. The release rig's count of messages sent goes one over for good when a broker acknowledgement is late but the message is still delivered, so each later settle waits out its whole deadline. A cut-off run also loses the runner's timeout message whenever the runner attaches it to a subtest, because the report prints only the unfinished top-level test's own output, and the daily result then reads like an ordinary failure.
+
+  The limit stays at its configured value and the run is made to fit by removing cost: the shared simulated load first, then independent scenarios and slow tests run beside each other. Raising the limit was rejected, because it leaves a cost that grows faster than the simulated time and only the job limit above it. Cutting tests, seeds, classes or checks is out. Time stays reported and never judged: the headroom asked of the proving run is read once, as evidence, and is not a check.
+
+  Placement: extend the existing seams. These are the check tool's parser of the test runner's output and its report and full-run steps (the build round shares the parser and gains the same cut-off report), the shared simulated load, and the sent and received counts of the release and bridge rigs. No second log parser, no raw runner output, no longer settle deadline. Naming the unfinished top-level test at the limit is already built.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
