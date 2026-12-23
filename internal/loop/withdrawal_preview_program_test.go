@@ -207,18 +207,25 @@ func TestWithdrawingAStopNamesAnUrgentLowerRankedDemandFromItsLatestStart(t *tes
 // target with a deadline is reached, the deadline demand's record for this
 // window is finished, so withdrawing the target does not make it urgent again,
 // though its own target is still short past its latest start. While the
-// one-off target is short the record is open and the demand is named.
+// one-off target is short, by as little as a watt-hour, the record is open and
+// the demand is named.
 func TestWithdrawingAReachedDeadlineTargetDoesNotMakeItsFinishedDemandUrgent(t *testing.T) {
+	// The load draws on after the register is read, and the target counts
+	// that energy too.
+	const drawnSince = 11.5
 	for _, c := range []struct {
-		wh     float64
-		serves string
+		delivered float64
+		serves    string
 	}{
-		{1500, "soon"},
-		{2500, "charge"},
+		{1999, "soon"},
+		{2000, "charge"},
 	} {
 		p := openProgram(t, chargeThenSoon("8", "13:00"))
 		p.hold(fmt.Sprintf(`{"command":"target","kwh":2,"by":%q}`, t0.Add(3*time.Hour).Format(time.RFC3339)))
-		p.deliver(c.wh)
+		p.deliver(c.delivered - drawnSince)
+		if got := p.views.last().Loads[0].Progress; c.delivered < 2000 && got.DeliveredWh != c.delivered {
+			t.Fatalf("delivered %v Wh toward the target, want %v", got.DeliveredWh, c.delivered)
+		}
 		p.previewsWithdrawal("target", withTarget, governs(c.serves))
 		p.withdrawsAndServes("target", c.serves)
 	}
