@@ -56,3 +56,7 @@ links:
     type: justified-by
   - target: DEC-WINDOW-EDGE-IN-CHANGED-HOUR
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 blind brief reviewer
+  fingerprint: 7b5f2a1c17904b0d9f2b3c3312720d22b14924bdab9b573fc352238ef32c525c
+  gating_profile: ""
