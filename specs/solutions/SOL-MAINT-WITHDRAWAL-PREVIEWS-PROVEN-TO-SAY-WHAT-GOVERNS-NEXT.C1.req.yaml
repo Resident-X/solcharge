@@ -2,11 +2,11 @@ id: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT.C1
 type: criterion
 title: Each withdrawal preview's words are asserted and borne out
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  For each of the three withdrawals (target, forced run, stop), with a standing demand governing afterwards and with none covering then, a walk of the program asserts the preview's exact words and expected after-state, and that the load then does that once the withdrawal is sent for real: draw, published source, demand and reason together. The form for a load with no standing demand at all is proven for one withdrawal kind. Near-miss: a preview with any other words fails the walk (equality, not matching by meaning). Evidence is an on-demand run of the walks, which are marked slow. Out of scope: the withdrawal that changes nothing.
+  For each of the three withdrawals (target, forced run, stop), with a standing demand governing afterwards and with none covering then, a walk of the program asserts the preview's exact words and expected after-state, and that the load then does that once the withdrawal is sent for real: draw, published source, demand and reason together. The form for a load with no standing demand at all is proven for one withdrawal kind. Near-miss: a preview with any other words fails the walk (equality, not matching by meaning). The MQTT contract's description of a withdrawal preview's words and after-state in docs/MQTT.md matches what is served. Evidence is an on-demand run of the walks, which are marked slow, and a reading of that description against the served words. Out of scope: the withdrawal that changes nothing.
 links:
   - target: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT
     type: criterion-of
