@@ -19,8 +19,9 @@ package ha_test
 //   - a run-time part inside the card's markup, or in text given to a style
 //     element built in code, is escaped, is markup the card itself wrote, or is
 //     a number;
-//   - a member reached by a computed name, or by a string the check does not
-//     refuse, such as window["open"], does not load, send or navigate;
+//   - a member reached by a computed name, by a string the check does not
+//     refuse, such as window["open"], or under another name (an alias), does
+//     not load, send or navigate;
 //   - a change to a gate's lists or shapes: what the newly permitted name can
 //     send, and to where.
 //

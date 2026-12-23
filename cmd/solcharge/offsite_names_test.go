@@ -16,8 +16,9 @@ package main
 //   - a run-time part inside the card's markup, or in text given to a style
 //     element built in code, is escaped, is markup the card itself wrote, or is
 //     a number;
-//   - a member reached by a computed name, or by a string no gate refuses, such
-//     as window["open"], does not load, send or navigate;
+//   - a member reached by a computed name, by a string no gate refuses, such
+//     as window["open"], or under another name (an alias), does not load, send
+//     or navigate;
 //   - a change to a gate's lists or shapes: what the newly permitted name can
 //     send, and to where.
 //
@@ -618,6 +619,18 @@ func TestTheProgramGateRefusesWhatAFileDoesNotList(t *testing.T) {
 		t.Run(c.name+" of a dialling name of a listed package the dial guard does not name", func(t *testing.T) {
 			l := fileList{names: map[string][]string{"example.org/x/send": {"Dial"}}, dials: map[string]int{"Dial": 1}}
 			checkProgramFindings(t, "p.go", judge(t, "package p\n\nimport z \"example.org/x/send\"\n\n"+c.uses, l), c.want)
+		})
+	}
+	for _, c := range []struct {
+		name, uses string
+		want       []programWant
+	}{
+		{"one use", "var x = http.Get\n", nil},
+		{"a second use", "var x = http.Get\nvar y = http.Get\n", []programWant{{6, "2 uses of the dialling name Get (lines 5, 6) where the list states 1"}}},
+	} {
+		t.Run(c.name+" of a dialling name only the dial guard names", func(t *testing.T) {
+			l := fileList{names: map[string][]string{"net/http": {"Get"}}, dials: map[string]int{"Get": 1}}
+			checkProgramFindings(t, "p.go", judge(t, "package p\n\nimport \"net/http\"\n\n"+c.uses, l), c.want)
 		})
 	}
 	t.Run("os.StartProcess", one(`"os"`, "os.StartProcess", programWant{5, "os.StartProcess"}))
