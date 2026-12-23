@@ -1,0 +1,12 @@
+id: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C4
+type: criterion
+title: The load's status says the run is limited, to what and by which limit
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the running program, the load's published reason says, for each of the limits in C1, that the forced run is limited, the level it runs at and which limit holds it, or that it does not run and which limit holds it; with room exactly equal to the power it names no limit, with one watt less it does, and it stops naming one once the power is restored. Out of scope: the preview, and the card's layout.
+links:
+  - target: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY
+    type: criterion-of

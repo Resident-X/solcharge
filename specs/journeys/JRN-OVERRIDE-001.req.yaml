@@ -4,7 +4,7 @@ category: journey
 title: Household member starts a forced run
 status: active
 priority: must
-version: 2
+version: 3
 text: |
   A household member needs a load to run now, regardless of surplus.
 
@@ -21,6 +21,7 @@ text: |
   2b. The load becomes unavailable (for example the car is unplugged): the forced run ends.
   2c. Import exceeds the site's import limit or the policy's peak-import cap: the system reduces the forced run's draw until import is back under it.
   2d. The standing policy changes while the forced run is in force: the forced run is not cut or capped by the change; it runs to its end, the household member can still cancel it, and the hard limits still bind.
+  2e. A limit leaves room for less than the forced run's power: the system runs the load as high as the limit allows, starting it if it was off, raises it again as room returns, and tells the household member that it is limited, to what, and by which limit. Only when not even the load's floor fits is it off, and they are told that.
 links:
   - target: PER-HOUSEHOLD-001.C1
     type: derives-from

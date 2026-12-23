@@ -1,0 +1,12 @@
+id: JRN-OVERRIDE-001.C8
+type: criterion
+title: The household member is told when a limit holds a forced run back
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While a limit holds a forced run below its power or off, the household member is told that it is limited, to what, and by which limit.
+links:
+  - target: JRN-OVERRIDE-001
+    type: criterion-of

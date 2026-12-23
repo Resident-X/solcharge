@@ -1,0 +1,39 @@
+id: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY
+type: deliverable
+category: solution
+title: A limited forced run charges what fits and says why
+status: active
+version: 1
+text: |
+  Restores the household member's forced run where a limit leaves less room than its power. Today a raise that does not fit is refused whole and the command in force passes, so a stopped load does not run at all while its status still says the request is setting it.
+
+  Work: a forced run asks for the highest level that fits each limit that binds it, follows the room up and down, and its status says when it is limited, to what and by which limit. Settle first where the level is worked out; DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE keeps refusing what does not fit unless deliberately amended. The existing program walk of the site limit on a forced run accepts any draw below the requested power, zero included, and is tightened to the level expected.
+
+  Scope boundary: forced runs only. No safety rule changes (hard limits, import caps, device protections, stale or missing data, commissioning and fail-safe holds). The preview is a separate solution.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-OVERRIDE-001.C1
+    type: targets
+  - target: JRN-OVERRIDE-001.C7
+    type: targets
+  - target: JRN-OVERRIDE-001.C8
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C1
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C2
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C3
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-002.C1
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-002.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by

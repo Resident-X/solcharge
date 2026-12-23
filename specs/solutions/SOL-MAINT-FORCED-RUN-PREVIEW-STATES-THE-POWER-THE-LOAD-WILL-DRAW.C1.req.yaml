@@ -2,11 +2,11 @@ id: SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW.C1
 type: criterion
 title: The previewed forced-run power is what the load then draws
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Through the running program, with the site limit just short of the requested forced-run power, the preview's words and expected power match what the load draws once the same request is sent; with room for the full power, both state the requested power. Out of scope: how limits are applied, and other previews.
+  Through the running program, a forced-run preview's words and expected power match what the load draws once the same request is sent and the run has settled: with room for it, the requested power at the load's own step and no limit named; with room one watt short, the lower power it settles at and the limit that holds it; with room short of the floor, that it does not run, an expected power of zero and the limit. Each is proven for a load that is off after having run, one on its first run since its link came up, and one already running. Out of scope: how limits are applied, device protections, stale data, and other previews.
 links:
   - target: SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW
     type: criterion-of
