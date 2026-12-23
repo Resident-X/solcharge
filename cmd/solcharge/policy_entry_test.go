@@ -461,9 +461,9 @@ func (w *policyWalk) untilTopic(topic string, ok func(string) bool) string {
 }
 
 // viewOnceHolds is the topic's payload once it satisfies ok, or the last payload
-// seen if it never does within the wait. The rig settles when the program has
-// published; the broker's delivery to this watcher is not part of that, so a
-// read that expects a change waits for it. The caller judges the result, so a
+// seen if it never does within the wait. Each read returns only once the watcher
+// has received what the program had published by then; the repeat is for a
+// change the program has not published yet. The caller judges the result, so a
 // payload that never arrives is reported by the caller's own message.
 func (w *policyWalk) viewOnceHolds(topic string, ok func(string) bool) string {
 	var got string
