@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C7-ATTEST-5
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C7
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-23T08:14:04Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C7","synthesised_at":"2026-12-23T08:14:04.029449Z","entries":[{"input_id":"SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"bc0577a4914e768959263d9a1d9d4870e20b59c0"},{"input_id":"SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT","kind":"solution","state":"satisfied","status":"active","artifact_version":"61fccf1bdcd5948a6f299c5bf534c8b0dc64f482"},{"input_id":"SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"2f70d362f6a409ec23a52bdabd650c6b88b725ed"},{"input_id":"SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0289907c504cec177e8494bc13a2d7a14b89d5c7"},{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-CHECK-001.C7, re-judged after SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE joined the composition (test-only change). Tolerance: TestSiteAgreementEdges (inside, exactly 1035 W, one watt past) against a simulated charger; reported mismatch: TestEachDeviationFailsNamingIt. Baseline: TestBaselineIsNotTakenWhileTheLoadStartsDrawingAfterItsLatestReport, TestBaselineWithReportsExactlyAStepApartIsTaken, TestBaselineWithReportsJustOverAStepApartEndsNotReady, TestBaselineWaitIsBoundedAtMaxAgeAndTwoReportIntervals, TestBaselineThatNeverSteadiesEndsNotReady (now also shows from the charger's records that no baseline was possible and no command sent); TestWalkDeviceRespondingExactlyAtStatedTimePassesAndIsControlled. The bound assertion is unchanged. Acknowledged scope boundary: none. Decision: attest; an independent refute pass ran the named tests without -short, all passed, and found no unproven clause.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C7
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

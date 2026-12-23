@@ -1,0 +1,24 @@
+id: EVD-SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE-C1-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE.C1
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-23T08:11:01.024212Z"
+artifact:
+  kind: inline
+  artifact_version: 0289907c504cec177e8494bc13a2d7a14b89d5c7
+attested_by: crun-5c3903bcda72b712
+text: |-
+  Near-miss, shown once and not kept as a test. In the shared drive of internal/commission/baseline_test.go the flip after each new report was temporarily replaced by the flip on every poll of the check's wait; nothing else behavioural changed. Command: go test ./internal/commission -run '^TestBaselineThatNeverSteadiesEndsNotReady$' -count=1 -v -timeout 60s
+  Output:
+  === RUN   TestBaselineThatNeverSteadiesEndsNotReady
+      baseline_test.go:66: the reports at 2026-12-14 12:00:28 +0000 UTC and 2026-12-14 12:00:36 +0000 UTC differ by 0 W, no more than a step of 115 W, so a baseline could be taken
+      baseline_test.go:66: the charger received 1 commands after the check began, want none: a step was taken
+  --- FAIL: TestBaselineThatNeverSteadiesEndsNotReady (0.08s)
+  FAIL
+  Both the agreeing pair and the command are reported: neither check stops the test before the other. The test file was then restored from the commit (git status clean) and the same command passed: --- PASS: TestBaselineThatNeverSteadiesEndsNotReady. Simulated charger, virtual time; no program code changed. The bound test TestBaselineWaitIsBoundedAtMaxAgeAndTwoReportIntervals, which now shares the drive, also passed without -short.
+links:
+  - target: SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE.C1
+    type: satisfies
