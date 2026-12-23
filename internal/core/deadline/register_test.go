@@ -28,6 +28,12 @@ type meter struct {
 	sentW, mostW float64
 	// cmdW and stepW are the command of the sending decision and its step.
 	cmdW, stepW float64
+	// idleW is the draw at or below which the load is not drawing, headroom
+	// whether the command came down by the underdraw headroom alone, and
+	// every how often the register is read, zero for at each decision.
+	idleW    float64
+	headroom bool
+	every    time.Duration
 	// age is how long before the decision each reading was received.
 	age   time.Duration
 	stuck bool
@@ -49,13 +55,18 @@ func (m *meter) value() float64 {
 func (m *meter) tick() {
 	m.now = m.now.Add(step)
 	m.wh += m.trueW * step.Hours()
-	m.read(deadline.Register{Wh: m.value(), At: m.now.Add(-m.age), Fresh: true})
+	reg := deadline.Register{Wh: m.value(), At: m.now.Add(-m.age), Fresh: true}
+	if m.every > 0 {
+		reg.At = t0.Add(m.now.Sub(t0) / m.every * m.every)
+		reg.Wh = math.Floor((m.trueW*reg.At.Sub(t0).Hours()+m.phaseWh)/300) * 300
+	}
+	m.read(reg)
 }
 
 // read is the decision at m.now with the reading given, or the latest taken.
 func (m *meter) read(reg deadline.Register) {
 	reg.MaxAge = time.Minute
-	m.l.Observe(ccfg, m.now, reg, m.drawW, deadline.Sent{W: m.sentW, CmdW: m.cmdW, MostW: m.mostW, StepW: m.stepW}, true, true, 2*step)
+	m.l.Observe(ccfg, m.now, reg, m.drawW, deadline.Sent{W: m.sentW, CmdW: m.cmdW, MostW: m.mostW, StepW: m.stepW, IdleW: m.idleW, HeadroomOnly: m.headroom}, true, true, 2*step)
 }
 
 func (m *meter) run(d time.Duration) {
@@ -158,12 +169,14 @@ func TestSamplesAreMeasuredBetweenRegisterMovements(t *testing.T) {
 	}
 	for _, phase := range []float64{0, 1, 75, 150, 299} {
 		m := newMeter(trueW, phase)
+		m.mostW = 3600
 		m.run(20 * time.Minute)
 		m.stop()
 		within(t, m.l)
 	}
 	// The register stuck to the end of the run adds nothing to the sample.
 	m := newMeter(trueW, 0)
+	m.mostW = 3600
 	m.run(20 * time.Minute)
 	m.stuck = true
 	m.run(time.Hour)
@@ -171,6 +184,7 @@ func TestSamplesAreMeasuredBetweenRegisterMovements(t *testing.T) {
 	within(t, m.l)
 	// A run that never saw the register move twice saves nothing.
 	never := newMeter(trueW, 0)
+	never.mostW = 3600
 	never.stuck = true
 	never.run(time.Hour)
 	never.stop()
@@ -557,6 +571,7 @@ func TestASpanBelowTheExpectedRateTeachesNothing(t *testing.T) {
 // overdue totals start again, the minimum run and the learned sample do not.
 func TestRestartingTheTotalsKeepsTheSampleAndTheRun(t *testing.T) {
 	m := newMeter(3000, 0)
+	m.mostW = 3600
 	m.run(20 * time.Minute)
 	run, sample := m.l.RunFor, m.l.SampleFor
 	m.l.RestartTotals()
@@ -736,7 +751,7 @@ func TestTheStepIsTheLargestIncrease(t *testing.T) {
 func TestTheMinimumRunBoundary(t *testing.T) {
 	for short, counts := range map[time.Duration]bool{step: false, 0: true, -step: true} {
 		l := deadline.Learner{InRun: true, RunFor: ccfg.MinRun - short, MovedWh: 100, MovedFor: time.Hour,
-			SampleWh: 100, SampleFor: time.Hour, LastAt: t0}
+			SampleWh: 100, SampleFor: time.Hour, FullFor: ccfg.MinRun - short, LastAt: t0}
 		if slow := l.Effective(ccfg) < 3600; slow != counts {
 			t.Errorf("%v short of the minimum: paced %v, want %v", short, slow, counts)
 		}

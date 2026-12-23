@@ -76,7 +76,7 @@
 //	Rig.RequestForcedFor(w, d) a one-off forced run at w for d, through the loop's request path
 //	Rig.AskForcedEnergy(w, wh) a one-off forced run at w until wh watt-hours are delivered, through the loop's request path
 //	Rig.RegisterWh()         the load's energy register now; LoadModel.Yield the share of its draw the register counts
-//	LoadModel.RegisterStepWh the register moves in whole steps; Rig.StickRegister(bool) its readings keep the value, Rig.QuietRegister(bool) they stop arriving, Rig.AgeRegister(d) each arrives d old, Rig.SetYield(y) its share of the draw changes, zero for none, Rig.GarbleRegister(bool) its readings are no number; Rig.CapLoad(w) the load draws no more than w, Rig.SetVoltage(v) it reports the voltage v, Rig.ReplaceDevice(id) it reports another device identity
+//	LoadModel.RegisterStepWh the register moves in whole steps, RegisterEvery and RegisterOnMovement report it that often or only when it moves; Rig.StickRegister(bool) its readings keep the value, Rig.QuietRegister(bool) they stop arriving, Rig.AgeRegister(d) each arrives d old, Rig.SetYield(y) its share of the draw changes, zero for none, Rig.GarbleRegister(bool) its readings are no number; Rig.CapLoad(w) the load draws no more than w, Rig.SetVoltage(v) it reports the voltage v, Rig.ReplaceDevice(id) it reports another device identity
 //	Setup.ResponseTime       the load's response time as the installation states it
 //	Rig.Alerts()             every alert the loop has raised for the load (DeadlineMissAlert: a deadline that will be missed)
 //	Rig.RestartRegister()    the load's energy register restarts while it stays available, as a new device transaction does
@@ -410,6 +410,10 @@ type LoadModel struct {
 	// RegisterStepWh makes the load's cumulative energy move only in whole
 	// steps of this many watt-hours; zero moves continuously.
 	RegisterStepWh float64
+	// RegisterEvery makes the register be reported only that often, and
+	// RegisterOnMovement only when it moves; see [loadtest.Behaviour].
+	RegisterEvery      time.Duration
+	RegisterOnMovement bool
 }
 
 // Params are the thresholds the configuration gives the decision.

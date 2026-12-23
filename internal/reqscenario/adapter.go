@@ -552,7 +552,7 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.car = loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, DipAfter: s.Load.DipAfter, DipFor: s.Load.DipFor, Unavailable: s.Unplugged,
 		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield,
-		RegisterStepWh: s.Load.RegisterStepWh})
+		RegisterStepWh: s.Load.RegisterStepWh, RegisterEvery: s.Load.RegisterEvery, RegisterOnMovement: s.Load.RegisterOnMovement})
 	r.sim.Register(r.car)
 	r.progressTrusted.Store(s.ProgressUnit != "")
 	if s.SecondLoad {

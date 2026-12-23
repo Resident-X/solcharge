@@ -216,6 +216,9 @@ type Loop struct {
 	steps map[string]Step
 	alloc allocate.State           // the allocator's memory between decisions
 	lastD map[string]core.Decision // each load's latest decision, for what holds it
+	// offers is what each deadline load was last offered, for how the learner
+	// judges its draw.
+	offers map[string]offer
 	// reqs is each load's request book: the one-off requests in force on it,
 	// kept in the state file across a restart (REQ-ONE-OFF-LIFETIME-001.C2).
 	reqs    map[string]request.Book
@@ -285,6 +288,7 @@ func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, noProg: map[string]noProgressSpell{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
 		lastD:      map[string]core.Decision{},
+		offers:     map[string]offer{},
 		reqs:       map[string]request.Book{},
 		holds:      map[string][]request.Kind{},
 		learnedNow: map[string]onoff.Saved{}}
@@ -1087,7 +1091,9 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 }
 
 // sentTo is what was sent to the load for the time since the last decision,
-// with the command, the most and the step of the decision that sent it. The
+// with the command, the most and the step of the decision that sent it, whether
+// that command came down from within a step of the most by the underdraw
+// headroom alone, and the draw at or below which the load is not drawing. The
 // level is what the load's driver accepted, and nothing while its link was lost
 // or is being established again, when the device's fail-safe commands it
 // (DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE). The link last seen here is
@@ -1110,7 +1116,28 @@ func (l *Loop) sentTo(name string, cfg core.Config, in core.Inputs, prev core.St
 	if relinked || !prev.LostSince.IsZero() {
 		sent.W = 0
 	}
+	sent.IdleW = cfg.ToleranceW()
+	// Kept from decision to decision, not read from the latest binding alone,
+	// which names the headroom even where another limit had already lowered the
+	// command. A restart starts it unset.
+	o := l.offers[name]
+	switch {
+	case sent.CmdW+sent.StepW > sent.MostW*(1+1e-9):
+		o.atMost = true
+	case l.lastD[name].Binding != core.BindingHeadroom && math.Abs(sent.CmdW-o.cmdW) > sent.StepW/2:
+		o.atMost = false
+	}
+	o.cmdW = sent.CmdW
+	l.offers[name] = o
+	sent.HeadroomOnly = o.atMost
 	return sent
+}
+
+// offer is what a load was last offered: its command, and whether that is the
+// most, or came down from there by the underdraw headroom alone.
+type offer struct {
+	cmdW   float64
+	atMost bool
 }
 
 // commandable is what a load could be commanded at a decision: the most, and

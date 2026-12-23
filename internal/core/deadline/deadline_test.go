@@ -36,7 +36,7 @@ func (s *sim) observe(drawW, deliveredW float64, ran bool) {
 	if ran {
 		s.wh += deliveredW * step.Hours()
 	}
-	s.l.Observe(cfg, s.now, deadline.Register{Wh: s.wh, At: s.now, Fresh: true}, drawW, deadline.Sent{W: drawW, CmdW: drawW, MostW: 1e6, StepW: 230}, true, ran, 2*step)
+	s.l.Observe(cfg, s.now, deadline.Register{Wh: s.wh, At: s.now, Fresh: true}, drawW, deadline.Sent{W: drawW, CmdW: drawW, MostW: drawW, StepW: 230}, true, ran, 2*step)
 }
 
 // runFor is one run: the load runs for d, then stops for a minute.
