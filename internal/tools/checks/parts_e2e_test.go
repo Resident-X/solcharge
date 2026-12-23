@@ -20,7 +20,7 @@ func splitModule(t *testing.T, walk, accounting, other, beside string) string {
 	dir := t.TempDir()
 	src := "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nvar _, _ = os.Getpid, time.Sleep\n\n"
 	for _, s := range []struct{ name, body string }{
-		{splitTests[0].test, walk}, {splitTests[1].test, accounting}, {"TestAddedLater", other},
+		{splitTests[0].tests[0], walk}, {splitTests[1].tests[0], accounting}, {"TestAddedLater", other},
 	} {
 		src += "func " + s.name + "(t *testing.T) {\n" + s.body + "\n}\n\n"
 	}
@@ -57,11 +57,13 @@ func TestTheFullRunReportsEachPartApart(t *testing.T) {
 	out, code := checks(t, bin, dir, nil, full...)
 	walk, accounting := splitPackage+"["+splitTests[0].part+"]", splitPackage+"["+splitTests[1].part+"]"
 	rest := splitPackage + "[" + restPart + "]"
+	// The fixture holds none of this part's tests, so it runs none of them.
+	long := splitPackage + "[" + splitTests[2].part + "]"
 	want := []string{
 		"a.TestA",
-		walk + "." + splitTests[0].test + "/clause",
-		walk + "." + splitTests[0].test,
-		accounting + "." + splitTests[1].test + " (cut off at the time limit while running " + splitTests[1].test + "/day)",
+		walk + "." + splitTests[0].tests[0] + "/clause",
+		walk + "." + splitTests[0].tests[0],
+		accounting + "." + splitTests[1].tests[0] + " (cut off at the time limit while running " + splitTests[1].tests[0] + "/day)",
 		rest + ".TestAddedLater",
 	}
 	for i := range want {
@@ -73,7 +75,7 @@ func TestTheFullRunReportsEachPartApart(t *testing.T) {
 	if code != 1 || !slices.Equal(got, want) {
 		t.Fatalf("exit %d, failures %q, want %q\n%s", code, got, want, out)
 	}
-	for _, pkg := range []string{"a", walk, accounting, rest} {
+	for _, pkg := range []string{"a", walk, accounting, long, rest} {
 		if !strings.Contains(out, "time: package "+pkg+" took ") {
 			t.Errorf("no time for %s\n%s", pkg, out)
 		}
@@ -83,7 +85,7 @@ func TestTheFullRunReportsEachPartApart(t *testing.T) {
 	fixture(t, dir, map[string]string{splitPackage + "/exit_test.go": "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\tm.Run()\n\tos.Exit(1)\n}\n"})
 	out, code = checks(t, bin, dir, nil, full...)
 	want = nil
-	for _, pkg := range []string{walk, accounting, rest} {
+	for _, pkg := range []string{walk, accounting, long, rest} {
 		want = append(want, p+" "+pkg+" (package failed)")
 	}
 	got = FailuresInLog(out)

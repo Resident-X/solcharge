@@ -40,7 +40,9 @@ func TestFullRunPartsRunEveryTestOnce(t *testing.T) {
 	names := []string{"TestOther", "TestAddedLater", "ExampleThing", "FuzzThing"}
 	for _, s := range splitTests {
 		// each listed test, and names that only nearly match it
-		names = append(names, s.test, s.test+"Renamed", "X"+s.test, strings.TrimSuffix(s.test, "y"))
+		for _, test := range s.tests {
+			names = append(names, test, test+"Renamed", "X"+test, test[:len(test)-1])
+		}
 	}
 	for _, name := range names {
 		var ran []string
@@ -56,7 +58,7 @@ func TestFullRunPartsRunEveryTestOnce(t *testing.T) {
 		}
 		want := "[" + restPart + "]"
 		for _, s := range splitTests {
-			if s.test == name {
+			if slices.Contains(s.tests, name) {
 				want = "[" + s.part + "]"
 			}
 		}
@@ -92,8 +94,10 @@ func TestEachPartsTestExists(t *testing.T) {
 		src.Write(b)
 	}
 	for _, s := range splitTests {
-		if !strings.Contains(src.String(), "\nfunc "+s.test+"(t *testing.T)") {
-			t.Errorf("part %s: %s has no test %s", s.part, splitPackage, s.test)
+		for _, test := range s.tests {
+			if !strings.Contains(src.String(), "\nfunc "+test+"(t *testing.T)") {
+				t.Errorf("part %s: %s has no test %s", s.part, splitPackage, test)
+			}
 		}
 	}
 }

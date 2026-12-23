@@ -16,9 +16,23 @@ const splitPackage = "cmd/solcharge"
 // the part's name. This one list builds both what each such part runs and what
 // the part taking the rest skips, so every test of the package, one added or
 // renamed included, runs in exactly one part (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
-var splitTests = []struct{ part, test string }{
-	{"release-walk", "TestReleaseWalkJourneysOnTheReleasedProgram"},
-	{"accounting-day", "TestAccountedFullLocalDay"},
+var splitTests = []struct {
+	part  string
+	tests []string
+}{
+	{"release-walk", []string{"TestReleaseWalkJourneysOnTheReleasedProgram"}},
+	{"accounting-day", []string{"TestAccountedFullLocalDay"}},
+	// The longest simulated days, so the part taking the rest keeps room under
+	// the limit on a slow hosted runner.
+	{"long-days", []string{
+		"TestUnattendedFullDay",
+		"TestACapThatMakesADeadlineUnreachableRaisesTheWillMissAlertBeforeTheDeadline",
+		"TestLostLinkUnderAGuaranteeHeldThroughoutIsIntendedUpToIt",
+		"TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt",
+		"TestAPolicyChangeIsHeldToTheEndOfEveryKindOfProtection",
+		"TestUnattendedDayRunsOnTheReleaseRigFromTheFileAlone",
+		"TestACapThatLeavesADeadlineShortIsNamedInTheMissedRecord",
+	}},
 }
 
 // restPart is the name of the part that runs splitPackage's other tests.
@@ -53,8 +67,8 @@ func fullRuns(module string, packages []string, limit time.Duration) []testRun {
 	}
 	var own []string
 	for _, s := range splitTests {
-		runs = append(runs, part(s.part, "-run", s.test))
-		own = append(own, s.test)
+		runs = append(runs, part(s.part, "-run", s.tests...))
+		own = append(own, s.tests...)
 	}
 	return append(runs, part(restPart, "-skip", own...))
 }
