@@ -225,7 +225,7 @@ func (t *tick) nameForcedLimit(d *Decision) {
 		// The room's rule lowers under them too, and is not what is named.
 		if d.Binding == bindingOfRule(ruleForcedRoom) {
 			d.Binding = outranking
-			d.Reason = reason(d.Binding, d.Hold, t.now)
+			d.Reason = reason(d.Binding, d.Hold, t.cfg.Zone)
 			// No room for the floor: the load is off, not held at it.
 			if d.Binding == BindingFailSafe && !(d.Command.W() > 0) {
 				d.Reason = strings.Replace(d.Reason, reasons[BindingFailSafe], failSafeOffWords, 1)

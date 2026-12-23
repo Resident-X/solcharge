@@ -33,7 +33,7 @@ func TestAOneOffTargetsDeadlineReasonSaysItsEndingOnce(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", sc.name, err)
 		}
-		_, v := book.At(now, sc.s, false, request.Conversion{})
+		_, v := book.At(now, sydney, sc.s, false, request.Conversion{})
 		ov := demand.Override{TargetWh: v.Target.Wh, Text: v.Target.Text, Ends: v.TargetEnds, By: v.Target.By, Since: v.Target.Since}
 		for _, over := range []struct {
 			name, key string

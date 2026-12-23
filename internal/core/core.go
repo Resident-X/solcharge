@@ -435,6 +435,10 @@ func (l Load) Conversion() request.Conversion {
 
 // Config is the installation configuration the decision step reads.
 type Config struct {
+	// Zone is the site's local time zone, which the words for when a
+	// protection ends and a restart may happen are said in
+	// (OBL-USABILITY-001.C1). Only words read it; no judgement does.
+	Zone *time.Location
 	Site site.Config
 	Load Load
 	// Kind is the load's kind, which picks its controller; the zero value is a
@@ -847,7 +851,7 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 	// A limited forced run keeps its own words, with what ends a one-off
 	// request and no standing demand's sentence.
 	if !d.Limit.Holds() {
-		sayWhatGoverns(&d, in, now)
+		sayWhatGoverns(&d, in, now, cfg.Zone)
 	} else if req, scheduled := effectiveRequest(in); !scheduled && req.Ends != "" {
 		d.Reason += " It holds " + req.Ends + "."
 	}
@@ -856,7 +860,7 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 
 // sayWhatGoverns adds to the decision's reason what governs the command beside
 // its binding: a standing demand, a one-off request or the allocator's wait.
-func sayWhatGoverns(d *Decision, in Inputs, now time.Time) {
+func sayWhatGoverns(d *Decision, in Inputs, now time.Time, zone *time.Location) {
 	// Where a standing demand governs the command, its reason says what
 	// governs and what ends it (REQ-DEMAND-WINDOWS-001.C2); every other
 	// binding keeps its own reason.
@@ -886,7 +890,7 @@ func sayWhatGoverns(d *Decision, in Inputs, now time.Time) {
 		// shows the protection's words alone; one with no stated end is
 		// shown pending, its session end being unknowable here
 		// (REQ-HA-LOAD-PROGRESS-001.C5, DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN).
-		d.Reason += pendingStopWords(*d.Hold, now)
+		d.Reason += pendingStopWords(*d.Hold, zone)
 	} else if d.Binding == BindingRequest && in.Request.Ends != "" {
 		d.Reason += " It holds " + in.Request.Ends + "."
 	}
@@ -1437,7 +1441,7 @@ func (t *tick) record() {
 	// cannot give is lowered or off, never taken as in force.
 	d.Command = t.k.levels().Settle(d.Command, noCeiling)
 	d.Reports = t.reports
-	d.Reason = reason(d.Binding, d.Hold, now)
+	d.Reason = reason(d.Binding, d.Hold, cfg.Zone)
 	// A load whose run state is unknown may run: a command to off stops it.
 	// A stop the core commands to a load that has stopped by itself is no
 	// further stop.
@@ -1487,7 +1491,7 @@ func (t *tick) record() {
 	if t.selfStopped && !t.resumed {
 		d.StoppedByItself = true
 		d.RestartAt, d.RestartSpent = cfg.restartDue(next, now)
-		d.Reason = selfStopWords(d, now) + d.Reason
+		d.Reason = selfStopWords(d, cfg.Zone) + d.Reason
 	}
 	d.Conditions = Conditions{Fault: in.Fault, Idle: in.Satisfied, NotResponding: next.NotResponding,
 		KeepsStopping:       cfg.keepsStopping(next.SelfStops, next.SelfStopPending),
@@ -2187,19 +2191,19 @@ func (cfg Config) StartHeldWords(prev State, now time.Time) string {
 		return ""
 	}
 	if h, ok := decl.StartHold(prev.Protect, now); ok {
-		return HoldWords(h, now)
+		return HoldWords(h, cfg.Zone)
 	}
 	return ""
 }
 
 // HoldWords says in plain words which declared protection holds the load and
 // when it ends, for a demand that waits on it.
-func HoldWords(h ProtectionHold, now time.Time) string {
+func HoldWords(h ProtectionHold, zone *time.Location) string {
 	what := holdNames[h.What]
 	if what == "" {
 		what = "a protection of the device"
 	}
-	return fmt.Sprintf("is held by %s until %s", what, holdEnd(h, now))
+	return fmt.Sprintf("is held by %s until %s", what, holdEnd(h.Ends, zone))
 }
 
 // HeldForOneChange is the decision d with its raise or start held back for the

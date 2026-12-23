@@ -154,8 +154,8 @@ its session ends or it is withdrawn.` on a load with sessions, and `… or soone
 if it is withdrawn.` on a load without. The reason changes at the decision the
 stop lapses or is withdrawn. A stop that a device's minimum on time defers is
 not yet holding the load off, so the reason keeps that protection's words and
-adds when the stop takes effect: `… The stop asked for takes effect when the
-protection ends, at 14:05:00 UTC on 3 Jan.` The stop is named from the first
+adds when the stop takes effect, in the site's time zone: `… The stop asked for
+takes effect at 14:05:00 GMT on 3 Jan.` The stop is named from the first
 decision at or after that time. That sentence is shown only while the stop would
 still be in force when the protection ends: a stop whose stated end is at or
 before the protection's end, or that is withdrawn first, shows the protection's

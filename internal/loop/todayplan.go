@@ -380,7 +380,7 @@ func (l *Loop) PreviewPolicy(p config.Policy) []TodayDemand {
 	for _, n := range l.o.Loads.Names() {
 		cfg, in := snap.Config(n), snap.Inputs(n)
 		sess, ended := l.sessionAt(n, cfg, in, now)
-		_, v := l.reqs[n].At(now, sess, ended, cfg.Load.Conversion())
+		_, v := l.reqs[n].At(now, l.o.Loads.Zone(), sess, ended, cfg.Load.Conversion())
 		ov := l.overrideOf(n, v, sess, cfg, l.reportedLevel(n, snap, cfg, now))
 		all = append(all, l.todayFor(n, p.DemandsOf(n), ov, todaySnap{now: now, cfg: cfg, in: in, prev: l.states[n]})...)
 	}
@@ -477,8 +477,8 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 	cfg, in, now := snap.Config(name), snap.Inputs(name), snap.Time()
 	zone := l.o.Loads.Zone()
 	sess, ended := l.sessionAt(name, cfg, in, now)
-	_, v0 := l.reqs[name].At(now, sess, ended, cfg.Load.Conversion())
-	_, v1 := cand.At(now, sess, ended, cfg.Load.Conversion())
+	_, v0 := l.reqs[name].At(now, zone, sess, ended, cfg.Load.Conversion())
+	_, v1 := cand.At(now, zone, sess, ended, cfg.Load.Conversion())
 	p.Now, p.NoChange = now.In(zone), sameView(v0, v1)
 	switch {
 	case p.Withdrawn:

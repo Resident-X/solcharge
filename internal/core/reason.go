@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 )
 
@@ -63,13 +64,13 @@ var holdNames = map[string]string{
 // binding and, where a declared protection holds the load, which one and when
 // it ends, whatever binding names the decision: stale data and a protection
 // both hold it, so both are said (OBL-SAFETY-001.C15).
-func reason(b Binding, h *ProtectionHold, now time.Time) string {
+func reason(b Binding, h *ProtectionHold, zone *time.Location) string {
 	s := reasons[b]
 	if h == nil {
 		return s
 	}
 	what := holdWords[h.What]
-	when := fmt.Sprintf("This lasts until %s.", holdEnd(*h, now))
+	when := fmt.Sprintf("This lasts until %s.", holdEnd(h.Ends, zone))
 	if what != "" {
 		when = what + " " + when
 	}
@@ -83,37 +84,38 @@ func reason(b Binding, h *ProtectionHold, now time.Time) string {
 // and awaits its restart: that it stopped by itself, and when it is restarted,
 // where the reason does not already say it by the protection that holds the
 // start (REQ-SELF-STOPPED-LOAD-001.C3).
-func selfStopWords(d Decision, now time.Time) string {
+func selfStopWords(d Decision, zone *time.Location) string {
 	s := "The load stopped by itself. "
 	if d.Hold != nil && d.Binding == BindingProtection {
 		return s // the protection's own words give when
 	}
-	return s + RestartWords(d, now) + " "
+	return s + RestartWords(d, zone) + " "
 }
 
 // RestartWords says when a load that stopped by itself is restarted: no
 // earlier than the time its protection and retry spacing allow, as soon as it
 // may be where neither holds it, or not again once its resumes are spent.
-func RestartWords(d Decision, now time.Time) string {
+func RestartWords(d Decision, zone *time.Location) string {
 	switch {
 	case d.RestartSpent:
 		return "It is not restarted again."
 	case !d.RestartAt.IsZero():
-		return "It is restarted no earlier than " + holdEnd(ProtectionHold{Ends: d.RestartAt}, now) + "."
+		return "It is restarted no earlier than " + holdEnd(d.RestartAt, zone) + "."
 	}
 	return "It is restarted as soon as it may be started."
 }
 
-// holdEnd is the time a protection ends, as a reason says it.
-func holdEnd(h ProtectionHold, now time.Time) string {
-	return h.Ends.In(now.Location()).Format("15:04:05 MST on 2 Jan")
+// holdEnd is the time a protection ends, as a reason says it: in the site's
+// zone (OBL-USABILITY-001.C1).
+func holdEnd(ends time.Time, zone *time.Location) string {
+	return plain.In(ends, zone).Format("15:04:05 MST on 2 Jan")
 }
 
 // pendingStopWords is what a reason adds, after the protection's own words,
 // while a device protection delays a stop the household asked for and the
 // load keeps running (REQ-HA-LOAD-PROGRESS-001.C5).
-func pendingStopWords(h ProtectionHold, now time.Time) string {
-	return " The stop asked for takes effect at " + holdEnd(h, now) + "."
+func pendingStopWords(h ProtectionHold, zone *time.Location) string {
+	return " The stop asked for takes effect at " + holdEnd(h.Ends, zone) + "."
 }
 
 // BindingWords is the binding constraint in plain words, as a decision's reason

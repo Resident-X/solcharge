@@ -55,11 +55,20 @@ func (s *seenFor) set(o loop.Observation) {
 	}
 }
 
+// alerts is the alerts the heater's latest view showed.
+func (s *seenAll) alerts() []loop.Alert {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.shown
+}
+
 // seenAll is the heater's reason at each of its decisions, by time.
 type seenAll struct {
 	mu sync.Mutex
 	at []time.Time
 	by map[time.Time]string
+	// shown is the alerts of the latest view.
+	shown []loop.Alert
 }
 
 func (s *seenAll) add(o loop.Observation) {
@@ -70,6 +79,7 @@ func (s *seenAll) add(o loop.Observation) {
 			if s.by == nil {
 				s.by = map[time.Time]string{}
 			}
+			s.shown = l.Alerts
 			s.at = append(s.at, o.At)
 			s.by[o.At] = l.Reason
 		}

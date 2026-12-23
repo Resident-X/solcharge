@@ -97,6 +97,7 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 		sc.SoC = site.Bounds{MaxAge: soc.Freshness, Min: soc.MinW, Max: soc.MaxW}
 	}
 	cfg := core.Config{
+		Zone: in.site.Zone,
 		Site: sc,
 		Load: core.Load{
 			FloorW:          floorW,

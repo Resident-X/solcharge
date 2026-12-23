@@ -90,7 +90,7 @@ func TestAStopWithNoEndOnALoadWithoutSessionsSaysUntilWithdrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, v := b.At(now.Add(time.Second), request.Session{}, false, cfg.Load.Conversion())
+	_, v := b.At(now.Add(time.Second), cfg.Zone, request.Session{}, false, cfg.Load.Conversion())
 	l := coretest.NewLoop(t, cfg)
 	l.SurplusW = 3000
 	l.In.Request = core.Request{Kind: core.RequestStop, Ends: v.Ends}

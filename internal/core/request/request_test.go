@@ -109,7 +109,7 @@ func TestRequestLapsesAtItsStatedTime(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := put(t, request.Book{}, request.Request{Kind: request.Stop, Until: until}, t0, s)
-			_, v := b.At(c.now, s, false, request.Conversion{})
+			_, v := b.At(c.now, nil, s, false, request.Conversion{})
 			if (v.Command == request.Stop) != c.inForce {
 				t.Fatalf("view %+v, want in force %v", v, c.inForce)
 			}
@@ -126,18 +126,18 @@ func TestRequestLapsesWithItsSession(t *testing.T) {
 	s := sessionAt(t0)
 	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6}, t0, s)
 	b = put(t, b, request.Request{Kind: request.Goal, WantWh: 5000}, t0, s)
-	_, v := b.At(t0.Add(step), s, false, request.Conversion{})
+	_, v := b.At(t0.Add(step), nil, s, false, request.Conversion{})
 	if v.Command != request.Forced || !v.Target.Set() {
 		t.Fatalf("a forced run and a target stand together: %+v", v)
 	}
 	// The session ends at this step.
-	_, v = b.At(t0.Add(time.Minute), request.Session{}, true, request.Conversion{})
+	_, v = b.At(t0.Add(time.Minute), nil, request.Session{}, true, request.Conversion{})
 	if v.Command != request.None || v.Target.Set() || len(v.Lapsed) != 2 {
 		t.Fatalf("at the session end: %+v", v)
 	}
 	// A new session does not inherit what lapsed, nor what was kept from the old.
 	b2 := put(t, request.Book{}, request.Request{Kind: request.Stop}, t0, s)
-	if _, v = b2.At(t0.Add(2*time.Minute), sessionAt(t0.Add(time.Minute)), false, request.Conversion{}); v.Command != request.None {
+	if _, v = b2.At(t0.Add(2*time.Minute), nil, sessionAt(t0.Add(time.Minute)), false, request.Conversion{}); v.Command != request.None {
 		t.Errorf("a request of an earlier session governs a later one: %+v", v)
 	}
 }
@@ -153,23 +153,23 @@ func TestLaterRequestGovernsAndEarlierEnds(t *testing.T) {
 	goal := func(wh float64) request.Request { return request.Request{Kind: request.Goal, WantWh: wh} }
 
 	b := put(t, put(t, request.Book{}, stop, t0, s), forced, t0.Add(step), s)
-	if b, v := b.At(t0.Add(2*step), s, false, conv); v.Command != request.Forced || v.W != 4000 {
+	if b, v := b.At(t0.Add(2*step), nil, s, false, conv); v.Command != request.Forced || v.W != 4000 {
 		t.Fatalf("a forced run after a stop: %+v", v)
-	} else if _, v = b.Withdraw(request.Forced).At(t0.Add(3*step), s, false, conv); v.Command != request.None {
+	} else if _, v = b.Withdraw(request.Forced).At(t0.Add(3*step), nil, s, false, conv); v.Command != request.None {
 		t.Errorf("the earlier stop ended and does not come back when the later is withdrawn: %+v", v)
 	}
 
 	b = put(t, put(t, request.Book{}, forced, t0, s), stop, t0.Add(step), s)
-	if _, v := b.At(t0.Add(2*step), s, false, conv); v.Command != request.Stop {
+	if _, v := b.At(t0.Add(2*step), nil, s, false, conv); v.Command != request.Stop {
 		t.Fatalf("a stop after a forced run: %+v", v)
 	}
 
 	b = put(t, put(t, request.Book{}, goal(1000), t0, s), goal(2000), t0, s) // the same instant
-	if _, v := b.At(t0.Add(step), s, false, conv); v.Target.Wh != 2000 {
+	if _, v := b.At(t0.Add(step), nil, s, false, conv); v.Target.Wh != 2000 {
 		t.Fatalf("two targets: the later governs, got %+v", v.Target)
 	}
 	b = put(t, put(t, put(t, request.Book{}, goal(1000), t0, s), stop, t0.Add(step), s), goal(3000), t0.Add(2*step), s)
-	if _, v := b.At(t0.Add(3*step), s, false, conv); v.Command != request.None || v.Target.Wh != 3000 {
+	if _, v := b.At(t0.Add(3*step), nil, s, false, conv); v.Command != request.None || v.Target.Wh != 3000 {
 		t.Fatalf("a target after a stop ends the stop: %+v", v)
 	}
 }
@@ -179,7 +179,7 @@ func TestWithdrawEndsOnlyThatKind(t *testing.T) {
 	s := sessionAt(t0)
 	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000, EnergyWh: 1e6}, t0, s)
 	b = put(t, b, request.Request{Kind: request.Goal, WantWh: 800}, t0, s).Withdraw(request.Goal)
-	if _, v := b.At(t0.Add(step), s, false, request.Conversion{}); v.Command != request.Forced || v.Target.Set() {
+	if _, v := b.At(t0.Add(step), nil, s, false, request.Conversion{}); v.Command != request.Forced || v.Target.Set() {
 		t.Errorf("after withdrawing the target: %+v", v)
 	}
 }
@@ -191,11 +191,11 @@ func TestRequestMadeInTheStepASessionEndsLapsesWithIt(t *testing.T) {
 	s := sessionAt(t0)
 	now := t0.Add(time.Hour)
 	b := put(t, request.Book{}, request.Request{Kind: request.Stop}, now, s)
-	if _, v := b.At(now, request.Session{}, true, request.Conversion{}); v.Command != request.None || len(v.Lapsed) != 1 {
+	if _, v := b.At(now, nil, request.Session{}, true, request.Conversion{}); v.Command != request.None || len(v.Lapsed) != 1 {
 		t.Errorf("made in the step the session ends: %+v", v)
 	}
 	b = put(t, request.Book{}, request.Request{Kind: request.Stop}, now.Add(-step), s)
-	if _, v := b.At(now.Add(-step), s, false, request.Conversion{}); v.Command != request.Stop {
+	if _, v := b.At(now.Add(-step), nil, s, false, request.Conversion{}); v.Command != request.Stop {
 		t.Errorf("made a step before the end: %+v", v)
 	}
 }
@@ -255,7 +255,7 @@ func TestRequestsSayWhatEndsThemInPlainWords(t *testing.T) {
 	until := t0.Add(time.Hour)
 	b := put(t, request.Book{}, request.Request{Kind: request.Forced, W: 3000, Until: until}, t0, s)
 	b = put(t, b, request.Request{Kind: request.Goal, WantLevel: &request.Level{Start: 20, Goal: 80}}, t0, s, conv)
-	_, v := b.At(t0.Add(step), s, false, conv)
+	_, v := b.At(t0.Add(step), nil, s, false, conv)
 	if v.Target.Wh != 30000 {
 		t.Fatalf("the level target in energy: %+v", v.Target)
 	}
@@ -319,7 +319,7 @@ func TestUnconvertibleLevelTargetIsRefusedAndLeavesTheEarlierInForce(t *testing.
 			if err == nil {
 				t.Fatal("an unconvertible target was accepted")
 			}
-			_, v := nb.At(t0.Add(2*step), s, false, c.conv)
+			_, v := nb.At(t0.Add(2*step), nil, s, false, c.conv)
 			if v.Target.Wh != 1000 || len(v.Lapsed) != 0 {
 				t.Errorf("the earlier target did not stay in force: %+v", v)
 			}
@@ -367,7 +367,7 @@ func TestRefusedRequestLeavesEarlierRequestsInForce(t *testing.T) {
 			if err == nil {
 				t.Fatal("an invalid request was accepted")
 			}
-			_, v := nb.At(t0.Add(2*step), s, false, conv)
+			_, v := nb.At(t0.Add(2*step), nil, s, false, conv)
 			if v.Command != request.Forced || v.W != 3000 || v.Target.Wh != 1000 || len(v.Lapsed) != 0 {
 				t.Errorf("the earlier forced run and target did not stay in force: %+v", v)
 			}
@@ -377,7 +377,7 @@ func TestRefusedRequestLeavesEarlierRequestsInForce(t *testing.T) {
 			if err == nil {
 				t.Fatal("an invalid request was accepted over a stop")
 			}
-			_, v = nsb.At(t0.Add(2*step), s, false, conv)
+			_, v = nsb.At(t0.Add(2*step), nil, s, false, conv)
 			if v.Command != request.Stop || len(v.Lapsed) != 0 {
 				t.Errorf("the earlier stop did not stay in force: %+v", v)
 			}
@@ -414,7 +414,7 @@ func TestForcedRunEndsWhereItsEnergyIsDelivered(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			at := s
 			at.TotalWh = base + c.delivered
-			nb, v := b.At(t0.Add(step), at, false, request.Conversion{})
+			nb, v := b.At(t0.Add(step), nil, at, false, request.Conversion{})
 			if got := v.Command == request.Forced; got != c.runs {
 				t.Fatalf("%v Wh delivered of %v: in force %v, want %v", c.delivered, bound, got, c.runs)
 			}
@@ -433,10 +433,10 @@ func TestDurationBecomesAnAbsoluteEndAtTheRequest(t *testing.T) {
 	if got := b.Requests(); len(got) != 1 || !got[0].Until.Equal(t0.Add(10*time.Minute)) || got[0].For != 0 {
 		t.Fatalf("the request held is %+v, want an end at %v", got, t0.Add(10*time.Minute))
 	}
-	if _, v := b.At(t0.Add(10*time.Minute-step), s, false, request.Conversion{}); v.Command != request.Forced {
+	if _, v := b.At(t0.Add(10*time.Minute-step), nil, s, false, request.Conversion{}); v.Command != request.Forced {
 		t.Errorf("one step before the end the run is %+v", v)
 	}
-	if _, v := b.At(t0.Add(10*time.Minute), s, false, request.Conversion{}); v.Command != request.None {
+	if _, v := b.At(t0.Add(10*time.Minute), nil, s, false, request.Conversion{}); v.Command != request.None {
 		t.Errorf("at the end the run is %+v", v)
 	}
 }
@@ -480,14 +480,14 @@ func TestBookRoundTripsThroughJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := t0.Add(step)
-	_, want := b.At(at, s, false, conv)
-	_, got := back.At(at, s, false, conv)
+	_, want := b.At(at, nil, s, false, conv)
+	_, got := back.At(at, nil, s, false, conv)
 	if !reflect.DeepEqual(want, got) || want.Command != request.Forced || !want.Target.Set() || want.Target.BaseWh != 1500 {
 		t.Errorf("the book read back says %+v, want %+v", got, want)
 	}
 	over := s
 	over.TotalWh = 1500 + 800
-	if _, v := back.At(at, over, false, conv); v.Command != request.None {
+	if _, v := back.At(at, nil, over, false, conv); v.Command != request.None {
 		t.Errorf("the energy bound did not survive: %+v", v)
 	}
 }
@@ -563,7 +563,7 @@ func TestRestoredBookIsJudgedAtTheFirstStep(t *testing.T) {
 		{"an energy run at its base", `[{"Kind":2,"EnergyWh":50,"BaseWh":100,` + ses + `}]`, true, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			nb, v := read(c.book).At(t0, s, false, request.Conversion{})
+			nb, v := read(c.book).At(t0, nil, s, false, request.Conversion{})
 			if got := len(nb.Requests()) == 1; got != c.kept {
 				t.Errorf("kept %v, want %v (lapsed %v)", got, c.kept, v.Lapsed)
 			}
@@ -589,7 +589,7 @@ func TestAStatedEndNamesItsYearOnlyAYearOrMoreAway(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, v := b.At(now, s, false, request.Conversion{})
+		_, v := b.At(now, nil, s, false, request.Conversion{})
 		if !strings.HasPrefix(v.Ends, want+" ") && v.Ends != want {
 			t.Errorf("an end at %v reads %q, want %q", until, v.Ends, want)
 		}
@@ -615,7 +615,7 @@ func TestAStatedEndReadsWithoutSecondsAsTodayTomorrowOrADay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, v := b.At(now, s, false, request.Conversion{})
+			_, v := b.At(now, nil, s, false, request.Conversion{})
 			if !strings.HasPrefix(v.Ends, c.want) {
 				t.Errorf("an end at %v reads %q, want %q", c.until, v.Ends, c.want)
 			}

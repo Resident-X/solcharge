@@ -99,7 +99,7 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 	sess := request.Session{Start: now.Add(-time.Hour)}
 	b, _ = b.Set(request.Request{Kind: request.Forced, W: 3000, Until: at(19, 12, 30)}, now, sess, true, request.Conversion{})
 	b, _ = b.Set(request.Request{Kind: request.Goal, WantWh: 12000}, now, sess, true, request.Conversion{})
-	_, v := b.At(now, sess, false, request.Conversion{})
+	_, v := b.At(now, nil, sess, false, request.Conversion{})
 	for i, a := range []loop.After{
 		{Stop: true, Standing: "overnight", Governed: true},
 		{Forced: true, ForcedW: v.W, ForcedEnds: v.Ends, Governed: true},
@@ -239,7 +239,7 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 		all.add("reason, "+string(bd), core.BindingWords(bd))
 	}
 	for _, what := range []string{protect.HoldMinOn, protect.HoldMinOff, protect.HoldMaxStops, "other"} {
-		all.add("held by", "car "+core.HoldWords(core.ProtectionHold{What: what, Ends: now.Add(time.Minute)}, now)+".")
+		all.add("held by", "car "+core.HoldWords(core.ProtectionHold{What: what, Ends: now.Add(time.Minute)}, nil)+".")
 	}
 	day := now.Weekday()
 	from, _ := demand.ParseClock("09:00")
