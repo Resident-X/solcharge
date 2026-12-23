@@ -15,7 +15,7 @@ vars:
   # Build-check tuning values (DEC-BUILD-TIME-REPORTED-NOT-JUDGED, DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY), defined
   # only here: the checks tool takes them as required flags with no defaults. The targets are times the round
   # reports against and never fails on: BUILD_TARGET the round's wall-clock time, SUITE_TARGET the fast suite's
-  # top-level tests' reported times added up, TEST_TARGET one fast test's. TEST_TIMEOUT is the hard limit: a test
+  # top-level tests' times added up, TEST_TARGET one fast test's (a test's time counts its subtests run side by side). TEST_TIMEOUT is the hard limit: a test
   # binary still running at it is stopped and the round fails; it sits below ci.yml's 10-minute job limit so a
   # hang is reported, not cut off. FULL_TEST_TIMEOUT is the daily full run's hard time limit, sized for the slow
   # tests. It applies to each test binary separately (go test -timeout), so it is sized for the slowest package, or
