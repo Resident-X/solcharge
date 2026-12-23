@@ -2,11 +2,11 @@ id: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE.C3
 type: criterion
 title: Rate samples come only from time between register movements
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  Pace and learned samples are measured from one register movement to a later one. A span with a decision gap, a register restart or draw below the level sent to the load (the level the load's driver accepted, in its own unit, at the voltage it was converted with), at most the expected rate, beyond the configured tolerance, is discarded, and a span in which the load was held back (commanded a whole step or more below its expected rate, or the most it can be commanded where lower, or sent nothing) gives no pace or sample. A sample covers all of its run's counted spans, those before a failed first look included. No sample is saved from time in which the register did not move, only runs that meet the minimum are saved, and a coarse register's samples match the true rate within the configured tolerance, however the run's start falls between steps. Out of scope: the shown finish time and the will-miss alert.
+  Pace and learned samples are measured from one register movement to a later one. A span with a decision gap, a register restart or draw below the level sent to the load (the level the load's driver accepted, in its own unit, at the voltage it was converted with), at most the expected rate, beyond the configured tolerance, is discarded, and a span in which the load was held back (sent nothing, or commanded below its expected rate and also a whole step or more below the most it can be commanded) gives no pace or sample. A sample covers all of its run's counted spans, those before a failed first look included. No sample is saved from time in which the register did not move, only runs that meet the minimum are saved, and a coarse register's samples match the true rate within the configured tolerance, however the run's start falls between steps. Out of scope: the shown finish time and the will-miss alert.
 links:
   - target: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE
     type: criterion-of
