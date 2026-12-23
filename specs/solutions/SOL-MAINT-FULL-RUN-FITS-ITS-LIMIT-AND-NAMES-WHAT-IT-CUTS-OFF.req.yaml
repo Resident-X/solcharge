@@ -5,15 +5,25 @@ title: The full run fits its time limit and a timeout names what was running
 status: active
 version: 2
 text: |
-  The hosted linux/amd64 full run is cut off by its configured per-package time limit, and the hosted run logs show three causes. The scenario package plays every generated class and seed one after another, and the multi-load days cost far more than the rest; the shared simulated load rescans every past command for each simulated second, one confirmed contributor. The program-level package, with the release walk and its other slow tests, sits at the limit with no hang. The release rig's count of messages sent goes one over for good when a broker acknowledgement is late but the message is still delivered, so each later settle waits out its whole deadline. A cut-off run also loses the runner's timeout message whenever the runner attaches it to a subtest, because the report prints only the unfinished top-level test's own output, and the daily result then reads like an ordinary failure.
+  The hosted linux/amd64 full run is cut off by its configured per-package time limit, and the hosted run logs show three causes. The scenario package plays every generated class and seed one after another, and the multi-load days cost far more than the rest; the shared simulated load rescans every past command for each simulated second, one confirmed contributor. The program-level package, with the release walk and its other slow tests, sits at the limit with no hang. The release rig's count of messages sent ends one behind the count received for good, so each later settle waits out its whole deadline; the likely cause, read from the code and to be confirmed by forcing the case, is that the rig takes a send back when the broker's acknowledgement is late although the message is still delivered. If the proving run still shows the counts apart, the cause is something else and the run has not been made to fit. A cut-off run also loses the runner's timeout message whenever the runner attaches it to a subtest, because the report prints only the unfinished top-level test's own output, and the daily result then reads like an ordinary failure.
 
   The limit stays at its configured value and the run is made to fit by removing cost: the shared simulated load first, then independent scenarios and slow tests run beside each other. Raising the limit was rejected, because it leaves a cost that grows faster than the simulated time and only the job limit above it. Cutting tests, seeds, classes or checks is out. Time stays reported and never judged: the headroom asked of the proving run is read once, as evidence, and is not a check.
 
-  Placement: extend the existing seams. These are the check tool's parser of the test runner's output and its report and full-run steps (the build round shares the parser and gains the same cut-off report), the shared simulated load, and the sent and received counts of the release and bridge rigs. No second log parser, no raw runner output, no longer settle deadline. Naming the unfinished top-level test at the limit is already built.
+  Placement: extend the existing seams. These are the check tool's parser of the test runner's output and its report and full-run steps (the build round shares the parser and gains the same cut-off report), the shared simulated load, and the sent and received counts of the release and bridge rigs. The code is the check tool's results, run and report files, the simulated load among the load test helpers, the scenario run test and the release rig test. No second log parser, no raw runner output, no longer settle deadline, and no splitting of the program package, whose tests are cited by path. Naming the unfinished top-level test at the limit is already built.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
   - target: PER-MAINTAINER-001.C5
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-RELEASE-WALK-RUNS-THE-RELEASED-BINARY-IN-REAL-TIME
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+  - target: DEC-CI-GITHUB-HOSTED-RUNNERS
     type: justified-by

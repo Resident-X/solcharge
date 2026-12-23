@@ -6,7 +6,7 @@ version: 1
 measurement_type: threshold
 verification: demonstration
 text: |-
-  On a hosted linux/amd64 full run of the delivered branch, every test package finishes within three quarters of the configured hard limit, with no test, seed, scenario class or check left out of the full run and the limit unchanged. Read once from that run's printed times; it is not a check any later run makes. A named failure unrelated to this work does not count against the fit and is filed as its own item. Proven by the hosted run's log. Out of scope: the hosted run of the other platform.
+  On a hosted linux/amd64 full run of the delivered branch, every test package finishes within three quarters of the configured hard limit, with no test, seed, scenario class or check left out of the full run and the limit unchanged. Read once from that run's printed times; it is not a check any later run makes. A named failure unrelated to this work does not count against the fit and is filed as its own item. The run is of the last commit that changes code or tests. Proven by the hosted run's log for the times and the limit, and, for nothing being left out, by comparing the test lists of the delivered branch and of main and by the branch's changes to seeds, scenario classes, skips and full-run steps. Out of scope: the hosted run of the other platform.
 links:
   - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
     type: criterion-of
