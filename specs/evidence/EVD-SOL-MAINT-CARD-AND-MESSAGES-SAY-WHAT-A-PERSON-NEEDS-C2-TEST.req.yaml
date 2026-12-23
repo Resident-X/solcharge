@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T22:58:33.01619Z"
+artifact:
+  kind: external
+  references:
+    - internal/ha/card_logic_test.go::TestCardPolicyPreviewShowsWhatEachDemandIsExpectedToDoToday
+    - internal/ha/will_miss_words_test.go::TestTodaysPlanCountsAnUnknownFinishNeitherOffTrackNorOnTrack
+    - cmd/solcharge/journey_plan_verdicts_test.go::TestTodaysPlanSummarySaysWhenNoDemandIsLeftToJudge
+  artifact_version: 1053e8c03d1a839316a8cdc8b2d02bd2b6c447d6
+attested_by: crun-6fab509059a83002
+links:
+  - target: SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS.C2
+    type: satisfies

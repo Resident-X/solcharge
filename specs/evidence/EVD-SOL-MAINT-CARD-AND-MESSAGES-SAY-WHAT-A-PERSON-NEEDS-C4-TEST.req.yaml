@@ -1,0 +1,29 @@
+id: EVD-SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS-C4-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T22:58:33.469516Z"
+artifact:
+  kind: external
+  references:
+    - internal/ha/card_logic_test.go::TestCardShowsAndTakesTimesInTheSiteZone,TestCardFunctionsRunAsStated,TestCardSendsEachCommandByTheActionItsSenderMayUse
+    - internal/config/policy_words_test.go::TestPolicyRefusalsNameItemsAndNoKey,TestEveryPolicyKeyHasAPlainName
+    - internal/profiledev/words_test.go::TestAPersonIsToldWhichReadingIsMissingInTheirOwnWords
+    - internal/loop/alerts_test.go::TestAMissingReportedOnlyValueNeverReadsAsUnreadable,TestAnUnconfirmedFailSafeAlertSaysSinceWhenInTheSitesTime,TestAStateFileThatCannotBeWrittenIsASiteAlert
+    - internal/ocpp/conditions_test.go::TestMissingCapabilityReportedUntilNewLink,TestUnreadableChargerReportedAndNotCommanded
+    - internal/ocpp/establish_test.go::TestUnboundedClockSkewLeavesFailSafeUnconfirmed
+    - internal/core/allocation_test.go::TestRaiseHeldForTheOneChangeAStepKeepsTheCommandInForce
+    - cmd/solcharge/live_simulation_test.go::TestScriptedSimulationSaysScripted
+    - cmd/solcharge/policy_entry_test.go::TestAcceptedPolicySurvivesARestart
+    - cmd/solcharge/policy_order_restart_test.go::TestAKeptPolicyThatCannotBeReadIsSaidInTheOwnersWords
+    - internal/ocpp/boot_test.go::TestAClockNotYetSetIsNotCalledMismatched
+    - internal/ocpp/readings_test.go::TestUnreadableTimestampsLeaveFailSafeUnconfirmed
+    - internal/ha/sentences_scan_test.go::TestNoSentenceLiteralBreaksThePlainRules
+  artifact_version: 1053e8c03d1a839316a8cdc8b2d02bd2b6c447d6
+attested_by: crun-6fab509059a83002
+links:
+  - target: SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS.C4
+    type: satisfies
