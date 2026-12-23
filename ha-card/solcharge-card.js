@@ -110,11 +110,13 @@ class SolchargeCard extends HTMLElement {
     const site = this._site();
     if (!site) return [];
     const prefix = this._cfg.node_id + "_";
+    // Only a simulated run has a "Run mode", and it announces each load's device with " (simulated)" after the name.
+    const simulated = this._entity(site, SITE.mode) !== null;
     const out = [];
     for (const d of this._devices()) {
       if (d.via_device_id !== site.id) continue;
       const id = (d.identifiers || []).find((i) => i[0] === "mqtt" && i[1].startsWith(prefix));
-      if (id) out.push({ dev: d, slug: id[1].slice(prefix.length), name: d.name_by_user || d.name });
+      if (id) out.push({ dev: d, slug: id[1].slice(prefix.length), name: d.name_by_user || d.name, configured: simulated ? d.name.replace(/ \(simulated\)$/, "") : d.name });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -337,7 +339,7 @@ class SolchargeCard extends HTMLElement {
     const last = list[list.length - 1];
     const stop = v(LOAD.stop);
     const forced = v(LOAD.forced);
-    const lim = this._oneOff(l.slug, l.name);
+    const lim = this._oneOff(l.slug);
     const f = (k, d = "") => esc(this._form[l.slug + "." + k] ?? d);
     const stopHeld = stop && stop.state === "on";
     const forcedHeld = forced && forced.state === "on";
@@ -418,9 +420,12 @@ class SolchargeCard extends HTMLElement {
     return p && !GONE.has(p.state) && p.attributes.policy ? p.attributes.policy : null;
   }
 
-  _oneOff(slugName, name) {
+  // _oneOff is the load's own one-off limits: the standing policy's entry for its configured name, exactly, whatever a
+  // person has renamed its device. A load with no entry has none, and never another load's.
+  _oneOff(slugName) {
     const doc = this._policyDoc() || {};
-    const o = (doc.one_off_requests || []).find((x) => x.load === name || slug(x.load) === slugName) || {};
+    const load = this._loads().find((x) => x.slug === slugName) || {};
+    const o = (doc.one_off_requests || []).find((x) => x.load === load.configured) || {};
     return { stop: o.stops_allowed !== false, forced: o.forced_runs_allowed !== false, maxW: o.forced_run_max_w };
   }
 
