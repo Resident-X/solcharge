@@ -113,6 +113,30 @@ func TestBootAfterUnansweredRequestIsNewEstablishment(t *testing.T) {
 	}
 }
 
+// OBL-USABILITY-001.C1: a charger whose clock has not been set, and whose
+// timestamps agree with the system's, is unconfirmed with no mismatch observed,
+// so the person is told of no clock; the log keeps the cause.
+func TestAClockNotYetSetIsNotCalledMismatched(t *testing.T) {
+	r := newRig(t)
+	r.use(r.newCP("wallbox", "", func(o *simcp.Options) { o.Unbooted = true }))
+	r.cp.AnswerBootTrigger("Rejected")
+	r.connect(r.cp)
+	r.advance(r.inst.Loads()[0].FailSafeConfirmTime+5*time.Second, 5*time.Second)
+	told := false
+	for _, c := range r.d.Report().Conditions {
+		if c.Kind != load.FailSafeUnconfirmed {
+			continue
+		}
+		told = true
+		if !strings.Contains(c.Cause, "clock has not been set") || c.Words != "" {
+			t.Errorf("the condition is %+v", c)
+		}
+	}
+	if !told {
+		t.Errorf("not reported unconfirmed: %+v", r.d.Report())
+	}
+}
+
 // REQ-LINK-ESTABLISHMENT-001.C3: the boot the driver asked for, arriving
 // while it waits on it, answers the request: it is no new establishment.
 func TestAskedBootIsNoNewEstablishment(t *testing.T) {

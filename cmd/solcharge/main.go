@@ -37,7 +37,6 @@ import (
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
-	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/ctlchan"
@@ -993,14 +992,6 @@ func (h *policyHost) preview(p config.Policy) []loop.TodayDemand {
 // configuration, else the configuration's own section. A kept policy that does
 // not fit is not used, and the reason is given for the site alert
 // (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
-// keptPolicyInForce and keptPolicyReplace end the kept-policy alert: what is in
-// force and what the owner does about it, one sentence each
-// (OBL-USABILITY-001.C1).
-const (
-	keptPolicyInForce = "The installation configuration's standing policy is in force"
-	keptPolicyReplace = "Send a policy change to replace it"
-)
-
 func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, source, unfit string) {
 	p, source = inst.Policy(), ha.SourceFile
 	f, err := state.Read(inst.StateDir())
@@ -1016,12 +1007,11 @@ func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, 
 	// The cause goes to the log and not to the owner (OBL-USABILITY-001.C1).
 	if err := json.Unmarshal(raw, &map[string]json.RawMessage{}); err != nil {
 		say(stderr, "the standing policy kept in the state file cannot be read: %v\n", err)
-		return p, source, plain.Sentences("The standing policy you last saved cannot be read", keptPolicyInForce, keptPolicyReplace)
+		return p, source, keptPolicyUnreadable()
 	}
 	kept, probs := inst.CheckPolicy(raw)
 	if len(probs) > 0 {
-		unfit = plain.Sentences(append(append([]string{"The standing policy kept from the owner's last change no longer fits the installation configuration"}, probs...),
-			keptPolicyInForce, keptPolicyReplace)...)
+		unfit = keptPolicyUnfit(probs)
 		say(stderr, "%s\n", unfit)
 		return p, source, unfit
 	}

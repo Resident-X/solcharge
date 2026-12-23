@@ -264,7 +264,7 @@ func (d *Driver) Report() load.Report {
 	if !l.confirmed() && now.Sub(l.at) >= d.confirmTime {
 		c := load.Condition{Kind: load.FailSafeUnconfirmed, Since: l.at,
 			Cause: fmt.Sprintf("%s after its connection at %s: %s", d.confirmTime, l.at.Format(time.RFC3339), l.unconfirmedWhy())}
-		if l.clockUnmatched() {
+		if l.clockMismatched() {
 			c.Words = "Its clock does not match the system's"
 		}
 		r.Conditions = append(r.Conditions, c)
