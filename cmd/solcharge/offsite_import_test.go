@@ -76,12 +76,18 @@ func offSiteViolations(graph map[string][]string, offSite []string) []string {
 // commands, and the packages each imports within the module.
 func importGraph(t *testing.T) map[string][]string {
 	t.Helper()
+	return importGraphUnder(t, "../..")
+}
+
+// importGraphUnder is importGraph of the tree under root.
+func importGraphUnder(t *testing.T, root string) map[string][]string {
+	t.Helper()
 	graph := map[string][]string{}
-	err := filepath.WalkDir("../..", func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel("../..", p)
+		rel, _ := filepath.Rel(root, p)
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() && (rel == "engine" || rel == ".git" || rel == "dist" || rel == ".tools" || d.Name() == "testdata") {
 			return filepath.SkipDir

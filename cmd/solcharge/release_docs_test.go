@@ -209,19 +209,19 @@ func TestSetupDocumentationNamesOnlyRealCommandsAndSettings(t *testing.T) {
 	}
 }
 
-// OBL-LOCAL-CORE-001.C1, OBL-LOCAL-CORE-001.C2, OBL-LOCAL-CORE-001.C3: no code of the artefact
-// contacts a peer the configuration does not name. Outside tests, the only
-// dials are the message broker link (the broker address the file names), the
-// simulated charge point, which dials the loopback address the simulation mode
-// listens on, and the commission command's local control channel, which dials a
-// socket in the state directory the file names, on this host only; nothing else starts an outbound connection or request
-// or looks a name up, so there is no feature that sends site data off site.
+// OBL-LOCAL-CORE-001.C1, OBL-LOCAL-CORE-001.C2, OBL-LOCAL-CORE-001.C3: which files of the
+// repository dial. Outside tests, the dials it knows by name are in the message
+// broker link, the simulated charge point and the commission command's local
+// control channel. This judges names only: what each shipped file may use, and
+// how often it dials, is the program gate's (offsite_names_test.go), and the
+// address a listed dial is handed is held by review: it is one the
+// configuration names, or loopback (DEC-OFFSITE-GATES-REFUSE-UNLISTED).
 func TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName(t *testing.T) {
 	allowed := map[string]bool{"internal/broker/broker.go": true, "internal/simcp/simcp.go": true, "internal/ctlchan/ctlchan.go": true}
 	found := dialingFiles(t, "../..")
 	for rel, what := range found {
 		if !allowed[rel] {
-			t.Errorf("%s starts an outbound connection or looks a name up: %s", rel, what)
+			t.Errorf("%s:%d: found %s. Refused: it starts an outbound connection or looks a name up. Instead: leave it out, or permit the file here, where review checks what it can send and to where.", rel, what.line, what.name)
 		}
 	}
 	for f := range allowed {
@@ -242,13 +242,15 @@ var dialPattern = regexp.MustCompile(`net\.Dial|net\.Dialer|DialContext|DialTime
 // package adds is caught too. http.Head is not a prefix: it would take in
 // http.Header.
 var dialSelectors = map[string][]string{
-	"net":                                 {"Dial*", "Lookup*", "Resolver", "DefaultResolver", "ResolveTCPAddr", "ResolveUDPAddr", "ResolveIPAddr"},
+	"net": {"Dial*", "Lookup*", "Resolver", "DefaultResolver", "ResolveTCPAddr", "ResolveUDPAddr", "ResolveIPAddr",
+		"ListenPacket", "ListenUDP", "ListenIP", "ListenMulticastUDP", "ListenUnixgram", "FileConn", "FilePacketConn"},
 	"net/http":                            {"Get*", "Head", "Post*", "NewRequest*", "Client*", "DefaultClient", "DefaultTransport", "Transport"},
 	"net/http/httputil":                   {"ReverseProxy", "NewSingleHostReverseProxy"},
 	"net/rpc":                             {"Dial*"},
 	"net/rpc/jsonrpc":                     {"Dial*"},
 	"net/smtp":                            {"*"},
 	"crypto/tls":                          {"Dial*"},
+	"log/syslog":                          {"*"},
 	"github.com/coder/websocket":          {"Dial*"},
 	"github.com/gorilla/websocket":        {"Dial*", "DefaultDialer"},
 	"golang.org/x/net/websocket":          {"Dial*"},
@@ -266,18 +268,25 @@ func dials(from, name string) bool {
 	})
 }
 
+// dialCall is a call that dials, and its line.
+type dialCall struct {
+	name string
+	line int
+}
+
 // outboundCall judges one file's source: the first call in it that starts an
-// outbound connection or request or looks a name up, or empty when it has none.
+// outbound connection or request or looks a name up, or none (an empty name).
 // The names in dialSelectors are matched by import path and selector, so an
 // aliased import is caught; a dot import of one of their packages leaves no
 // selector to match, so it is itself refused.
-func outboundCall(src []byte) (string, error) {
-	if m := dialPattern.Find(src); m != nil {
-		return string(m), nil
+func outboundCall(src []byte) (dialCall, error) {
+	if m := dialPattern.FindIndex(src); m != nil {
+		return dialCall{string(src[m[0]:m[1]]), 1 + bytes.Count(src[:m[0]], []byte("\n"))}, nil
 	}
-	f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.SkipObjectResolution)
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
 	if err != nil {
-		return "", err
+		return dialCall{}, err
 	}
 	imported := map[string]string{} // local name -> import path
 	for _, im := range f.Imports {
@@ -287,15 +296,15 @@ func outboundCall(src []byte) (string, error) {
 			local = im.Name.Name
 		}
 		if _, listed := dialSelectors[p]; listed && local == "." {
-			return "dot import of " + p, nil
+			return dialCall{"dot import of " + p, fset.Position(im.Pos()).Line}, nil
 		}
 		imported[local] = p
 	}
-	found := ""
+	var found dialCall
 	ast.Inspect(f, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
-		if !ok || found != "" {
-			return found == ""
+		if !ok || found.name != "" {
+			return found.name == ""
 		}
 		x, ok := sel.X.(*ast.Ident)
 		if !ok {
@@ -303,7 +312,7 @@ func outboundCall(src []byte) (string, error) {
 		}
 		from, name := imported[x.Name], sel.Sel.Name
 		if dials(from, name) {
-			found = from + "." + name
+			found = dialCall{from + "." + name, fset.Position(sel.Pos()).Line}
 		}
 		return true
 	})
@@ -322,12 +331,17 @@ func TestTheDialGuardCatchesEachOutboundCall(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s with %s: %v", expr, imports, err)
 		}
-		return got
+		if want := 5; got.name != "" && got.line != want && !strings.HasPrefix(got.name, "dot import") {
+			t.Errorf("%s with %s: found on line %d, want %d", expr, imports, got.line, want)
+		}
+		return got.name
 	}
 	outbound := map[string][]string{
 		"net": {"Dial", "Dialer", "DialIP", "DialTCP", "DialTimeout", "DialUDP", "DialUnix",
 			"LookupAddr", "LookupCNAME", "LookupHost", "LookupIP", "LookupMX", "LookupNS", "LookupPort", "LookupSRV", "LookupTXT",
-			"Resolver", "DefaultResolver", "ResolveTCPAddr", "ResolveUDPAddr", "ResolveIPAddr"},
+			"Resolver", "DefaultResolver", "ResolveTCPAddr", "ResolveUDPAddr", "ResolveIPAddr",
+			"ListenPacket", "ListenUDP", "ListenIP", "ListenMulticastUDP", "ListenUnixgram", "FileConn", "FilePacketConn"},
+		"log/syslog": {"Dial", "New", "NewLogger"},
 		"net/http": {"Get", "Head", "Post", "PostForm", "NewRequest", "NewRequestWithContext", "Client", "ClientConn", "DefaultClient",
 			"DefaultTransport", "Transport"},
 		"net/http/httputil":                   {"ReverseProxy", "NewSingleHostReverseProxy"},
@@ -392,7 +406,7 @@ func TestTheDialGuardCatchesEachOutboundCall(t *testing.T) {
 		}
 	}
 	if got, err := outboundCall([]byte("package p\nfunc {")); err == nil {
-		t.Errorf("source that cannot be read was judged %q, want an error", got)
+		t.Errorf("source that cannot be read was judged %v, want an error", got)
 	}
 }
 
@@ -415,7 +429,7 @@ func TestTheDialGuardJudgesEachFileItWalks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := map[string]string{"internal/lookup/lookup.go": "net.DefaultResolver"}
+	want := map[string]dialCall{"internal/lookup/lookup.go": {"net.DefaultResolver", 5}}
 	if got := dialingFiles(t, root); !maps.Equal(got, want) {
 		t.Errorf("the walk found %v, want %v", got, want)
 	}
@@ -426,9 +440,9 @@ func TestTheDialGuardJudgesEachFileItWalks(t *testing.T) {
 // or looks a name up, with the call the judge found. The walk is the one the dial guard and the off-site import
 // rule share, so a newly permitted dial is judged off-site with no second list
 // to keep.
-func dialingFiles(t *testing.T, root string) map[string]string {
+func dialingFiles(t *testing.T, root string) map[string]dialCall {
 	t.Helper()
-	found := map[string]string{}
+	found := map[string]dialCall{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -448,7 +462,7 @@ func dialingFiles(t *testing.T, root string) map[string]string {
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		if call != "" {
+		if call.name != "" {
 			found[filepath.ToSlash(rel)] = call
 		}
 		return nil
@@ -459,11 +473,13 @@ func dialingFiles(t *testing.T, root string) map[string]string {
 	return found
 }
 
-// OBL-LOCAL-CORE-001.C2: the open sockets of the simulation mode's process are
-// only listeners and connections on the loopback address. This is a structural
-// check of each socket's own and peer address, as the clean-host
-// demonstration's listing is, not a judgement of what is sent. It reads the
-// sockets this process owns from /proc, so it runs on Linux.
+// OBL-LOCAL-CORE-001.C2: the open TCP and UDP sockets of the simulation mode's
+// process are on the loopback address. This is a structural check of each
+// socket's own and peer address, by the rule the clean-host demonstration's
+// listing applies, not a judgement of what is sent. It covers the simulation
+// mode on Linux only, as it reads the sockets this process owns from /proc; and
+// an unconnected UDP socket bound to every interface passes it, though it can
+// send anywhere (what may open one is the program gate's).
 func TestSimulationOpensOnlyLoopbackSockets(t *testing.T) {
 	if _, err := os.Stat("/proc/self/net/tcp"); err != nil {
 		t.Skip("reads the process's sockets from /proc: Linux only")
@@ -484,7 +500,7 @@ func TestSimulationOpensOnlyLoopbackSockets(t *testing.T) {
 			socks = socketsSince(t, before)
 			connected := 0
 			for _, s := range socks {
-				if s.state == "01" {
+				if s.proto == "tcp" && s.state == "01" {
 					connected++
 				}
 			}
@@ -499,23 +515,50 @@ func TestSimulationOpensOnlyLoopbackSockets(t *testing.T) {
 	if code := run([]string{"simulate", path}, &out, errOut); code != exitOK {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
-	listeners := 0
+	listeners, tcp := 0, 0
 	for _, s := range socks {
-		if s.state == "0A" {
-			listeners++
-		}
-		if !s.local.Addr().Unmap().IsLoopback() || (s.state != "0A" && !s.remote.Addr().Unmap().IsLoopback()) {
-			t.Errorf("a socket of the simulation mode is not on the loopback address: %+v", s)
+		if s.proto == "tcp" {
+			tcp++
+			if s.state == "0A" {
+				listeners++
+			}
 		}
 	}
-	if listeners == 0 || len(socks) < 3 {
+	for _, f := range offLoopback(socks) {
+		t.Error(f)
+	}
+	if listeners == 0 || tcp < 3 {
 		t.Errorf("the listing does not show the simulation mode's listener and the charger's link: %+v", socks)
 	}
 }
 
 type procSocket struct {
+	proto         string // tcp or udp
 	local, remote netip.AddrPort
 	state         string
+}
+
+// offLoopback is a finding for each socket that leads off this host. A TCP
+// socket's own address, and its peer's unless it listens, are loopback. A UDP
+// socket has no listener state, so each of its addresses is loopback or empty
+// (0.0.0.0 or ::), as release/clean-host.sh judges it.
+func offLoopback(socks []procSocket) []string {
+	// ::ffff:127.0.0.1 is how a dual-stack socket holds the IPv4 loopback.
+	loop := func(a netip.AddrPort) bool {
+		return a.Addr().Is4() && a.Addr().IsLoopback() || a.Addr() == netip.IPv6Loopback() || a.Addr() == netip.MustParseAddr("::ffff:127.0.0.1")
+	}
+	var out []string
+	for _, s := range socks {
+		local, remote := loop(s.local), s.state == "0A" || loop(s.remote)
+		if s.proto == "udp" {
+			local = local || s.local.Addr().IsUnspecified()
+			remote = loop(s.remote) || s.remote.Addr().IsUnspecified()
+		}
+		if !local || !remote {
+			out = append(out, fmt.Sprintf("found a %s socket off the loopback address: local %s, remote %s. Refused: it can carry data off this host. Instead: listen and connect on a loopback address in the simulation mode.", s.proto, s.local, s.remote))
+		}
+	}
+	return out
 }
 
 // socketInodes are the inodes of every socket this process holds open.
@@ -534,23 +577,37 @@ func socketInodes(t *testing.T) map[string]bool {
 	return got
 }
 
-// socketsSince lists the TCP sockets this process opened since before was taken.
+// socketsSince lists the TCP and UDP sockets this process opened since before
+// was taken.
 func socketsSince(t *testing.T, before map[string]bool) []procSocket {
 	t.Helper()
 	now := socketInodes(t)
+	return procSockets(t, os.ReadFile, func(inode string) bool { return now[inode] && !before[inode] })
+}
+
+// procSockets reads the sockets whose inode keep accepts from each of /proc's
+// TCP and UDP listings.
+func procSockets(t *testing.T, read func(file string) ([]byte, error), keep func(inode string) bool) []procSocket {
+	t.Helper()
 	var out []procSocket
-	for _, f := range []string{"/proc/self/net/tcp", "/proc/self/net/tcp6"} {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
+	for _, proto := range []string{"tcp", "udp"} {
+		for _, f := range []string{"/proc/self/net/" + proto, "/proc/self/net/" + proto + "6"} {
+			b, err := read(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range parseProcNet(t, string(b), keep) {
+				s.proto = proto
+				out = append(out, s)
+			}
 		}
-		out = append(out, parseProcTCP(t, string(b), func(inode string) bool { return now[inode] && !before[inode] })...)
 	}
 	return out
 }
 
-// parseProcTCP reads the sockets of a /proc/net/tcp listing whose inode keep accepts.
-func parseProcTCP(t *testing.T, listing string, keep func(inode string) bool) []procSocket {
+// parseProcNet reads the sockets of a /proc/net/tcp or udp listing, which share
+// their columns, whose inode keep accepts.
+func parseProcNet(t *testing.T, listing string, keep func(inode string) bool) []procSocket {
 	t.Helper()
 	var out []procSocket
 	for i, line := range strings.Split(listing, "\n") {
@@ -601,7 +658,7 @@ func TestSocketListingReadsAddresses(t *testing.T) {
    2: 00000000000000000000000001000000:22B7 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 13 1 0 100 0 0 10 0
    3: 0000000000000000FFFF00000100007F:22B7 0000000000000000FFFF0000C0A80008:D8E4 01 00000000:00000000 00:00000000 00000000     0        0 14 1 0 100 0 0 10 0
 `
-	got := parseProcTCP(t, listing, func(string) bool { return true })
+	got := parseProcNet(t, listing, func(string) bool { return true })
 	if len(got) != 4 {
 		t.Fatalf("%d sockets read, want 4: %+v", len(got), got)
 	}
@@ -616,6 +673,71 @@ func TestSocketListingReadsAddresses(t *testing.T) {
 		}
 		if s.state != "0A" && s.remote.Addr().Unmap().IsLoopback() != w.peerLoop {
 			t.Errorf("socket %d: peer %s, loopback want %v", i, s.remote, w.peerLoop)
+		}
+	}
+}
+
+// OBL-LOCAL-CORE-001.C2: the UDP listings are read with the TCP ones and judged
+// by the clean-host run's rule: a socket with a loopback or empty address passes,
+// an unconnected one bound to every interface included, and any other address,
+// its own or its peer's, is reported with the protocol.
+func TestTheLoopbackCheckJudgesUDPSockets(t *testing.T) {
+	const (
+		any4, lo4 = "00000000:0000", "0100007F:22B7"
+		any6      = "00000000000000000000000000000000:0000"
+		lo6       = "00000000000000000000000001000000:22B7"
+		mapped    = "0000000000000000FFFF00000100007F:22B7"
+		peer      = "090200C0:0035" // 192.0.2.9:53
+		own       = "080200C0:D8E4" // 192.0.2.8:55524
+	)
+	judge := func(file, local, remote, state string) []string {
+		t.Helper()
+		read := func(f string) ([]byte, error) {
+			if f != "/proc/self/net/"+file {
+				return []byte("header\n"), nil
+			}
+			return []byte("header\n   0: " + local + " " + remote + " " + state + " 00000000:00000000 00:00000000 00000000     0        0 11 1 0\n"), nil
+		}
+		socks := procSockets(t, read, func(string) bool { return true })
+		if len(socks) != 1 {
+			t.Fatalf("%s: %d sockets read, want 1", file, len(socks))
+		}
+		return offLoopback(socks)
+	}
+	for _, c := range []struct {
+		name, file, local, remote, state string
+		says                             []string // nil passes
+	}{
+		{"unconnected on every interface", "udp", any4, any4, "07", nil},
+		{"unconnected on every interface, IPv6", "udp6", any6, any6, "07", nil},
+		{"connected over loopback", "udp", lo4, lo4, "01", nil},
+		{"the last loopback address", "udp", "FFFFFF7F:22B7", any4, "07", nil},
+		{"IPv6 loopback", "udp6", lo6, lo6, "01", nil},
+		{"the mapped loopback", "udp6", mapped, mapped, "01", nil},
+		{"past the loopback range", "udp", "01000080:22B7", any4, "07", []string{"udp", ":8887"}},
+		{"bound to the site's network", "udp", own, any4, "07", []string{"udp", "192.0.2.8:55524", "0.0.0.0:0"}},
+		{"a name lookup off the host", "udp", lo4, peer, "01", []string{"udp", "127.0.0.1:8887", "192.0.2.9:53"}},
+		{"a peer off the host, IPv6", "udp6", lo6, "B80D0120000000000000000001000000:0035", "01", []string{"udp", "[2001:db8::1]:53"}},
+		{"a TCP listener on every interface", "tcp", any4, any4, "0A", []string{"tcp", "0.0.0.0:0"}},
+		{"a TCP connection off the host", "tcp", lo4, peer, "01", []string{"tcp", "192.0.2.9:53"}},
+		{"a TCP listener on loopback", "tcp", lo4, any4, "0A", nil},
+		{"a TCP connection with an empty peer", "tcp6", lo6, any6, "01", []string{"tcp"}},
+	} {
+		got := judge(c.file, c.local, c.remote, c.state)
+		if c.says == nil {
+			if len(got) != 0 {
+				t.Errorf("%s: refused %v", c.name, got)
+			}
+			continue
+		}
+		if len(got) != 1 {
+			t.Errorf("%s: %d findings %v, want 1", c.name, len(got), got)
+			continue
+		}
+		for _, w := range append(c.says, "off the loopback address", "Instead:") {
+			if !strings.Contains(got[0], w) {
+				t.Errorf("%s: %q does not say %q", c.name, got[0], w)
+			}
 		}
 	}
 }
