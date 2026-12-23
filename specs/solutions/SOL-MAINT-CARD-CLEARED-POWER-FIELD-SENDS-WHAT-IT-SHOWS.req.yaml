@@ -3,11 +3,17 @@ type: deliverable
 category: solution
 title: A cleared forced-run power field sends nothing it does not show
 status: active
-version: 1
+version: 2
 text: |
   On the card, a forced-run power typed and then deleted leaves the field blank, yet Start still sends the standing policy's limit. A changed limit then leaves that preview pending, so Confirm sends the old limit. Reproduced on the card's test page: field blank, 7000 W sent, limit changed to 6000 W, Confirm still offered and sends 7000 W.
 
   Scope: the forced-run power field of the card, what it sends, and the withdrawal of a pending forced-run preview. Out of scope: the other fields and the program's judging of the request.
+
+  Settled: a cleared field sends no power and the program refuses the request with a reason; the card fills in no power the person removed, and nothing is clamped, trimmed or partly applied. A half-typed value the browser reports as empty counts as cleared. A limit that changes while a redraw is held needs no extra handling: the click that starts the run also redraws the field. Withdrawal on an edit, and on a changed limit while the field is untouched, already exists.
+
+  Code locus: the forced-run power in ha-card/solcharge-card.js (what is shown, what is sent, the withdrawal check in the redraw); cases in internal/ha/card_logic_test.go.
+
+  Placement: extend the existing seam. One method beside the card's per-load one-off limits gives the power the field stands for (the limit if untouched, none if cleared, else the typed watts), used by both the send and the withdrawal check; what the field shows stays as it is. Rejected: changing only the send line (two rules that can drift apart); restoring the limit when the field is cleared (overrides the person's edit, and the blank field would send the limit until a redraw); refusing on the card as for the energy amount (a load with no limit already shows a blank field and sends no power); reading the field element at Start (after a held redraw it sends the old limit).
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +21,7 @@ links:
     type: justified-by
   - target: OBL-USABILITY-001.C3
     type: targets
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
