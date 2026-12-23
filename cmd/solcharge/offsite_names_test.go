@@ -175,8 +175,15 @@ func listed(p string) bool {
 	return !ownPackage(p) && !standardOrExempt(p)
 }
 
-// dialMethod reports a dialling name met as a method on a value, or as a name of
-// one of the module's own packages. A bare Lookup is no network lookup.
+// dialling reports a dialling name of the package at the import path p, or of a
+// value where p is empty: the dial guard names it for that package, or its shape
+// says so. Every use the count holds is judged by this one rule.
+func dialling(p, name string) bool {
+	return dials(p, name) || dialMethod(name)
+}
+
+// dialMethod reports a name with the shape of a dialling one. A bare Lookup is no
+// network lookup.
 func dialMethod(name string) bool {
 	return strings.HasPrefix(name, "Dial") || strings.HasPrefix(name, "NewClient") ||
 		strings.HasPrefix(name, "Lookup") && name != "Lookup" ||
@@ -334,11 +341,11 @@ func judgeProgramFile(file string, src []byte, list fileList) ([]programFinding,
 		case p != "" && listed(p):
 			if !slices.Contains(list.names[p], name) {
 				add(at, whyName, p+"."+name)
-			} else if dials(p, name) || !certain && dialMethod(name) {
+			} else if dialling(p, name) {
 				uses[name] = append(uses[name], at)
 			}
 		case certain && standardOrExempt(p):
-		case dialMethod(name):
+		case dialling(p, name):
 			uses[name] = append(uses[name], at)
 		}
 		return true
@@ -401,6 +408,9 @@ func programFindings(t *testing.T, root string, lists map[string]fileList) []pro
 // not have, and the gate judges every package the toolchain builds it from, the
 // command's own main.go included.
 func TestTheShippedProgramUsesOnlyItsListedNames(t *testing.T) {
+	// Read here so that the test cache reruns this when a workspace file appears:
+	// it does not see what go env reads. The vendor directory is read below.
+	_, _ = os.Stat("../../go.work")
 	if refusal := resolutionRefusal("../..", strings.TrimSpace(string(toolchain("env", "GOWORK")))); refusal != "" {
 		t.Fatal(refusal)
 	}
@@ -598,6 +608,18 @@ func TestTheProgramGateRefusesWhatAFileDoesNotList(t *testing.T) {
 		l := fileList{names: map[string][]string{"example.org/x/send": {"DialUp"}}}
 		checkProgramFindings(t, "p.go", judge(t, src, l), []programWant{{5, "1 uses of the dialling name DialUp "}})
 	})
+	for _, c := range []struct {
+		name, uses string
+		want       []programWant
+	}{
+		{"one use", "var x = z.Dial\n", nil},
+		{"a second use", "var x = z.Dial\nvar y = z.Dial\n", []programWant{{6, "2 uses of the dialling name Dial (lines 5, 6) where the list states 1"}}},
+	} {
+		t.Run(c.name+" of a dialling name of a listed package the dial guard does not name", func(t *testing.T) {
+			l := fileList{names: map[string][]string{"example.org/x/send": {"Dial"}}, dials: map[string]int{"Dial": 1}}
+			checkProgramFindings(t, "p.go", judge(t, "package p\n\nimport z \"example.org/x/send\"\n\n"+c.uses, l), c.want)
+		})
+	}
 	t.Run("os.StartProcess", one(`"os"`, "os.StartProcess", programWant{5, "os.StartProcess"}))
 	t.Run("os.StartProcess aliased", one(`o "os"`, "o.StartProcess", programWant{5, "os.StartProcess"}))
 	t.Run("os.StartProcess dot imported", one(`. "os"`, "StartProcess", programWant{5, "os.StartProcess"}))
