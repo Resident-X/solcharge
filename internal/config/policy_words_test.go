@@ -32,6 +32,9 @@ func TestPolicyRefusalsNameItemsAndNoKey(t *testing.T) {
 			`The demand "a" of car, minimum power: -1 is out of range: it must be above 0`},
 		{`{"demands":[{"name":"a","load":"car",` + when + `},{"load":"car",` + when + `}],"priority":[{"load":"car","demand":"a"}]}`,
 			`The second demand of car, name: missing: what this entry is called.`},
+		// The count is of the load's own entries, not of the whole list.
+		{`{"demands":[{"name":"a","load":"car",` + when + `},{"load":"heater",` + when + `}],"priority":[{"load":"car","demand":"a"}]}`,
+			`The first demand of heater, name: missing: what this entry is called.`},
 		{`{"forced_runs":[{"name":"f","load":"car",` + when + `,"power_w":3000,"duration":"1h"}],"priority":[]}`,
 			`The forced run "f" of car, run time: only a run that ends after a set time has one.`},
 		{`{"demands":[{"name":"a","load":"car",` + when + `,"deadline":"12:00"}],"priority":[]}`,

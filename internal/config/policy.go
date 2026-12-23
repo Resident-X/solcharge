@@ -82,6 +82,14 @@ func plainProblem(p Problem, root *yaml.Node) string {
 	return strings.ToUpper(where[:1]) + where[1:] + ": " + message
 }
 
+// ordinal is the word for the item at an index.
+func ordinal(i int) string {
+	if i < len(ordinals) {
+		return ordinals[i]
+	}
+	return fmt.Sprintf("number %d", i+1)
+}
+
 // policyPlace names the item and field at a path of the policy document.
 func policyPlace(path string, node *yaml.Node) string {
 	var item string
@@ -104,14 +112,11 @@ func policyPlace(path string, node *yaml.Node) string {
 		if err != nil {
 			continue
 		}
+		var list []*yaml.Node
 		if node != nil && node.Kind == yaml.SequenceNode && i < len(node.Content) {
-			node = node.Content[i]
+			list, node = node.Content, node.Content[i]
 		} else {
 			node = nil
-		}
-		nth := fmt.Sprintf("number %d", i+1)
-		if i < len(ordinals) {
-			nth = ordinals[i]
 		}
 		switch key {
 		case "demands", "forced_runs":
@@ -120,7 +125,18 @@ func policyPlace(path string, node *yaml.Node) string {
 				kind = "forced run"
 			}
 			name, load := scalar(node, "name"), scalar(node, "load")
-			item = "the " + nth + " " + kind
+			// An unnamed item is counted among its own load's, so the load
+			// named beside the count does not change which item it is.
+			at := i
+			if load != "" && list != nil {
+				at = 0
+				for _, other := range list[:i] {
+					if scalar(other, "load") == load {
+						at++
+					}
+				}
+			}
+			item = "the " + ordinal(at) + " " + kind
 			if name != "" {
 				item = fmt.Sprintf("the %s %q", kind, name)
 			}
@@ -132,7 +148,7 @@ func policyPlace(path string, node *yaml.Node) string {
 		case "group":
 			item = fmt.Sprintf("member %d of %s", i+1, item)
 		case "one_off_requests":
-			item = "the " + nth + " one-off limits"
+			item = "the " + ordinal(i) + " one-off limits"
 			if load := scalar(node, "load"); load != "" {
 				item = "the one-off limits of " + load
 			}
