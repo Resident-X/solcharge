@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T04:08:04.281084Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/offsite_names_test.go::TestTheShippedProgramUsesOnlyItsListedNames,TestTheProgramGateRefusesWhatAFileDoesNotList,TestTheProgramGateRefusesASendAddedToAShippedFile,TestTheProgramGateJudgesEveryFileTheProgramImports,TestTheProgramGateFollowsAnImportIntoAnyDirectory,TestEveryDialingPackageIsOffSite,TestTheModulesAreReadFromTheModuleFile,TestTheProgramGateRefusesWhatChangesResolution
+    - cmd/solcharge/release_docs_test.go::TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName,TestTheDialGuardCatchesEachOutboundCall,TestTheDialGuardJudgesEachFileItWalks,TestTheLoopbackCheckJudgesUDPSockets,TestSocketListingReadsAddresses,TestSimulationOpensOnlyLoopbackSockets
+    - internal/ha/card_offsite_test.go::TestCardOffSiteSendingShapes,TestCardOffSiteRefusedNames,TestCardOffSiteOtherHosts,TestCardOffSiteLoadingPositions,TestCardOffSiteLoadingNamesInCode,TestShippedCardReachesNothingOffSite
+  artifact_version: 9d03d8ec84d523a525590560ed2cad5969a7c682
+attested_by: crun-40bfc1e1f0c0e169
+links:
+  - target: SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS.C1
+    type: satisfies
