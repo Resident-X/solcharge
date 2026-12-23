@@ -7,7 +7,8 @@ measurement_type: binary
 verification: test
 text: |-
   The answer to a forced run sent with no power says to give the power the load is to run at, in words that name no command field and need no knowledge of the system's internals. What is accepted or refused is unchanged.
-  Out of scope: the other refusal reasons, what is accepted or refused, and the card.
+  Out of scope: any other refusal reason, what is accepted or refused, and the card.
+  It names the load as the site names it. The same holds for the answer to a charging target sent with no amount.
 links:
   - target: SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS
     type: criterion-of

@@ -7,6 +7,7 @@ measurement_type: binary
 verification: test
 text: |-
   On the card, two policy changes that give the same miss count but a different expected plan for today show different text before Confirm, naming each demand's expected outcome. Out of scope: request previews.
+  The card shows the program's sentence, saying this is what the standing policy would do today, then one row per demand in the candidate policy's priority order: load and demand, the share group and its percent where it has one, and the demand's expected outcome for today, marked when it is missed or expected to miss. Row order and share percent count as the plan. Cases, each between policies with the same miss count: a reorder, a share change, a changed forced-run power. Near-miss: the same policy gives the same text.
 links:
   - target: SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS
     type: criterion-of
