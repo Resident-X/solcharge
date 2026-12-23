@@ -35,3 +35,7 @@ links:
     type: justified-by
   - target: DEC-RELEASE-WALK-RUNS-THE-RELEASED-BINARY-IN-REAL-TIME
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: a1f9fba171f9741a4440a62d7013b90e1784b9d4300f374ebcb4ded407f0b5b2
+  gating_profile: ""
