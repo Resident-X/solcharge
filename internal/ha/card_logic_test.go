@@ -18,6 +18,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/calendar"
 	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/loop"
 )
 
@@ -2200,4 +2201,85 @@ check("ready by", () => {
 });
 `, "browser zone", "site zone", "no times: unavailable", "no times: unknown", "no times: not a zone", "no times: missing",
 		"no ready-by: unavailable", "no ready-by: unknown", "no ready-by: not a zone", "no ready-by: missing", "ready by")
+}
+
+// OBL-USABILITY-001.C3: before Confirm, a policy change shows the program's
+// sentence and then a row for each entry of the priority list it sends, in
+// that order: a demand with its share of its group and what it is expected to
+// do today, in red when that is a miss, and the battery at its own place with
+// the charge level it holds that place up to. So changes with the same miss
+// count read differently when their plans do: another order, another share, the
+// battery moved past a demand, another battery split, or a demand that now does
+// something else. Near-miss: the same policy reads the same. The answer is the
+// program's own.
+func TestCardPolicyPreviewShowsWhatEachDemandIsExpectedToDoToday(t *testing.T) {
+	now := time.Date(2026, 12, 19, 11, 0, 0, 0, time.UTC)
+	dl := func(load, name string, met bool, expected time.Duration) loop.TodayDemand {
+		return loop.TodayDemand{Load: load, Entry: demand.Entry{Name: name, HasDeadline: true, TargetWh: 8000}, Applies: true, State: loop.TodayActive,
+			HasVerdict: true, Met: met, Deadline: now.Add(7 * time.Hour), RunFrom: now, Expected: now.Add(expected), NeedsGrid: true}
+	}
+	ended := loop.TodayDemand{Load: "pool", Entry: demand.Entry{Name: "morning", HasDeadline: true}, Applies: true, State: loop.TodayEnded,
+		HasOutcome: true, OutcomeWords: "Missed its 09:00 deadline.", End: now.Add(-2 * time.Hour)}
+	answers := map[string]any{}
+	for name, met := range map[string]time.Duration{"plan": 5 * time.Hour, "later": 6 * time.Hour} {
+		words, expected := ha.PolicyPreview([]loop.TodayDemand{dl("car", "night", false, 9*time.Hour), dl("tank", "showers", true, met), ended}, now)
+		answers[name] = map[string]any{"words": words, "expected": expected}
+	}
+	b, err := json.Marshal(answers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCardPage(t, `
+const ANSWERS = `+string(b)+`;
+const car = (w) => ({ load: "car", demand: "night", ...(w ? { weight: w } : {}) });
+const tank = (w) => ({ load: "tank", demand: "showers", ...(w ? { weight: w } : {}) });
+const pool = { load: "pool", demand: "morning" };
+const battery = (w) => ({ battery: { threshold: [{ state_of_charge: 80 }], ...(w ? { weight: w } : {}) } });
+const CAR = "Will miss its 18:00 deadline. 8 kWh expected by 20:00. Needs grid from 11:00.";
+const TANK = "Runs from 11:00. 8 kWh expected by 16:00. In time for its 18:00 deadline. Needs grid from 11:00.";
+const POOL = "Missed its 09:00 deadline.";
+const HEAD = "With this standing policy, 1 of 2 expected to miss today.";
+const tidy = (e) => e.shown.replace(/\s+/g, " ").trim();
+const rows = () => q('[data-answer="site"]').all.filter((e) => e.attrs.class === "pd");
+// preview is what a person reads between Save and Confirm, after the edit, when the standing policy has the priority.
+function preview(priority, edit, plan) {
+  start();
+  world.states["sensor.p"].attributes.policy.priority = priority;
+  update();
+  click(btn("edit"));
+  if (edit) edit();
+  leave();
+  click(btn("save"));
+  want(rows().length === 0, "rows are shown before the answer");
+  answer(last().id, ANSWERS[plan || "plan"]);
+  want(confirmable(), "no Confirm");
+  return tidy(q('[data-answer="site"]'));
+}
+const base = () => [car(), battery(), tank(), pool];
+const said = (...rows) => [HEAD, ...rows, "Cancel Confirm"].join(" ");
+const reads = (got, ...rows) => want(got === said(...rows), "reads " + got + ", want " + said(...rows));
+const BAT = "Home battery · charging to 80%";
+check("rows", () => {
+  reads(preview(base()), "car · night " + CAR, BAT, "tank · showers " + TANK, "pool · morning " + POOL);
+  const red = rows().map((r) => r.all.some((e) => e.attrs.class === "pt bad"));
+  want(JSON.stringify(red) === "[true,false,false,true]", "red rows are " + red);
+});
+check("same policy", () => want(preview(base()) === preview(base()), "the same policy reads differently"));
+check("reorder", () => reads(preview(base(), () => click(nth("down", 2))), "car · night " + CAR, BAT, "pool · morning " + POOL, "tank · showers " + TANK));
+check("battery moved past a demand", () => reads(preview(base(), () => click(nth("up", 1))), BAT, "car · night " + CAR, "tank · showers " + TANK, "pool · morning " + POOL));
+check("changed demand", () => {
+  const got = preview(base(), null, "later");
+  reads(got, "car · night " + CAR, BAT, "tank · showers " + TANK.replace("16:00", "17:00"), "pool · morning " + POOL);
+});
+check("share change", () => {
+  const shared = () => [{ group: [car(60), tank(40)] }, battery(), pool];
+  reads(preview(shared()), "car · night share group 60% " + CAR, "tank · showers share group 40% " + TANK, BAT, "pool · morning " + POOL);
+  reads(preview(shared(), () => enter(share(0), "70")), "car · night share group 70% " + CAR, "tank · showers share group 30% " + TANK, BAT, "pool · morning " + POOL);
+});
+check("battery split", () => {
+  const split = () => [{ group: [car(2), battery(1), tank()] }, pool];
+  reads(preview(split()), "car · night share group 50% " + CAR, BAT + " share group 25%", "tank · showers share group 25% " + TANK, "pool · morning " + POOL);
+  reads(preview(split(), () => enter(share(1), "40")), "car · night share group 40% " + CAR, BAT + " share group 40%", "tank · showers share group 20% " + TANK, "pool · morning " + POOL);
+});
+`, "rows", "same policy", "reorder", "battery moved past a demand", "changed demand", "share change", "battery split")
 }

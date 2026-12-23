@@ -324,7 +324,7 @@ func (p *Publisher) sitePlan(o loop.Observation, now time.Time, site1 string, de
 func policyPreview(today []loop.TodayDemand, now time.Time) (string, any) {
 	d := planOf(today, now)
 	if d.Summary == noJudged {
-		return "With this standing policy, no demand is judged today.", map[string]any{"today": d}
+		return "This is what the standing policy would do today.", map[string]any{"today": d}
 	}
 	return "With this standing policy, " + d.Summary + " today.", map[string]any{"today": d}
 }

@@ -305,7 +305,7 @@ class SolchargeCard extends HTMLElement {
         ${planLink(plan, demands)}
         ${this._admin() ? `<button class="pill" data-act="edit" ${this._policyDoc() ? "" : "disabled"}>Standing policy</button>` : ""}
       </div>
-      ${this._plan ? `<div class="plan">${demands.map((d) => `<div class="pd"><span class="pn">${esc(d.load)} · ${esc(d.demand)}${d.share_group ? ` <span class="chip">share group${planShare(demands, d)}</span>` : ""}</span><span class="pt ${d.verdict === "expected to miss" || d.verdict === "missed" ? "bad" : ""}">${prose(d.today)}</span></div>`).join("") || `<div class="muted">Nothing planned today</div>`}</div>` : ""}
+      ${this._plan ? `<div class="plan">${demands.map((d) => planRow(`${d.load} · ${d.demand}`, d.share_group ? planShare(demands, d) : null, d)).join("") || `<div class="muted">Nothing planned today</div>`}</div>` : ""}
       ${this._admin() ? "" : `<div class="row muted">Only a Home Assistant administrator can change the standing policy.</div>`}
       ${this._actHtml("site", false)}
       ${past.length ? `<button class="link small" data-act="history">${this._history ? "Hide alert history" : `Alert history (${past.length})`}</button>` : ""}
@@ -414,7 +414,8 @@ class SolchargeCard extends HTMLElement {
         <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button></div>`;
     }
     if (r.preview) {
-      return `<div class="answer"><div>${prose(r.words)}</div>
+      const today = a.kind === "policy" && r.expected && r.expected.today;
+      return `<div class="answer"><div>${prose(r.words)}</div>${today ? previewPlan(a.fields.policy.priority || [], today.demands || []) : ""}
         <div class="row end"><button class="pill quiet" data-act="cancel" data-place="${esc(place)}">Cancel</button>
         <button class="pill" data-act="confirm" data-place="${esc(place)}">Confirm</button></div></div>`;
     }
@@ -832,6 +833,27 @@ function planShare(demands, d) {
   if (g.length < 2 || ws.some((w) => !Number.isFinite(w) || w <= 0)) return "";
   return " " + apportion(ws, 100)[g.indexOf(d)] + "%";
 }
+// planRow is one row of a day's plan: its name, its share of the surplus where it is in a share group (null where it is
+// not) and, for a demand, what it does today, in red when that is a miss.
+function planRow(name, share, d) {
+  const missed = d && (d.verdict === "expected to miss" || d.verdict === "missed");
+  return `<div class="pd"><span class="pn">${esc(name)}${share === null ? "" : ` <span class="chip">share group${share}</span>`}</span>${d ? `<span class="pt ${missed ? "bad" : ""}">${prose(d.today)}</span>` : ""}</div>`;
+}
+// previewPlan is what a policy change is expected to do today, before it is confirmed: a row for each entry of the
+// priority list it sends, in that order. The program's plan lists the demands only, so the battery's place, charge
+// level and share come from the list itself, and a share group's percents count the battery.
+function previewPlan(priority, demands) {
+  const rows = priority.flatMap((e) => {
+    const members = e.group || [e];
+    const shares = e.group ? apportion(members.map((m) => shareOf(m) ?? 1), 100) : [];
+    return members.map((m, i) => {
+      const share = e.group ? ` ${shares[i]}%` : null;
+      if (m.battery) return planRow(batteryLabel(m.battery), share);
+      return planRow(`${m.load} · ${m.demand}`, share, demands.find((d) => d.load === m.load && d.demand === m.demand) || {});
+    });
+  });
+  return `<div class="plan">${rows.join("")}</div>`;
+}
 function unitInput(field, value, unit, attrs, before = "") {
   return `<label class="in">${before ? `<span class="pre">${before}</span>` : ""}<input type="number" ${attrs} data-field="${esc(field)}" value="${value}" aria-label="${unit}"><span>${unit}</span></label>`;
 }
@@ -1059,6 +1081,7 @@ const STYLE = `<style>
   .answer.good { border-left: 3px solid var(--success-color, #2e7d32); }
   .answer ul { margin: 4px 0; padding-left: 18px; }
   .answer .row { margin-top: 8px; }
+  .answer .chip { background: var(--card-background-color, transparent); }
   .empty { padding: 8px 0; color: var(--secondary-text-color); }
   .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; }
   .dialog { position: fixed; z-index: 11; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box;
