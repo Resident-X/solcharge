@@ -201,8 +201,20 @@ class SolchargeCard extends HTMLElement {
     delete this._acts[place];
     const el = [...this.shadowRoot.querySelectorAll("[data-answer]")].find((x) => x.dataset.answer === place);
     if (!el) return;
+    // The policy editor is centred and scrolls, so a shorter foot would move the field: it keeps its height until the
+    // next full redraw. A load's block sits below its fields and moves none of them.
+    if (place === "site") el.style.minHeight = el.getBoundingClientRect().height + "px";
     el.innerHTML = place === "site" ? this._dialogEndHtml() : this._actHtml(place, false);
     this._wire(el);
+  }
+
+  // _edited withdraws the preview built from the field: the policy's for a share, else that of the command it builds.
+  _edited(el) {
+    if (el.dataset.share !== undefined) return this._withdraw("site");
+    const name = el.dataset.field;
+    const dot = name.lastIndexOf(".");
+    this._form[name] = el.value;
+    this._withdraw(loadPlace(name.slice(0, dot)), BUILDS[name.slice(dot + 1)]);
   }
 
   // ---- drawing ----
@@ -467,7 +479,7 @@ class SolchargeCard extends HTMLElement {
       <div class="head"><span class="title">Standing policy</span><button class="icon" data-act="close-dialog" aria-label="Close">✕</button></div>
       <div class="sub muted">Priority list: top goes first. A share group splits the surplus by its percents.</div>
       <ol class="prio">${list}</ol>
-      <div data-answer="site">${this._dialogEndHtml()}</div>
+      <div class="foot" data-answer="site">${this._dialogEndHtml()}</div>
     </div>`;
   }
 
@@ -492,14 +504,12 @@ class SolchargeCard extends HTMLElement {
   // ---- events ----
 
   _wire(root) {
-    root.querySelectorAll("[data-field]").forEach((el) =>
-      el.addEventListener("input", () => {
-        const name = el.dataset.field;
-        const dot = name.lastIndexOf(".");
-        this._form[name] = el.value;
-        this._withdraw(loadPlace(name.slice(0, dot)), BUILDS[name.slice(dot + 1)]);
-      }),
-    );
+    root.querySelectorAll("[data-field],[data-share]").forEach((el) => {
+      el.addEventListener("input", () => this._edited(el));
+      // A time typed in part leaves the value empty and makes no input event. A field is drawn whole, so one that is
+      // incomplete has been edited since. The key's release can land elsewhere, so leaving the field counts too.
+      ["keyup", "blur"].forEach((t) => el.addEventListener(t, () => el.validity.badInput && this._edited(el)));
+    });
     // Choosing the forced run's end redraws its field in the chosen unit, ready to type in.
     root.querySelectorAll("select[data-field]").forEach((el) =>
       el.addEventListener("change", () => {
@@ -524,7 +534,6 @@ class SolchargeCard extends HTMLElement {
       let from = null;
       el.addEventListener("focus", () => (from = others().map((k) => shareOf(this._dialog.items[k]))));
       el.addEventListener("input", () => {
-        this._withdraw("site");
         if (el.value === "" || !Number.isFinite(Number(el.value))) return;
         const ks = others();
         from = from || ks.map((k) => shareOf(this._dialog.items[k]));
@@ -967,9 +976,10 @@ const STYLE = `<style>
   .answer .row { margin-top: 8px; }
   .empty { padding: 8px 0; color: var(--secondary-text-color); }
   .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; }
-  .dialog { position: fixed; z-index: 11; left: 50%; top: 24px; transform: translateX(-50%); width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box;
+  .dialog { position: fixed; z-index: 11; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box;
     background: var(--card-background-color, #fff); color: var(--primary-text-color); border-radius: 16px; padding: 16px; box-shadow: 0 8px 32px rgba(0,0,0,.35); }
-  .prio { list-style: none; margin: 8px 0; padding: 0; counter-reset: p; }
+  .prio { list-style: none; margin: 8px 0 0; padding: 0; counter-reset: p; }
+  .foot { display: flex; flex-direction: column; justify-content: flex-end; }
   .prio li.blk { display: flex; flex-direction: column; align-items: stretch; padding: 4px 8px; border: 1px solid var(--divider-color); border-radius: 8px; }
   .prio li.grp { border-color: var(--primary-color); background: rgba(127,127,127,.06); }
   .prio li.gap { display: flex; justify-content: center; padding: 3px 0; }

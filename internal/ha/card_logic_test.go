@@ -1292,7 +1292,7 @@ const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quo
 class El extends Target {
   constructor(tag, attrs, parent) {
     super();
-    Object.assign(this, { tagName: tag.toUpperCase(), attrs, parent, kids: [], text: "", dataset: {}, value: attrs.value || "" });
+    Object.assign(this, { tagName: tag.toUpperCase(), attrs, parent, kids: [], text: "", dataset: {}, style: {}, validity: { badInput: false }, value: attrs.value || "" });
     for (const k of Object.keys(attrs)) if (k.startsWith("data-")) this.dataset[k.slice(5)] = attrs[k];
   }
   get all() { return this.kids.flatMap((k) => [k, ...k.all]); }
@@ -1329,6 +1329,8 @@ class El extends Target {
   }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   focus() { focusOn(this); }
+  // More to read is taller: enough to tell one block's height from another's.
+  getBoundingClientRect() { return { height: this.shown.length }; }
 }
 class Root extends El {
   constructor() { super("root", {}, null); this.focused = null; }
@@ -1412,6 +1414,8 @@ function tap(el, mid) {
 function type(el, v) { if (page.activeElement !== el) throw new Error("typing in a field without focus"); el.value = v; el.dirty = true; fire(el, "input"); pass(1); }
 function choose(el, v) { el.value = v; fire(el, "input"); fire(el, "change"); pass(1); }
 function enter(el, v) { click(el); type(el, v); }
+// part types some of a time: its value stays empty, so the browser makes no input event. up is where the key is released.
+function part(el, up) { if (page.activeElement !== el) throw new Error("typing in a field without focus"); fire(el, "keydown"); el.validity.badInput = true; up(); pass(1); }
 function leave() { focusOn(null); pass(1); }
 function answer(id, a) { answersList().push({ id, accepted: true, preview: true, words: "Expected.", ...a }); update(); pass(1); }
 const accept = () => answer(last().id);
@@ -1515,7 +1519,8 @@ for (const [name, r] of Object.entries(requests)) check(name, () => {
 // included, while the field keeps its focus and is not replaced; an answer
 // that comes later brings nothing back, and previewing again sends what is on
 // screen. Near-miss: an edit to another form or another load leaves the
-// Confirm, and so does any edit while the request was built from no field.
+// Confirm, and so does any edit while the request was built from no field. A
+// time typed in part is an edit too, though its value is still empty.
 func TestCardLoadFormEditWithdrawsItsOwnPreviewOnly(t *testing.T) {
 	names := append([]string{}, cardRequests[:len(cardRequests)-1]...)
 	runCardPage(t, `
@@ -1563,6 +1568,30 @@ check("previewed again", () => {
   click(btn("confirm"));
   want(calls.length === 3 && last().kwh === 12, "Confirm sent " + JSON.stringify(last()));
 });
+// A time typed in part shows on screen while its value is still empty.
+const partly = (ask, up) => { ask(); accept(); const el = field("car.by"); click(el); fire(el, "keyup"); want(confirmable(), "a key that changed nothing withdrew the preview"); part(el, () => up(el)); return el; };
+check("a time typed in part", () => {
+  for (const state of ["accepted", "unanswered"]) {
+    start();
+    requests.target.ask();
+    if (state === "accepted") accept();
+    const el = field("car.by");
+    click(el);
+    part(el, () => fire(el, "keyup"));
+    want(!confirmable() && q('[data-answer="load:car"]').shown.trim() === "", state + ": the preview stays with a time typed in part");
+    want(el.live && page.activeElement === el, state + ": the time being typed lost its field");
+    if (state === "unanswered") accept();
+    want(!confirmable(), state + ": Confirm is offered with a time typed in part");
+  }
+});
+check("a time typed in part, its key released elsewhere", () => {
+  partly(requests.target.ask, () => { focusOn(field("car.kwh")); fire(field("car.kwh"), "keyup"); });
+  want(!confirmable(), "Confirm is offered with a time typed in part");
+});
+check("a time typed in part beside another request", () => {
+  partly(requests["forced run"].ask, (el) => fire(el, "keyup"));
+  want(confirmable(), "a time the previewed request does not use withdrew it");
+});
 // The power field, left untouched, shows the policy's limit.
 check("a new power limit", () => {
   const limit = (w) => { world.states["sensor.p"] = { ...world.states["sensor.p"], attributes: { policy: { ...world.states["sensor.p"].attributes.policy, one_off_requests: [{ load: "car", forced_run_max_w: w }] } } }; update(); };
@@ -1578,7 +1607,8 @@ check("a new power limit", () => {
   limit(5000);
   want(confirmable() && field("car.kw").value === "3", "a limit that is not shown withdrew the preview");
 });
-`, append(names, "previewed again", "a new power limit")...)
+`, append(names, "previewed again", "a time typed in part", "a time typed in part, its key released elsewhere",
+		"a time typed in part beside another request", "a new power limit")...)
 }
 
 // OBL-USABILITY-001.C3: every edit in the standing-policy editor (an order, a
@@ -1586,7 +1616,7 @@ check("a new power limit", () => {
 // withdraws the preview and its Confirm at once, whether it is unanswered,
 // accepted or refused, and offers Cancel and Save again; the first press of
 // Save previews the policy as edited, and an edit undone needs a new preview
-// too. A share being typed keeps its field.
+// too. A share being typed keeps its field, and the field keeps its place.
 func TestCardPolicyEditWithdrawsThePreviewAndOffersSave(t *testing.T) {
 	runCardPage(t, `
 const order = (c) => JSON.stringify(c.policy.priority.map((e) => (e.group ? e.group.map((m) => m.load + m.weight) : e.load)));
@@ -1633,7 +1663,23 @@ check("cancel after typing", () => {
   click(page.querySelectorAll('[data-act="close-dialog"]')[2]);
   want(!offers("save") && calls.length === 1, "Cancel did not close the editor");
 });
-`, "move down", "move up", "move and back", "join a share group", "leave a share group", "type a share", "clear a share", "a share not a number", "cancel after typing")
+// The editor is centred and scrolls, so a foot that shrank would move the share being typed.
+check("the share typed in does not move", () => {
+  const foot = () => q('[data-answer="site"]');
+  click(btn("edit"));
+  click(btn("save"));
+  accept();
+  const tall = foot().getBoundingClientRect().height;
+  enter(share(2), "7");
+  want(foot().getBoundingClientRect().height !== tall, "the check cannot tell the two feet apart");
+  want(foot().style.minHeight === tall + "px", "the foot was " + tall + "px and now keeps " + foot().style.minHeight);
+  type(share(2), "70");
+  want(foot().style.minHeight === tall + "px", "the next key let the foot go to " + foot().style.minHeight);
+  leave();
+  update();
+  want(foot().style.minHeight === undefined, "a full redraw kept the old height");
+});
+`, "move down", "move up", "move and back", "join a share group", "leave a share group", "type a share", "clear a share", "a share not a number", "cancel after typing", "the share typed in does not move")
 }
 
 // OBL-USABILITY-001.C3: a redraw the person did not cause (a home-automation
