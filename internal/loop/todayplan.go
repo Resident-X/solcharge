@@ -2,6 +2,7 @@ package loop
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"time"
@@ -77,6 +78,9 @@ type TodayDemand struct {
 	StopExpected time.Time
 	StopUnknown  bool
 	BoundMet     bool
+	// Limit is the limit that holds a scheduled forced run in force below its
+	// power; its zero value is none.
+	Limit core.ForcedLimit
 }
 
 // todayFacts are what a look at today needs of one load, all of it read, none
@@ -157,7 +161,15 @@ func (f todayFacts) runStop(td *TodayDemand, e demand.Entry, s, en time.Time) {
 	if e.Bound == demand.BoundDuration {
 		left = e.Duration - occ.Ran
 	} else {
-		left = f.learner.TimeToTarget(f.cfg.Deadline, e.EnergyWh-occ.EnergyWh, e.PowerW)
+		powerW := e.PowerW
+		if td.Limit.Holds() {
+			powerW = math.Min(powerW, td.Limit.LevelW)
+		}
+		if !(powerW > 0) {
+			td.StopUnknown = true
+			return
+		}
+		left = f.learner.TimeToTarget(f.cfg.Deadline, e.EnergyWh-occ.EnergyWh, powerW)
 		if left >= deadline.Forever {
 			td.StopUnknown = true
 			return
@@ -317,6 +329,29 @@ func (l *Loop) todayFor(name string, entries []demand.Entry, ov demand.Override,
 	return todayOf(name, entries, f)
 }
 
+// holdToday gives the scheduled forced run in force, of the load's entries
+// of today, the limit that holds it below its power at this decision, and
+// reckons an energy bound's end at no more than that level
+// (REQ-LIMITED-FORCED-RUN-002.C1). The caller holds mu.
+func (l *Loop) holdToday(today []TodayDemand, name, entry string, lim core.ForcedLimit, cfg core.Config, now time.Time) {
+	f := todayFacts{zone: l.o.Loads.Zone(), now: now, cfg: cfg}
+	if lr := l.learners[name]; lr != nil {
+		f.learner = *lr
+	}
+	if tr := l.windows[name]; tr != nil {
+		f.occ = tr.Occ
+	}
+	for i := range today {
+		td := &today[i]
+		if td.Load != name || td.Entry.Name != entry || td.Entry.Kind != demand.KindRun || td.State != TodayActive || td.BoundMet {
+			continue
+		}
+		td.Limit, td.StopExpected, td.StopUnknown = lim, time.Time{}, false
+		// The span as [spanToday] gave it, whose end the stop never passes.
+		f.runStop(td, td.Entry, td.Start, td.End)
+	}
+}
+
 // todaySnap is the snapshot's view of one load at a decision.
 type todaySnap struct {
 	now  time.Time
@@ -379,11 +414,15 @@ type RequestPreview struct {
 	NotYetKnown bool
 	NeedsGrid   bool
 	GridFrom    time.Time
-	// A forced run's power and end: Until is its stated end, zero for none, and
-	// EnergyWh the energy it stops at where that bounds it.
-	PowerW   float64
-	Until    time.Time
-	EnergyWh float64
+	// A forced run's power and end: PowerW is its power at the load's own step,
+	// Until its stated end, zero for none, and EnergyWh the energy it stops at
+	// where that bounds it. Limit is the limit that holds it below its power as
+	// the site reads now, and OwnMaximum says that is the load's own maximum.
+	PowerW     float64
+	Until      time.Time
+	EnergyWh   float64
+	Limit      core.ForcedLimit
+	OwnMaximum bool
 	// After is what the load does once a withdrawal has taken effect.
 	After After
 }
@@ -394,7 +433,9 @@ type After struct {
 	Stop, Forced, Target bool
 	ForcedW              float64
 	ForcedEnds           string
-	TargetText           string
+	// ForcedLimit is the limit that holds the remaining forced run now.
+	ForcedLimit core.ForcedLimit
+	TargetText  string
 	// Standing is the standing demand that governs, empty for none; Governed
 	// says the load has standing demands at all.
 	Standing string
@@ -455,7 +496,12 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 		if out.Entry == demand.OwnEntry {
 			p.After.Standing = ""
 		}
+		if p.After.Forced {
+			p.After.ForcedLimit = cfg.ForcedRunNow(requested(in, v1), l.states[name], now).Limit
+		}
 	case p.Kind == request.Forced:
+		run := cfg.ForcedRunNow(requested(in, v1), l.states[name], now)
+		p.PowerW, p.Limit, p.OwnMaximum = run.PowerW, run.Limit, run.OwnMaximum
 		if !v1.EndsAt.IsZero() {
 			p.Until = v1.EndsAt.In(zone)
 		}

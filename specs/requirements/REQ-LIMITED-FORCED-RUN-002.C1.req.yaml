@@ -1,0 +1,12 @@
+id: REQ-LIMITED-FORCED-RUN-002.C1
+type: criterion
+title: A limited run shows its level and the limit
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  While a limit holds a forced run below its power, the load's status says it is limited, the level it runs at and which limit holds it; while the limit leaves no room for the floor, it says the run is not running and which limit holds it.
+links:
+  - target: REQ-LIMITED-FORCED-RUN-002
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: REQ-LIMITED-FORCED-RUN-002.C2
+type: criterion
+title: The limit is shown only while it holds
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  With room exactly equal to the forced run's power no limit is shown, with one watt less it is, and it is no longer shown once the run is back at its power.
+links:
+  - target: REQ-LIMITED-FORCED-RUN-002
+    type: criterion-of

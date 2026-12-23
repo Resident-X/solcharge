@@ -1,0 +1,30 @@
+id: EVD-JRN-OVERRIDE-001.C8-ATTEST
+type: evidence
+title: Attestation of JRN-OVERRIDE-001.C8
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-23T12:49:51Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-OVERRIDE-001.C8","synthesised_at":"2026-12-23T12:49:51.871585Z","entries":[{"input_id":"SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY","kind":"solution","state":"satisfied","status":"active","artifact_version":"0821d372565a8bd4ef421b699e1eb11082b68c4c"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-OVERRIDE-001.C8.
+
+  Final-state intent: while a limit holds a forced run below its power or off, the household member is told that it is limited, to what and by which limit.
+
+  Composition: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY with active test evidence.
+
+  Intent fit: program walks in cmd/solcharge/limited_forced_run_test.go. TestAForcedRunSaysWhatLimitsItAndFollowsTheRoomBack covers the site hard limit, import limit and peak cap at the power, one watt short, exactly the floor (limited to the floor) and one watt under it (not running); the exact-floor case fails when that boundary is moved. TestAForcedRunIsOffOnlyWhenItsFloorDoesNotFit covers an on/off load off; the two maximum tests cover the load's maximum at and over it; TestTodaysPlanSaysALimitedScheduledForcedRunAsTheReasonDoes covers the plan. A fresh refute pass ran the named tests and judged it met.
+
+  Acknowledged scope boundary: the device's maximum has no program case, since by reading the configuration rules no accepted configuration lets it name a run; no walk has another load squeeze an already running run under the site's hard limit; the request preview belongs to the sibling solution.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: JRN-OVERRIDE-001.C8
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

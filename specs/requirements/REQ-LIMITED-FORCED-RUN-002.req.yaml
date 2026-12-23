@@ -1,0 +1,20 @@
+id: REQ-LIMITED-FORCED-RUN-002
+type: requirement
+category: functional
+title: A forced run held back by a limit says so and names the limit
+status: active
+priority: must
+version: 1
+text: |
+  While a limit holds a forced run below its power or off, the system shall show the person that the run is limited, the level it is limited to, and the limit that holds it.
+rationale: |
+  A status that only says the request is setting the load leaves the person believing they are getting what they asked for. The wording is in the site's own terms, as OBL-USABILITY-001.C1 already requires.
+links:
+  - target: JRN-OVERRIDE-001.C8
+    type: derives-from
+  - target: DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS
+    type: justified-by
+  - target: DEF-FORCED-RUN
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term

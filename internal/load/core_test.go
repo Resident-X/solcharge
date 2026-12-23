@@ -34,7 +34,7 @@ func TestGateAgreesWithCore(t *testing.T) {
 		binding        core.Binding
 		reason         load.Reason
 	}{
-		{"hard limit", "ocpp-charger", -8000, 10000, maxW, core.BindingRequest, load.ReasonHardLimit},
+		{"hard limit", "ocpp-charger", -8000, 10000, maxW, core.BindingMaximum, load.ReasonHardLimit},
 		// 5000 W limit, 2000 W import, the load off and counted at no draw:
 		// 3000 W of headroom, 2990 W in whole steps.
 		{"import headroom", "ocpp-charger", 2000, maxW, 2990, core.BindingImportCap, load.ReasonHeadroom},

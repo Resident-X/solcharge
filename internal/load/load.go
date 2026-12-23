@@ -635,6 +635,8 @@ type Snapshot struct {
 	// sent is, for each load, the level its driver had last accepted, in watts,
 	// when the snapshot was read.
 	sent []float64
+	// room is each load's room under the site's hard limit.
+	room []core.Room
 }
 
 // Checked is a command the commissioning check's handle delivered to a load,
@@ -736,6 +738,7 @@ func (f *Interface) Snapshot() Snapshot {
 	}
 	f.mu.Unlock()
 	s.at = f.clock.Now()
+	s.room = f.siteRooms(s)
 	return s
 }
 
@@ -743,7 +746,13 @@ func (f *Interface) Snapshot() Snapshot {
 // its report and the site's measurements as the snapshot read them.
 func (s Snapshot) Inputs(name string) core.Inputs {
 	r, _ := s.Report(name)
-	return s.inputs(r)
+	in := s.inputs(r)
+	if s.by != nil {
+		if i, ok := s.by.byKey[name]; ok {
+			in.SiteRoom = s.room[i]
+		}
+	}
+	return in
 }
 
 // inputs are the decision core's inputs for a load with report r on the

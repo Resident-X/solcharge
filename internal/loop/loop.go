@@ -488,6 +488,12 @@ func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, lv level
 		l.keepRequests()
 	}
 	l.noteHeld(name)
+	return requested(in, v), l.overrideOf(name, v, sess, cfg, lv)
+}
+
+// requested is the decision's inputs carrying what the view of the load's
+// one-off requests says.
+func requested(in core.Inputs, v request.View) core.Inputs {
 	in.Request = core.Request{}
 	switch v.Command {
 	case request.Stop:
@@ -496,7 +502,7 @@ func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, lv level
 		in.Request = core.Request{Kind: core.RequestForced, W: v.W, Ends: v.Ends}
 	}
 	in.OneOff = v.Target
-	return in, l.overrideOf(name, v, sess, cfg, lv)
+	return in
 }
 
 // overrideOf is the one-off target the requests' view holds, as the standing
@@ -1140,7 +1146,16 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 	}
 	o.Site = l.ledger.Site.Totals
 	for _, p := range ps {
+		from := len(o.Today)
 		o.Today = append(o.Today, l.today[p.name]...)
+		// The plan names the limit only where the status does: a check's words
+		// outrank it, and a one-off request's limit is not the scheduled run's.
+		l.fmu.Lock()
+		outranked := p.claimed || l.failedCheck[p.name] != ""
+		l.fmu.Unlock()
+		if p.d.Limit.Holds() && p.d.Limit.Scheduled && !outranked {
+			l.holdToday(o.Today[from:], p.name, p.in.Standing.Entry, p.d.Limit, p.cfg, now)
+		}
 	}
 	o.Today = rankedToday(o.Today)
 	l.o.Observe(o)

@@ -1,0 +1,12 @@
+id: SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW.C2
+type: criterion
+title: A withdrawal preview says what holds the forced run that remains
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the running program, while the house and the other loads stay as they read, a withdrawal preview that leaves a forced run in force keeps its sentence that the run goes on and, where a limit holds the run below its power, adds that it is limited, to what level in whole watts and by which limit; where the limit leaves no room for the floor, adds that it is not running and which limit leaves no room; and where neither holds, says today's sentence only. Proven with room equal to the run's power (no limit) and one watt short (limited), and with room equal to the floor (runs) and one watt short (not running). Out of scope: how limits are applied, device protections, stale data, faults, a lost or unplugged load, no commissioning pass and an unconfirmed fail-safe.
+links:
+  - target: SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW
+    type: criterion-of
