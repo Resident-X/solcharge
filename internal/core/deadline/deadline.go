@@ -389,8 +389,10 @@ func (l *Learner) RestartTotals() {
 // endRun completes the run in progress: it counts if it lasted the minimum,
 // at the rate between its register movements. A run that never measured the load
 // under the most offer counts only where it showed it faster than its rate, and
-// never so as to lower that rate: the sample is no lower than the one it pushes
-// out, and no higher than what was offered. The learned step is kept.
+// never so as to lower that rate: it is no higher than what was offered, one
+// that pushes a sample out is saved no lower than that one, and one that would
+// complete the window with a mean under the rate is not saved. The learned step
+// is kept.
 func (l *Learner) endRun(cfg Config) {
 	if l.InRun && l.RunFor >= cfg.MinRun && l.SampleFor > 0 && l.SampleWh > 0 {
 		keep := max(cfg.Runs, 1)
@@ -399,10 +401,21 @@ func (l *Learner) endRun(cfg Config) {
 		if !most {
 			w = math.Min(w, l.OfferW)
 		}
-		if most || w > rate {
-			if !most && len(l.Samples) >= keep {
-				w = math.Max(w, l.Samples[len(l.Samples)-keep])
+		save := most || w > rate
+		switch {
+		case most || !save:
+		case len(l.Samples) >= keep:
+			w = math.Max(w, l.Samples[len(l.Samples)-keep])
+		case len(l.Samples) == keep-1:
+			// Faster than the cautious rate in force, yet the samples it joins
+			// may be slow enough to bring the learned mean under that rate.
+			sum := w
+			for _, x := range l.Samples {
+				sum += x
 			}
+			save = sum >= float64(keep)*rate
+		}
+		if save {
 			l.Samples = append(l.Samples, w)
 			if len(l.Samples) > keep {
 				l.Samples = append([]float64(nil), l.Samples[len(l.Samples)-keep:]...)
