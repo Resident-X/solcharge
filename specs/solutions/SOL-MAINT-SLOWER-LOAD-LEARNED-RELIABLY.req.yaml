@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: A load slower than expected is learned at its true rate
 status: active
-version: 3
+version: 4
 text: |
-  A load slower than expected is not learned reliably, so predictions and latest starts built on the learned rate are wrong. Both faults are on the main line.
+  A load slower than expected is not learned reliably, so the predictions the site owner reads, and the latest starts built on the learned rate, are wrong. Both faults are on the main line.
 
   (a) Repeated runs offering the load less than its most walk the learned rate far below the truth: the load draws a little under each offer and each result becomes the next expectation. A probe of a load taking a fixed share of each offer fell from about 6000 W to 1200-2300 W.
 
@@ -33,7 +33,7 @@ text: |
   True rate means what the load delivers when offered its most, after the headroom rule has acted: the settled draw under that rule, never the load's share times its most. Tests compare against the settled draw.
 
   What is promised by register kind:
-  (a) A register that reports on movement, or at least four times in the time one step takes, with a step seen: a load offered its most is learned within the tolerance, on runs long enough for the reading delay.
+  (a) A register that reports on movement, or at least four times in the time one step takes at the expected rate, with a step seen: a load offered its most is learned within the tolerance, on runs long enough for the reading delay.
   (b) No step ever seen: the whole gap counts as the delay, so nothing is learned until a step is seen or runs are long enough.
   (c) A register reporting less often than in (a): no accuracy is promised for a load offered its most. The learned rate may be off by up to the reading gap, as it can be today.
   (d) On any register, a smaller offer never lowers the rate.
