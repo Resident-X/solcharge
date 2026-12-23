@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T12:36:13.613757Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/forced_preview_test.go::TestAForcedRunPreviewStatesWhatTheLoadThenDraws,TestAForcedRunPreviewNamesThePeakImportCap,TestAForcedRunPreviewNamesTheLoadsOwnMaximumAndPromisesNoRise,TestAForcedRunPreviewForEnergyAloneAndForTheSameRun,TestAnOnOffLoadsForcedRunPreviewStatesWhatItThenDraws,TestARunningLoadWithNoRoomForItsFloorIsPreviewedAsNotRunning
+  artifact_version: a8f870554655017e092fdbe9ae333518dbddad36
+attested_by: crun-0c8d44a899896054
+links:
+  - target: SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW.C1
+    type: satisfies
