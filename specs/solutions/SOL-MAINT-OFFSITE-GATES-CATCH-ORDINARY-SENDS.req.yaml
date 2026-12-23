@@ -29,3 +29,7 @@ links:
     type: justified-by
   - target: DEC-OFFSITE-GATES-REFUSE-UNLISTED
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet blind brief reviewer
+  fingerprint: f1eba166667897a539591c971925db4f331b014f495d44b7b46df183bea17fe4
+  gating_profile: ""
