@@ -1,0 +1,30 @@
+id: EVD-REQ-LATEST-START-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-LATEST-START-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-23T13:51:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LATEST-START-001.C4","synthesised_at":"2026-12-23T13:51:00.087654Z","entries":[{"input_id":"SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE","kind":"solution","state":"satisfied","status":"active","artifact_version":"78529808c6b53d5fda313dd70279b62be88d4b71"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LATEST-START-001.C4.
+
+  Final-state intent: a load whose register has not moved keeps the expected rate until the register should have moved for the energy the load was commanded to draw, never counted above that rate.
+
+  Composition: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE with evidence EVD-SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE-C1-TEST.
+
+  Intent fit: scenarios in internal/reqscenario/req_unmoved_register_test.go prove the positive, boundary and near-miss cases through the decision boundary, including a restart, a level rounded down to the load's step, and a raise the gate refuses. 'Commanded' is read as the command that reached the load: the built rule counts what the load's driver accepted (TestARaiseTheGateRefusesIsNotExpected, TestAStuckRegisterFallsDueOnTheLevelSent), so a decision that was never sent commanded nothing. An independent refute pass found no missing case.
+
+  Acknowledged scope boundary: a register that has never moved is never overdue, and a draw below the sent level beyond the discard tolerance accrues nothing, so the expected rate stands longer; the statement bounds only how long the expected rate must stand. What happens to a load drawing that low is SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-LATEST-START-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
