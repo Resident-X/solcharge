@@ -2,12 +2,13 @@ id: SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS.C1
 type: criterion
 title: The forced-run power sent is the power the field shows
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The power a forced run is sent with is the power the field shows: a cleared field sends no power it does not show. When that power changes, including by a changed standing-policy limit after the field was cleared, a pending forced-run preview is withdrawn.
-  Out of scope: the card's other fields and the program's judging of the request.
+  The power a forced run is sent with is the power its field shows, for a duration and for an amount of energy alike. Positive: an untouched field sends the standing policy's limit it shows, and a typed power is sent as typed. Near-miss: a field typed in and then cleared, or cleared without typing, stays blank and the request is sent with no power, never the limit, also after the limit changes. A half-typed value the browser reports as empty counts as cleared. A pending forced-run preview is withdrawn when the power the field shows changes: by an edit, clearing included, or by a changed limit while the field is untouched. A changed limit leaves the preview of a typed or cleared field.
+  The card fills in no power the person removed: a request without power is refused by the program with a reason, and nothing is clamped, trimmed or partly applied. Cases are driven through the card's own listeners; the reply to a request with no power is a refusal. Proof is each test's pass line from a run where the card's page runs (macOS), not a skip.
+  Out of scope: the card's other fields and the program's judging and wording of the request.
 links:
   - target: SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS
     type: criterion-of

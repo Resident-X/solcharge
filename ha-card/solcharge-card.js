@@ -267,9 +267,10 @@ class SolchargeCard extends HTMLElement {
     }
     const loads = this._loads();
     // A forced run's power, left untouched, is shown as the policy's limit: a new limit changes the request on screen.
+    // A typed or cleared power stands, whatever the limit does.
     for (const { slug: s } of loads) {
       const a = this._acts[loadPlace(s)];
-      if (a && a.fields && this._form[s + ".kw"] === undefined && a.fields.power_w !== this._oneOff(s).maxW) this._withdraw(loadPlace(s), "forced_run");
+      if (a && a.fields && a.fields.power_w !== this._forcedPower(s)) this._withdraw(loadPlace(s), "forced_run");
     }
     root.innerHTML = `${STYLE}<ha-card>
       ${this._siteHtml(site)}
@@ -427,6 +428,14 @@ class SolchargeCard extends HTMLElement {
     const load = this._loads().find((x) => x.slug === slugName) || {};
     const o = (doc.one_off_requests || []).find((x) => x.load === load.configured) || {};
     return { stop: o.stops_allowed !== false, forced: o.forced_runs_allowed !== false, maxW: o.forced_run_max_w };
+  }
+
+  // _forcedPower is the power, in W, the load's forced-run power field stands for: the limit it shows while untouched,
+  // none once the person has cleared it (none is filled in for them), else what they typed.
+  _forcedPower(slugName) {
+    const typed = this._form[slugName + ".kw"];
+    if (typed === undefined) return this._oneOff(slugName).maxW;
+    return typed === "" ? undefined : Math.round(Number(typed) * 1000);
   }
 
   _openEditor() {
@@ -617,7 +626,7 @@ class SolchargeCard extends HTMLElement {
           break;
         }
         const end = energy ? { energy_kwh: num("energy") } : { minutes: num("minutes") ?? 60 };
-        return this._send(load, "load", { command: "forced_run", ...end, power_w: num("kw") === undefined ? this._oneOff(load).maxW : Math.round(num("kw") * 1000) }, true);
+        return this._send(load, "load", { command: "forced_run", ...end, power_w: this._forcedPower(load) }, true);
       }
       case "end-forced":
         return this._send(load, "load", { command: "withdraw", request: "forced_run" }, true);
