@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T08:42:04.918497Z"
+artifact:
+  kind: external
+  reference: internal/broker/brokertest/shutdown_test.go::TestShutdownClosesAConnectionThatNeverConnected,TestShutdownFinishesWithMoreSessionsThanTheRecordHolds,TestShutdownFinishesWhileClientsDisconnect,TestShutdownNeverCallsTheLibrarysCloser,TestListenerClosesAConnectionArrivingAfterShutdownBegan,TestListenerCloseWaitsForHandlers
+  artifact_version: 8fad2bc0616268ed720e3e80fd07b91b1b8544e9
+attested_by: crun-c18dc44c8caef7bb
+links:
+  - target: SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG.C1
+    type: satisfies

@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T09:13:01.28643Z"
+artifact:
+  kind: external
+  reference: internal/ha/card_logic_test.go::TestCardForcedRunSendsThePowerItsFieldShows,TestCardLoadFormEditWithdrawsItsOwnPreviewOnly,TestCardReadsEachLoadsOwnOneOffLimits,TestCardStartsAForcedRunForADurationOrAnAmountOfEnergy
+  artifact_version: 7dff609d243956bf2a4f24bb7f71ca6ccf1dbc29
+attested_by: crun-6fcac883bbe91493
+links:
+  - target: SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS.C1
+    type: satisfies

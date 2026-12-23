@@ -1,0 +1,13 @@
+id: SOL-MAINT-FORCED-RUN-REFUSAL-NAMES-NO-COMMAND-FIELD.C1
+type: criterion
+title: A missing forced-run power is refused without naming a command field
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The answer to a forced run sent with no power says to give the power the load is to run at, in words that name no command field and need no knowledge of the system's internals. What is accepted or refused is unchanged.
+  Out of scope: the other refusal reasons, what is accepted or refused, and the card.
+links:
+  - target: SOL-MAINT-FORCED-RUN-REFUSAL-NAMES-NO-COMMAND-FIELD
+    type: criterion-of
