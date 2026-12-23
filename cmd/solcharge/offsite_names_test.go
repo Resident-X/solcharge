@@ -25,6 +25,7 @@ package main
 // neither.
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -38,6 +39,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -83,6 +85,54 @@ var programLists = map[string]fileList{
 		dials: map[string]int{"Dial": 1, "DialOptions": 1}},
 }
 
+// toolchain is what the go command prints for args.
+func toolchain(args ...string) []byte {
+	out, err := exec.Command("go", args...).Output()
+	if err != nil {
+		panic(fmt.Sprintf("go %s: %v", strings.Join(args, " "), err))
+	}
+	return out
+}
+
+// standardLibrary is the toolchain's own list of the standard library. A
+// path's shape does not say where a package comes from: a module may be named
+// without a dot.
+var standardLibrary = sync.OnceValue(func() map[string]bool {
+	std := map[string]bool{}
+	for _, p := range strings.Fields(string(toolchain("list", "std"))) {
+		std[p] = true
+	}
+	return std
+})
+
+// requiredModules is the modules go.mod requires or replaces.
+var requiredModules = sync.OnceValue(func() []string {
+	var mod struct {
+		Require []struct{ Path string }
+		Replace []struct{ Old struct{ Path string } }
+	}
+	if err := json.Unmarshal(toolchain("mod", "edit", "-json"), &mod); err != nil {
+		panic(err)
+	}
+	var out []string
+	for _, r := range mod.Require {
+		out = append(out, r.Path)
+	}
+	for _, r := range mod.Replace {
+		out = append(out, r.Old.Path)
+	}
+	return out
+})
+
+// ownPackage reports a package of this module: under its path and in no module
+// go.mod requires or replaces, whatever that module is named.
+func ownPackage(p string) bool {
+	_, under := moduleDir(p)
+	return under && !slices.ContainsFunc(requiredModules(), func(m string) bool {
+		return p == m || strings.HasPrefix(p, m+"/")
+	})
+}
+
 // standardOrExempt reports a package whose names are not listed: the YAML parser
 // and the standard library's other than those that open connections, run
 // programs or call the system.
@@ -95,14 +145,12 @@ func standardOrExempt(p string) bool {
 	case slices.Contains([]string{"crypto/tls", "log/syslog", "os/exec", "syscall", "plugin", "unsafe", "C", "expvar"}, p):
 		return false
 	}
-	first, _, _ := strings.Cut(p, "/")
-	return !strings.Contains(first, ".")
+	return standardLibrary()[p]
 }
 
 // listed reports a package a file uses only the listed names of.
 func listed(p string) bool {
-	_, own := moduleDir(p)
-	return !own && !standardOrExempt(p)
+	return !ownPackage(p) && !standardOrExempt(p)
 }
 
 // dialMethod reports a dialling name met as a method on a value, or as a name of
@@ -123,12 +171,15 @@ var packageNames = map[string]string{pahoPath: "mqtt", websocketPath: "websocket
 
 // packageName is the name an import of p without an alias is used by, or false
 // where it is not stated. The standard library's is its path's last element,
-// before any version.
+// before any version, and cgo's is C.
 func packageName(p string) (string, bool) {
 	if name, ok := packageNames[p]; ok {
 		return name, true
 	}
-	if first, _, _ := strings.Cut(p, "/"); strings.Contains(first, ".") {
+	if p == "C" {
+		return p, true
+	}
+	if !standardLibrary()[p] {
 		return "", false
 	}
 	if versionElement.MatchString(path.Base(p)) {
@@ -226,7 +277,7 @@ func judgeProgramFile(file string, src []byte, list fileList) ([]programFinding,
 			}
 		case local == ".":
 			osDotted = osDotted || p == "os"
-			if listed(p) {
+			if listed(p) || ownPackage(p) {
 				add(im.Pos(), whyDot, "a dot import of "+p)
 			}
 		case local == "_":
@@ -455,6 +506,8 @@ func TestTheProgramGateRefusesWhatAFileDoesNotList(t *testing.T) {
 		{"golang.org/x/net/websocket", "websocket", "Dial"},
 		{pahoPath, "mqtt", "NewClient"},
 		{"example.org/x/send/v2", "send", "Now"},
+		{"helper", "helper", "Send"},
+		{"helper/sub", "sub", "Send"},
 	} {
 		unaliased := []programWant{{5, c.pkg + "." + c.name}}
 		if _, known := packageName(c.pkg); !known {
@@ -466,10 +519,28 @@ func TestTheProgramGateRefusesWhatAFileDoesNotList(t *testing.T) {
 		t.Run("unlisted "+c.pkg+"."+c.name, one(strconv.Quote(c.pkg), c.local+"."+c.name, unaliased...))
 		t.Run("aliased "+c.pkg+"."+c.name, one("z "+strconv.Quote(c.pkg), "z."+c.name, programWant{5, c.pkg + "." + c.name}))
 	}
-	for _, p := range []string{"net", "net/http", "crypto/tls", "os/exec", "syscall", "unsafe", "example.org/x/send"} {
+	for _, p := range []string{"net", "net/http", "crypto/tls", "os/exec", "syscall", "unsafe", "example.org/x/send", "helper"} {
 		t.Run("dot import of "+p, one(". "+strconv.Quote(p), "1", programWant{3, "a dot import of " + p}))
 		t.Run("blank import of "+p, one("_ "+strconv.Quote(p), "1", programWant{3, "a blank import of " + p}))
 	}
+	for _, p := range []string{strings.TrimSuffix(offSiteModule, "/"), offSiteModule + "internal/simcp"} {
+		t.Run("dot import of the module's own "+p, one(". "+strconv.Quote(p), "1", programWant{3, "a dot import of " + p}))
+	}
+	t.Run("a required module under this module's path is not its own", func(t *testing.T) {
+		read := requiredModules
+		defer func() { requiredModules = read }()
+		requiredModules = func() []string { return []string{offSiteModule + "helper"} }
+		for _, c := range []struct {
+			pkg  string
+			want []programWant
+		}{
+			{"helper", []programWant{{5, offSiteModule + "helper.Send"}}},
+			{"helper/sub", []programWant{{5, offSiteModule + "helper/sub.Send"}}},
+			{"helpers", nil},
+		} {
+			one("z "+strconv.Quote(offSiteModule+c.pkg), "z.Send", c.want...)(t)
+		}
+	})
 	t.Run("a listed blank import", func(t *testing.T) {
 		checkProgramFindings(t, "p.go", judge(t, "package p\n\nimport _ \"crypto/tls\"\n", fileList{names: list.names}), nil)
 	})
@@ -478,6 +549,8 @@ func TestTheProgramGateRefusesWhatAFileDoesNotList(t *testing.T) {
 	})
 	t.Run("a package known by another name than its path's", one(`"example.org/x/go-thing"`, "thing.Do",
 		programWant{3, "an import of example.org/x/go-thing"}))
+	t.Run("a dotless outside package's name is not guessed either", one(`"helper"`, "helper.Send",
+		programWant{3, "an import of helper"}))
 	t.Run("a listed one known by another name than its path's", func(t *testing.T) {
 		checkProgramFindings(t, "p.go", judge(t, "package p\n\nimport \"example.org/x/go-thing\"\n\nvar x = thing.Do\n", list),
 			[]programWant{{3, "an import of example.org/x/go-thing"}, {0, "0 uses of the dialling name DialContext where the list states 1"},
@@ -520,6 +593,8 @@ func TestTheProgramGateRefusesWhatAFileDoesNotList(t *testing.T) {
 	for _, c := range []struct{ imports, expr string }{
 		{`"net/url"`, "url.Parse"},
 		{`"strings"`, "strings.ToUpper"},
+		{`"path/filepath"`, "filepath.Join"},
+		{`"math/rand/v2"`, "rand.Int"},
 		{`"go.yaml.in/yaml/v3"`, "yaml.Unmarshal"},
 		{`"github.com/Resident-X/solcharge/internal/core"`, "core.Decide"},
 		{`"strings"`, "registry.Lookup"},
