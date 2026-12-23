@@ -99,12 +99,22 @@ commanded to. A rate is measured only from one movement of
 the energy register to a later one: `moved_wh` and `moved_for` are what the run's
 pace has measured that way, `sample_wh` and `sample_for` what its sample has, and
 `over_wh` and `over_expected_wh` the energy measured and expected over every
-counted span, those it was held back in included. `span_for` and
+counted span, those it was held back in included.
+
+A load draws at most what it is offered, so only measurement taken while it was
+offered its most (commanded less than a step short of the most it can be
+commanded to) may lower the pace or a sample. `short_wh` and `short_for` are the
+part of the pace's totals measured under a smaller offer, and `sample_short_wh`
+and `sample_short_for` the same of the sample's. A run with nothing measured at
+the most has no pace, and adds a sample only where it showed the load faster than
+its rate: no higher than `offer_w`, the most sent in the run, and never so as to
+lower the rate. `span_for` and
 `span_wh` are the time and the energy expected since the register last moved (or
 since the run's first reading), `anchored` whether that span began at a movement,
 `discarded` whether it can no longer be measured, `below` whether the load was
-held back in some of it, and `recent` the intervals (`end`, `for`, `wh`,
-`discarded`, `below`) a later reading's receipt may fall inside. `unmoved_wh` is
+held back in some of it, `short` whether it was offered a step or more less than
+the most in some of it, and `recent` the intervals (`end`, `for`, `wh`,
+`discarded`, `below`, `short`) a later reading's receipt may fall inside. `unmoved_wh` is
 the energy expected up to the receipt of the latest new reading that showed no
 movement. `step_wh` is the largest single increase of the register seen while
 observing a run. `counted_wh`, `counted_expected_wh` and `counted_at` are the

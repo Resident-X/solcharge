@@ -229,6 +229,7 @@ func TestPredictionIsTheSameAfterARestart(t *testing.T) {
 		const slow = 0.25
 		for _, persist := range []bool{true, false} {
 			l := newLearnRig(t, slow, persist)
+			l.SetSurplus(2 * l.p.MaxW) // offered its most: only that shows a load slow
 			for i := 1; i < l.p.DeadlineRuns; i++ {
 				l.fullRun()
 			}

@@ -69,6 +69,18 @@ type Learner struct {
 	MovedFor  time.Duration `json:"moved_for,omitempty"`
 	SampleWh  float64       `json:"sample_wh,omitempty"`
 	SampleFor time.Duration `json:"sample_for,omitempty"`
+	// ShortWh and ShortFor are the part of the pace's energy and time measured
+	// while the load was offered a step or more less than its most, and
+	// SampleShortWh and SampleShortFor the same of the sample's: a load draws at
+	// most its offer, so that part only bounds its rate from below.
+	ShortWh        float64       `json:"short_wh,omitempty"`
+	ShortFor       time.Duration `json:"short_for,omitempty"`
+	SampleShortWh  float64       `json:"sample_short_wh,omitempty"`
+	SampleShortFor time.Duration `json:"sample_short_for,omitempty"`
+	// OfferW is the most sent to the load in the run in progress: a smaller
+	// offer's measurement raises the rate no higher, its timing error on a
+	// coarse register being able to read above what was offered.
+	OfferW float64 `json:"offer_w,omitempty"`
 	// OverWh and OverExpectedWh are the energy measured and expected over the
 	// run's counted spans, those with the load held back included:
 	// what an overdue register is judged against.
@@ -76,13 +88,15 @@ type Learner struct {
 	OverExpectedWh float64 `json:"over_expected_wh,omitempty"`
 	// SpanFor and SpanWh are the time and expected energy since the register
 	// last moved, or since the run's first reading. Anchored is whether that
-	// span began at a movement, Discarded whether it can no longer be measured
-	// and Below whether the load was held back in some of it.
+	// span began at a movement, Discarded whether it can no longer be measured,
+	// Below whether the load was held back in some of it, and Short whether it
+	// was offered a step or more less than its most in some of it.
 	SpanFor   time.Duration `json:"span_for,omitempty"`
 	SpanWh    float64       `json:"span_wh,omitempty"`
 	Anchored  bool          `json:"anchored,omitempty"`
 	Discarded bool          `json:"discarded,omitempty"`
 	Below     bool          `json:"below,omitempty"`
+	Short     bool          `json:"short,omitempty"`
 	// Recent is the counted intervals a later reading's receipt may fall
 	// inside, so the reading's age comes off what it is compared with.
 	Recent []Interval `json:"recent,omitempty"`
@@ -111,13 +125,14 @@ type Learner struct {
 
 // Interval is one stretch between decisions of the span in progress: its end
 // and length, the energy expected over it, and whether it spoils the span's
-// measurement or had the load held back.
+// measurement, had the load held back or offered it less than its most.
 type Interval struct {
 	End       time.Time     `json:"end"`
 	For       time.Duration `json:"for"`
 	Wh        float64       `json:"wh,omitempty"`
 	Discarded bool          `json:"discarded,omitempty"`
 	Below     bool          `json:"below,omitempty"`
+	Short     bool          `json:"short,omitempty"`
 }
 
 // Register is the load's cumulative energy register as a decision finds it:
@@ -146,13 +161,29 @@ func (l Learner) Rate(cfg Config) (w float64, learned bool) {
 	return cfg.DefaultRateW, false
 }
 
+// measured is the one reading of what spans show of a load's rate, shared by
+// the run's pace and its learned sample, from all their energy and time and the
+// part of it under a smaller offer (DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE).
+// most is whether any was measured under the most offer: only that may show the
+// load slower, so the rate is its rate, or that of all the spans where faster.
+// Without it the rate only bounds the load's from below. It is taken over whole
+// totals, not span by span, so a coarse register's timing error does not add up.
+func measured(wh float64, d time.Duration, shortWh float64, shortFor time.Duration) (w float64, most bool) {
+	w = wh / d.Hours()
+	if d <= shortFor {
+		return w, false
+	}
+	return math.Max(w, (wh-shortWh)/(d-shortFor).Hours()), true
+}
+
 // pace is the rate the run in progress has delivered at between register
-// movements, once it has counted the configured minimum run.
+// movements, once it has counted the configured minimum run and measured some of
+// it under the most offer.
 func (l Learner) pace(cfg Config) (float64, bool) {
 	if !l.InRun || l.MovedFor <= 0 || l.RunFor < cfg.MinRun {
 		return 0, false
 	}
-	return l.MovedWh / l.MovedFor.Hours(), true
+	return measured(l.MovedWh, l.MovedFor, l.ShortWh, l.ShortFor)
 }
 
 // overdue is the most the run in progress can have delivered at, once the
@@ -234,21 +265,22 @@ func (l *Learner) Observe(cfg Config, now time.Time, reg Register, drawW float64
 // spoils the span: the configured tolerance is the measured draw's alone. The
 // load was held back where it was sent nothing, or commanded below its expected
 // rate and also a whole step or more below the most it can be commanded; only
-// other time counts towards a run. The step is allowed for against the most
-// alone: allowed against the rate, each held run would teach a lower one. The
-// command answers whether the system left a whole step unused, the level sent
-// what the register could show. The interval a run starts in accrues nothing:
+// other time counts towards a run. A command a whole step or more below the most
+// is a smaller offer, whether or not it holds the load back. The step is allowed
+// for against the most alone: allowed against the rate, each held run would
+// teach a lower one. The command answers whether the system left a whole step
+// unused, the level sent what the register could show. The interval a run starts in accrues nothing:
 // no reading of the run is before it.
 func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float64, sent Sent, wasRunning bool) {
 	expected, _ := l.Rate(cfg)
 	level := math.Max(0, math.Min(sent.W, expected))
-	iv := Interval{End: now, For: dt}
+	iv := Interval{End: now, For: dt, Short: sent.CmdW+sent.StepW <= sent.MostW*(1+1e-9)}
 	switch {
 	case drawW < level*(1-cfg.Tolerance):
 		iv.Discarded = true
 	default:
 		iv.Wh = level * dt.Hours()
-		if sent.W <= 0 || sent.CmdW < expected*(1-1e-9) && sent.CmdW+sent.StepW <= sent.MostW*(1+1e-9) {
+		if sent.W <= 0 || iv.Short && sent.CmdW < expected*(1-1e-9) {
 			iv.Below = true
 		} else {
 			l.RunFor += dt
@@ -257,10 +289,12 @@ func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float
 	if !wasRunning {
 		return
 	}
+	l.OfferW = math.Max(l.OfferW, sent.W)
 	l.SpanFor += dt
 	l.SpanWh += iv.Wh
 	l.Discarded = l.Discarded || iv.Discarded
 	l.Below = l.Below || iv.Below
+	l.Short = l.Short || iv.Short
 	l.Recent = append(l.Recent[:len(l.Recent):len(l.Recent)], iv)
 }
 
@@ -277,6 +311,7 @@ func (l Learner) since(at time.Time) Interval {
 		t.Wh += iv.Wh * float64(after) / float64(iv.For)
 		t.Discarded = t.Discarded || iv.Discarded
 		t.Below = t.Below || iv.Below
+		t.Short = t.Short || iv.Short
 	}
 	return t
 }
@@ -308,7 +343,8 @@ func (l *Learner) register(now time.Time, reg Register) {
 	}
 	tail := l.since(reg.At)
 	next := func(anchored bool) {
-		l.SpanFor, l.SpanWh, l.Discarded, l.Below = tail.For, tail.Wh, tail.Discarded, tail.Below
+		l.SpanFor, l.SpanWh, l.Discarded = tail.For, tail.Wh, tail.Discarded
+		l.Below, l.Short = tail.Below, tail.Short
 		l.Anchored, l.UnmovedWh = anchored, 0
 	}
 	switch d := reg.Wh - l.LastWh; {
@@ -326,6 +362,12 @@ func (l *Learner) register(now time.Time, reg Register) {
 				l.MovedFor += took
 				l.SampleWh += d
 				l.SampleFor += took
+				if l.Short {
+					l.ShortWh += d
+					l.ShortFor += took
+					l.SampleShortWh += d
+					l.SampleShortFor += took
+				}
 			}
 		}
 		next(true)
@@ -341,22 +383,37 @@ func (l *Learner) register(now time.Time, reg Register) {
 // counted and the run's learned sample stand.
 func (l *Learner) RestartTotals() {
 	l.MovedWh, l.MovedFor, l.OverWh, l.OverExpectedWh = 0, 0, 0, 0
+	l.ShortWh, l.ShortFor = 0, 0
 }
 
 // endRun completes the run in progress: it counts if it lasted the minimum,
-// at the rate between its register movements. The learned step is kept.
+// at the rate between its register movements. A run that never measured the load
+// under the most offer counts only where it showed it faster than its rate, and
+// never so as to lower that rate: the sample is no lower than the one it pushes
+// out, and no higher than what was offered. The learned step is kept.
 func (l *Learner) endRun(cfg Config) {
 	if l.InRun && l.RunFor >= cfg.MinRun && l.SampleFor > 0 && l.SampleWh > 0 {
-		l.Samples = append(l.Samples, l.SampleWh/l.SampleFor.Hours())
 		keep := max(cfg.Runs, 1)
-		if len(l.Samples) > keep {
-			l.Samples = append([]float64(nil), l.Samples[len(l.Samples)-keep:]...)
+		w, most := measured(l.SampleWh, l.SampleFor, l.SampleShortWh, l.SampleShortFor)
+		rate, _ := l.Rate(cfg)
+		if !most {
+			w = math.Min(w, l.OfferW)
+		}
+		if most || w > rate {
+			if !most && len(l.Samples) >= keep {
+				w = math.Max(w, l.Samples[len(l.Samples)-keep])
+			}
+			l.Samples = append(l.Samples, w)
+			if len(l.Samples) > keep {
+				l.Samples = append([]float64(nil), l.Samples[len(l.Samples)-keep:]...)
+			}
 		}
 	}
 	l.RestartTotals()
 	l.InRun, l.RunFor, l.SampleWh, l.SampleFor = false, 0, 0, 0
+	l.SampleShortWh, l.SampleShortFor, l.OfferW = 0, 0, 0
 	l.SpanFor, l.SpanWh, l.UnmovedWh, l.Recent = 0, 0, 0, nil
-	l.Anchored, l.Discarded, l.Below, l.RunRead = false, false, false, false
+	l.Anchored, l.Discarded, l.Below, l.Short, l.RunRead = false, false, false, false, false
 }
 
 // TimeToTarget is how long the load is predicted to need to deliver

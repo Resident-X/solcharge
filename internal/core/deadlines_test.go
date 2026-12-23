@@ -60,7 +60,7 @@ func (p *dplan) tick() core.Decision {
 	// its plans, an urgent demand's guaranteed draw being the most the load
 	// can draw.
 	in := &p.l.In
-	p.lr.Observe(p.cfg.Deadline, now, deadline.Register{Wh: p.regWh, At: now, Fresh: true}, p.l.Drawing(), deadline.Sent{W: p.l.D.Command.W(), CmdW: p.l.D.Command.W(), MostW: 1e6, StepW: 230}, true, p.l.Drawing() > 0, time.Minute)
+	p.lr.Observe(p.cfg.Deadline, now, deadline.Register{Wh: p.regWh, At: now, Fresh: true}, p.l.Drawing(), deadline.Sent{W: p.l.D.Command.W(), CmdW: p.l.D.Command.W(), MostW: p.cfg.CeilingW(), StepW: p.cfg.StepW()}, true, p.l.Drawing() > 0, time.Minute)
 	p.trk.Observe(time.UTC, p.entries, now, p.regWh, true, p.l.Drawing() > 0, time.Minute)
 	f := deadline.Facts{Now: now, AchievableW: p.cfg.AchievableW(*in), DrawW: p.l.Drawing(), DrawFresh: true,
 		Binding: string(p.l.D.Binding), Zone: time.UTC, MaxGap: time.Minute,
@@ -307,7 +307,7 @@ func TestSurplusProgressMovesTheLatestStartLaterByTheTimeItSaves(t *testing.T) {
 // moves the latest start earlier than the prediction put it.
 func TestSlowProgressMovesTheLatestStartEarlier(t *testing.T) {
 	const rate = 4000.0
-	p := newDPlan(t, 7400, by16(5000))
+	p := newDPlan(t, 15000, by16(5000))              // offered its most: only that shows a load slow
 	p.cfg.Deadline.DefaultRateW, p.yield = rate, 0.5 // draws freely, delivers half of it
 	p.run(30 * time.Minute)
 	remaining := 5000 - p.deliveredWh
