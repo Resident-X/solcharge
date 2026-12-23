@@ -1,0 +1,23 @@
+id: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE
+type: deliverable
+category: solution
+title: A load whose energy register has not moved is not judged to have a zero rate
+status: active
+version: 1
+text: |
+  A register that has not moved for the minimum run while the load draws is read as a delivery rate of zero. The predicted time to target then becomes unbounded, the demand turns urgent at once, and the load draws from the grid; the urgency is held and persisted, so a later register step does not clear it. A coarse meter that steps less often than the minimum run is enough, with no fault. A register value that has stopped arriving is read the same way, and a near-zero run can be saved as a learned sample that skews later days.
+
+  Work: a run's pace slows the prediction only where the register gives fresh progress it can resolve. Otherwise the learned or cautious rate stands, and no near-zero sample is kept.
+
+  Open, to be settled by the readiness pass before building:
+  1. How a load that has truly stalled is told from a coarse meter. A site owner would notice the choice: one reading risks a late target, the other an early grid draw.
+  2. What happens to urgency already raised wrongly this way and persisted.
+
+  Scope: the in-run pace, its effect on the latest start, and the samples saved from a run. Out of scope: the no-progress alert.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-LATEST-START-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

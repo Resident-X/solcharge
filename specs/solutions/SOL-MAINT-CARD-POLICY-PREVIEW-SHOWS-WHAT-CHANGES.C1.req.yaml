@@ -1,0 +1,12 @@
+id: SOL-MAINT-CARD-POLICY-PREVIEW-SHOWS-WHAT-CHANGES.C1
+type: criterion
+title: Two policy changes with different plans read differently before Confirm
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  On the card, two policy changes that give the same miss count but a different expected plan for today show different text before Confirm, naming each demand's expected outcome. Out of scope: request previews.
+links:
+  - target: SOL-MAINT-CARD-POLICY-PREVIEW-SHOWS-WHAT-CHANGES
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE.C1
+type: criterion
+title: End times are said in site time whatever the host's zone
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  With the host clock in a zone different from the site's, the words for a stop's end, a forced run's end, a target's end and a protection hold's end each state the site's local time, in reasons and in previews. Out of scope: how windows and daily totals are reckoned.
+links:
+  - target: SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE
+    type: criterion-of

@@ -92,8 +92,12 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 	_, v := b.At(now, sess, false, request.Conversion{})
 	for i, a := range []loop.After{
 		{Stop: true, Standing: "overnight", Governed: true},
-		{Forced: true, ForcedW: v.W, ForcedEnds: v.Ends, Target: true, TargetText: v.Target.Text, Governed: true},
+		{Forced: true, ForcedW: v.W, ForcedEnds: v.Ends, Governed: true},
 		{Target: true, TargetText: v.Target.Text},
+		{Target: true, TargetText: v.Target.Text, Standing: "overnight", Governed: true},
+		{Target: true, TargetText: v.Target.Text, TargetReached: true, Governed: true},
+		{Target: true, TargetText: v.Target.Text, TargetReached: true, Standing: "overnight", Governed: true},
+		{AllReached: true, Governed: true},
 		{Governed: true},
 		{},
 	} {
