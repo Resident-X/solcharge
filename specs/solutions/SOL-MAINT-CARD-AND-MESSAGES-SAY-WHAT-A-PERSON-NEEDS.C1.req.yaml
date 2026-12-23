@@ -1,0 +1,13 @@
+id: SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS.C1
+type: criterion
+title: The forced-run duration sent is the duration the field shows
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The duration a forced run is sent with is the duration its field shows. Positive: an untouched field sends the 60 minutes it shows, and a typed duration is sent as typed. Near-miss: a field typed in and then cleared, or cleared without typing, stays blank and the request is sent with no duration, never 60; a half-typed value the browser reports as empty counts as cleared. Cases are driven through the card's own listeners; the reply to a request with no end is a refusal. Proof is each test's pass line from a run where the card's page runs (macOS), not a skip.
+  Out of scope: the card's other fields and the program's judging and wording of the request.
+links:
+  - target: SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS
+    type: criterion-of

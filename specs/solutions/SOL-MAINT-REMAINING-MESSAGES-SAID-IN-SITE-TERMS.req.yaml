@@ -2,7 +2,7 @@ id: SOL-MAINT-REMAINING-MESSAGES-SAID-IN-SITE-TERMS
 type: deliverable
 category: solution
 title: The messages that still need the system's own vocabulary are said in the site's terms
-status: active
+status: deprecated
 version: 1
 text: |
   Some messages still need knowledge of how the system works, against the rule that everything shown to a person is said in the site's own terms. Each was confirmed in the code:

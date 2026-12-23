@@ -1,0 +1,52 @@
+id: SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS
+type: deliverable
+category: solution
+title: What a person reads on the card and in messages is what will happen, in the site's terms
+status: active
+version: 1
+text: |-
+  Four corrections to what a person sees on the card and in messages, built as one change. Each part's scope bounds only that part.
+
+  1. Forced-run duration field (C1). On the card, a forced run's duration field that the person clears stays blank, yet Start still sends 60 minutes, so the request carries a duration the screen does not show. It is the same shape as the cleared forced-run power field.
+
+  Scope: the forced-run duration field of the card and what it sends. An untouched field shows 60 and sends 60; a cleared one sends no duration, and the program's existing refusal of a forced run with no end answers it. Out of scope: the other fields and the program's judging and wording of the request.
+
+  Code locus: the forced_run case and the duration field in ha-card/solcharge-card.js; cases in internal/ha/card_logic_test.go.
+
+  2. Policy-change preview (C2). Before confirming a policy change on the card, a person sees only a count of the demands expected to miss today, or that none is judged. The candidate day's plan is answered alongside but not shown, so changes to priorities, shares or power that keep the same count read identically.
+
+  Work: the person is shown what the candidate policy is expected to do today, demand by demand, before Confirm. Scope: the policy-change preview on the card and the words it rests on. Out of scope: request previews.
+
+  3. Forced-run refusal wording (C3). A forced run sent with no power is refused with words that name an internal command field ("power_w"), which a person using the card never sees. Already reachable on a load with no forced-run limit, and by clearing the power field once the card sends no power for a cleared field.
+
+  Scope: the wording of the program's refusal for a forced run with no power. Out of scope: what is accepted or refused, and the card.
+
+  4. Remaining messages (C4). Some messages still need knowledge of how the system works, against the rule that everything shown to a person is said in the site's own terms. Each was confirmed in the code:
+
+  - A device-profile load's alert (unreadable, missing value, unconfirmed fail-safe) names the profile's role, the message topic and the raw value received.
+  - The state-file alert quotes the program's raw error.
+  - The unconfirmed fail-safe cause of a charger gives a machine-format timestamp, and the alert around it speaks of the load's "floor".
+  - A load held for the one change a step allows says another load is started or raised "this step".
+  - A refused standing-policy change names each item by its configuration field path.
+  - The card writes times in the viewing browser's time zone, not the site's, and takes an entered deadline time in the browser's zone too.
+
+  The need: a person reading any of these understands what is wrong, which of their loads or policy items it concerns and, in the site's time, when, without knowing how the system is built or decides. What an installer needs to find a fault stays available to them.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: OBL-USABILITY-001.C1
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-MAINT-CARD-CLEARED-DURATION-FIELD-SENDS-WHAT-IT-SHOWS
+    type: supersedes
+  - target: SOL-MAINT-CARD-POLICY-PREVIEW-SHOWS-WHAT-CHANGES
+    type: supersedes
+  - target: SOL-MAINT-FORCED-RUN-REFUSAL-NAMES-NO-COMMAND-FIELD
+    type: supersedes
+  - target: SOL-MAINT-REMAINING-MESSAGES-SAID-IN-SITE-TERMS
+    type: supersedes

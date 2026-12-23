@@ -1,7 +1,7 @@
 id: SOL-MAINT-CARD-POLICY-PREVIEW-SHOWS-WHAT-CHANGES.C1
 type: criterion
 title: Two policy changes with different plans read differently before Confirm
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
