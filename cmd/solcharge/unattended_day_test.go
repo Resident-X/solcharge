@@ -537,9 +537,6 @@ func (p *unattendedPlay) urgentAt(t *testing.T, load string) time.Time {
 // the test broker, and nothing but the site's readings and the devices' own
 // reports reaches the program.
 func TestUnattendedDayRunsOnTheReleaseRigFromTheFileAlone(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	p := sharedUnattendedDay(t)
 	b := p.r.bridge
 	if s, h := b.sent.Load(), b.handled.Load(); s == 0 || s != h {
@@ -582,9 +579,6 @@ func TestUnattendedDayRunsOnTheReleaseRigFromTheFileAlone(t *testing.T) {
 // benchmark's own verdict; surplus alone could not meet them, so the program ran
 // each from the grid.
 func TestUnattendedDayMeetsEveryAchievableDeadline(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	p := sharedUnattendedDay(t)
 	verdicts := bench.JudgeDeadlines(p.trace(t))
 	if len(verdicts) != 2 {
@@ -787,9 +781,6 @@ func TestUnattendedDaySurplusDrawnImportIsUnintendedAndAttributedToTheLoadDrawin
 // the import attributed to the loads is the lesser of the site's import and
 // their total draw, and no load is blamed beyond its own draw.
 func TestUnattendedDayImportIsSharedWithoutDoubleCounting(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	p := sharedUnattendedDay(t)
 	// The program counts each moment from the measurements it holds, each at most
 	// one report interval old (the configured tuning's), and the samples are the
@@ -1173,9 +1164,6 @@ func TestUnattendedDayEntitlementEndAndStaleStretchesAreClassedAsStated(t *testi
 // the full day shows the program still meets its deadlines and still closes
 // under the built-in tuning at four times the stretch.
 func TestUnattendedFullDay(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip("slow: the whole program over a real broker through a stretched day in virtual time; runs in the daily full run and on demand")
 	}

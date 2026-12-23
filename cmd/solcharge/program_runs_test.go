@@ -287,9 +287,6 @@ func (c *cutRun) firstReceived(pick func(level float64) bool) (time.Time, bool) 
 // cut one second shorter leaves it as it was, and its command is never held
 // down by stale data.
 func TestARunWithTheBrokerLinkCutDropsASurplusOnlyLoadToItsFloorAtTheFreshnessBound(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	programRunSlow(t)
 	fresh := programConfig(t).Site().Grid.Freshness
 	for _, k := range []struct {
@@ -412,9 +409,6 @@ func TestARunWithTheBrokerLinkCutStopsASurplusOnlyLoadOnceTheStaleGraceHasPassed
 // with the program's link cut, through the freshness bound and past the stale
 // grace; a cut one second under the bound never puts them on stale data.
 func TestARunWithTheBrokerLinkCutKeepsTheDrawOfAnAllowanceAndOfAForcedRun(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	programRunSlow(t)
 	for _, kind := range []string{"allowance", "forced"} {
 		t.Run(kind, func(t *testing.T) {
@@ -600,9 +594,6 @@ func runStall(t *testing.T, delta time.Duration) *stallOf {
 // decision from before the stall sends it a command after; a stall one second
 // shorter leaves it at the level it was commanded.
 func TestAStallInDecidingLetsTheSimulatedChargersFailSafeEngage(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	programRunSlow(t)
 	for _, k := range []struct {
 		name  string
@@ -759,9 +750,6 @@ func TestAnUnconfirmedFailSafeIsReportedAtTheConfirmationTimeAndTheLoadHeldAtIts
 // raises no alert and is released above its floor; one that confirms one
 // second after it is reported at it.
 func TestAFailSafeConfirmedInTimeRaisesNoAlertAndReleasesTheLoad(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	programRunSlow(t)
 	t.Run("near-miss: confirmed one second before the time", func(t *testing.T) {
 		u := runUnconfirmed(t, func(c time.Duration) time.Duration { return c - time.Second }, func(c time.Duration) time.Duration { return c + 60*time.Second })

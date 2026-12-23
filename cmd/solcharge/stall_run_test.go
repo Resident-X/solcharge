@@ -85,9 +85,6 @@ func stallLines(log string) (stalled, resumed []string) {
 // reports a stall. Near-miss: a gap equal to the bound reports none. Boundary:
 // a gap of the bound plus one nanosecond reports exactly one.
 func TestARunOfTheProgramReportsAStallOfMoreThanTheConfiguredBound(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	for _, c := range []struct {
 		name  string
 		gap   time.Duration

@@ -203,9 +203,6 @@ func TestSyntheticDayIsRecordedReproducibly(t *testing.T) {
 // a build whose day differs from the golden recording by one command, one step
 // of the load's resolution, fails and names the first differing tick (near-miss).
 func TestSyntheticDayOneCommandOffFailsNamingTheTick(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	played := recordDay(sharedSyntheticDay(t))
 	moved := played
 	moved.Ticks = append([]realdays.DayTick(nil), played.Ticks...)
@@ -229,9 +226,6 @@ func TestSyntheticDayOneCommandOffFailsNamingTheTick(t *testing.T) {
 // PER-MAINTAINER-001.C2, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the full day, slow, is
 // recorded from the day this build plays and equals its golden recording.
 func TestSyntheticFullDayIsRecordedReproducibly(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip("slow: a full scripted day in virtual time over real links; runs in the daily full run and on demand")
 	}

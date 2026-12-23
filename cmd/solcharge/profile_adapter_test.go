@@ -424,9 +424,6 @@ func TestEditToWhereAValueIsFoundWithdrawsEveryPassOfTheLoadsThatSelectTheProfil
 // REQ-COMMISSIONING-VALIDITY-001.C2: every other kind of edit to what the profile
 // says withdraws the passes too.
 func TestEditToWhatAProfileSaysOtherThanTighteningItsDeclarationWithdrawsThePasses(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	slow(t)
 	for _, e := range []struct{ name, old, to string }{
 		{"a unit or scale", "  draw:\n    topic: power\n    unit: W\n", "  draw:\n    topic: power\n    unit: kW\n"},
@@ -457,9 +454,6 @@ func TestEditToWhatAProfileSaysOtherThanTighteningItsDeclarationWithdrawsThePass
 // adding one keeps them (boundary). The configuration refuses a declaration
 // with no fail-safe time, so only the limit on stops can be removed here.
 func TestRemovingAProtectionFromAProfileDeclarationWithdrawsThePasses(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	slow(t)
 	const stops = "    min_off: 1s\n"
 	withStops := stops + "    max_stops: 4\n    stop_period: 1h\n"
@@ -498,9 +492,6 @@ func TestRemovingAProtectionFromAProfileDeclarationWithdrawsThePasses(t *testing
 // zero while the fail-safe time stays keeps the passes (positive), raising it
 // from zero withdraws them (near-miss), and zero kept is no change (boundary).
 func TestAFailSafeLevelOfZeroIsTheTightestNotAbsent(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	slow(t)
 	const zero, six = "    max_level: 0\n", "    max_level: 6\n"
 	for _, e := range []struct {
@@ -569,9 +560,6 @@ func TestEditThatOnlyTightensTheDeclarationOrLeavesItsContentKeepsThePasses(t *t
 // loads sharing the profile at different base topics are covered or withdrawn on
 // their own device's serial, whichever is last in priority.
 func TestADifferentReportedIdentityWithdrawsThePassOfThatLoadOnly(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	slow(t)
 	// the control: every serial as it was, every load is started
 	c := scenario(t, nil, ctlOpts{serial: map[string]string{"hb": "SN-hb"}}, passIdentities())
@@ -622,9 +610,6 @@ func TestCoverageNamesAnIdentityThatIsNotTheCommissionedOne(t *testing.T) {
 // name with the load's base topic, so a pass earned under it is kept; two loads
 // sharing such a profile at different base topics are judged on their own.
 func TestAProfileWithoutAnIdentityRoleReportsItsNameWithTheBaseTopic(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	slow(t)
 	// ha and hb both select ctl2, which declares none
 	both := func(s profileSite) profileSite {

@@ -172,9 +172,6 @@ func (u *heaterFailSafeRun) judgeReleased(t *testing.T, released func(rel time.D
 // link was established, not a second before it. A device that keeps reporting
 // not armed starts no new establishment, so the time is not run out again.
 func TestAProfileDeviceWhoseFailSafeIsNotConfirmedIsHeldOffAndReportedAtTheConfirmationTime(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	programRunSlow(t)
 	for _, c := range []struct {
 		name string
@@ -200,9 +197,6 @@ func TestAProfileDeviceWhoseFailSafeIsNotConfirmedIsHeldOffAndReportedAtTheConfi
 // second after is reported at the time, held through it, and released once it
 // confirms, the alert cleared.
 func TestAProfileDeviceConfirmedInTimeRaisesNoAlertAndIsReleased(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	programRunSlow(t)
 	t.Run("near-miss: armed one second before the time", func(t *testing.T) {
 		u := runUnconfirmedHeater(t, func(d *simprofile.Device) { d.WithholdArmed(true) }, func(d *simprofile.Device) { d.WithholdArmed(false) },
@@ -313,9 +307,6 @@ func heaterMeter(t *testing.T, b *relBridge) []simcp.Metering {
 // within one step of that register, across local midnight and a restart of the
 // program, and neither load's classes carry the other's energy.
 func TestEachLoadsPublishedEnergyClassesAddUpToItsOwnMeterWithTwoLoads(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	programRunSlow(t)
 	p, log := twoLoadEnergyDay(t)
 	b := p.r.bridge

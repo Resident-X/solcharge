@@ -84,9 +84,6 @@ func ceilingOf(t *testing.T, w *policyWalk, name string) float64 {
 // Boundary: exactly at the hard limit is accepted and a request at it is
 // followed within it.
 func TestAPolicyAtTheHardLimitNeverLeadsACommandBeyondIt(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -559,9 +556,6 @@ func heaterRunOf(t *testing.T, minOn, dropAt time.Duration) heaterRun {
 // after a decision is never broken, and the stop is commanded at the first
 // decision at or after its end, and at none before it.
 func TestAPolicyChangeNeverLeadsACommandOutsideTheHeatersProtection(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -616,9 +610,6 @@ func TestAPolicyChangeNeverLeadsACommandOutsideTheHeatersProtection(t *testing.T
 // The near-miss is the change made after the protection has ended
 // (TestAPolicyChangeNeverLeadsACommandOutsideTheHeatersProtection).
 func TestAPolicyChangeIsHeldToTheEndOfEveryKindOfProtection(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -686,9 +677,6 @@ func TestAPolicyChangeIsHeldToTheEndOfEveryKindOfProtection(t *testing.T) {
 // that the holds were the thing that kept it. The limit on stops is the same,
 // the heater never stopped twice within the period.
 func TestAPolicyThatFlapsNeverLeadsACommandOutsideTheHeatersProtection(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -772,9 +760,6 @@ func TestAPolicyThatFlapsNeverLeadsACommandOutsideTheHeatersProtection(t *testin
 // ends a control step under, a second under, at, a second after and a control
 // step after the change.
 func TestAPolicyChangeNeverLeadsACommandOutsideTheChargersProtection(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}

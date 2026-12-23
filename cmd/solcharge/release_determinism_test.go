@@ -119,18 +119,12 @@ func relPlayDigests(t *testing.T, child string, n int) []string {
 // PER-MAINTAINER-001.C2: plays of the same build of the short day, each in its own process,
 // record identical readings, commands and energy totals through the release rig.
 func TestReleasePlaysOfTheShortDayRecordIdenticalDays(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	comparePlays(t, "TestReleasePlayChild")
 }
 
 // PER-MAINTAINER-001.C2, DEC-SYNTHETIC-DAY-COMMANDS-COMPARED-IN-PARITY-HARNESS: plays of the synthetic short day, each
 // in its own process, record identical days and identical recordings.
 func TestReleasePlaysOfTheSyntheticDayRecordIdenticalDays(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	comparePlays(t, "TestReleasePlayChildSynthetic")
 }
 

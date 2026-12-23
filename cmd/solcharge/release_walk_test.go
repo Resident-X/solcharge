@@ -32,9 +32,6 @@ func TestReleaseWalkJourneysOnTheReleasedProgram(t *testing.T) {
 	if why := walkSkipReason(testing.Short(), runtime.GOOS, runtime.GOARCH); why != "" {
 		t.Skip(why)
 	}
-	// It runs in real time on the released program and reads nothing of this
-	// binary's, so the package's other slow tests run beside it.
-	t.Parallel()
 	root := walkRepoRoot(t)
 	active, err := siteRoleJourneys(root)
 	if err != nil {

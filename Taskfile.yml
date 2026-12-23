@@ -18,8 +18,8 @@ vars:
   # top-level tests' reported times added up, TEST_TARGET one fast test's. TEST_TIMEOUT is the hard limit: a test
   # binary still running at it is stopped and the round fails; it sits below ci.yml's 10-minute job limit so a
   # hang is reported, not cut off. FULL_TEST_TIMEOUT is the daily full run's hard time limit, sized for the slow
-  # tests. It applies to each test binary separately (go test -timeout), so it is sized for the slowest package, not
-  # the sum: a test binary still running at it is stopped and named as a failure; it sits below daily.yml's 30-minute
+  # tests. It applies to each test binary separately (go test -timeout), so it is sized for the slowest package, or
+  # part of the one the full run splits, not the sum: a test binary still running at it is stopped and named as a failure; it sits below daily.yml's 30-minute
   # job limit for the same reason. DAILY_WORKFLOW is the schedule file, which holds the full run's schedule, since a
   # workflow schedule cannot read these.
   BUILD_TARGET: 60s

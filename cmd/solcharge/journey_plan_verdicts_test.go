@@ -37,9 +37,6 @@ func verdictPolicy(t *testing.T, c *card, doc string) {
 // same demand before delivery reaches the target is still judged with an
 // expected time and no "Target reached."
 func TestTodaysPlanSaysTheTargetIsReachedOnceDeliveryReachesIt(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	verdictSlow(t)
 	w := newPolicyWalk(t, filePolicy)
 	w.run(func() {
@@ -158,9 +155,6 @@ func verdictCapped(t *testing.T, limitW string) *policyWalk {
 // expected to be reached, with the verdict expected to miss. Near-miss: the
 // same demand with no cap reads the energy expected by a time, and is met.
 func TestTodaysPlanSaysATargetIsNotExpectedWhenTheLoadCanDeliverNothing(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	verdictSlow(t)
 	doc := clauseDoc("", rank("charger", "charge")+","+rank("heater", "hot"),
 		clauseDemand("charge", "charger", planFrom+`,"target_kwh":1.38,"deadline":"23:00"`),
@@ -195,9 +189,6 @@ func TestTodaysPlanSaysATargetIsNotExpectedWhenTheLoadCanDeliverNothing(t *testi
 // Near-miss: one step before the window ends the demand is still judged and
 // shows no outcome; Boundary: at the minute the window ends the outcome shows.
 func TestTodaysPlanShowsAnEndedDemandsOutcome(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	verdictSlow(t)
 	for _, k := range []struct {
 		name, target string
@@ -363,9 +354,6 @@ func verdictTargetWalk(t *testing.T, targetKWh string, steps int) (announced []f
 // one watt-hour past it reads an expected time at that step and reached only at
 // the next announced figure.
 func TestTodaysPlanReadsTheTargetReachedAtItsExactEdge(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	verdictSlow(t)
 	var ref []float64
 	t.Run("reference", func(t *testing.T) {
@@ -413,9 +401,6 @@ func TestTodaysPlanReadsTheTargetReachedAtItsExactEdge(t *testing.T) {
 // ... until END.", and from the minute it ends it reads "Ran at ... until
 // END." with no verdict, left out of the summary, in the plan and a preview.
 func TestTodaysPlanReadsAForcedRunWhoseWindowHasEnded(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	verdictSlow(t)
 	w := newPolicyWalk(t, filePolicy)
 	w.run(func() {
@@ -466,9 +451,6 @@ func TestTodaysPlanReadsAForcedRunWhoseWindowHasEnded(t *testing.T) {
 // same demand with no target, under the same surplus, keeps the surplus words
 // and the summary says no demand is left to judge.
 func TestTodaysPlanJudgesASurplusOnlyDemandWithATarget(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	verdictSlow(t)
 
 	for _, k := range []struct{ name, target, words, verdict, summary string }{

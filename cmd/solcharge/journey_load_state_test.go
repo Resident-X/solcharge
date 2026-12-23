@@ -13,9 +13,6 @@ import (
 // decision after it does and off again once it needs energy (a demand-governed
 // load at zero shows held: the loop tests).
 func TestWalkLoadStateAndReasonAreAnnouncedAndFollowTheLoad(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		w.advance(20 * time.Minute)
 		const state, reason = "solcharge/load/onoff-device/state", "solcharge/load/onoff-device/reason"

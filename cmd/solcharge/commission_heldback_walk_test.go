@@ -48,9 +48,6 @@ func controlAt(t *testing.T, r *relRig, solar float64, d time.Duration) (string,
 // reached but not above it, leave it unmeasured; the surplus one half amp
 // above it (boundary) measures the next step.
 func TestWalkHeldBackRangeIsMeasuredWhenControlReachesIt(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	for _, c := range []struct {
 		name     string
 		solar    float64

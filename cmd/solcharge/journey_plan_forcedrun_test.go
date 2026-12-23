@@ -64,9 +64,6 @@ func forcedExpect(t *testing.T, label string, words, preview, want string) {
 // set and claims no outcome. Near-miss: an unbounded run in the same window reads
 // until its window's end, running and after.
 func TestTodaysPlanWordsADurationBoundedForcedRunByWhenItStops(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	forcedRunWalk(t, `,"bound":"duration","duration":"1m"`, 30*time.Minute, func(read func(time.Duration, string) (string, string), open, end time.Time) {
 		hhmm := func(x time.Time) string { return x.Format("15:04") }
 		stop := hhmm(open.Add(time.Minute))
@@ -126,9 +123,6 @@ func TestTodaysPlanReadsAWindowsEndWhenItEndsBeforeTheDurationBound(t *testing.T
 // ... until 0.05 kWh was drawn." with no clock time. After its window it reads the
 // limit as set.
 func TestTodaysPlanWordsAnEnergyBoundedForcedRunByWhenItStops(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	forcedRunWalk(t, `,"bound":"energy","energy_kwh":0.05`, 30*time.Minute, func(read func(time.Duration, string) (string, string), open, end time.Time) {
 		hhmm := func(x time.Time) string { return x.Format("15:04") }
 		// 0.05 kWh at the cautious 1.38 kW is 2 min 10 s from the window's start.

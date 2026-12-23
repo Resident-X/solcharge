@@ -326,9 +326,6 @@ func outageAlerted(t *testing.T, mode outageMode) {
 // start delay after; the same case at a retry interval changed by whole reading
 // intervals is alerted that count times the change later.
 func TestWalkALoadToldToStartThatNeverDrawsIsAlertedAtTheConfiguredTimes(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	outageAlerted(t, outageNeverDraws)
 }
 
@@ -337,9 +334,6 @@ func TestWalkALoadToldToStartThatNeverDrawsIsAlertedAtTheConfiguredTimes(t *test
 // a running load that stops by itself and ignores its restart is alerted on the
 // same terms.
 func TestWalkARunningLoadThatStopsAndIgnoresItsRestartIsAlertedAtTheConfiguredTimes(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	outageAlerted(t, outageIgnoresRestart)
 }
 
@@ -348,9 +342,6 @@ func TestWalkARunningLoadThatStopsAndIgnoresItsRestartIsAlertedAtTheConfiguredTi
 // has no alert, through the first judgeable reading plus the configured count of
 // retry intervals, the alert time and the start delay, and is drawing again.
 func TestWalkARunningLoadThatStopsAndFollowsItsRestartIsNotAlerted(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	outageSlow(t)
 	s := outageRun(t, outageFollowsRestart, outageBaseInterval)
 	if !s.notResponding.IsZero() || !s.alert.IsZero() || len(s.early) > 0 {

@@ -20,9 +20,6 @@ const walkAlertTime = 6 * time.Second
 // leaves the active list when the cause ends, and is then readable in the site's
 // alert history with both times.
 func TestWalkAnAlertIsRaisedClearedAndKeptInTheHistory(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		const alerts, history = "solcharge/load/device/alerts", "solcharge/site/alert_history"
 		count := func(topic string) string { return w.get(topic) }

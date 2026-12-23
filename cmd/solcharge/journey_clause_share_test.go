@@ -32,9 +32,6 @@ func (c *card) settledAt(solar float64) (charger, heater loadView) {
 // 2 on the heater: it starts at 2500 W and not at 2499 W and keeps its share at
 // 4499 W, where under equal shares it does not run.
 func TestOrderAndSharesDecideWhereTheHeaterStarts(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
 		// over a test broker in virtual time; it runs on demand for its area and

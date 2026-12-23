@@ -107,6 +107,21 @@ func (m *Memory) Sent() []load.Passed {
 	return append([]load.Passed(nil), m.sent...)
 }
 
+// SentCount is how many commands have been passed to the load.
+func (m *Memory) SentCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.sent)
+}
+
+// SentSince is the commands passed to the load after the first n, in order,
+// so a caller following the load copies only what is new.
+func (m *Memory) SentSince(n int) []load.Passed {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]load.Passed(nil), m.sent[min(n, len(m.sent)):]...)
+}
+
 // DrawW is what the load draws, as a simulated device of the simulated site:
 // its reported draw.
 func (m *Memory) DrawW(time.Time) float64 {

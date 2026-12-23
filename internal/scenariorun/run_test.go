@@ -156,16 +156,19 @@ func TestEveryClassRunsToEndOfDay(t *testing.T) {
 	}
 	t.Parallel()
 	// Each day has its own virtual clock and site, so the days run beside
-	// each other.
-	for _, c := range scenario.Classes() {
-		for seed := 1; seed <= 3; seed++ {
-			id := c.Name + "/" + strconv.Itoa(seed)
-			t.Run(id, func(t *testing.T) {
-				t.Parallel()
-				onlyItsFaults(t, id, playDay(t, id))
-			})
+	// each other. The one subtest around them ends when the last day does, so
+	// this test's reported time covers them.
+	t.Run("days", func(t *testing.T) {
+		for _, c := range scenario.Classes() {
+			for seed := 1; seed <= 3; seed++ {
+				id := c.Name + "/" + strconv.Itoa(seed)
+				t.Run(id, func(t *testing.T) {
+					t.Parallel()
+					onlyItsFaults(t, id, playDay(t, id))
+				})
+			}
 		}
-	}
+	})
 }
 
 // REQ-BENCH-COMPARE-001.C1: a day runs under tuning values given as data,

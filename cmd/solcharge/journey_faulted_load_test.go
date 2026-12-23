@@ -90,9 +90,6 @@ func (w *unreachableWalk) alertTime() time.Duration {
 // load is not shown unavailable, the other load shows no alert, and the alert is
 // gone once the fault clears.
 func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		faulty, other := w.fleet.Device("device"), w.fleet.Device("onoff-device")
 		w.advance(20 * time.Minute)
@@ -257,9 +254,6 @@ func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.
 // is clear stops nothing: with the fault set off from the start, both loads keep
 // being commanded to run and the continuous load is never commanded off.
 func TestWalkAClearFaultReadingStopsNothing(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		faulty, other := w.fleet.Device("device"), w.fleet.Device("onoff-device")
 		w.advance(20 * time.Minute)

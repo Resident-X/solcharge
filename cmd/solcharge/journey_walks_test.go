@@ -298,9 +298,6 @@ const staleTolWh = 2.0
 // counts, so the load's energy while the last reading ages is counted from the
 // measurements as usual: solar, and none of it import.
 func TestWalkReadingJustInsideTheBoundIsCountedFromMeasurements(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	w := walkSiteStale(t, 58*time.Second) // the newest reading is 57.5 s old at the last decision before the next
 	solar, imp := w.deltas()
 	span := w.wh(w.before.At, w.after.At)

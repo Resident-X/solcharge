@@ -66,9 +66,6 @@ func edgeRead(t *testing.T, c *card, name string, ok func(words string) bool) (w
 // Boundary: at the end it reads "Ended at HH:MM." with no verdict, and still
 // does after the end.
 func TestAWindowIsActiveFromItsOpenMinuteAndEndedFromItsEndMinute(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
 		// over a test broker in virtual time.
@@ -186,9 +183,6 @@ func TestTodaysPlanSaysGridIsNeededFromTheLatestStartExactly(t *testing.T) {
 // entity and in the preview's answer; a surplus-only demand and a demand that
 // does not apply today are left out of the count.
 func TestTodaysPlanSummaryCountsAMetAndAMissedDemandOnly(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
 		// over a test broker in virtual time.

@@ -141,9 +141,6 @@ func midnightChecks(t *testing.T) (failf func(string, ...any), notApply func(lab
 // demand set to run today, from 00:05 until 00:00, is read for today with its
 // verdict.
 func TestAWindowEndingAtMidnightIsReadAtTheStartOfTheDay(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
 		// over a test broker in virtual time.

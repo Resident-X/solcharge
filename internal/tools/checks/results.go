@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -67,6 +68,21 @@ func cachedMark(cached bool) string {
 	return ""
 }
 
+// add appends another run's results to these.
+func (r *Results) add(o Results) {
+	r.Failed = append(r.Failed, o.Failed...)
+	if r.Output == nil {
+		r.Output = map[string]string{}
+	}
+	maps.Copy(r.Output, o.Output)
+	r.Packages += o.Packages
+	r.Cached += o.Cached
+	r.Ran = append(r.Ran, o.Ran...)
+	r.Suite += o.Suite
+	r.Times = append(r.Times, o.Times...)
+	r.PackageTimes = append(r.PackageTimes, o.PackageTimes...)
+}
+
 // Slowest names the n top-level tests that took longest, slowest first, each
 // with its time.
 func (r Results) Slowest(n int) []string {
@@ -93,7 +109,14 @@ func (r Results) Slowest(n int) []string {
 // no unfinished test to name is named itself, as cut off. A package stopped
 // without that panic is reported by its unfinished tests alone.
 func ParseResults(r io.Reader, module string) (Results, error) {
-	p := &resultsReader{module: module, res: Results{Output: map[string]string{}},
+	return parsePart(r, module, "")
+}
+
+// parsePart is [ParseResults] for one part of a package's run: every package
+// it names carries the part's label, so that no part's result replaces or
+// merges with another's.
+func parsePart(r io.Reader, module, label string) (Results, error) {
+	p := &resultsReader{module: module, label: label, res: Results{Output: map[string]string{}},
 		out: map[string]*strings.Builder{}, timesOf: map[string][]int{},
 		unfinished: map[string][]string{}, cachedPkg: map[string]bool{},
 		noTests: map[string]bool{}, cuts: map[string]*cutOff{}}
@@ -121,6 +144,7 @@ func ParseResults(r io.Reader, module string) (Results, error) {
 // resultsReader is the state of one [ParseResults] reading.
 type resultsReader struct {
 	module string
+	label  string // the part's, empty for a whole run
 	res    Results
 	out    map[string]*strings.Builder
 	// Each package's times (as indexes into res.Times) and unfinished
@@ -132,9 +156,10 @@ type resultsReader struct {
 	cuts               map[string]*cutOff
 }
 
-// relative is the package path shown relative to the module.
+// relative is the package path shown relative to the module, with the part's
+// label.
 func (p *resultsReader) relative(imp string) string {
-	return strings.TrimPrefix(strings.TrimPrefix(imp, p.module), "/")
+	return strings.TrimPrefix(strings.TrimPrefix(imp, p.module), "/") + p.label
 }
 
 func (p *resultsReader) event(e event) {
@@ -268,9 +293,8 @@ const (
 )
 
 // cutOff reads, from one package's output lines in order, the runner's timeout
-// panic and its list of running tests. A package can print more than one such
-// panic (a test that runs its own test process passes that one's on), and
-// their lists are read together.
+// panic and its list of running tests. The runner's panic ends the package, so
+// where more than one reads as it, the last is the one kept.
 type cutOff struct {
 	message string   // the panic's line, empty when there was none
 	running []string // the list's lines, as printed
@@ -311,12 +335,8 @@ func (c *cutOff) read(line string) {
 	}
 }
 
-// confirm takes the panic found as the runner's, keeping the first.
-func (c *cutOff) confirm() {
-	if c.message == "" {
-		c.message = c.found
-	}
-}
+// confirm takes the panic found as the runner's, in place of any before it.
+func (c *cutOff) confirm() { c.message, c.running = c.found, nil }
 
 // under is the running subtests of the top-level test, and whether it or any
 // of them was running.

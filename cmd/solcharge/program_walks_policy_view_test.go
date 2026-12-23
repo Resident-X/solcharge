@@ -110,9 +110,6 @@ func (c *card) shownNow(topics ...string) string {
 // the published controls and policy read as before; boundary: the very next
 // message, the same request for real under the same id, takes effect.
 func TestEachRequestKindIsPreviewedWithNoEffectUntilItIsSentForReal(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip(slowWalk)
 	}
@@ -284,9 +281,6 @@ func TestTheDemandSourceFollowsEachDemandIntoAndOutOfForce(t *testing.T) {
 // nor at the decision the absence time is reached, counted as the program counts
 // it, from the first decision that finds the charger away.
 func TestADeadlineDemandIsOverdueUntilItsWindowOrSessionEnds(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip(slowWalk)
 	}
@@ -373,9 +367,6 @@ func (w *unreachableWalk) statesOf(load string) []string {
 // first decision after the report is the one that publishes idle, and the load
 // is off or running, not idle, at the decision before.
 func TestAnIdleLoadIsPublishedIdleAndNeverFaultedAndOneStoppedWithoutTheReportIsNot(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		const dev = "onoff-device"
 		const alerts = "solcharge/load/" + dev + "/alerts"
@@ -549,9 +540,6 @@ func siteLimitAmps(t *testing.T, path string, amps float64) float64 {
 // before and after. The charger's own limit, 32 A, is never passed by any
 // command it is given, with a run at that limit in force across the change.
 func TestAForcedRunAcrossAPolicyChangeIsHeldToTheRoomTheSiteLimitLeaves(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip(slowWalk)
 	}
@@ -666,9 +654,6 @@ func (r capRun) capDoc(capW int, targetWh float64) string {
 // and reduces the charger. Near-miss: no cap leaves the charger at 7360 W.
 // Boundary: a cap exactly at that import does not reduce it.
 func TestAPeakImportCapHoldsADeadlineDemandsImportAtOrUnderIt(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip(slowWalk)
 	}
@@ -720,9 +705,6 @@ func TestAPeakImportCapHoldsADeadlineDemandsImportAtOrUnderIt(t *testing.T) {
 // inside what it delivers by the deadline, leaves a met record. Boundary: the
 // same target is missed one power step under it.
 func TestACapThatLeavesADeadlineShortIsNamedInTheMissedRecord(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip(slowWalk)
 	}
@@ -795,9 +777,6 @@ func TestACapThatLeavesADeadlineShortIsNamedInTheMissedRecord(t *testing.T) {
 // time is handled, and one that waited a second more is answered as not
 // handled, changing nothing.
 func TestAnAnswerIsShownWithinTheAnswerTimeOrTheRequestIsAnsweredAsNotHandled(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip(slowWalk)
 	}
@@ -890,9 +869,6 @@ func TestAnAnswerIsShownWithinTheAnswerTimeOrTheRequestIsAnsweredAsNotHandled(t 
 // before the deadline. Near-miss: a cap with room to spare publishes none at any
 // decision up to the deadline, cleared or not, and the record is met.
 func TestACapThatMakesADeadlineUnreachableRaisesTheWillMissAlertBeforeTheDeadline(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip(slowWalk)
 	}

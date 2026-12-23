@@ -120,9 +120,6 @@ func controlResumed(t *testing.T, p *oneLoadRun, i int) {
 // commanded and following, the charger is left to the check and is controlled
 // again after it.
 func TestWalkOneLoadIsCheckedWhileTheOtherIsControlled(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	p := playOneLoadChecked(t, 1)
 	if p.codes[0] != exitOK || !strings.Contains(p.out[0], "load charger: commissioning check PASSED") {
 		t.Fatalf("the check: exit %d\n%s", p.codes[0], p.out[0])
@@ -140,9 +137,6 @@ func TestWalkOneLoadIsCheckedWhileTheOtherIsControlled(t *testing.T) {
 // receives only the check's commands, its pass stands after each, and control
 // of it resumes after each (boundary: after the second, the last).
 func TestWalkTheCheckRepeatedForOneLoadLeavesTheOthersControlled(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	p := playOneLoadChecked(t, 2)
 	for i := range p.codes {
 		if p.codes[i] != exitOK || !strings.Contains(p.out[i], "load charger: commissioning check PASSED") {

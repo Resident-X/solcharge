@@ -27,32 +27,36 @@ func quantised(available float64, p rs.Params) float64 {
 func TestASecondLoadDrawingBySelfLowersWhatTheFirstIsOffered(t *testing.T) {
 	p := rs.New(t, uncommandedSetup).Params()
 	surplus := p.FloorW + 10*p.StepW + p.ExportMarginW + p.HysteresisW
-	for _, c := range []struct {
-		name  string
-		drawW float64
-	}{
-		{"near-miss: no draw, the first is offered the whole surplus", 0},
-		{"positive: a draw of one step", p.StepW},
-		{"positive: a draw a hair over a step", p.StepW + 1},
-		{"positive: a draw of several steps", 6 * p.StepW},
-		{"positive: a small draw takes off a whole step", p.StepW / 2},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			r := rs.New(t, uncommandedSetup)
-			if c.drawW > 0 {
-				r.Second().Ignore(c.drawW)
-			}
-			r.SetSurplus(surplus)
-			r.Run(10 * time.Minute)
-			if got := r.Second().LevelW(); got != 0 {
-				t.Fatalf("the second load was commanded %v W, want it off", got)
-			}
-			if got, want := r.LevelW(), quantised(surplus-c.drawW, p); got != want {
-				t.Errorf("with the second drawing %v W by itself the first was offered %v W, want %v W", c.drawW, got, want)
-			}
-		})
-	}
+	// The subtests run beside each other inside one subtest, so this test's
+	// reported time covers them.
+	t.Run("cases", func(t *testing.T) {
+		for _, c := range []struct {
+			name  string
+			drawW float64
+		}{
+			{"near-miss: no draw, the first is offered the whole surplus", 0},
+			{"positive: a draw of one step", p.StepW},
+			{"positive: a draw a hair over a step", p.StepW + 1},
+			{"positive: a draw of several steps", 6 * p.StepW},
+			{"positive: a small draw takes off a whole step", p.StepW / 2},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+				r := rs.New(t, uncommandedSetup)
+				if c.drawW > 0 {
+					r.Second().Ignore(c.drawW)
+				}
+				r.SetSurplus(surplus)
+				r.Run(10 * time.Minute)
+				if got := r.Second().LevelW(); got != 0 {
+					t.Fatalf("the second load was commanded %v W, want it off", got)
+				}
+				if got, want := r.LevelW(), quantised(surplus-c.drawW, p); got != want {
+					t.Errorf("with the second drawing %v W by itself the first was offered %v W, want %v W", c.drawW, got, want)
+				}
+			})
+		}
+	})
 }
 
 // REQ-UNCOMMANDED-DRAW-001.C1: a draw the first load's level leaves room for
@@ -144,17 +148,21 @@ func TestARunningLoadsMeasuredDrawNotItsCommandIsCountedAgainstSurplus(t *testin
 		t.Fatalf("the first load was never commanded after it was plugged in")
 		return 0, command
 	}
-	for _, off := range []float64{-2 * p.StepW, -p.StepW, 0, p.StepW, 2 * p.StepW} {
-		name := "positive: drawing off its command"
-		if off == 0 {
-			name = "near-miss: drawing exactly its command"
-		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			first, command := levelWith(t, off)
-			if want := math.Min(quantised(surplus-command-off, p), p.MaxW); first != want || first >= p.MaxW {
-				t.Errorf("with the second commanded %v W and drawing %v W the first was offered %v W, want %v W", command, command+off, first, want)
+	// The subtests run beside each other inside one subtest, so this test's
+	// reported time covers them.
+	t.Run("cases", func(t *testing.T) {
+		for _, off := range []float64{-2 * p.StepW, -p.StepW, 0, p.StepW, 2 * p.StepW} {
+			name := "positive: drawing off its command"
+			if off == 0 {
+				name = "near-miss: drawing exactly its command"
 			}
-		})
-	}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				first, command := levelWith(t, off)
+				if want := math.Min(quantised(surplus-command-off, p), p.MaxW); first != want || first >= p.MaxW {
+					t.Errorf("with the second commanded %v W and drawing %v W the first was offered %v W, want %v W", command, command+off, first, want)
+				}
+			})
+		}
+	})
 }

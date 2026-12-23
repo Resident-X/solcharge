@@ -185,39 +185,43 @@ func TestALoadBesideAGuaranteedDrawSettlesAtTheRemainderLessTheExportMargin(t *t
 // level it supports: at its edge (boundary), a step or a watt under it
 // (near-misses) and a step over it.
 func TestTheNewestLowerReadingIsTheOneJudgedForARaise(t *testing.T) {
-	for _, c := range edgeCases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			for held := 1; held <= 45; held++ {
-				r := rs.New(t, passOnSetup)
-				p, q := r.Params(), r.Second().Params()
-				total := func() float64 { return r.LevelW() + r.Second().LevelW() }
-				edgeLevel := p.FloorW + 3*p.StepW
-				low := edgeLevel + p.ExportMarginW + float64(c.steps)*q.StepW + c.watts
-				high := low + 20*q.StepW
-				r.SetSurplus(high)
-				r.Run(time.Duration(held) * every)
-				before := total()
-				r.SetSurplus(low)
-				r.Run(every)
-				if after, bound := total(), low-p.ExportMarginW; after > before && after > bound {
-					t.Fatalf("after %d readings of %v W the loads were raised from %v W to %v W on a newest reading of %v W, above the %v W it supports", held, high, before, after, low, bound)
+	// The subtests run beside each other inside one subtest, so this test's
+	// reported time covers them.
+	t.Run("cases", func(t *testing.T) {
+		for _, c := range edgeCases {
+			t.Run(c.name, func(t *testing.T) {
+				t.Parallel()
+				for held := 1; held <= 45; held++ {
+					r := rs.New(t, passOnSetup)
+					p, q := r.Params(), r.Second().Params()
+					total := func() float64 { return r.LevelW() + r.Second().LevelW() }
+					edgeLevel := p.FloorW + 3*p.StepW
+					low := edgeLevel + p.ExportMarginW + float64(c.steps)*q.StepW + c.watts
+					high := low + 20*q.StepW
+					r.SetSurplus(high)
+					r.Run(time.Duration(held) * every)
+					before := total()
+					r.SetSurplus(low)
+					r.Run(every)
+					if after, bound := total(), low-p.ExportMarginW; after > before && after > bound {
+						t.Fatalf("after %d readings of %v W the loads were raised from %v W to %v W on a newest reading of %v W, above the %v W it supports", held, high, before, after, low, bound)
+					}
+					// The loads settle between the level the margin and the hysteresis
+					// allow on the low reading and the level the margin alone allows,
+					// and no higher than they were: a raise warranted only at the
+					// high reading does not happen, and a load already raised is cut
+					// to what the low reading supports with the margin
+					// (REQ-RAISE-BOUND-001.C1). The clamp to the newest reading is
+					// not separable here from the sustained-surplus check, which
+					// demands the margin plus the hysteresis on the same readings.
+					r.Run(20 * time.Minute)
+					want := math.Max(p.FloorW, p.FloorW+stepsDown(low-p.ExportMarginW-p.HysteresisW-p.FloorW, q.StepW))
+					most := math.Max(want, math.Min(before, p.FloorW+stepsDown(low-p.ExportMarginW-p.FloorW, q.StepW)))
+					if got := total(); got < want || got > most {
+						t.Fatalf("after %d readings of %v W, held on %v W the loads settle at %v W and %v W (%q), want a total from %v W to %v W", held, high, low, r.LevelW(), r.Second().LevelW(), r.Reason(), want, most)
+					}
 				}
-				// The loads settle between the level the margin and the hysteresis
-				// allow on the low reading and the level the margin alone allows,
-				// and no higher than they were: a raise warranted only at the
-				// high reading does not happen, and a load already raised is cut
-				// to what the low reading supports with the margin
-				// (REQ-RAISE-BOUND-001.C1). The clamp to the newest reading is
-				// not separable here from the sustained-surplus check, which
-				// demands the margin plus the hysteresis on the same readings.
-				r.Run(20 * time.Minute)
-				want := math.Max(p.FloorW, p.FloorW+stepsDown(low-p.ExportMarginW-p.HysteresisW-p.FloorW, q.StepW))
-				most := math.Max(want, math.Min(before, p.FloorW+stepsDown(low-p.ExportMarginW-p.FloorW, q.StepW)))
-				if got := total(); got < want || got > most {
-					t.Fatalf("after %d readings of %v W, held on %v W the loads settle at %v W and %v W (%q), want a total from %v W to %v W", held, high, low, r.LevelW(), r.Second().LevelW(), r.Reason(), want, most)
-				}
-			}
-		})
-	}
+			})
+		}
+	})
 }

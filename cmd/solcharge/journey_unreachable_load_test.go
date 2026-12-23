@@ -173,9 +173,6 @@ func (w *unreachableWalk) followed(what string, span time.Duration) {
 // and not at the decision before it, and the other load's control is the same on
 // both sides.
 func TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		other, lost := w.fleet.Device("device"), w.fleet.Device("onoff-device")
 		atStart := len(lost.Commands())

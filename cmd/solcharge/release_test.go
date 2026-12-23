@@ -1066,14 +1066,14 @@ func (r *relRig) replay(inst *config.Installation, ev []relEvent, sec commission
 			if !rep.at.Equal(e.at) {
 				r.t.Fatalf("a command at %s was sent on a decision read at %s", e.at, rep.at)
 			}
-			before := len(m.Sent())
+			before := m.SentCount()
 			lp.Measured()
-			sent := m.Sent()
-			if len(sent) != before+1 {
-				r.t.Fatalf("the replay passed %d commands for the decision at %s, want 1", len(sent)-before, e.at)
+			sent := m.SentSince(before)
+			if len(sent) != 1 {
+				r.t.Fatalf("the replay passed %d commands for the decision at %s, want 1", len(sent), e.at)
 			}
 			out = append(out, replayed{at: e.at, rep: rep.rep, grid: src.Grid(), issued: step.last,
-				sent: e.p, shadow: sent[before]})
+				sent: e.p, shadow: sent[0]})
 		}
 	}
 	return out
@@ -1678,9 +1678,6 @@ func TestReleaseCommissionsAndControlsASimulatedChargerEndToEnd(t *testing.T) {
 
 // DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, REQ-DECISION-TIMING-001.C1: the full day on the built-in tuning.
 func TestReleaseCommissionsAndControlsASimulatedChargerForAFullDay(t *testing.T) {
-	if inOwnProcess(t) {
-		return
-	}
 	if testing.Short() {
 		t.Skip("slow: a full scripted day in virtual time over real links; runs in the daily full run and on demand")
 	}
