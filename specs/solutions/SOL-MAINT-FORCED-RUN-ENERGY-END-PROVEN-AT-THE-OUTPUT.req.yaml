@@ -1,0 +1,17 @@
+id: SOL-MAINT-FORCED-RUN-ENERGY-END-PROVEN-AT-THE-OUTPUT
+type: deliverable
+category: solution
+title: A forced run's energy end is proven at the loop's output
+status: active
+version: 1
+text: |
+  Restores the proof that a forced run for an amount of energy returns the load to its demands when that energy is delivered. The existing test records only the kind of request handed to the decision; none judges the command and reason that come out either side of the amount. The behaviour is not claimed wrong.
+
+  Scope: tests only. Readings and the request in, the load's command and reason out, in virtual time. Out of scope: changing behaviour.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: JRN-OVERRIDE-001.C1
+    type: targets
