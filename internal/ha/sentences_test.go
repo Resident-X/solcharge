@@ -248,11 +248,17 @@ func TestEveryProgramSentenceIsShortAndPlain(t *testing.T) {
 		}
 		ov := demand.Override{TargetWh: v.Target.Wh, Text: v.Target.Text, Ends: v.TargetEnds}
 		all.add("one-off reason", demand.ResolveWith(zone, []demand.Entry{e}, nil, now, ov).Reason)
+		for _, pl := range []deadline.Plan{{Urgent: true, Deadline: at(19, 18, 0)}, {Urgent: true, Passed: true, Deadline: at(19, 10, 0)}} {
+			all.add("one-off deadline reason", demand.ResolveWithPlans(zone, []demand.Entry{e}, nil, now, ov, map[string]deadline.Plan{e.Name: pl}).Reason)
+		}
 		ov.DeliveredWh = ov.TargetWh
 		all.add("one-off reached", demand.ResolveWith(zone, []demand.Entry{e}, nil, now, ov).Reason)
 	}
 	ov := demand.Override{TargetWh: v.Target.Wh, Text: v.Target.Text, Ends: v.TargetEnds}
 	all.add("one-off alone", demand.ResolveWith(zone, nil, nil, now, ov).Reason)
+	for _, pl := range []deadline.Plan{{Urgent: true, Deadline: at(19, 18, 0)}, {Urgent: true, Passed: true, Deadline: at(19, 10, 0)}} {
+		all.add("one-off alone, deadline reason", demand.ResolveWithPlans(zone, nil, nil, now, ov, map[string]deadline.Plan{demand.OwnEntry: pl}).Reason)
+	}
 	all.add("no demand", demand.Resolve(zone, nil, nil, now).Reason)
 
 	if len(all) < 80 {

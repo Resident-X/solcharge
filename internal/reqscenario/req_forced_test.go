@@ -1,6 +1,7 @@
 package reqscenario_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -96,4 +97,71 @@ func TestAForcedRunDoesNotWaitForTheSystemsOwnHold(t *testing.T) {
 			t.Errorf("a forced run asked for at %v, a decision before the %v hold ends, started at %v (%v), want within a decision", ask, p.MinOffHold, at, ok)
 		}
 	})
+}
+
+// JRN-OVERRIDE-001.C1: a forced run for a duration (DEF-FORCED-RUN) holds the
+// load at the requested power while any of the duration is left, and at the
+// decision that reaches it the load is back on its demands. The surplus is
+// ample, so the demands' level can be told from off.
+//   - Positive: with a minute of the duration left, the run holds.
+//   - Near-miss: one decision before the end, it holds.
+//   - Boundary: at the decision exactly the duration after the request, the
+//     load is on its demands.
+func TestAForcedRunEndsAtItsDuration(t *testing.T) {
+	const (
+		// runW is a whole command step, so it is commanded exactly.
+		runW = 2990.0
+		held = "A one-off request sets the load"
+		// judged is the decision after the request that each case judges.
+		judged = 24
+	)
+	for _, c := range []struct {
+		name  string
+		left  time.Duration
+		ended bool
+	}{
+		{"positive: a minute left", time.Minute, false},
+		{"near-miss: one decision before the end", decisionEvery, false},
+		{"boundary: the duration reached", 0, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := rs.New(t, rs.Setup{})
+			r.SetSurplus(6000)
+			r.Run(5 * time.Minute)
+			demandsW := r.LevelW()
+			if demandsW == 0 || demandsW == runW {
+				t.Fatalf("the demands' level %v W cannot be told from the run's %v W or off", demandsW, runW)
+			}
+			asked := r.Epoch().Add(r.Elapsed())
+			if err := r.AskForced(runW, judged*decisionEvery+c.left); err != nil {
+				t.Fatal(err)
+			}
+			holds := func(decision int) {
+				t.Helper()
+				if r.LevelW() != runW || !strings.Contains(r.Reason(), held) {
+					t.Fatalf("decision %d: commanded %v W, %q; want the run's %v W and %q", decision, r.LevelW(), r.Reason(), runW, held)
+				}
+			}
+			holds(0)
+			for i := 1; i < judged; i++ {
+				r.Run(decisionEvery)
+				holds(i)
+			}
+			r.Run(decisionEvery)
+			ds := r.Decisions()
+			if at := ds[len(ds)-1].At.Sub(asked); at != judged*decisionEvery {
+				t.Fatalf("the judged decision is %v after the request, want %v", at, judged*decisionEvery)
+			}
+			if !c.ended {
+				holds(judged)
+				return
+			}
+			if strings.Contains(r.Reason(), held) {
+				t.Errorf("reason %q still says the request holds the load", r.Reason())
+			}
+			if r.LevelW() != demandsW {
+				t.Errorf("commanded %v W, want the demands' level %v W", r.LevelW(), demandsW)
+			}
+		})
+	}
 }

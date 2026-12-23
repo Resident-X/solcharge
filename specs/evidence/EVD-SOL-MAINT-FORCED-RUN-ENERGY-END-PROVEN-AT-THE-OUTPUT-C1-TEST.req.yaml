@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-FORCED-RUN-ENERGY-END-PROVEN-AT-THE-OUTPUT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-FORCED-RUN-ENERGY-END-PROVEN-AT-THE-OUTPUT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T09:32:13.06787Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_forced_energy_end_test.go::TestAForcedRunEndsAtItsEnergyAmount
+  artifact_version: 7c581d4b782b4e9381fa793f7a74f1d9257528cc
+attested_by: crun-d89e0c99ca91497d
+links:
+  - target: SOL-MAINT-FORCED-RUN-ENERGY-END-PROVEN-AT-THE-OUTPUT.C1
+    type: satisfies
