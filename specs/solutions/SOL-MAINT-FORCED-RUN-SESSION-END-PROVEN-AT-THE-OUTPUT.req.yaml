@@ -3,11 +3,15 @@ type: deliverable
 category: solution
 title: A forced run's end with its session is proven at the loop's output
 status: active
-version: 1
+version: 2
 text: |
-  Restores the proof that a forced run ends with the load's session at the configured absence. The fast tests of the loop pin the instant one tick before the absence is over and the instant it is over only on the request handed to the decision. At the output, only a return well inside the absence and a return well after it are shown. The behaviour is not claimed wrong.
+  Restores the proof that a forced run ends with the load's session at the configured absence. The fast tests of the loop judge one tick before and the instant the absence is over on the request handed to the decision; one tick short, the command is checked only a minute after the return and no reason is judged. No test returns a forced-run load at exactly the absence. The behaviour is not claimed wrong.
 
-  Scope: tests only. Readings and the request in, the load's command and reason out, in virtual time: a load back one decision step short of the absence resumes the forced run, and a load back at exactly the absence is on its demands with no forced run. Out of scope: changing behaviour and the other ways a forced run ends.
+  Scope: tests only. Readings and the request in, the load's command and reason out, in virtual time, commands judged after the safety gate: a load back one decision step short of the absence resumes the forced run, and a load back at exactly the absence is on its demands with no forced run. The absence is counted from the first decision that sees the load unavailable to the last. The configured absence is read from the configuration. Out of scope: changing behaviour, a lost link, restarts and the other ways a forced run ends.
+
+  Locus: a new scenario file, internal/reqscenario/req_forced_session_end_test.go; no production, adapter or harness change. Placement: reuse, with no new seam: the harness's forced-run request made through the loop, availability, commanded level, draw, reason, decision record and configured absence, and the session-span scenario's helper for an absence of a given counted length. Rejected: extending the loop's own tests (their recorder holds no reason); the release walk (real time, cannot land on one step); the harness request that overlays the decision input (bypasses the request book, so the run never lapses).
+
+  Comments cite the journey criteria for the forced run and for the session span, not the one-off lifetime requirement, which does not name a forced run.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -16,4 +20,10 @@ links:
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
     type: justified-by

@@ -6,7 +6,11 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Through readings and the request in and the load's command and reason out, in virtual time: a forced run whose load is unavailable for less than the configured absence resumes on its return; with one decision step less than the absence it still resumes; with exactly the absence the returning load is on its demands and no forced run holds it.
+  Through readings and the request in and the load's command and reason out, in virtual time, with the absence read from the configuration and counted from the first decision that sees the load unavailable to the last: a forced run whose load is unavailable for less than the absence resumes on its return (positive); with one decision step less than the absence it still resumes (near-miss); with exactly the absence the returning load is on its demands and no forced run holds it (boundary).
+
+  Commands are judged after the safety gate. A returning load may first wait for confirmation of its last change, so resumption is judged over decisions past that wait. Each case is judged both with no surplus, where after the run has ended the load stays off at every decision after its return, and with ample surplus, where within five minutes it is back on its demands' level and never at the run's power. While the run holds, the reason says a one-off request sets the load; after it has ended, no decision's reason says so, and the replacing wording is not fixed. The run's own time bound cannot end it during the test, and its power is a whole command step.
+
+  Out of scope: changing behaviour, a lost link, restarts and the other ways a forced run ends.
 links:
   - target: SOL-MAINT-FORCED-RUN-SESSION-END-PROVEN-AT-THE-OUTPUT
     type: criterion-of
