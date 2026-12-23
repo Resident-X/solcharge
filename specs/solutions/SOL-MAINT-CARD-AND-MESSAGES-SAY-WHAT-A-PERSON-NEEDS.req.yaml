@@ -17,7 +17,7 @@ text: |-
 
   Work: the person is shown what the candidate policy is expected to do today, demand by demand, before Confirm. Scope: the policy-change preview on the card and the words it rests on. Out of scope: request previews.
 
-  3. Forced-run and target refusal wording (C3). A forced run sent with no power is refused with words that name an internal command field ("power_w"), which a person using the card never sees. Already reachable on a load with no forced-run limit, and by clearing the power field once the card sends no power for a cleared field.
+  3. Forced-run and target refusal wording (C3). A charging target sent with no amount is refused in the same plain words, and is in scope with the forced run. A forced run sent with no power is refused with words that name an internal command field ("power_w"), which a person using the card never sees. Already reachable on a load with no forced-run limit, and by clearing the power field once the card sends no power for a cleared field.
 
   Scope: the wording of the program's refusal for a forced run with no power. Out of scope: what is accepted or refused, and the card.
 
