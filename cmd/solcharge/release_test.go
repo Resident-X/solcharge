@@ -232,6 +232,9 @@ type relLinks struct {
 	all []*relLink
 	// out is every message the artefact published through them, in order.
 	out []relOut
+	// none, where set, is sent a token (never blocking) each time a marker
+	// finds no link open, so a test waits on the event, not on time.
+	none chan struct{}
 }
 
 // relOut is one message the artefact published.
@@ -339,6 +342,31 @@ func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.D
 		b.cmdOut.Add(-1)
 	}
 	return err
+}
+
+// mark publishes a reader's marker on the newest link the program has not
+// closed, so it is behind everything the program published there. It goes to
+// the underlying link, so it enters none of the rig's records of what the
+// program published and is not held with the program's own publications
+// (PER-MAINTAINER-001.C2).
+func (r *relRig) mark(topic string, payload []byte, wait time.Duration) error {
+	r.links.mu.Lock()
+	var link *relLink
+	for i := len(r.links.all) - 1; i >= 0 && link == nil; i-- {
+		if !r.links.all[i].closed.Load() {
+			link = r.links.all[i]
+		}
+	}
+	none := r.links.none
+	r.links.mu.Unlock()
+	if link == nil {
+		select {
+		case none <- struct{}{}:
+		default:
+		}
+		return errors.New("the program has no broker link open")
+	}
+	return link.closer.Publish(topic, payload, false, wait)
 }
 
 const relHouseW = 400

@@ -8,47 +8,76 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 
-	"github.com/Resident-X/solcharge/internal/broker/brokertest"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/state"
 )
 
 // latest is the newest payload on each topic of some filters, as a reader of
-// the broker sees it; it never holds a message back.
+// the broker sees it; it never holds a message back. It is read only through
+// [latest.read], which first waits until this reader has received everything
+// the program had published (PER-MAINTAINER-001.C2).
 type latest struct {
-	mu sync.Mutex
-	m  map[string]string
+	t    testing.TB
+	r    *relRig
+	name string
+	c    mqtt.Client
+	// bound is how long a read waits to catch up before it reports that the
+	// reader did not.
+	bound time.Duration
+	mu    sync.Mutex
+	m     map[string]string
+	// marks are the markers this reader has received.
+	marks map[string]bool
 }
 
-func watchTopics(t *testing.T, b *brokertest.Broker, filters ...string) *latest {
+// markerTopic carries the markers the readers wait for. It is outside the
+// program's topics and the home-automation system's, so a marker is never read
+// as either's.
+const markerTopic = "rig/marker"
+
+// readerCatchUp bounds a read's wait for delivery. It only reports a failure:
+// no read is ever answered because the time ran out
+// (DEC-BUILD-TIME-REPORTED-NOT-JUDGED).
+const readerCatchUp = 10 * time.Second
+
+// markers counts the markers sent, so each is new.
+var markers atomic.Int64
+
+func watchTopics(t *testing.T, r *relRig, filters ...string) *latest {
 	t.Helper()
-	return watchTopicsAs(t, b, "policy-watch", filters...)
+	return watchTopicsAs(t, r, "policy-watch", filters...)
 }
 
 // watchTopicsAs is watchTopics as the client of that id.
-func watchTopicsAs(t *testing.T, b *brokertest.Broker, clientID string, filters ...string) *latest {
+func watchTopicsAs(t *testing.T, r *relRig, clientID string, filters ...string) *latest {
 	t.Helper()
-	l := &latest{m: map[string]string{}}
-	c := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(b.URL).SetClientID(clientID).SetCleanSession(true))
+	l := &latest{t: t, r: r, name: clientID, bound: readerCatchUp, m: map[string]string{}, marks: map[string]bool{}}
+	c := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(r.b.URL).SetClientID(clientID).SetCleanSession(true))
 	if tok := c.Connect(); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatal("the watcher cannot connect")
 	}
 	t.Cleanup(func() { c.Disconnect(100) })
+	l.c = c
 	// One subscribe for every filter: a second subscribe from a client that is
 	// being sent the first filter's retained messages lost its connection.
-	qos := map[string]byte{}
+	qos := map[string]byte{markerTopic: 1}
 	for _, f := range filters {
 		qos[f] = 1
 	}
 	tok := c.SubscribeMultiple(qos, func(_ mqtt.Client, m mqtt.Message) {
 		l.mu.Lock()
+		defer l.mu.Unlock()
+		if m.Topic() == markerTopic {
+			l.marks[string(m.Payload())] = true
+			return
+		}
 		l.m[m.Topic()] = string(m.Payload())
-		l.mu.Unlock()
 	})
 	if !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatalf("the watcher cannot subscribe to %v: %v", filters, tok.Error())
@@ -56,17 +85,72 @@ func watchTopicsAs(t *testing.T, b *brokertest.Broker, clientID string, filters 
 	return l
 }
 
-// pair is the newest payload on two topics, taken together.
-func (l *latest) pair(a, b string) (string, string) {
+// marked reports whether the reader has received the marker.
+func (l *latest) marked(mark string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.m[a], l.m[b]
+	return l.marks[mark]
+}
+
+// read is the one way to read what the reader holds. It sends a marker on the
+// program's own broker link, which the broker handles only after it has fanned
+// out what that link published before it, and waits until this reader has
+// received the marker; the values of the topics are then taken together. While
+// the program has no link that takes the marker it tries again, within the
+// bound. It does not settle the rig: it covers what has been published. It
+// never ends the test, so a test can see it give up
+// (PER-MAINTAINER-001.C2).
+func (l *latest) read(bound time.Duration, topics ...string) ([]string, error) {
+	end := time.Now().Add(bound)
+	mark := fmt.Sprintf("%s-%d", l.name, markers.Add(1))
+	gaveUp := func(why string) error {
+		return fmt.Errorf("the reader %q has not caught up within %s: it did not receive the marker %q on %s, so it may not hold what the program published: %s", l.name, bound, mark, markerTopic, why)
+	}
+	for {
+		err := l.r.mark(markerTopic, []byte(mark), time.Until(end))
+		if err == nil {
+			break
+		}
+		if !time.Now().Before(end) {
+			return nil, gaveUp("the marker was not sent: " + err.Error())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	for !l.marked(mark) {
+		if !time.Now().Before(end) {
+			return nil, gaveUp("the broker took the marker and it did not arrive")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	values := make([]string, len(topics))
+	for i, topic := range topics {
+		values[i] = l.m[topic]
+	}
+	return values, nil
+}
+
+// caughtUp is [latest.read], failing the test when the reader never catches up.
+func (l *latest) caughtUp(topics ...string) []string {
+	l.t.Helper()
+	values, err := l.read(l.bound, topics...)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return values
+}
+
+// pair is the newest payload on two topics, taken together after one wait.
+func (l *latest) pair(a, b string) (string, string) {
+	l.t.Helper()
+	v := l.caughtUp(a, b)
+	return v[0], v[1]
 }
 
 func (l *latest) get(topic string) string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.m[topic]
+	l.t.Helper()
+	return l.caughtUp(topic)[0]
 }
 
 // The policy entry is proven through the whole program: the control mode on the
@@ -149,7 +233,7 @@ func newPolicyWalkAt(t *testing.T, start time.Time, file, siteExtra string) *pol
 	if err := os.WriteFile(r.path, []byte(text+file), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w := &policyWalk{t: t, r: r, answers: collectAnswers(t, r.b), view: watchTopics(t, r.b, "solcharge/site/policy", "solcharge/site/policy/source", "solcharge/site/plan", "solcharge/site/plan/summary", "solcharge/site/alerts/attributes", "solcharge/load/+/+", "homeassistant/+/+/+/config")}
+	w := &policyWalk{t: t, r: r, answers: collectAnswers(t, r.b), view: watchTopics(t, r, "solcharge/site/policy", "solcharge/site/policy/source", "solcharge/site/plan", "solcharge/site/plan/summary", "solcharge/site/alerts/attributes", "solcharge/load/+/+", "homeassistant/+/+/+/config")}
 	r.solar = func(time.Time) float64 { return 0 }
 	if code, out := r.commission(); code != exitOK {
 		t.Fatalf("the commissioning check did not pass: exit %d\n%s", code, out)

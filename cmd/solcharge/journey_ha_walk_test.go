@@ -54,7 +54,7 @@ func newCard(w *policyWalk) *card {
 func watchTopics2(w *policyWalk, filters ...string) *latest {
 	w.t.Helper()
 	cardViews++
-	return watchTopicsAs(w.t, w.r.b, fmt.Sprintf("card-view-%d", cardViews), filters...)
+	return watchTopicsAs(w.t, w.r, fmt.Sprintf("card-view-%d", cardViews), filters...)
 }
 
 // answerTo is the newest answer to id once the entity holds one not seen
