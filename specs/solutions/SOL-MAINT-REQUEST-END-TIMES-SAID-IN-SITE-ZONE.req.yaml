@@ -3,18 +3,36 @@ type: deliverable
 category: solution
 title: Request end times are said in the site's time zone
 status: active
-version: 2
+version: 3
 text: |
-  The words for when a stop, a forced run or a target ends, and when a protection hold ends, are formatted in the zone of the host's clock rather than the site's configured zone. On a host set to another zone the same instant reads as the wrong hour, in reasons, answers and previews.
+  The words for when a stop, a forced run or a target ends, and when a protection hold ends or a restart may happen, are formatted in the zone of the host's clock rather than the site's configured zone. On a host set to another zone the same instant reads as the wrong hour, in reasons, answers, alerts and previews.
 
-  Work: every end time said to a person is formatted in the site's configured local time. Scope: stop, forced-run and target end words and protection-hold end words. Out of scope: how windows and daily totals are reckoned; the zone of drivers, the recorder and logs.
+  Work: every end time said to a person is formatted in the site's configured local time. Scope: stop, forced-run and target end words, protection-hold end words and restart words. Out of scope: how windows and daily totals are reckoned; the zone of drivers, the recorder and logs.
 
-  Code locus: the process clock returns host-local time (Real.Now, internal/clock/clock.go) and Interface.Snapshot (internal/load/load.go) stores it; stopTime (internal/core/request/request.go) and holdEnd (internal/core/reason.go) format in now's zone.
+  Invariant: the time every elapsed or freshness judgement uses is exactly the clock's value, its monotonic reading intact. Only words use the site's zone. No decision, request, snapshot, stored or published time is converted.
 
-  Placement: extend an existing seam. Interface.Snapshot gives its time in the interface's configured zone (Zone), guarded for nil; this is the only production change. Every decision, request and preview takes its time from the snapshot, and the word functions keep their convention of formatting in now's zone. The core never looks the zone up: it arrives with the injected time.
-  Rejected: converting at each loop call site (the next site added brings the defect back); passing a zone into the request book, the decision and the word functions (a wide signature change against the existing convention); wrapping the process clock (also changes drivers, the recorder and logs).
+  Code locus: all end words come from two formatters, stopTime (internal/core/request/request.go) and holdEnd (internal/core/reason.go), which today take their zone from the decision's time.
 
-  Tests and docs: the loop tests that expect UTC words, or look up maps keyed by UTC time, move to site time (load_state_test.go, reason_maximum_protection_test.go, request_book_test.go, and multiload_test.go or request_test.go); withdrawal_preview_program_test.go runs its host in a foreign zone and drops the workaround comment; internal/load gains a small snapshot test; in docs/MQTT.md the pending-stop example no longer says UTC and matches the served sentence. Run the slow cmd/solcharge tests and search for any remaining expectation of UTC words. Test comments cite the requirement criterion for saying things in the site's own terms, never this work item.
+  Placement: the site's zone reaches those two formatters as data.
+  - The decision core's configuration (core.Config, internal/core/core.go) gains a zone, set where it is built for a load (coreAt, internal/config/watts.go).
+  - holdEnd takes the end instant and the zone, not the decision's time. The functions that reach it take the zone as a required argument or read it from that configuration: the binding reason, the self-stopped words, the pending-stop words, the start-held words, the held-by words and the restart words.
+  - stopTime, the words built on it, and the request book's read of what is in force (Book.At) take the zone as a required argument. stopTime converts a local copy of the time, used only for the words and the today/tomorrow judgement; lapses are still judged on the unaltered time.
+  - One small nil-safe helper in internal/core/plain converts for words; with no zone, a time is said in its own zone, as now (test-built configurations only, since a missing zone is refused by configuration).
+  - Callers pass the load's configured zone. The keeps-stopping alert (internal/loop/alerts.go) passes it instead of converting the decision's time before asking for the restart words.
+  Required arguments make a new caller that omits the zone fail to compile.
+
+  Word sites covered:
+  - Request ends (stopTime): the reason of a stop and of a forced run, the standing-demand reasons that name a one-off request's end, and the preview's forced-run and target end words.
+  - Protection ends (holdEnd): the reason of a held load, the pending-stop sentence, the self-stopped restart time, the "is held by" words from both a start hold and the previous decision's hold, and the keeps-stopping alert.
+  Deadline words and the preview's own "until" time already use the site's zone and do not change.
+
+  Rejected:
+  - Converting the snapshot's time to the site zone: it is the decision's time, and converting a time's zone strips its monotonic reading, so freshness, lost-load, protection-hold and decision-bound judgements would run on the wall clock. A backward clock step could make stale data look fresh and permit a raise; a forward step would shorten holds.
+  - Converting the time at each call of a word function: the next caller added brings the defect back.
+  - Wrapping the process clock: strips the same reading, and also changes drivers, the recorder and logs.
+  - A package-level zone: hidden state in the pure core, wrong where two installations share a process.
+
+  Tests and docs: loop and core tests that expect words in the clock's zone move to the site's zone (the protection end in reason_maximum_protection_test.go and the request end in request_book_test.go among them; maps keyed by decision time do not change). Tests calling the changed functions pass a zone or none. withdrawal_preview_program_test.go runs its host in a foreign zone and drops the workaround comment. A loop test holds that the decision's time is the clock's own value. In docs/MQTT.md the pending-stop example says the site zone's abbreviation, matching the served sentence. Run the slow cmd/solcharge tests and search for any remaining expectation of the old words. Test comments cite the requirement criterion for saying things in the site's own terms, or for freshness, never this work item.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
