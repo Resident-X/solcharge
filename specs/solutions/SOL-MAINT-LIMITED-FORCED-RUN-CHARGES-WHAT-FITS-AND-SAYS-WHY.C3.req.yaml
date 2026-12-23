@@ -2,11 +2,11 @@ id: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C3
 type: criterion
 title: The run follows the room without a new request and never rises on stale data
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Through the running program, a limited or waiting forced run is raised or started as room returns and reaches its power once it fits, and is lowered again when room shrinks, with no further request; with the same room returning while the site reading is stale, it is neither started nor raised. Out of scope: device protections, commissioning and fail-safe holds.
+  A limited or waiting forced run is raised or started as room returns and reaches its power once it fits, and is lowered again when room shrinks, with no further request; with the same room returning while the site reading is stale, it is neither started nor raised. Proven through the running program, except that shrinking room under the site's hard limit, as when another load draws above its command, is proven at the decision boundary. Surplus sharing reserves for the run no more than the level it can take. Out of scope: device protections, commissioning and fail-safe holds.
 links:
   - target: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY
     type: criterion-of

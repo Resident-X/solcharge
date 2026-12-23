@@ -2,11 +2,11 @@ id: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C1
 type: criterion
 title: A forced run draws the highest step that fits under each limit
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Through the running program, separately for the site's hard limit, the site's import limit and the policy's peak-import cap, a forced run of a variable-power load draws: its power with room exactly equal to it; the next step down with room one watt short; and the highest step that fits with room well between the floor and the power. Proven for a load that is off after having run, one on its first run since its link came up, and one already running below the level that fits. Out of scope: how the status words a limit, and the preview.
+  Through the running program, separately for the site's hard limit, the site's import limit and the policy's peak-import cap, a forced run of a variable-power load draws: its power at the load's own step with room exactly equal to it; the next step down with room one watt short; and the highest step that fits with room well between the floor and the power. Room is what the other loads leave, none of them lowered for the run. Proven for a load that is off after having run, one on its first run since its link came up, and one already running below the level that fits. Out of scope: how the status words a limit, and the preview.
 links:
   - target: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY
     type: criterion-of
