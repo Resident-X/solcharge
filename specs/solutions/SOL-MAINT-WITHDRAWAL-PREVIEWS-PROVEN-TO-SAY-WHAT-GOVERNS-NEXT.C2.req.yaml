@@ -1,0 +1,12 @@
+id: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT.C2
+type: criterion
+title: A preview names what the next decision would do
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |
+  The preview of a withdrawal names what the next decision would do where the plain cases do not decide it. Positive: a remaining one-off target that is served is said to stay in force and the load is not said to be off; a remaining one-off target already reached, with no standing demand left to govern, is said to be reached and the load off; a remaining forced run is said to go on with no sentence about standing demands; covering demands all reached are said to be reached, not absent; a lower-ranked urgent demand is named; after a reached one-off deadline target is withdrawn, its finished deadline record does not make a demand urgent. Near-miss: the same two demands with neither urgent name the higher-ranked one. The preview still changes nothing. These wording cases are also in the fast program tests, so every affecting build runs them. Out of scope: the withdrawal that changes nothing, and the card.
+links:
+  - target: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT
+    type: criterion-of

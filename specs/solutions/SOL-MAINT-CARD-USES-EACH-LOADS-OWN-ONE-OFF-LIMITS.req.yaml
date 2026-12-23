@@ -3,11 +3,15 @@ type: deliverable
 category: solution
 title: The card reads each load's own one-off limits whatever its name
 status: active
-version: 1
+version: 2
 text: |
-  On a load whose name holds a hyphen or other punctuation, the card can show the standing policy's forced-run power limit in the power field and then send a forced run without it, so Start with the field untouched is refused and no run starts. The card finds the limit by the load's short name when it sends, and its own short name differs from the one the program gives the load's device. Found by reading the card and the program; not yet driven.
+  On a load whose name holds a hyphen or other punctuation, the card can show the standing policy's forced-run power limit in the power field and then send a forced run without it, so Start with the field untouched is refused and no run starts. The card's own short name for a load differs from the one the program gives the load's device. Driven on the card's test page: such a load shows its limit but sends none, and a changed limit does not withdraw its pending preview; a simulated or renamed device shows a blank field; a load with no limit can show and send another load's limit.
 
   Scope: wherever the card reads a load's one-off limits (what it shows, what it sends, and the check that a changed limit withdraws a pending forced-run preview) it reads the limits of that load, for every name the configuration accepts. Out of scope: the program's short names, which home automation entities already carry.
+
+  Matching rule: a load's limits are the standing-policy entry whose name equals the announced device name, never the person's rename of the device. One trailing " (simulated)" is removed from that name only when the site has its "Run mode" entity. The comparison is exact, with no fallback to a short name. Rejected: copying the program's short-name rule into the card (a collision number depends on the order of all loads, which the card cannot see); passing the displayed name (fails for simulated and renamed devices, and a short-name fallback still lends limits); publishing the name as a new attribute (changes the contract for data already announced as the device name); changing the program's short names.
+
+  Code locus and placement: in ha-card/solcharge-card.js, extend the existing single reader of limits, _oneOff. _loads() also carries each load's configured name, and _oneOff takes the load's short name and matches on the configured name, for showing, sending and the withdrawal check alike. The card's own short-name function stays for the state chip's class. Rejected: a second reader of limits, or a new sending path.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -17,3 +21,17 @@ links:
     type: justified-by
   - target: SOL-HA-CARD
     type: depends-on
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 fresh independent reviewer
+  fingerprint: bc70c10b183b03f384afc31be580237c4514906e48d2d5365737b1ccee2d009c
+  gating_profile: ""

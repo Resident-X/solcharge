@@ -3,9 +3,15 @@ type: deliverable
 category: solution
 title: The never-steadies commissioning test drives a load that never steadies
 status: active
-version: 1
+version: 2
 text: |
   The commissioning test of a load whose draw never steadies flips the load on every poll of the check, so whether two reports agree depends on their phase: a baseline is taken, a step is commanded, and the check ends not ready on a later wait. The test passes without driving what its comment states, and it is among the tests cited for the baseline wait ending not ready. Scope: that test in internal/commission. The load is driven from its own reports, as in the bound test beside it, so no baseline can be taken. No program behaviour changes.
+
+  Code locus: internal/commission/baseline_test.go only. Placement: extend a seam inside that file. The bound test's report-driven drive (suspend on the check's first wait, then flip once after each new report) and its charger-record checks move into one unexported test helper that both tests use. The helper captures the wait's start before its first flip, so the bound test measures the same wait and keeps its bound assertion unchanged. The never-steadies test keeps its name, its slow marking, its did-not-settle check and its floor check. The existing rig and simulated charger are used, with no second simulator; rig_test.go, the simulated charger and check.go are unchanged.
+
+  Rejected: copying the drive into the test (two copies can drift apart); deleting the test and moving its floor check into the bound test (removes a test that finished evidence names and mixes the ending claim with the timing claim); reusing the alternating-draw helper (it alternates only for its first forty reports and can let a baseline be taken); changing the rig, the simulated charger or the program (the drive needs nothing new).
+
+  Proof is through a commissioning run against the simulated charger, read from the charger's own records and not from the check's internals. The test stays marked slow and is run on demand for its area. No elapsed real time is asserted: the bound is in virtual time. The test's comment cites the requirement criterion it verifies, never a work item, and the comment and failure messages state the drive and what was violated.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -13,3 +19,17 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: fa3ad565e422f63e839f35996c832f79eee6c4d0a74d35ec858e31081630bca9
+  gating_profile: ""

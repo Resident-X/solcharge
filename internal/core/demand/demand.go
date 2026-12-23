@@ -425,7 +425,9 @@ type Override struct {
 
 func (o Override) set() bool { return o.TargetWh > 0 }
 
-func (o Override) reached() bool { return o.DeliveredWh >= o.TargetWh }
+// Reached is whether the energy delivered toward a target in force has
+// reached it.
+func (o Override) Reached() bool { return o.set() && o.DeliveredWh >= o.TargetWh }
 
 // OwnEntry is the name a one-off target served as a demand of its own is
 // reported under.
@@ -520,7 +522,7 @@ func liveEntries(loc *time.Location, entries []Entry, occ map[string]Occurrence,
 		l := live{e: e, start: start, end: end, o: o, over: ov.set() && e.Kind == KindDemand}
 		if l.over {
 			replaced = true
-			l.done = ov.reached()
+			l.done = ov.Reached()
 		} else {
 			l.done = met(e, o)
 		}
@@ -633,7 +635,7 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 		return out
 	}
 	if ov.set() && !replaced {
-		if ov.reached() {
+		if ov.Reached() {
 			out.Reason = plain.Sentences(plain.Sentence(ov.Text+" has been reached"), "The load is off")
 			out.Reached = true
 			return out
@@ -646,7 +648,7 @@ func ResolveWithPlans(loc *time.Location, entries []Entry, occ map[string]Occurr
 		}
 		return out
 	}
-	if ov.set() && replaced && ov.reached() {
+	if ov.set() && replaced && ov.Reached() {
 		out.Reason = plain.Sentences(plain.Sentence(ov.Text+" has been reached"), "The load is off")
 		out.Reached = true
 		return out

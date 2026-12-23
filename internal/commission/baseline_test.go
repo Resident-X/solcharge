@@ -52,24 +52,18 @@ func TestBaselineIsNotTakenWhileTheLoadStartsDrawingAfterItsLatestReport(t *test
 }
 
 // REQ-COMMISSIONING-CHECK-001.C7: when the load's reported draw never steadies
-// across a site measurement (reports more than a step apart, here a load that
-// is resumed and suspended again with every wait), the check ends as not ready
-// naming that the reported draw did not settle, with the load at no more than
-// its floor.
+// across a site measurement (consecutive reports more than a step apart, here a
+// load suspended on the check's first wait and flipped once after each new
+// report, so that no baseline can be taken and no command is sent), the check
+// ends as not ready naming that the reported draw did not settle, with the load
+// at no more than its floor.
 func TestBaselineThatNeverSteadiesEndsNotReady(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger; runs in the daily full run and on demand")
 	}
 	r := newRig(t, tuned()...)
 	r.sleep(30 * time.Second)
-	on := false
-	rec := r.check(context.Background(), func(d time.Duration) {
-		r.settle()
-		on = !on
-		r.cp.Suspend(on)
-		r.settle()
-		r.sleep(d)
-	})
+	rec, _ := runNeverSteadies(t, r)
 	f := finding(t, rec, commission.KindNotReady)
 	if want := "did not settle"; !contains(f.Message, want) {
 		t.Errorf("the finding does not say the reported draw did not settle: %s", f.Message)
@@ -79,22 +73,14 @@ func TestBaselineThatNeverSteadiesEndsNotReady(t *testing.T) {
 	}
 }
 
-// REQ-COMMISSIONING-CHECK-001.C7: the wait for a baseline is bounded at the
-// site measurement's maximum age plus two report intervals from its start: a
-// load that never steadies ends the check as not ready after longer than that
-// bound, and by no more than one poll, since a wait still running at the bound
-// goes on. The example's site measurement is fresh for 60 s and the charger
-// reports every 7 s. The load is suspended on the check's first wait and
-// flipped once after each new report, so no two consecutive reports agree and
-// the first baseline wait, which starts there, is the one that fails.
-func TestBaselineWaitIsBoundedAtMaxAgeAndTwoReportIntervals(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger; runs in the daily full run and on demand")
-	}
-	const maxAge, report, poll = 60 * time.Second, 7 * time.Second, time.Second
-	const bound = maxAge + 2*report
-	r := newRig(t, tuned("report_interval: 7s")...)
-	r.sleep(30 * time.Second)
+// runNeverSteadies runs a check on a load that is suspended on the check's
+// first wait and flipped once after each new report, and requires from the
+// charger's records that no baseline could be taken: no two consecutive
+// reports, from the last one before the check, are within a step of each other,
+// and no command reaches the charger after the check begins. It returns the
+// check's record and when its first wait began.
+func runNeverSteadies(t *testing.T, r *rig) (commission.Record, time.Time) {
+	t.Helper()
 	reports, commands := len(r.cp.Metered()), len(commandsAt(t, r.cp))
 	var start time.Time
 	seen, suspended := 0, false
@@ -115,14 +101,9 @@ func TestBaselineWaitIsBoundedAtMaxAgeAndTwoReportIntervals(t *testing.T) {
 			flip()
 		}
 	})
-	f := finding(t, rec, commission.KindNotReady)
-	if !contains(f.Message, "did not settle") {
-		t.Fatalf("the check did not end for the draw not settling: %s", f.Message)
-	}
 	if start.IsZero() {
 		t.Fatal("the check never waited")
 	}
-	got := r.clk.Now().Sub(start)
 	m := r.cp.Metered()
 	if reports == 0 || len(m) <= reports {
 		t.Fatalf("want reports before and during the check, got %d before and %d in all", reports, len(m))
@@ -131,13 +112,37 @@ func TestBaselineWaitIsBoundedAtMaxAgeAndTwoReportIntervals(t *testing.T) {
 	const stepW = 0.5 * volts
 	for i := reports; i < len(m); i++ {
 		if diff := math.Abs(m[i].PowerW - m[i-1].PowerW); diff <= stepW {
-			t.Fatalf("the reports at %s and %s differ by %v W, no more than a step of %v W, so a baseline could be taken", m[i-1].At, m[i].At, diff, stepW)
+			t.Errorf("the reports at %s and %s differ by %v W, no more than a step of %v W, so a baseline could be taken", m[i-1].At, m[i].At, diff, stepW)
+			break
 		}
 	}
 	if n := len(commandsAt(t, r.cp)); n != commands {
-		t.Fatalf("the charger received %d commands after the check began, want none before the wait ended: a step was taken", n-commands)
+		t.Errorf("the charger received %d commands after the check began, want none: a step was taken", n-commands)
 	}
-	if got <= bound || got > bound+poll {
+	return rec, start
+}
+
+// REQ-COMMISSIONING-CHECK-001.C7: the wait for a baseline is bounded at the
+// site measurement's maximum age plus two report intervals from its start: a
+// load that never steadies ends the check as not ready after longer than that
+// bound, and by no more than one poll, since a wait still running at the bound
+// goes on. The example's site measurement is fresh for 60 s and the charger
+// reports every 7 s. The load never steadies from the check's first wait, so
+// the first baseline wait, which starts there, is the one that fails.
+func TestBaselineWaitIsBoundedAtMaxAgeAndTwoReportIntervals(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: runs a full check over a real OCPP link to a simulated charger; runs in the daily full run and on demand")
+	}
+	const maxAge, report, poll = 60 * time.Second, 7 * time.Second, time.Second
+	const bound = maxAge + 2*report
+	r := newRig(t, tuned("report_interval: 7s")...)
+	r.sleep(30 * time.Second)
+	rec, start := runNeverSteadies(t, r)
+	f := finding(t, rec, commission.KindNotReady)
+	if !contains(f.Message, "did not settle") {
+		t.Fatalf("the check did not end for the draw not settling: %s", f.Message)
+	}
+	if got := r.clk.Now().Sub(start); got <= bound || got > bound+poll {
 		t.Errorf("the baseline wait ended after %s, want longer than the bound of %s and at most %s", got, bound, bound+poll)
 	}
 }

@@ -1,0 +1,17 @@
+id: SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW
+type: deliverable
+category: solution
+title: A forced-run preview states the power the load will draw
+status: active
+version: 1
+text: |
+  A forced-run preview repeats the requested power. Where a limit holds the load below that power, for example a site limit just short of the run's room so that the load is held a step lower, the preview states a power the load then does not draw.
+
+  Work: the preview says what the next decision would command for the run, within the limits that apply. Scope: the forced-run preview's power and the end it derives from that power. Out of scope: how limits are applied.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

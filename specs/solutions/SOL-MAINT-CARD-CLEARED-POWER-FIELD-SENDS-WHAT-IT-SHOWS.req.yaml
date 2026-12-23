@@ -1,0 +1,17 @@
+id: SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS
+type: deliverable
+category: solution
+title: A cleared forced-run power field sends nothing it does not show
+status: active
+version: 1
+text: |
+  On the card, a forced-run power typed and then deleted leaves the field blank, yet Start still sends the standing policy's limit. A changed limit then leaves that preview pending, so Confirm sends the old limit. Reproduced on the card's test page: field blank, 7000 W sent, limit changed to 6000 W, Confirm still offered and sends 7000 W.
+
+  Scope: the forced-run power field of the card, what it sends, and the withdrawal of a pending forced-run preview. Out of scope: the other fields and the program's judging of the request.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: OBL-USABILITY-001.C3
+    type: targets
