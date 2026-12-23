@@ -1672,12 +1672,13 @@ check("the share typed in does not move", () => {
   const tall = foot().getBoundingClientRect().height;
   enter(share(2), "7");
   want(foot().getBoundingClientRect().height !== tall, "the check cannot tell the two feet apart");
-  want(foot().style.minHeight === tall + "px", "the foot was " + tall + "px and now keeps " + foot().style.minHeight);
+  const kept = () => foot().kids[0].attrs.style;
+  want(kept() === "min-height:" + tall + "px", "the foot was " + tall + "px and now keeps " + kept());
   type(share(2), "70");
-  want(foot().style.minHeight === tall + "px", "the next key let the foot go to " + foot().style.minHeight);
+  want(kept() === "min-height:" + tall + "px", "the next key let the foot go to " + kept());
   leave();
   update();
-  want(foot().style.minHeight === undefined, "a full redraw kept the old height");
+  want(kept() === undefined, "a full redraw kept the old height");
 });
 `, "move down", "move up", "move and back", "join a share group", "leave a share group", "type a share", "clear a share", "a share not a number", "cancel after typing", "the share typed in does not move")
 }

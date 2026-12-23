@@ -203,8 +203,10 @@ class SolchargeCard extends HTMLElement {
     if (!el) return;
     // The policy editor is centred and scrolls, so a shorter foot would move the field: it keeps its height until the
     // next full redraw. A load's block sits below its fields and moves none of them.
-    if (place === "site") el.style.minHeight = el.getBoundingClientRect().height + "px";
-    el.innerHTML = place === "site" ? this._dialogEndHtml() : this._actHtml(place, false);
+    if (place === "site") {
+      const height = el.getBoundingClientRect().height;
+      el.innerHTML = `<div class="foot" style="min-height:${height}px">${this._dialogEndHtml()}</div>`;
+    } else el.innerHTML = `${this._actHtml(place, false)}`;
     this._wire(el);
   }
 
