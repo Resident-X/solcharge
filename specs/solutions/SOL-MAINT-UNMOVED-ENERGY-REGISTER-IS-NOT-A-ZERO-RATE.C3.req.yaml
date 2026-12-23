@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Pace and learned samples are measured from one register movement to a later one. A span with a decision gap, a register restart or draw below the level it was commanded to, at most the expected rate, is discarded, and a span commanded below the expected rate gives no pace or sample. No sample is saved from time in which the register did not move, only runs that meet the minimum are saved, and a coarse register's samples match the true rate within the configured tolerance, however the run's start falls between steps. Out of scope: the shown finish time and the will-miss alert.
+  Pace and learned samples are measured from one register movement to a later one. A span with a decision gap, a register restart or draw below the level it was commanded to, at most the expected rate, beyond the configured tolerance, is discarded, and a span commanded below the expected rate gives no pace or sample. A sample covers all of its run's counted spans, those before a failed first look included. No sample is saved from time in which the register did not move, only runs that meet the minimum are saved, and a coarse register's samples match the true rate within the configured tolerance, however the run's start falls between steps. Out of scope: the shown finish time and the will-miss alert.
 links:
   - target: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE
     type: criterion-of
