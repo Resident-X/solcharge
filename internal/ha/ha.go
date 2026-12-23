@@ -51,6 +51,9 @@ type Conn interface {
 
 // Options are what a publisher runs on.
 type Options struct {
+	// Zone is the site's time zone, announced for the card to show and take
+	// times in; none announces nothing.
+	Zone  *time.Location
 	Clock clock.Clock
 	Names config.HomeAutomation
 	// Interval is how often freshness is judged again with no decision
@@ -618,6 +621,16 @@ func (p *Publisher) view(o loop.Observation, now time.Time) (announce, state []m
 		if fresh[m.key] {
 			vals = append(vals, msg{p.siteTopic(m.key), watts(value[m.key])})
 		}
+	}
+	// The site's time zone, which the card shows and takes times in
+	// (OBL-USABILITY-001.C1).
+	if p.o.Zone != nil {
+		announce = append(announce, p.config("sensor", site1, "time_zone", map[string]any{
+			"name": "Time zone", "unique_id": site1 + "_time_zone", "state_topic": p.siteTopic("time_zone"),
+			"availability": []map[string]string{status}, "payload_available": Online, "payload_not_available": Offline,
+			"entity_category": "diagnostic", "device": device,
+		}))
+		state = append(state, msg{p.siteTopic("time_zone"), p.o.Zone.String()})
 	}
 	if sim := p.o.Simulation; sim != nil {
 		announce = append(announce, p.config("sensor", site1, "run_mode", map[string]any{

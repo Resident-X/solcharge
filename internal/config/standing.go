@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -36,6 +37,7 @@ func (f *file) readStanding(top *section, in *Installation) {
 		}
 		if n.Kind != yaml.SequenceNode {
 			s.r.add(n, join(s.path, key), "must be a list (each entry starting with \"- \"), not %s", describe(n))
+			s.r.owner("must be a list, not %s", describe(n))
 			continue
 		}
 		for i, item := range n.Content {
@@ -53,6 +55,7 @@ func (f *file) readStanding(top *section, in *Installation) {
 		i := f.loadIndex(name)
 		if err := demand.CheckSet(entries, f.limits(i)); err != nil {
 			s.r.add(s.vals["demands"], join(s.path, "demands"), "load %s: %v", name, err)
+			s.r.owner("%s", setWords(name, entries, f.limits(i)))
 			continue
 		}
 	}
@@ -65,6 +68,22 @@ func (f *file) readStanding(top *section, in *Installation) {
 			in.policy.OneOff = oneOff
 		}
 	}
+}
+
+// setWords is what an owner is told of a load's entries that cannot stand
+// together.
+func setWords(load string, entries []demand.Entry, lim demand.Limits) string {
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if err := e.Check(lim); err != nil {
+			return fmt.Sprintf("%q of %s: %v", e.Name, load, err)
+		}
+		if seen[e.Name] {
+			return fmt.Sprintf("%s has two entries called %q. Give each a name of its own", load, e.Name)
+		}
+		seen[e.Name] = true
+	}
+	return fmt.Sprintf("the entries of %s cannot stand together", load)
 }
 
 // readPriority reads the standing policy's one ordered priority list and gives
@@ -85,6 +104,7 @@ func (f *file) readPriority(s *section, byLoad map[string][]demand.Entry, reject
 	n := s.vals["priority"]
 	if n != nil && n.Kind != yaml.SequenceNode {
 		s.r.add(n, join(s.path, "priority"), "must be a list (each entry starting with \"- \"), not %s", describe(n))
+		s.r.owner("must be a list, not %s", describe(n))
 		return pr.battery
 	}
 	if n != nil {
@@ -173,6 +193,7 @@ func (pr *priorityReader) place(sec *section, group string, rank, seat int) {
 		return
 	case !has:
 		sec.r.add(sec.at, sec.path, "%q has no demand or forced run called %q. List a name from standing_policy.demands or forced_runs", load, name)
+		sec.r.owner("%q has no demand or forced run called %q. List one the policy has", load, name)
 		return
 	case pr.listed[load+"/"+name]:
 		sec.r.add(sec.at, sec.path, "%q of %q is listed twice. List each once", name, load)
@@ -204,6 +225,7 @@ func (pr *priorityReader) placeBattery(m *yaml.Node, path, group string, rank, s
 	e := BatteryEntry{Listed: true, Rank: rank, Group: group, Seat: seat}
 	if pr.f.in.site.Battery.Topic == "" {
 		s.r.add(m, path, "a battery entry needs a battery: declare site.battery with its power, or remove the entry")
+		s.r.owner("the site has no battery, so the priority list can give it no place. Remove it")
 	}
 	// A bare entry: the battery holds its place and claims no surplus.
 	if body := bs.vals["battery"]; body != nil && !(body.Kind == yaml.ScalarNode && body.Value == "") {
@@ -231,10 +253,13 @@ func (pr *priorityReader) batteryThreshold(b *section, e *BatteryEntry) {
 	switch {
 	case t.Kind != yaml.SequenceNode:
 		s.r.add(t, join(b.path, "threshold"), "must be a list of points (each \"- state_of_charge: 80\"), not %s", describe(t))
+		s.r.owner("must be a list holding one charge level, not %s", describe(t))
 	case len(t.Content) == 0:
 		s.r.add(t, join(b.path, "threshold"), "must hold a point. Remove the threshold for a battery that claims no surplus")
+		s.r.owner("is empty. Remove it for a battery that claims no surplus")
 	case len(t.Content) > 1:
 		s.r.add(t.Content[1], fmt.Sprintf("%s[1]", join(b.path, "threshold")), "only one point is supported, a flat threshold: remove the second")
+		s.r.owner("only one charge level can be set: remove the second")
 	default:
 		pt := s.r.section(t.Content[0], t.Content[0], fmt.Sprintf("%s[0]", join(b.path, "threshold")), batteryPointKeys)
 		x, ok := pt.number("state_of_charge")
@@ -247,6 +272,7 @@ func (pr *priorityReader) batteryThreshold(b *section, e *BatteryEntry) {
 			s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "%v is out of range: it must be a state of charge from 0 to 100 percent", x)
 		case pr.f.in.site.BatterySoC.Topic == "":
 			s.r.add(pt.vals["state_of_charge"], join(pt.path, "state_of_charge"), "a threshold needs a state of charge: set site.battery.state_of_charge, or remove it")
+			s.r.owner("a charge level can be set only where the site reports the battery's charge. Remove it")
 		default:
 			e.ThresholdSet, e.ThresholdPct = true, x
 		}
@@ -318,6 +344,7 @@ func (f *file) readEntry(s *section, kind demand.Kind, in *Installation) (demand
 		s.missing("load", "the controlled load this entry is for")
 	case load != "" && f.loadIndex(load) < 0:
 		s.r.add(s.vals["load"], join(s.path, "load"), "%q is not a load in this file. The loads are %s", load, f.loadNames())
+		s.r.owner("%q is not one of the site's loads. The loads are %s", load, f.loadNames())
 	}
 	e.Schedule = f.readSchedule(s)
 	// The entry's rank is its place in the standing policy's priority list,
@@ -358,6 +385,9 @@ func (f *file) readEntry(s *section, kind demand.Kind, in *Installation) (demand
 	// the load's limits.
 	if err := e.Check(f.limits(f.loadIndex(load))); err != nil {
 		s.r.add(s.at, s.path, "%v", err)
+		if errors.Is(err, demand.ErrDeadlineNeedsTarget) {
+			s.r.owner("a deadline needs a target: give the energy it is to be reached by")
+		}
 		return e, "", false
 	}
 	return e, load, true
@@ -442,9 +472,11 @@ func (f *file) readRun(s *section, e *demand.Entry) {
 	}
 	if kind != "duration" && s.has("duration") {
 		s.r.add(s.vals["duration"], join(s.path, "duration"), "only a run bounded by duration has one: set bound to duration, or remove it")
+		s.r.owner("only a run that ends after a set time has one. Change what ends the run, or remove it")
 	}
 	if kind != "energy" && s.has("energy_kwh") {
 		s.r.add(s.vals["energy_kwh"], join(s.path, "energy_kwh"), "only a run bounded by energy has one: set bound to energy, or remove it")
+		s.r.owner("only a run that ends after a set amount of energy has one. Change what ends the run, or remove it")
 	}
 }
 
@@ -459,6 +491,7 @@ func (f *file) readOneOff(s *section) map[string]OneOffLimits {
 	}
 	if n.Kind != yaml.SequenceNode {
 		s.r.add(n, join(s.path, "one_off_requests"), "must be a list (each entry starting with \"- \"), not %s", describe(n))
+		s.r.owner("must be a list, not %s", describe(n))
 		return nil
 	}
 	out := map[string]OneOffLimits{}
@@ -471,6 +504,7 @@ func (f *file) readOneOff(s *section) map[string]OneOffLimits {
 			es.missing("load", "the controlled load these bounds on one-off requests are for")
 		case load != "" && f.loadIndex(load) < 0:
 			es.r.add(es.vals["load"], join(es.path, "load"), "%q is not a load in this file. The loads are %s", load, f.loadNames())
+			es.r.owner("%q is not one of the site's loads. The loads are %s", load, f.loadNames())
 		case load != "":
 			if _, dup := out[load]; dup {
 				es.r.add(es.vals["load"], join(es.path, "load"), "%q is listed more than once. Give each load one entry", load)

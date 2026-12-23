@@ -1,7 +1,7 @@
 id: SOL-MAINT-CARD-CLEARED-DURATION-FIELD-SENDS-WHAT-IT-SHOWS.C1
 type: criterion
 title: The forced-run duration sent is the duration the field shows
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

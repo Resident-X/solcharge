@@ -1,7 +1,7 @@
 id: SOL-MAINT-FORCED-RUN-REFUSAL-NAMES-NO-COMMAND-FIELD.C1
 type: criterion
 title: A missing forced-run power is refused without naming a command field
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

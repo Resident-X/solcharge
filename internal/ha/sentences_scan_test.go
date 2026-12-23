@@ -31,6 +31,8 @@ func TestNoSentenceLiteralBreaksThePlainRules(t *testing.T) {
 		"../core/request/request.go", "../core/deadline/deadline.go",
 		"../core/allocate/allocate.go",
 		"../config/standing.go", "../config/read.go", "../config/policy.go",
+		"../ocpp/driver.go", "../profiledev/driver.go",
+		"../../cmd/solcharge/policywords.go",
 		"../../ha-card/solcharge-card.js",
 	}
 	// Files left out of the scan, each with its reason: installer-facing text
@@ -38,7 +40,7 @@ func TestNoSentenceLiteralBreaksThePlainRules(t *testing.T) {
 	left := map[string]string{
 		"../config/config.go":      "the installer's command-line report of the installation file",
 		"../config/fingerprint.go": "the installer's command-line text about a changed installation",
-		"../../cmd/solcharge":      "installer command-line text and log lines",
+		"../../cmd/solcharge":      "installer command-line text and log lines, but for policywords.go",
 	}
 	if len(left) == 0 {
 		t.Fatal("the scan names no file it leaves out")

@@ -27,9 +27,18 @@ func has(r load.Report, kind load.ConditionKind) bool {
 // is the core's freshness rule, which holds the floor, not this condition.
 func TestUnreadableChargerReportedAndNotCommanded(t *testing.T) {
 	r := newRig(t)
+	told := func(want string) {
+		t.Helper()
+		for _, c := range r.d.Report().Conditions {
+			if c.Kind == load.Unreadable && c.Words != want {
+				t.Errorf("the person is told %q, want %q", c.Words, want)
+			}
+		}
+	}
 	if rep := r.d.Report(); !has(rep, load.Unreadable) {
 		t.Fatalf("before it connects: %+v, want it reported unreadable", rep.Conditions)
 	}
+	told("Its charger is not connected")
 	r.cp.SetImplausible(simcp.NonNumeric)
 	l, _ := r.newLoop()
 	l.Start()
@@ -39,6 +48,7 @@ func TestUnreadableChargerReportedAndNotCommanded(t *testing.T) {
 	if rep := r.d.Report(); !has(rep, load.Unreadable) {
 		t.Fatalf("with no draw read on its link: %+v, want it reported unreadable", rep.Conditions)
 	}
+	told("Its charger has not yet sent its power reading")
 	if got := limits(t, r.cp, 0); len(got) != 0 {
 		t.Errorf("an unreadable charger was commanded: limits %v", got)
 	}
@@ -78,6 +88,13 @@ func TestMissingCapabilityReportedUntilNewLink(t *testing.T) {
 	rep := r.d.Report()
 	if !has(rep, load.MissingCapability) || rep.FailSafeConfirmed() {
 		t.Fatalf("without smart charging: %+v", rep)
+	}
+	// OBL-USABILITY-001.C1: the person is told what the charger cannot do,
+	// never the protocol's error or setting key.
+	for _, c := range rep.Conditions {
+		if c.Kind == load.MissingCapability && c.Words != "charger cannot have its power set, so it cannot be controlled" {
+			t.Errorf("the person is told %q", c.Words)
+		}
 	}
 	if err := r.d.Send(r.pass(amps(16), core.BindingLatest)); err == nil {
 		t.Error("a command to a charger lacking a capability was accepted for sending")

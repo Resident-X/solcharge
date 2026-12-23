@@ -1,7 +1,7 @@
 id: SOL-MAINT-REMAINING-MESSAGES-SAID-IN-SITE-TERMS.C1
 type: criterion
 title: The listed messages read in the site's own terms
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

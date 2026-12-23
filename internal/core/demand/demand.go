@@ -7,6 +7,7 @@
 package demand
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -166,6 +167,9 @@ func ParseClock(s string) (calendar.Clock, error) {
 	return calendar.Clock{Hour: h, Minute: m}, nil
 }
 
+// ErrDeadlineNeedsTarget is the refusal of a deadline with no target.
+var ErrDeadlineNeedsTarget = errors.New("a deadline needs a target: give the target_kwh it is to be reached by")
+
 // Check judges the entry's own values against the load's limits: a name, at
 // least one day, a rank, a target above zero and within the bound, and a
 // minimum or set power from the load's lowest running power to the most it may
@@ -206,7 +210,7 @@ func (e Entry) Check(lim Limits) error {
 		case e.Kind != KindDemand:
 			return fmt.Errorf("a deadline is for a demand: a forced run has none")
 		case e.TargetWh == 0:
-			return fmt.Errorf("a deadline needs a target: give the target_kwh it is to be reached by")
+			return ErrDeadlineNeedsTarget
 		case !e.deadlineInWindow():
 			return fmt.Errorf("the deadline %s is outside the window: it must be after the window's start %s and no later than its end %s",
 				e.Deadline, e.Schedule.Start, e.Schedule.End)

@@ -971,7 +971,7 @@ func (i *Intake) judge(name string, sp spec) judged {
 		}
 		reasons = append(reasons, i.forcedProblems(l, sp, &req)...)
 	case request.Goal:
-		reasons = append(reasons, i.targetProblems(sp, &req)...)
+		reasons = append(reasons, i.targetProblems(name, sp, &req)...)
 	}
 	if !typed {
 		for _, pr := range problems(i.o.Loop.CheckRequest(name, req)) {
@@ -1027,7 +1027,7 @@ func reservedWords(id string) string {
 // is wrong with them against the load's limits and the policy's.
 func (i *Intake) forcedProblems(l RequestLoad, sp spec, req *request.Request) (out []string) {
 	if sp.power == nil {
-		out = append(out, `"power_w" is missing. Give the power the load is to run at.`)
+		out = append(out, fmt.Sprintf("No power was given. Give the power the %s is to run at.", l.Name))
 	} else {
 		req.W = *sp.power
 		most := l.MostForcedW()
@@ -1059,7 +1059,7 @@ func (i *Intake) forcedProblems(l RequestLoad, sp spec, req *request.Request) (o
 
 // targetProblems reads a target into req: an amount of energy, or a level
 // with the value it starts from, and an optional deadline.
-func (i *Intake) targetProblems(sp spec, req *request.Request) (out []string) {
+func (i *Intake) targetProblems(name string, sp spec, req *request.Request) (out []string) {
 	switch {
 	case sp.kwh != nil && sp.levelPct != nil:
 		out = append(out, `Give the target as "kwh" or as "level_percent", not both.`)
@@ -1079,7 +1079,7 @@ func (i *Intake) targetProblems(sp spec, req *request.Request) (out []string) {
 			}
 		}
 	default:
-		out = append(out, `Give the target as "kwh", or as "level_percent" with "start_percent".`)
+		out = append(out, fmt.Sprintf("No target amount was given. Give the energy or the charge level the %s is to reach.", name))
 	}
 	if sp.levelPct == nil && (sp.startPct != nil || sp.capKWh != nil) {
 		out = append(out, `"start_percent" and "capacity_kwh" are only for a level target.`)

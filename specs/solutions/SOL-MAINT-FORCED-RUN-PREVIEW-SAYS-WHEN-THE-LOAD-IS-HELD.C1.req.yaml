@@ -1,0 +1,12 @@
+id: SOL-MAINT-FORCED-RUN-PREVIEW-SAYS-WHEN-THE-LOAD-IS-HELD.C1
+type: criterion
+title: A forced-run preview says when the load is held and will not run
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A preview of a forced run, or of a withdrawal that leaves one in place, sent while the load is held from running because a reading it relies on is out of date or its fail-safe is unconfirmed, says the load is held and why rather than the power it will run at, agreeing with what the load then does. Positive: stale readings, and an unconfirmed fail-safe. Near-miss: readings just inside their freshness limit give the power. Out of scope: every command and decision.
+links:
+  - target: SOL-MAINT-FORCED-RUN-PREVIEW-SAYS-WHEN-THE-LOAD-IS-HELD
+    type: criterion-of

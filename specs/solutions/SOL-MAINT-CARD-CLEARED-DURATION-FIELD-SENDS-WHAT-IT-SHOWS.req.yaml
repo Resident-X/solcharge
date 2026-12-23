@@ -2,7 +2,7 @@ id: SOL-MAINT-CARD-CLEARED-DURATION-FIELD-SENDS-WHAT-IT-SHOWS
 type: deliverable
 category: solution
 title: A cleared forced-run duration field sends nothing it does not show
-status: active
+status: deprecated
 version: 1
 text: |
   On the card, a forced run's duration field that the person clears stays blank, yet Start still sends 60 minutes, so the request carries a duration the screen does not show. It is the same shape as the cleared forced-run power field.

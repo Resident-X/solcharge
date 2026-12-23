@@ -37,7 +37,6 @@ import (
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/config"
-	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/ctlchan"
@@ -388,7 +387,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	var pub *ha.Publisher
 	host.get = func() *loop.Loop { return l }
 	intake := requestIntake(inst, clk, &lateLoop{get: host.get}, func() { pub.Refresh() }, stderr, host)
-	pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
+	pub = ha.New(ha.Options{Zone: st.Zone, Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr, Requests: intake, Policy: intake})
 	publisherMade(pub)
 	record, stopRecording := startRecording(inst, clk, false, stderr)
@@ -905,7 +904,7 @@ func newSimSite(inst *config.Installation, clk clock.Clock) (*simsite.Site, *sit
 // devices' controls.
 func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, fl *fleet, keep func(), intake *ha.Intake) *ha.Publisher {
 	st, sim := inst.Site(), inst.Simulation()
-	o := ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
+	o := ha.Options{Zone: st.Zone, Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
 		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: append(simControls(fl, keep), satisfiedControls(fl, keep)...)}
 	if intake != nil {
@@ -993,14 +992,6 @@ func (h *policyHost) preview(p config.Policy) []loop.TodayDemand {
 // configuration, else the configuration's own section. A kept policy that does
 // not fit is not used, and the reason is given for the site alert
 // (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET).
-// keptPolicyInForce and keptPolicyReplace end the kept-policy alert: what is in
-// force and what the owner does about it, one sentence each
-// (OBL-USABILITY-001.C1).
-const (
-	keptPolicyInForce = "The installation configuration's standing policy is in force"
-	keptPolicyReplace = "Send a policy change to replace it"
-)
-
 func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, source, unfit string) {
 	p, source = inst.Policy(), ha.SourceFile
 	f, err := state.Read(inst.StateDir())
@@ -1008,16 +999,19 @@ func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, 
 		return p, source, ""
 	}
 	var raw json.RawMessage
-	if ok, err := f.Get(loop.PolicySection, &raw); !ok || err != nil {
-		if err != nil {
-			unfit = plain.Sentences("The standing policy kept in the state file cannot be read", "The cause is "+err.Error(), keptPolicyInForce, keptPolicyReplace)
-		}
-		return p, source, unfit
+	// A section of a file that was read is always read as it is written.
+	if ok, _ := f.Get(loop.PolicySection, &raw); !ok {
+		return p, source, ""
+	}
+	// A kept policy that is not a group of named values holds nothing to judge.
+	// The cause goes to the log and not to the owner (OBL-USABILITY-001.C1).
+	if err := json.Unmarshal(raw, &map[string]json.RawMessage{}); err != nil {
+		say(stderr, "the standing policy kept in the state file cannot be read: %v\n", err)
+		return p, source, keptPolicyUnreadable()
 	}
 	kept, probs := inst.CheckPolicy(raw)
 	if len(probs) > 0 {
-		unfit = plain.Sentences(append(append([]string{"The standing policy kept from the owner's last change no longer fits the installation configuration"}, probs...),
-			keptPolicyInForce, keptPolicyReplace)...)
+		unfit = keptPolicyUnfit(probs)
 		say(stderr, "%s\n", unfit)
 		return p, source, unfit
 	}

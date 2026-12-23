@@ -432,7 +432,8 @@ func (d *Driver) Report() load.Report {
 	}
 	r.Identity = d.identityLocked()
 	if d.link.IsZero() {
-		r.Conditions = append(r.Conditions, load.Condition{Kind: load.Unreadable, Cause: fmt.Sprintf("load %s: the broker link has not been connected", d.name)})
+		r.Conditions = append(r.Conditions, load.Condition{Kind: load.Unreadable, Cause: fmt.Sprintf("load %s: the broker link has not been connected", d.name),
+			Words: "Its connection has not been made yet"})
 		return r
 	}
 	r.Conditions = d.conditions(now)
@@ -480,19 +481,36 @@ func (d *Driver) fillReadings(r *load.Report) {
 	}
 }
 
+// personRole names each role a person is told is missing, in their words
+// (OBL-USABILITY-001.C1).
+var personRole = map[string]string{
+	"run_state":    "report of whether it is running",
+	"availability": "report of whether it is available",
+	"fault":        "report of whether it has a fault",
+	"draw":         "power reading",
+	"voltage":      "voltage reading",
+	"energy":       "energy reading",
+	"progress":     "progress reading",
+	"satisfied":    "report of whether it needs more",
+}
+
+// unreadWords says that what is named cannot be used; an Unreadable alert
+// takes it as its own sentence, and a MissingValue one after the load's name.
+func unreadWords(what string) string { return what + " is missing or makes no sense" }
+
 // conditions is the report's conditions on the current establishment.
 func (d *Driver) conditions(now time.Time) []load.Condition {
 	var cs []load.Condition
 	for _, role := range d.required() {
 		if h := d.vals[role]; !h.ok {
-			cs = append(cs, load.Condition{Kind: load.Unreadable, Cause: d.cause(role, h.why)})
+			cs = append(cs, load.Condition{Kind: load.Unreadable, Cause: d.cause(role, h.why), Words: "Its " + unreadWords(personRole[role])})
 		}
 	}
 	// A satisfied report that cannot be read is missing and reported, and does
 	// not hold the load (REQ-DEVICE-PROFILE-001.C5).
 	for _, role := range []string{"voltage", "energy", "progress", "satisfied"} {
 		if h := d.vals[role]; h != nil && h.arrived && !h.ok && h.why != "" && !strings.HasPrefix(h.why, "no value has arrived") {
-			cs = append(cs, load.Condition{Kind: load.MissingValue, Cause: d.cause(role, h.why)})
+			cs = append(cs, load.Condition{Kind: load.MissingValue, Cause: d.cause(role, h.why), Words: unreadWords(personRole[role])})
 		}
 	}
 	// REQ-LINK-ESTABLISHMENT-001.C2: reported once the configured time to
@@ -502,9 +520,9 @@ func (d *Driver) conditions(now time.Time) []load.Condition {
 		h := d.vals["fail_safe_armed"]
 		switch {
 		case h != nil && h.arrived && !h.ok && !strings.HasPrefix(h.why, "no value has arrived"):
-			cs = append(cs, load.Condition{Kind: load.FailSafeUnconfirmed, Cause: d.cause("fail_safe_armed", h.why)})
+			cs = append(cs, load.Condition{Kind: load.FailSafeUnconfirmed, Since: d.link, Cause: d.cause("fail_safe_armed", h.why)})
 		case now.Sub(d.link) >= d.l.FailSafeConfirmTime:
-			cs = append(cs, load.Condition{Kind: load.FailSafeUnconfirmed, Cause: fmt.Sprintf("%s after the link was established at %s: %s",
+			cs = append(cs, load.Condition{Kind: load.FailSafeUnconfirmed, Since: d.link, Cause: fmt.Sprintf("%s after the link was established at %s: %s",
 				d.l.FailSafeConfirmTime, d.link.Format(time.RFC3339), d.unconfirmedWhy())})
 		}
 	}
