@@ -92,24 +92,31 @@ energy delivered, of each of its latest completed runs (at most
 the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
 of `samples`.
 
-The run in progress is `in_run` and `run_for`, the time it has counted drawing at
-the expected rate. A rate is measured only from one movement of the energy
-register to a later one: `moved_wh` and `moved_for` are what the run has measured
-that way, and its sample. `span_for` is the time since the register last moved (or
-the run began), `anchored` whether that span began at a movement, `discarded`
-whether it can no longer be measured, and `unmoved_for` the span as of the latest
-new reading that showed no movement. `step_wh` is the largest single increase of
-the register seen while observing a run. `counted_wh`, `counted_for` and
-`counted_at` are the latest span measured whole. `last_at` is the last decision it
-was brought up to date at; `last_wh`, `have_wh`, `reg_at` and `run_read` are the
-last fresh register reading, when it was received and whether it was taken in the
-run in progress.
+The run in progress is `in_run` and `run_for`, the time it has counted commanded
+and drawing at the expected rate. A rate is measured only from one movement of
+the energy register to a later one: `moved_wh` and `moved_for` are what the run's
+pace has measured that way, `sample_wh` and `sample_for` what its sample has, and
+`over_wh` and `over_expected_wh` the energy measured and expected over every
+counted span, those commanded below the expected rate included. `span_for` and
+`span_wh` are the time and the energy expected since the register last moved (or
+since the run's first reading), `anchored` whether that span began at a movement,
+`discarded` whether it can no longer be measured, `below` whether some of it was
+below the expected rate, and `recent` the intervals (`end`, `for`, `wh`,
+`discarded`, `below`) a later reading's receipt may fall inside. `unmoved_wh` is
+the energy expected up to the receipt of the latest new reading that showed no
+movement. `step_wh` is the largest single increase of the register seen while
+observing a run. `counted_wh`, `counted_expected_wh` and `counted_at` are the
+latest span counted whole. `last_at` is the last decision it was brought up to
+date at; `last_wh`, `have_wh`, `reg_at` and `run_read` are the last fresh register
+reading, when it was received and whether it was taken in the run in progress.
 
-The register is overdue once the expected rate, over `unmoved_for`, gives more
-than `step_wh`. The load is then predicted at no more than `moved_wh` plus
-`step_wh` over `moved_for` plus `unmoved_for`. A register that stops arriving, or
-whose readings are stale, is never overdue on that account, and with no step seen
-it never is.
+The energy expected over an interval is what was sent to the load for it, never
+above the expected rate: nothing while it was off, sent nothing, or its link was
+lost or being established again. The register is overdue once `unmoved_wh`
+exceeds `step_wh`. The load is then predicted at the expected rate times
+`over_wh` plus `step_wh` over `over_expected_wh` plus `unmoved_wh`, never above
+the expected rate. A register that stops arriving, or whose readings are stale,
+is never overdue on that account, and with no step seen it never is.
 A restart gives the same prediction. A missing or unreadable record starts the
 load from the cautious rate.
 
@@ -129,10 +136,11 @@ and its `cause` (the binding constraint that held the load below the draw it
 needed for longest, one of those listed above) with `cause_words`, `urgent_at`,
 `ended_at`, `ended_by` and the whole outcome in plain `words`. A demand that is
 urgent stays urgent after a restart. An occurrence made urgent only by an overdue
-register carries `by_overdue` until the next whole span is measured: it then stops
-being urgent if its latest start is still ahead and its deadline has not passed
-(once, after which `urgency_dropped` is set), and otherwise stays urgent. Urgency
-saved without `by_overdue` holds. A missing or unreadable record starts
+register carries `by_overdue` until it is judged, before its deadline, on the
+next whole span counted: it stops being urgent if its latest start is then still
+ahead. If not, `looked_at` records that span and the next one decides, after which
+it stays urgent. Every such raise is judged this way. Urgency saved without
+`by_overdue` holds. A missing or unreadable record starts
 every occurrence afresh.
 
 ## Fields

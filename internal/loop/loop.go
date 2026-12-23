@@ -232,7 +232,9 @@ type Loop struct {
 	// in the state file across a restart (REQ-TIME-TO-TARGET-001.C3,
 	// REQ-DEADLINE-OUTCOME-001).
 	learners map[string]*deadline.Learner
-	books    map[string]*deadline.Book
+	// links is each load's link as the learner last saw it.
+	links map[string]time.Time
+	books map[string]*deadline.Book
 	// deadlined is the loads whose learned rate and deadline occurrences are
 	// kept in the state file: those with a standing target demand and those
 	// a one-off deadline has been asked of. Every load is planned toward a
@@ -287,6 +289,7 @@ func New(o Options) *Loop {
 	l.alerts.max = o.MaxAlerts
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
 	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
+	l.links = map[string]time.Time{}
 	l.progress = map[string]Progress{}
 	l.stretches = map[string]*deadline.Stretch{}
 	l.today = map[string][]TodayDemand{}
@@ -1047,8 +1050,9 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	if book == nil {
 		return nil
 	}
-	reg := deadline.Register{Wh: r.Energy.Value, At: r.Energy.Received, Fresh: core.EnergyUsable(r.Energy, now, cfg.Load.Draw.MaxAge)}
-	lr.Observe(cfg.Deadline, now, reg, r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
+	reg := deadline.Register{Wh: r.Energy.Value, At: r.Energy.Received, MaxAge: cfg.Load.Draw.MaxAge,
+		Fresh: core.EnergyUsable(r.Energy, now, cfg.Load.Draw.MaxAge)}
+	lr.Observe(cfg.Deadline, now, reg, r.Draw.Value, l.sentTo(name, in, prev), drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
 	achievable := cfg.AchievableW(in)
 	// A load commanded the most it can draw is held there by its limit: the
 	// import cap where that is what bounds it, and its full draw otherwise,
@@ -1064,7 +1068,30 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound,
 		Stopped: in.Request.Kind == core.RequestStop}
-	return book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
+	plans := book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
+	for _, p := range plans {
+		if p.LookFailed {
+			lr.RestartTotals()
+		}
+	}
+	return plans
+}
+
+// sentTo is the level in watts that was sent to the load for the time since the
+// last decision: the command in force, and nothing while its link was lost or is
+// being established again, when the device's fail-safe commands it
+// (DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE). The link last seen here is
+// compared too, since a commissioning check's commands take a new link into the
+// held state before this judges it. The caller holds mu.
+func (l *Loop) sentTo(name string, in core.Inputs, prev core.State) float64 {
+	relinked := core.Relinked(prev.Link, in.Link) || core.Relinked(l.links[name], in.Link)
+	if !in.Link.IsZero() {
+		l.links[name] = in.Link
+	}
+	if relinked || !prev.LostSince.IsZero() {
+		return 0
+	}
+	return prev.Command.W()
 }
 
 // observe hands what the decision saw to the observer, which only enqueues.

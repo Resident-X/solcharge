@@ -36,9 +36,9 @@ func coarseRig(t *testing.T, targetWh float64, deadline string, persist bool) *r
 // more times, and says what it showed.
 func toMovement(t *testing.T, r *rs.Rig, n int) rs.Progress {
 	t.Helper()
-	wh := r.Progress().DeliveredWh
+	wh, from := r.Progress().DeliveredWh, r.Elapsed()
 	for seen := 0; seen < n; {
-		if r.Elapsed() > time.Hour {
+		if r.Elapsed() > from+time.Hour {
 			t.Fatalf("the register moved %d of %d times in an hour", seen, n)
 		}
 		r.Run(decisionEvery)
@@ -202,7 +202,13 @@ func TestSlowProgressOnACoarseRegisterMovesTheLatestStartEarlier(t *testing.T) {
 // the predicted rate gives.
 func urgentByOverdue(t *testing.T, persist bool, apply func(*rs.Rig)) (*rs.Rig, rs.Progress) {
 	t.Helper()
-	r := coarseRig(t, 2400, "13:05", persist)
+	return urgentByOverdueFor(t, 2400, "13:05", persist, apply)
+}
+
+// urgentByOverdueFor is urgentByOverdue for another demand.
+func urgentByOverdueFor(t *testing.T, targetWh float64, deadline string, persist bool, apply func(*rs.Rig)) (*rs.Rig, rs.Progress) {
+	t.Helper()
+	r := coarseRig(t, targetWh, deadline, persist)
 	r.Run(decisionEvery)
 	toMovement(t, r, 2)
 	apply(r)
@@ -271,16 +277,50 @@ func TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack(t *testing.T)
 			t.Errorf("after the register moved the demand is still urgent: %+v", p)
 		}
 	})
-	t.Run("near-miss: a movement showing slow progress keeps it urgent", func(t *testing.T) {
-		r, _ := urgentByOverdue(t, false, func(r *rs.Rig) { r.SetYield(0) })
-		r.Run(15 * time.Minute)
-		r.SetYield(1)
+	t.Run("positive: a second movement on track drops it after a slow first, across a restart", func(t *testing.T) {
+		// A deadline late enough that a look after a slow first one finds the
+		// latest start still ahead.
+		r, _ := urgentByOverdueFor(t, 3600, "13:45", true, func(r *rs.Rig) { r.SetYield(0) })
+		r.Run(10 * time.Minute)
+		r.SetYield(coarseYield)
 		if p := toMovement(t, r, 1); !p.Urgent {
-			t.Errorf("a slow movement dropped the urgency: %+v", p)
+			t.Fatalf("a slow first movement dropped the urgency: %+v", p)
 		}
-		r.Run(5 * time.Minute)
-		if p := r.Progress(); !p.Urgent {
-			t.Errorf("the urgency did not stay: %+v", p)
+		r.Run(time.Minute) // past the write interval
+		r.RestartAfter(time.Minute, "", "")
+		r.SetSurplus(coarseSurplus)
+		r.Run(decisionEvery)
+		if !r.Progress().Urgent {
+			t.Fatalf("after the restart the first look's movement was judged again: %+v", r.Progress())
+		}
+		if p := toMovement(t, r, 2); p.Urgent {
+			t.Errorf("a second movement on track left it urgent: %+v", p)
+		}
+	})
+	t.Run("positive: after a slow first look the slow span no longer slows the load", func(t *testing.T) {
+		r, _ := urgentByOverdueFor(t, 3600, "13:45", false, func(r *rs.Rig) { r.SetYield(0) })
+		r.Run(10 * time.Minute)
+		r.SetYield(coarseYield)
+		if p := toMovement(t, r, 1); !p.Urgent {
+			t.Fatalf("a slow first movement dropped the urgency: %+v", p)
+		}
+		p := toMovement(t, r, 1)
+		if want := predictedStart(r, p); p.Urgent || p.LatestStart.Before(want.Add(-time.Minute)) {
+			t.Errorf("after a second movement on track: %+v, want not urgent on the predicted rate's %v", p, want)
+		}
+	})
+	t.Run("positive: a run ending leaves the look open for a later run", func(t *testing.T) {
+		r, _ := urgentByOverdue(t, false, stick)
+		r.SilenceLoadMeter()
+		r.Run(time.Minute)
+		r.RestoreLoadMeter()
+		r.Run(decisionEvery)
+		if !r.Progress().Urgent {
+			t.Fatalf("the urgency did not outlive the run: %+v", r.Progress())
+		}
+		release(t, r)
+		if p := toMovement(t, r, 2); p.Urgent {
+			t.Errorf("a later run's movement did not drop it: %+v", p)
 		}
 	})
 	t.Run("near-miss: urgency from the predicted latest start is kept through movements", func(t *testing.T) {
@@ -295,14 +335,18 @@ func TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack(t *testing.T)
 			t.Errorf("a register movement dropped urgency from the latest start: %+v", p)
 		}
 	})
-	t.Run("boundary: it drops once, and is held when raised again", func(t *testing.T) {
-		r, _ := urgentByOverdue(t, false, stick)
+	// raisedAgain sticks or slows the register after a drop and runs until the
+	// register makes the demand urgent once more.
+	raisedAgain := func(t *testing.T, apply func(*rs.Rig)) *rs.Rig {
+		t.Helper()
+		r, _ := urgentByOverdueFor(t, 4800, "14:15", false, stick)
 		if p := release(t, r); p.Urgent {
 			t.Fatalf("premise: the first urgency drops: %+v", p)
 		}
-		r.StickRegister(true)
+		toMovement(t, r, 1)
+		apply(r)
 		for !r.Progress().Urgent {
-			if r.Elapsed() > time.Hour {
+			if r.Elapsed() > 2*time.Hour {
 				t.Fatal("never urgent again")
 			}
 			r.Run(decisionEvery)
@@ -310,8 +354,131 @@ func TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack(t *testing.T)
 		if p := r.Progress(); !p.At.Before(predictedStart(r, p)) {
 			t.Fatalf("premise: raised again by the register, ahead of the predicted latest start: %+v", p)
 		}
-		if p := release(t, r); !p.Urgent {
-			t.Errorf("urgency raised a second time dropped: %+v", p)
+		return r
+	}
+	t.Run("positive: a register that freezes twice drops both raises", func(t *testing.T) {
+		r := raisedAgain(t, stick)
+		if p := release(t, r); p.Urgent {
+			t.Errorf("the second raise did not drop: %+v", p)
+		}
+	})
+	t.Run("near-miss: a second raise behind at both looks is held", func(t *testing.T) {
+		r := raisedAgain(t, func(r *rs.Rig) { r.SetYield(0) })
+		r.SetYield(coarseYield / 4)
+		for n := range 4 {
+			if p := toMovement(t, r, 1); !p.Urgent {
+				t.Fatalf("movement %d of a load at a quarter of its rate dropped the urgency: %+v", n+1, p)
+			}
+		}
+	})
+}
+
+// firstSlow runs until the latest start is earlier than the predicted rate
+// gives, calling each at every decision, and says how long after from that was.
+func firstSlow(t *testing.T, r *rs.Rig, from time.Time, each func()) time.Duration {
+	t.Helper()
+	for {
+		if r.Elapsed() > 2*time.Hour {
+			t.Fatal("never judged slow")
+		}
+		if each != nil {
+			each()
+		}
+		r.Run(decisionEvery)
+		if p := r.Progress(); p.LatestStart.Before(predictedStart(r, p).Add(-time.Second)) {
+			return p.At.Sub(from)
+		}
+	}
+}
+
+// stepTime is how long a step is expected to take at w watts.
+func stepTime(w float64) time.Duration { return time.Duration(coarseStepWh / w * float64(time.Hour)) }
+
+// REQ-LATEST-START-001.C4: what the register should have shown is what was sent
+// to the load. A load following a surplus below its expected rate is not overdue
+// when it would be at that rate and imports nothing; with its register stuck it
+// is judged slow once the energy sent to it exceeds the step. A commissioning
+// check that holds the command below the decision counts at what it sends, a
+// reading's age comes off the unmoved time, and time the link was being
+// established again counts for nothing.
+func TestTheRegisterIsOverdueOnWhatWasSentToTheLoad(t *testing.T) {
+	const followW, checkW = 1840.0, 1380.0
+	following := func(t *testing.T) (*rs.Rig, rs.Progress) {
+		t.Helper()
+		r := coarseRig(t, 14400, "19:00", false)
+		r.SetSurplus(followW)
+		r.SetYield(1 + 1e-9) // the register counts what the load is sent
+		r.Run(decisionEvery)
+		return r, toMovement(t, r, 3)
+	}
+	t.Run("positive: following surplus it stays on the predicted rate and imports nothing", func(t *testing.T) {
+		r, moved := following(t)
+		if w := r.LevelW(); !(w > 0 && w < 3600) {
+			t.Fatalf("premise: commanded below the expected rate, at %v W", w)
+		}
+		r.Run(3 * stepTime(followW))
+		onPrediction(t, r, moved.At, r.Progress().At)
+		if a := r.Accounts().Load.Total; a.IntendedWh != 0 {
+			t.Errorf("imported %v Wh", a.IntendedWh)
+		}
+	})
+	t.Run("near-miss: stuck, it is judged slow once what was sent exceeds the step", func(t *testing.T) {
+		r, moved := following(t)
+		due := stepTime(r.LevelW())
+		r.StickRegister(true)
+		if got := firstSlow(t, r, moved.At, nil); got < due || got > due+2*decisionEvery {
+			t.Errorf("judged slow %v after the movement, want just after %v", got, due)
+		}
+	})
+	t.Run("boundary: a reading's age comes off the unmoved time", func(t *testing.T) {
+		r, moved := following(t)
+		age := r.Params().LoadFreshness - decisionEvery
+		due := stepTime(r.LevelW()) + age
+		r.StickRegister(true)
+		r.AgeRegister(age)
+		if got := firstSlow(t, r, moved.At, nil); got < due || got > due+2*decisionEvery {
+			t.Errorf("judged slow %v after the movement, want just after %v", got, due)
+		}
+	})
+
+	// slowUnder is when a stuck register is judged slow under a check holding
+	// the load at checkW, or with the loop commanding it, with the link
+	// established again part of the way through or not (never under a check,
+	// which the harness's safety check does not follow).
+	slowUnder := func(t *testing.T, check, relink bool) time.Duration {
+		t.Helper()
+		r := coarseRig(t, 14400, "19:00", false)
+		r.Run(decisionEvery)
+		moved := toMovement(t, r, 3)
+		var each func()
+		if check {
+			c := r.Claim()
+			each = func() { c.Command(checkW) }
+		}
+		r.StickRegister(true)
+		for range 6 {
+			if each != nil {
+				each()
+			}
+			r.Run(decisionEvery)
+		}
+		if relink {
+			r.RenewLink()
+			r.ArmFailSafe()
+		}
+		return firstSlow(t, r, moved.At, each)
+	}
+	t.Run("positive: a check's lower command counts at what it sends", func(t *testing.T) {
+		// One decision at the loop's own level may precede the check's first.
+		due := stepTime(checkW)
+		if got := slowUnder(t, true, false); got < due-2*decisionEvery || got > due+2*decisionEvery {
+			t.Errorf("judged slow %v after the movement, want about %v", got, due)
+		}
+	})
+	t.Run("near-miss: a link established again accrues nothing", func(t *testing.T) {
+		without, with := slowUnder(t, false, false), slowUnder(t, false, true)
+		if with <= without {
+			t.Errorf("judged slow %v after the movement with a relink, %v without", with, without)
 		}
 	})
 }
