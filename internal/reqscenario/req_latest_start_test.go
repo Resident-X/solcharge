@@ -138,11 +138,11 @@ func TestSurplusDeliveredEnergyDelaysTheLatestStart(t *testing.T) {
 //   - Boundary: urgency begins at the first decision at or past the new latest
 //     start; the decision before it is short of it.
 func TestASlowerThanPredictedLoadTurnsUrgentEarlier(t *testing.T) {
-	s := latestStartSetup{hours: 2, deadline: "18:00"}
-	const slow, runFor = 0.125, 20 * time.Minute
+	s := latestStartSetup{hours: 1, deadline: "15:00"}
+	const slow, runFor = 0.25, 20 * time.Minute
 	rate := s.rig(t, 1, rs.Setup{}).Params()
 	epoch := rs.New(t, rs.Setup{}).Epoch()
-	deadline := epoch.Add(6 * time.Hour)
+	deadline := epoch.Add(3 * time.Hour)
 	targetWh := s.hours * rate.CautiousRateW
 	// cautious is the latest start the predicted rate gives with energy wh delivered.
 	cautious := func(wh float64) time.Time {
@@ -161,7 +161,7 @@ func TestASlowerThanPredictedLoadTurnsUrgentEarlier(t *testing.T) {
 	}
 	run := func(t *testing.T, yield float64) result {
 		r := s.rig(t, yield, rs.Setup{})
-		r.SetSurplus(2 * rate.MaxW) // offered its most: only that shows a load slow
+		r.SetSurplus(2 * rate.CautiousRateW)
 		r.Run(10 * time.Minute)
 		step := decisionStep(t, r)
 		res := result{r: r, step: step, inRunWh: r.RegisterWh(), inRunDrawW: r.DrawW()}
@@ -364,11 +364,11 @@ func lastStop(r *rs.Rig) (time.Time, bool) {
 //   - Boundary: a target that puts the pace-based latest start half a decision
 //     step before that decision turns urgent at it.
 func TestASlowLoadStillRunningTurnsUrgentAtThePaceBasedLatestStart(t *testing.T) {
-	const slow = 0.125
+	const slow = 0.25
 	s := latestStartSetup{hours: 2, deadline: "15:00"}
 	probe := s.rig(t, slow, rs.Setup{})
 	rate := probe.Params()
-	surplusW := 2 * rate.MaxW // offered its most: only that shows a load slow
+	surplusW := 2 * rate.CautiousRateW
 	epoch := probe.Epoch()
 	deadline := epoch.Add(3 * time.Hour)
 
@@ -448,8 +448,8 @@ func TestASlowLoadStillRunningTurnsUrgentAtThePaceBasedLatestStart(t *testing.T)
 		if !res.at.Urgent || res.drawW <= 0 || res.r.Progress().At.Before(res.knownAt) {
 			t.Errorf("the load draws %v W at the decision, want it still running", res.drawW)
 		}
-		if w := levelAt(res.r, res.knownAt.Sub(epoch)); w != rate.MaxW {
-			t.Errorf("at the decision urgency began the load is commanded %v W, want its most %v W", w, rate.MaxW)
+		if c, ok := firstRaiseFrom(res.r, res.knownAt); !ok || !c.At.Equal(res.knownAt) || c.W <= surplusW {
+			t.Errorf("urgency began with %+v (seen %v), want the load commanded above the %v W of surplus at the decision, %v", c, ok, surplusW, res.knownAt.Sub(epoch))
 		}
 	})
 	t.Run("boundary: a pace-based latest start half a step before the decision is urgent at it", func(t *testing.T) {

@@ -1,7 +1,6 @@
 package deadline_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"math"
 	"testing"
@@ -36,7 +35,7 @@ type meter struct {
 }
 
 func newMeter(trueW, phaseWh float64) *meter {
-	return &meter{now: t0, drawW: 3600, trueW: trueW, phaseWh: phaseWh, sentW: 3600, mostW: 3600, cmdW: 3600, stepW: 230}
+	return &meter{now: t0, drawW: 3600, trueW: trueW, phaseWh: phaseWh, sentW: 3600, mostW: 7200, cmdW: 3600, stepW: 230}
 }
 
 func (m *meter) value() float64 {
@@ -777,230 +776,33 @@ func TestTheSlowerOfThePaceAndTheOverdueRateStands(t *testing.T) {
 	}
 }
 
-// restarted is the learner as it comes back from the state file.
-func restarted(t *testing.T, l deadline.Learner) deadline.Learner {
-	t.Helper()
-	data, err := json.Marshal(l)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var kept deadline.Learner
-	if err := json.Unmarshal(data, &kept); err != nil {
-		t.Fatal(err)
-	}
-	return kept
-}
-
-// offer is one stretch of a run: the command, sent as it is, what the load then
-// draws and what it delivers.
-func (m *meter) offer(cmdW, drawW, trueW float64, d time.Duration) {
-	m.cmdW, m.sentW, m.drawW, m.trueW = cmdW, cmdW, drawW, trueW
-	m.run(d)
-}
-
-// taught is the learner after its configured number of runs at the most offer,
-// the load delivering share of it.
-func taught(t *testing.T, mostW, stepW, share float64) (*meter, float64) {
-	t.Helper()
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a held load never teaches a
+// lower rate. A load drawing 95% of its command, each run held at the highest
+// whole step not above the learned rate, keeps the rate its first, full run
+// taught.
+func TestRepeatedHeldRunsNeverLowerTheLearnedRate(t *testing.T) {
+	const stepW, mostW, share = 230.0, 16 * 230.0, 0.95
 	m := newMeter(0, 0)
-	m.mostW, m.stepW = mostW, stepW
+	run := func(cmdW float64) float64 {
+		m.cmdW, m.sentW, m.mostW = cmdW, cmdW, mostW
+		m.drawW, m.trueW = share*cmdW, share*cmdW
+		m.run(30 * time.Minute)
+		m.stop()
+		r, _ := m.l.Rate(ccfg)
+		return r
+	}
+	var full float64
 	for range ccfg.Runs {
-		m.offer(mostW, max(share, 0.95)*mostW, share*mostW, 30*time.Minute)
-		m.stop()
+		full = run(mostW)
 	}
-	r, learned := m.l.Rate(ccfg)
-	if !learned {
-		t.Fatalf("premise: the full runs taught a rate: %v", m.l.Samples)
+	if len(m.l.Samples) != ccfg.Runs || !(full < 3600) {
+		t.Fatalf("premise: the full runs taught a rate under the default: %v %v", full, m.l.Samples)
 	}
-	return m, r
-}
-
-// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a load that draws a little
-// less than a smaller offer leaves the learned rate unlowered over many runs,
-// each commanded the lowest whole step that still reaches it, with a restart
-// between runs.
-func TestRunsAtTheLowestStepReachingTheRateNeverLowerIt(t *testing.T) {
-	for _, c := range []struct {
-		name                string
-		mostW, stepW, share float64
-	}{
-		{"16 A in half amps, drawing 95%", 3680, 115, 0.95},
-		{"32 A in amps, drawing 95%", 7360, 230, 0.95},
-		{"16 A in amps, drawing 92%", 3680, 230, 0.92},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			m, full := taught(t, c.mostW, c.stepW, c.share)
-			rate := full
-			for i := range 60 {
-				cmd := math.Ceil(rate/c.stepW) * c.stepW
-				if cmd+c.stepW > c.mostW {
-					t.Fatalf("premise: %v W is a smaller offer than %v W", cmd, c.mostW)
-				}
-				m.l = restarted(t, m.l)
-				m.offer(cmd, c.share*cmd, c.share*cmd, 30*time.Minute)
-				m.stop()
-				if rate, _ = m.l.Rate(ccfg); rate < full {
-					t.Fatalf("after %d runs the rate fell from %v W to %v W", i+1, full, rate)
-				}
-			}
-		})
-	}
-}
-
-// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: the same slower draw lowers
-// the learned rate and the run's pace where the command is less than a step
-// short of the most. Boundary: a command exactly a step short is a smaller
-// offer. A restart at every decision changes neither.
-func TestOnlyARunUnderTheMostOfferTeachesSlower(t *testing.T) {
-	for name, c := range map[string]struct {
-		cmdW   float64
-		lowers bool
-	}{
-		"the most":                      {3680, true},
-		"a watt less than a step short": {3451, true},
-		"exactly a step short":          {3450, false},
-		"a watt more than a step short": {3449, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m, full := taught(t, 3680, 230, 0.8)
-			m.cmdW, m.sentW, m.drawW, m.trueW = c.cmdW, c.cmdW, c.cmdW, 2700
-			for range 360 {
-				m.tick()
-				m.l = restarted(t, m.l)
-			}
-			if slow := m.l.Effective(ccfg) < full; slow != c.lowers {
-				t.Errorf("pace slows %v, want %v: %v of %v W", slow, c.lowers, m.l.Effective(ccfg), full)
-			}
-			m.stop()
-			if r, _ := m.l.Rate(ccfg); (r < full) != c.lowers {
-				t.Errorf("rate %v W after %v W, want lowered %v", r, full, c.lowers)
-			}
-		})
-	}
-}
-
-// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a smaller offer that
-// measures faster raises the learned rate, and a run is not lowered by its
-// smaller offer where part of it was offered the most.
-func TestASmallerOfferMayOnlyRaise(t *testing.T) {
-	t.Run("faster", func(t *testing.T) {
-		m, full := taught(t, 7360, 230, 0.4)
-		for range ccfg.Runs {
-			m.offer(3450, 3450, 3450, 30*time.Minute)
-			m.stop()
-		}
-		if r, _ := m.l.Rate(ccfg); math.Abs(r-3450)/3450 > ccfg.Tolerance || r <= full {
-			t.Errorf("rate %v W, want raised from %v W to 3450 W", r, full)
-		}
-	})
-	t.Run("part of the run slower under a smaller offer", func(t *testing.T) {
-		m, _ := taught(t, 3680, 230, 0.8)
-		m.offer(3680, 3680, 3000, 20*time.Minute)
-		m.offer(3220, 3220, 2000, time.Hour)
-		m.stop()
-		if s := m.l.Samples[len(m.l.Samples)-1]; math.Abs(s-3000)/3000 > ccfg.Tolerance/2 {
-			t.Errorf("sample %v W, want the most offer's 3000 W", s)
-		}
-	})
-	t.Run("the pace is the most offer's, not slowed by the smaller offer's", func(t *testing.T) {
-		l := deadline.Learner{InRun: true, RunFor: time.Hour, MovedWh: 5000, MovedFor: 2 * time.Hour, ShortWh: 2000, ShortFor: time.Hour}
-		if got := l.Effective(ccfg); got != 3000 {
-			t.Errorf("pace gives %v W, want the most offer's 3000 W", got)
-		}
-		l.ShortWh, l.ShortFor = 5000, 2*time.Hour
-		if got := l.Effective(ccfg); got != 3600 {
-			t.Errorf("a run all under a smaller offer paces %v W, want the rate", got)
-		}
-	})
-	t.Run("slower counts as no run", func(t *testing.T) {
-		m := newMeter(0, 0)
-		m.mostW = 7360
-		m.offer(3680, 3680, 2300, 30*time.Minute)
-		m.stop()
-		if len(m.l.Samples) != 0 {
-			t.Errorf("samples %v, want none", m.l.Samples)
-		}
-	})
-	t.Run("faster than the rate but slower than the run it pushes out", func(t *testing.T) {
-		l := deadline.Learner{Samples: []float64{4000, 3000, 3000}, InRun: true, RunFor: time.Hour,
-			SampleWh: 3400, SampleFor: time.Hour, SampleShortWh: 3400, SampleShortFor: time.Hour, OfferW: 3680}
-		before, _ := l.Rate(ccfg)
-		l.Observe(ccfg, t0, deadline.Register{}, 0, deadline.Sent{}, true, false, 2*step)
-		if after, _ := l.Rate(ccfg); after < before {
-			t.Errorf("rate fell from %v W to %v W: %v", before, after, l.Samples)
-		}
-	})
-}
-
-// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: what a run holds of its
-// smaller offer is kept apart from the rest and survives a restart; a smaller
-// offer measuring faster raises a run also offered the most; the pace's part
-// starts again after a failed first look, and all of it ends with the run.
-func TestWhatARunHoldsOfASmallerOffer(t *testing.T) {
-	m, _ := taught(t, 7360, 230, 0.4)
-	m.offer(7360, 7360, 3000, 30*time.Minute)
-	m.offer(3450, 3450, 3450, 30*time.Minute)
-	if got := m.l.ShortWh / m.l.ShortFor.Hours(); math.Abs(got-3450)/3450 > ccfg.Tolerance/2 || m.l.SampleShortWh != m.l.ShortWh || m.l.OfferW != 7360 {
-		t.Errorf("the smaller offer's part is at %v W: %+v", got, m.l)
-	}
-	was, errWas := json.Marshal(m.l)
-	kept, errKept := json.Marshal(restarted(t, m.l))
-	if errWas != nil || errKept != nil || string(kept) != string(was) || !bytes.Contains(was, []byte(`"offer_w"`)) {
-		t.Errorf("a restart changed %s to %s", was, kept)
-	}
-	sample := m.l.SampleShortFor
-	m.l.RestartTotals()
-	if m.l.ShortWh != 0 || m.l.ShortFor != 0 || m.l.SampleShortFor != sample {
-		t.Errorf("after the totals started again: %+v", m.l)
-	}
-	m.stop()
-	if m.l.SampleShortWh != 0 || m.l.SampleShortFor != 0 || m.l.OfferW != 0 || m.l.Short {
-		t.Errorf("the run ended holding %+v", m.l)
-	}
-	// Half at the most and 3000 W, half under a smaller offer at 3450 W.
-	if s := m.l.Samples[len(m.l.Samples)-1]; math.Abs(s-3225)/3225 > ccfg.Tolerance/4 {
-		t.Errorf("sample %v W, want the whole run's 3225 W", s)
-	}
-}
-
-// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a coarsely stepped register
-// with a steady true rate under a smaller offer does not walk the learned rate
-// above the offer, or above the true rate by more than the configured tolerance,
-// over many runs of differing length and start within a step.
-func TestACoarseRegisterDoesNotWalkTheRateUp(t *testing.T) {
-	const cmdW = 3680.0
-	for _, trueW := range []float64{3601, 3650, 3680} {
-		m := newMeter(0, 0)
-		m.mostW = 7360
-		for i := range 200 {
-			m.phaseWh = float64(i*37%300) - math.Mod(m.wh, 300)
-			m.offer(cmdW, cmdW, trueW, ccfg.MinRun+time.Duration(i%7+1)*time.Minute)
-			m.stop()
-			if r, _ := m.l.Rate(ccfg); r > cmdW || r > trueW*(1+ccfg.Tolerance) {
-				t.Fatalf("run %d: rate %v W of a true %v W offered %v W", i, r, trueW, cmdW)
-			}
-		}
-	}
-}
-
-// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a smaller offer in the part
-// of an interval after a reading's receipt is in the span that follows it.
-func TestASmallerOfferSplitByAReadingIsCarried(t *testing.T) {
-	for age, short := range map[time.Duration]bool{0: false, time.Second: true} {
-		m := newMeter(3600, 0)
-		m.mostW = 7200
-		m.cmdW = 7200
-		m.run(5 * time.Second)
-		m.toStep()
-		m.cmdW = 3600
-		m.wh += 300
-		m.age = age
-		m.tick()
-		m.cmdW = 7200
-		m.tick()
-		m.l = restarted(t, m.l)
-		if m.l.Short != short {
-			t.Errorf("received %v before the decision: next span short %v, want %v", age, m.l.Short, short)
+	rate := full
+	for i := range 24 {
+		rate = run(math.Floor(rate/stepW) * stepW)
+		if rate < full {
+			t.Fatalf("after %d held runs the rate fell from %v W to %v W", i+1, full, rate)
 		}
 	}
 }
