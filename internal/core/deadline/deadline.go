@@ -47,24 +47,87 @@ type Config struct {
 
 // Learner is what is known of one load's rate towards its targets: the rate of
 // each of its latest completed runs, and the run in progress. A run is a
-// stretch of the load running; it counts the energy delivered and the time
-// only while the load draws at least the rate in use, so a load held down by
-// the surplus teaches nothing about what it delivers when it may draw freely.
-// It is plain data and survives a restart (REQ-TIME-TO-TARGET-001.C3).
+// stretch of the load running. The rate is measured from one movement of the
+// energy register to a later one, so a coarse or quiet meter does not read as a
+// slow load, and what the register should have shown is the energy expected of
+// what was sent to the load, at no more than its expected rate
+// (DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE). It is plain data and
+// survives a restart (REQ-TIME-TO-TARGET-001.C3).
 type Learner struct {
 	// Samples is the delivered rate, in watts, of each of the latest
 	// completed runs that counted, oldest first.
 	Samples []float64 `json:"samples,omitempty"`
-	// InRun is whether a run is in progress, with the energy and the time it
-	// has counted.
+	// InRun is whether a run is in progress and RunFor the time it has counted
+	// sent its own rate and drawing as sent.
 	InRun  bool          `json:"in_run,omitempty"`
-	RunWh  float64       `json:"run_wh,omitempty"`
 	RunFor time.Duration `json:"run_for,omitempty"`
-	// LastAt and LastWh are the last reading the learner was brought up to
-	// date by, the load's cumulative energy register being valid when HaveWh.
-	LastAt time.Time `json:"last_at,omitzero"`
-	LastWh float64   `json:"last_wh,omitempty"`
-	HaveWh bool      `json:"have_wh,omitempty"`
+	// MovedWh and MovedFor are the energy and time of the run's pace: its spans
+	// from one register movement to a later one at its own rate.
+	// SampleWh and SampleFor are the same for the run's learned sample, which a
+	// failed first look does not restart.
+	MovedWh   float64       `json:"moved_wh,omitempty"`
+	MovedFor  time.Duration `json:"moved_for,omitempty"`
+	SampleWh  float64       `json:"sample_wh,omitempty"`
+	SampleFor time.Duration `json:"sample_for,omitempty"`
+	// OverWh and OverExpectedWh are the energy measured and expected over the
+	// run's counted spans, those with the load held back included:
+	// what an overdue register is judged against.
+	OverWh         float64 `json:"over_wh,omitempty"`
+	OverExpectedWh float64 `json:"over_expected_wh,omitempty"`
+	// SpanFor and SpanWh are the time and expected energy since the register
+	// last moved, or since the run's first reading. Anchored is whether that
+	// span began at a movement, Discarded whether it can no longer be measured
+	// and Below whether the load was held back in some of it.
+	SpanFor   time.Duration `json:"span_for,omitempty"`
+	SpanWh    float64       `json:"span_wh,omitempty"`
+	Anchored  bool          `json:"anchored,omitempty"`
+	Discarded bool          `json:"discarded,omitempty"`
+	Below     bool          `json:"below,omitempty"`
+	// Recent is the counted intervals a later reading's receipt may fall
+	// inside, so the reading's age comes off what it is compared with.
+	Recent []Interval `json:"recent,omitempty"`
+	// UnmovedWh is SpanWh as of the receipt of the latest newly received
+	// reading that showed the register unmoved: the only evidence that it is
+	// overdue.
+	UnmovedWh float64 `json:"unmoved_wh,omitempty"`
+	// StepWh is the largest single increase of the register seen while
+	// observing a run.
+	StepWh float64 `json:"step_wh,omitempty"`
+	// CountedWh, CountedExpectedWh and CountedAt are the latest span counted
+	// whole, from one movement to the next, and when it was.
+	CountedWh         float64   `json:"counted_wh,omitempty"`
+	CountedExpectedWh float64   `json:"counted_expected_wh,omitempty"`
+	CountedAt         time.Time `json:"counted_at,omitzero"`
+	// LastAt is the last decision the learner was brought up to date at.
+	// LastWh is the last fresh reading of the load's cumulative energy
+	// register, valid when HaveWh, received at RegAt; RunRead is whether it
+	// was taken during the run in progress.
+	LastAt  time.Time `json:"last_at,omitzero"`
+	LastWh  float64   `json:"last_wh,omitempty"`
+	HaveWh  bool      `json:"have_wh,omitempty"`
+	RegAt   time.Time `json:"reg_at,omitzero"`
+	RunRead bool      `json:"run_read,omitempty"`
+}
+
+// Interval is one stretch between decisions of the span in progress: its end
+// and length, the energy expected over it, and whether it spoils the span's
+// measurement or had the load held back.
+type Interval struct {
+	End       time.Time     `json:"end"`
+	For       time.Duration `json:"for"`
+	Wh        float64       `json:"wh,omitempty"`
+	Discarded bool          `json:"discarded,omitempty"`
+	Below     bool          `json:"below,omitempty"`
+}
+
+// Register is the load's cumulative energy register as a decision finds it:
+// its value in watt-hours, when it was received, whether it is a number still
+// fresh (a reading at its freshness bound is not), and that bound.
+type Register struct {
+	Wh     float64
+	At     time.Time
+	Fresh  bool
+	MaxAge time.Duration
 }
 
 // Rate is the rate, in watts of energy delivered, the load is predicted to
@@ -83,19 +146,32 @@ func (l Learner) Rate(cfg Config) (w float64, learned bool) {
 	return cfg.DefaultRateW, false
 }
 
-// pace is the rate the run in progress has delivered at, once it has counted
-// the configured minimum run.
+// pace is the rate the run in progress has delivered at between register
+// movements, once it has counted the configured minimum run.
 func (l Learner) pace(cfg Config) (float64, bool) {
-	if !l.InRun || l.RunFor <= 0 || l.RunFor < cfg.MinRun {
+	if !l.InRun || l.MovedFor <= 0 || l.RunFor < cfg.MinRun {
 		return 0, false
 	}
-	return l.RunWh / l.RunFor.Hours(), true
+	return l.MovedWh / l.MovedFor.Hours(), true
 }
 
-// Effective is the rate the next prediction uses: the load's rate, or the
-// pace of the run in progress where that is slower, so progress slower than
-// predicted moves the latest start earlier (REQ-LATEST-START-001.C2).
-func (l Learner) Effective(cfg Config) float64 {
+// overdue is the most the run in progress can have delivered at, once the
+// energy expected since the register last moved exceeds its step: the expected
+// rate scaled by the energy measured plus one step over the energy expected over
+// the same time, so it falls gradually and is never above the expected rate
+// (REQ-LATEST-START-001.C4). A register that should have moved exactly its step
+// is not overdue, and with no step seen none is.
+func (l Learner) overdue(cfg Config) (float64, bool) {
+	if !l.InRun || l.StepWh <= 0 || !(l.UnmovedWh > l.StepWh*(1+1e-9)) {
+		return 0, false
+	}
+	r, _ := l.Rate(cfg)
+	return r * math.Min(1, (l.OverWh+l.StepWh)/(l.OverExpectedWh+l.UnmovedWh)), true
+}
+
+// shown is the expected rate, or the measured pace of the run in progress
+// where that is slower: the prediction with no account of an overdue register.
+func (l Learner) shown(cfg Config) float64 {
 	r, _ := l.Rate(cfg)
 	if p, ok := l.pace(cfg); ok && p < r {
 		r = p
@@ -103,22 +179,32 @@ func (l Learner) Effective(cfg Config) float64 {
 	return r
 }
 
-// Observe brings the learner up to date at now, on the load's cumulative
-// energy register in watt-hours (whOK false when there is none), its measured
-// draw in watts (drawFresh false when stale), and whether it ran. A gap longer
-// than maxGap ends the run, so time the system was not deciding is never
-// counted as the load's.
-func (l *Learner) Observe(cfg Config, now time.Time, wh float64, whOK bool, drawW float64, drawFresh, ran bool, maxGap time.Duration) {
-	var dWh float64
-	if whOK {
-		if l.HaveWh {
-			dWh = wh - l.LastWh
-			if dWh < 0 {
-				dWh = wh
-			}
-		}
-		l.LastWh, l.HaveWh = wh, true
+// Sent is what was sent to the load for the time since the last decision: W is
+// the level its driver accepted, in watts as it was converted, and CmdW, MostW
+// and StepW are the command of the decision that sent it, the most the load
+// could then be commanded to and the step it was commanded in, all in watts
+// reckoned as that command was.
+type Sent struct {
+	W, CmdW, MostW, StepW float64
+}
+
+// Effective is the rate the next prediction uses: the load's rate, or slower
+// where the register shows the run in progress is, so progress slower than
+// predicted moves the latest start earlier (REQ-LATEST-START-001.C2, .C4).
+func (l Learner) Effective(cfg Config) float64 {
+	r := l.shown(cfg)
+	if p, ok := l.overdue(cfg); ok && p < r {
+		r = p
 	}
+	return r
+}
+
+// Observe brings the learner up to date at now, on the load's cumulative
+// energy register, its measured draw in watts (drawFresh false when stale), what
+// was sent to it for the time since the last decision, and
+// whether it ran. A gap longer than maxGap ends the run, so time the system was
+// not deciding is never counted as the load's.
+func (l *Learner) Observe(cfg Config, now time.Time, reg Register, drawW float64, sent Sent, drawFresh, ran bool, maxGap time.Duration) {
 	var dt time.Duration
 	gap := false
 	if !l.LastAt.IsZero() {
@@ -132,25 +218,145 @@ func (l *Learner) Observe(cfg Config, now time.Time, wh float64, whOK bool, draw
 		l.endRun(cfg)
 	}
 	if ran && drawFresh {
+		wasRunning := l.InRun
 		l.InRun = true
-		if dt > 0 && whOK && l.HaveWh && drawW >= l.Effective(cfg)*(1-cfg.Tolerance) {
-			l.RunWh += dWh
-			l.RunFor += dt
+		if dt > 0 {
+			l.count(cfg, now, dt, drawW, sent, wasRunning)
 		}
 	}
+	l.register(now, reg)
+	l.prune(now, reg.MaxAge)
 	l.LastAt = now
 }
 
-// endRun completes the run in progress: it counts if it lasted the minimum.
+// count takes the interval of dt ending at now. It accrues what the load was
+// sent, never above its expected rate, unless it drew below that level, which
+// spoils the span: the configured tolerance is the measured draw's alone. The
+// load was held back where it was sent nothing, or commanded below its expected
+// rate and also a whole step or more below the most it can be commanded; only
+// other time counts towards a run. The step is allowed for against the most
+// alone: allowed against the rate, each held run would teach a lower one. The
+// command answers whether the system left a whole step unused, the level sent
+// what the register could show. The interval a run starts in accrues nothing:
+// no reading of the run is before it.
+func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float64, sent Sent, wasRunning bool) {
+	expected, _ := l.Rate(cfg)
+	level := math.Max(0, math.Min(sent.W, expected))
+	iv := Interval{End: now, For: dt}
+	switch {
+	case drawW < level*(1-cfg.Tolerance):
+		iv.Discarded = true
+	default:
+		iv.Wh = level * dt.Hours()
+		if sent.W <= 0 || sent.CmdW < expected*(1-1e-9) && sent.CmdW+sent.StepW <= sent.MostW*(1+1e-9) {
+			iv.Below = true
+		} else {
+			l.RunFor += dt
+		}
+	}
+	if !wasRunning {
+		return
+	}
+	l.SpanFor += dt
+	l.SpanWh += iv.Wh
+	l.Discarded = l.Discarded || iv.Discarded
+	l.Below = l.Below || iv.Below
+	l.Recent = append(l.Recent[:len(l.Recent):len(l.Recent)], iv)
+}
+
+// since is what has been counted after at: the share of each interval that
+// falls after it.
+func (l Learner) since(at time.Time) Interval {
+	var t Interval
+	for _, iv := range l.Recent {
+		after := min(iv.End.Sub(at), iv.For)
+		if after <= 0 {
+			continue
+		}
+		t.For += after
+		t.Wh += iv.Wh * float64(after) / float64(iv.For)
+		t.Discarded = t.Discarded || iv.Discarded
+		t.Below = t.Below || iv.Below
+	}
+	return t
+}
+
+// prune drops the intervals no later reading can have been received inside:
+// those before the latest reading taken, and those older than a fresh reading
+// can be.
+func (l *Learner) prune(now time.Time, maxAge time.Duration) {
+	i := 0
+	for ; i < len(l.Recent); i++ {
+		end := l.Recent[i].End
+		if end.After(l.RegAt) && (maxAge <= 0 || now.Sub(end) < maxAge) {
+			break
+		}
+	}
+	l.Recent = l.Recent[i:]
+}
+
+// register takes the decision's register reading. Only a fresh reading newly
+// received says anything, and it speaks of the time up to its receipt, not up to
+// the decision. Against an earlier reading of the same run, a movement closes
+// the span since the one before and begins the next, and no movement is
+// evidence the register is behind; the run's first reading is only what the
+// later ones are compared with, since the register may have moved at any time
+// before it.
+func (l *Learner) register(now time.Time, reg Register) {
+	if !reg.Fresh || l.HaveWh && reg.At.Equal(l.RegAt) {
+		return
+	}
+	tail := l.since(reg.At)
+	next := func(anchored bool) {
+		l.SpanFor, l.SpanWh, l.Discarded, l.Below = tail.For, tail.Wh, tail.Discarded, tail.Below
+		l.Anchored, l.UnmovedWh = anchored, 0
+	}
+	switch d := reg.Wh - l.LastWh; {
+	case !l.HaveWh || !l.RunRead || d < 0: // a first reading, or a restarted register
+		next(false)
+	case d > 0:
+		l.StepWh = max(l.StepWh, d)
+		took, expected := l.SpanFor-tail.For, l.SpanWh-tail.Wh
+		if l.Anchored && !l.Discarded && took > 0 && expected > 0 {
+			l.CountedWh, l.CountedExpectedWh, l.CountedAt = d, expected, now
+			l.OverWh += d
+			l.OverExpectedWh += expected
+			if !l.Below {
+				l.MovedWh += d
+				l.MovedFor += took
+				l.SampleWh += d
+				l.SampleFor += took
+			}
+		}
+		next(true)
+	default:
+		l.UnmovedWh = math.Max(0, l.SpanWh-tail.Wh)
+	}
+	l.LastWh, l.HaveWh, l.RegAt, l.RunRead = reg.Wh, true, reg.At, l.InRun
+}
+
+// RestartTotals starts the run's pace and overdue totals again, after a first
+// look that did not show the load on track, so the low span before it does not
+// slow the load afterwards (REQ-LATE-DEADLINE-001.C3). The minimum run already
+// counted and the run's learned sample stand.
+func (l *Learner) RestartTotals() {
+	l.MovedWh, l.MovedFor, l.OverWh, l.OverExpectedWh = 0, 0, 0, 0
+}
+
+// endRun completes the run in progress: it counts if it lasted the minimum,
+// at the rate between its register movements. The learned step is kept.
 func (l *Learner) endRun(cfg Config) {
-	if l.InRun && l.RunFor > 0 && l.RunFor >= cfg.MinRun && l.RunWh > 0 {
-		l.Samples = append(l.Samples, l.RunWh/l.RunFor.Hours())
+	if l.InRun && l.RunFor >= cfg.MinRun && l.SampleFor > 0 && l.SampleWh > 0 {
+		l.Samples = append(l.Samples, l.SampleWh/l.SampleFor.Hours())
 		keep := max(cfg.Runs, 1)
 		if len(l.Samples) > keep {
 			l.Samples = append([]float64(nil), l.Samples[len(l.Samples)-keep:]...)
 		}
 	}
-	l.InRun, l.RunWh, l.RunFor = false, 0, 0
+	l.RestartTotals()
+	l.InRun, l.RunFor, l.SampleWh, l.SampleFor = false, 0, 0, 0
+	l.SpanFor, l.SpanWh, l.UnmovedWh, l.Recent = 0, 0, 0, nil
+	l.Anchored, l.Discarded, l.Below, l.RunRead = false, false, false, false
 }
 
 // TimeToTarget is how long the load is predicted to need to deliver
@@ -158,10 +364,15 @@ func (l *Learner) endRun(cfg Config) {
 // import cap (REQ-TIME-TO-TARGET-001, REQ-LATEST-START-001.C3): the rate it
 // is predicted to deliver at, never above the draw it can achieve.
 func (l Learner) TimeToTarget(cfg Config, remainingWh, achievableW float64) time.Duration {
+	return timeAt(remainingWh, l.Effective(cfg), achievableW)
+}
+
+// timeAt is the time to deliver remainingWh at rateW, never above achievableW.
+func timeAt(remainingWh, rateW, achievableW float64) time.Duration {
 	if remainingWh <= 0 {
 		return 0
 	}
-	rate := math.Min(l.Effective(cfg), achievableW)
+	rate := math.Min(rateW, achievableW)
 	if !(rate > 0) {
 		return Forever
 	}
@@ -226,6 +437,14 @@ type Plan struct {
 	// target is reached or it ends, deadline passed or not
 	// (REQ-LATE-DEADLINE-001).
 	Urgent bool
+	// ByOverdue is whether it was made urgent only by an overdue register and
+	// is not yet judged; LookedAt the movement that got its first look, zero
+	// before one (REQ-LATE-DEADLINE-001.C3).
+	ByOverdue bool
+	LookedAt  time.Time
+	// Dropped is whether this step dropped that urgency, and LookFailed whether
+	// this step's first look did not show the load on track.
+	Dropped, LookFailed bool
 	// LatestStart is the latest start, moving only while the demand is not
 	// yet urgent; UrgentAt is when it became urgent.
 	LatestStart time.Time
@@ -247,6 +466,11 @@ type Occurrence struct {
 	Urgent      bool      `json:"urgent,omitempty"`
 	UrgentAt    time.Time `json:"urgent_at,omitzero"`
 	LatestStart time.Time `json:"latest_start,omitzero"`
+	// ByOverdue marks urgency raised only by an overdue register, and LookedAt
+	// the movement that got its first look. Both are optional, so urgency saved
+	// without the mark holds.
+	ByOverdue bool      `json:"by_overdue,omitempty"`
+	LookedAt  time.Time `json:"looked_at,omitzero"`
 	// Judged is whether the deadline has been judged, Missed its verdict, and
 	// ShortfallWh how far short the target was at the deadline.
 	Judged      bool    `json:"judged,omitempty"`
@@ -373,8 +597,12 @@ func (b *Book) Step(cfg Config, l Learner, f Facts, ds []Demand) map[string]Plan
 			p.Done = true
 			continue
 		}
-		pl := PlanDemand(cfg, l, f, p.Deadline, remaining, Standing{Urgent: p.Urgent, UrgentAt: p.UrgentAt, LatestStart: p.LatestStart}, nil).Plan
+		pl := PlanDemand(cfg, l, f, p.Deadline, remaining, p.Standing(), nil).Plan
+		if pl.Dropped {
+			p.Held = nil // nothing before a dropped urgency counts against a miss
+		}
 		p.Urgent, p.UrgentAt, p.LatestStart = pl.Urgent, pl.UrgentAt, pl.LatestStart
+		p.ByOverdue, p.LookedAt = pl.ByOverdue, pl.LookedAt
 		plans[d.Key] = pl
 	}
 	return plans
@@ -409,11 +637,21 @@ func (b *Book) noteStop(p *Occurrence, f Facts, remaining float64, reached bool)
 func shortfallUnit(wh float64) float64 { return math.Round(wh/100) * 100 }
 
 // Standing is what an occurrence already holds of its urgency: once urgent it
-// stays so, with the latest start it became urgent at (DEC-MISSED-DEADLINE-STAYS-URGENT).
+// stays so, with the latest start it became urgent at
+// (DEC-MISSED-DEADLINE-STAYS-URGENT), unless only an overdue register raised
+// it (REQ-LATE-DEADLINE-001.C3).
 type Standing struct {
 	Urgent      bool
 	UrgentAt    time.Time
 	LatestStart time.Time
+	ByOverdue   bool
+	LookedAt    time.Time
+}
+
+// Standing is the occurrence's urgency as the planning step takes it.
+func (p *Occurrence) Standing() Standing {
+	return Standing{Urgent: p.Urgent, UrgentAt: p.UrgentAt, LatestStart: p.LatestStart,
+		ByOverdue: p.ByOverdue, LookedAt: p.LookedAt}
 }
 
 // Judged is a deadline demand's plan with the time its target is expected to
@@ -433,7 +671,12 @@ type Judged struct {
 // still to deliver, the load's learned rate, the draw it can achieve and the
 // declared minimum off time still to pass, its time to target, its latest start
 // and whether it is urgent, which once it is it stays (REQ-LATEST-START-001,
-// DEC-MISSED-DEADLINE-STAYS-URGENT). It is pure: it reads the learner and the
+// DEC-MISSED-DEADLINE-STAYS-URGENT). The one exception: urgency raised only by
+// an overdue register is judged, before the deadline, on the first register
+// movement counted whole after the raise, and drops if the latest start at the
+// rate that movement shows is still ahead; if not, the next such movement
+// decides on its own span, and there is no third look. Every such raise is
+// judged afresh (REQ-LATE-DEADLINE-001.C3). It is pure: it reads the learner and the
 // prior standing and writes nothing, so the decision step and a look at what
 // would happen share it (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 //
@@ -445,13 +688,30 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 	_ = surplusW
 	ttt := l.TimeToTarget(cfg, remainingWh, f.AchievableW)
 	st := prior
+	dropped, lookFailed := false, false
+	if st.Urgent && st.ByOverdue && f.Now.Before(deadline) && l.CountedExpectedWh > 0 &&
+		l.CountedAt.After(st.UrgentAt) && l.CountedAt.After(st.LookedAt) {
+		r, _ := l.Rate(cfg)
+		rate := math.Min(r, f.AchievableW) * math.Min(1, l.CountedWh/l.CountedExpectedWh)
+		switch latest := LatestStart(deadline, timeAt(remainingWh, rate, f.AchievableW), f.OffLeft, cfg.Margin); {
+		case f.Now.Before(latest):
+			st, dropped = Standing{}, true
+		case st.LookedAt.IsZero():
+			st.LookedAt, lookFailed = l.CountedAt, true
+		default:
+			st.ByOverdue, st.LookedAt = false, time.Time{}
+		}
+	}
 	if !st.Urgent {
 		st.LatestStart = LatestStart(deadline, ttt, f.OffLeft, cfg.Margin)
 		if !f.Now.Before(st.LatestStart) {
 			st.Urgent, st.UrgentAt = true, f.Now
+			shown := LatestStart(deadline, timeAt(remainingWh, l.shown(cfg), f.AchievableW), f.OffLeft, cfg.Margin)
+			st.ByOverdue, st.LookedAt = f.Now.Before(shown), time.Time{}
 		}
 	}
 	j := Judged{Plan: Plan{Urgent: st.Urgent, LatestStart: st.LatestStart, UrgentAt: st.UrgentAt, Deadline: deadline,
+		ByOverdue: st.ByOverdue, LookedAt: st.LookedAt, Dropped: dropped, LookFailed: lookFailed,
 		Passed: !f.Now.Before(deadline), TimeToTarget: ttt}}
 	if ttt < Forever {
 		j.Expected = f.Now.Add(ttt)

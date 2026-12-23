@@ -131,6 +131,11 @@ func TestHoldAtFloorOnlyWhereItApplies(t *testing.T) {
 			if held && (floor != 6 || ps[0].Command().W != floorW || ps[0].Reason() != load.ReasonHeldAtFloor || ps[0].Level() != 6) {
 				t.Errorf("held: floor %v A, passed %+v (%s) at level %v", floor, ps[0].Command(), ps[0].Reason(), ps[0].Level())
 			}
+			// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a hold at the
+			// floor is sent the floor.
+			if w := f.Control.Snapshot().SentW("car"); held && w != floorW {
+				t.Errorf("held: %v W sent, want the floor %v W", w, floorW)
+			}
 			if !held && ps[0].Command().W != 0 && !c.stale {
 				t.Errorf("a stop passed as %+v (%s)", ps[0].Command(), ps[0].Reason())
 			}

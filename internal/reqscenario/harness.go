@@ -76,9 +76,11 @@
 //	Rig.RequestForcedFor(w, d) a one-off forced run at w for d, through the loop's request path
 //	Rig.AskForcedEnergy(w, wh) a one-off forced run at w until wh watt-hours are delivered, through the loop's request path
 //	Rig.RegisterWh()         the load's energy register now; LoadModel.Yield the share of its draw the register counts
+//	LoadModel.RegisterStepWh the register moves in whole steps; Rig.StickRegister(bool) its readings keep the value, Rig.QuietRegister(bool) they stop arriving, Rig.AgeRegister(d) each arrives d old, Rig.SetYield(y) its share of the draw changes, zero for none, Rig.GarbleRegister(bool) its readings are no number; Rig.CapLoad(w) the load draws no more than w, Rig.SetVoltage(v) it reports the voltage v, Rig.ReplaceDevice(id) it reports another device identity
 //	Setup.ResponseTime       the load's response time as the installation states it
 //	Rig.Alerts()             every alert the loop has raised for the load (DeadlineMissAlert: a deadline that will be missed)
 //	Rig.RestartRegister()    the load's energy register restarts while it stays available, as a new device transaction does
+//	Setup.StepA              the step in amps the load is commanded in
 //	Setup.CautiousRateW      the load's cautious rate as the installation states it
 //	Setup.ProgressUnit       the load's device type reports progress in a unit; Rig.ReportProgress(v), Rig.StaleProgress(), Rig.CommissionProgress(bool) (or Setup.Commissioned the real record) its reported progress and whether it passed commissioning; Rig.RequestLevel(start, goal, capacityWh) a one-off charge-level target; Rig.AlertShown(kind, from) the first decision showing an alert
 //	Rig.Satisfy(bool)        the load reports itself satisfied
@@ -130,6 +132,8 @@ type Setup struct {
 	// LoadHardLimitA, where set, is the load's own hard limit in amps, in
 	// place of the template's.
 	LoadHardLimitA string
+	// StepA, where set, is the step in amps the first load is commanded in.
+	StepA string
 	// Alternative makes the load's device type declare an alternative means
 	// of reducing its draw, which draws Load.AlternativeW once engaged;
 	// Sessionless that it declares no sessions (alone or with OnOff, which
@@ -403,6 +407,9 @@ type LoadModel struct {
 	// Yield is the share of the energy it draws that its energy register
 	// counts as delivered; zero is all of it.
 	Yield float64
+	// RegisterStepWh makes the load's cumulative energy move only in whole
+	// steps of this many watt-hours; zero moves continuously.
+	RegisterStepWh float64
 }
 
 // Params are the thresholds the configuration gives the decision.

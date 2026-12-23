@@ -490,6 +490,12 @@ func loadFieldText(t *testing.T, text string, s Setup, anchor string) string {
 		}
 		text = mustReplace(text, "    hard_limit_a: "+loadLimitA(text)+"\n", "    hard_limit_a: "+s.LoadHardLimitA+"\n")
 	}
+	if s.StepA != "" {
+		if strings.ContainsFunc(s.StepA, unicode.IsControl) {
+			t.Fatalf("step %q: control characters are not allowed", s.StepA)
+		}
+		text = mustReplace(text, anchor, anchor+"    step_a: "+s.StepA+"\n")
+	}
 	if s.CautiousRateW != "" {
 		if strings.ContainsFunc(s.CautiousRateW, unicode.IsControl) {
 			t.Fatalf("cautious rate %q: control characters are not allowed", s.CautiousRateW)
@@ -545,7 +551,8 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
 	r.car = loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, DipAfter: s.Load.DipAfter, DipFor: s.Load.DipFor, Unavailable: s.Unplugged,
-		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield})
+		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield,
+		RegisterStepWh: s.Load.RegisterStepWh})
 	r.sim.Register(r.car)
 	r.progressTrusted.Store(s.ProgressUnit != "")
 	if s.SecondLoad {
@@ -1703,6 +1710,31 @@ func (r *Rig) Alerts() []Alert {
 // zero.
 func (r *Rig) RestartRegister() { r.car.RestartRegister(r.clk.Now()) }
 
+// StickRegister keeps the load's energy readings at the value shown now.
+func (r *Rig) StickRegister(stuck bool) { r.car.StickRegister(stuck) }
+
+// QuietRegister stops the load's energy readings arriving.
+func (r *Rig) QuietRegister(quiet bool) { r.car.QuietRegister(quiet) }
+
+// GarbleRegister makes the load's energy readings arrive unreadable.
+func (r *Rig) GarbleRegister(garbled bool) { r.car.GarbleRegister(garbled) }
+
+// CapLoad holds the load's draw at no more than w, whatever it is commanded.
+func (r *Rig) CapLoad(w float64) { r.car.Cap(w) }
+
+// ReplaceDevice makes the load report another device identity, so a
+// commissioning pass of the old one no longer covers it.
+func (r *Rig) ReplaceDevice(identity string) { r.car.SetIdentity(identity) }
+
+// AgeRegister makes each energy reading arrive said to be age old.
+func (r *Rig) AgeRegister(age time.Duration) { r.car.AgeRegister(age) }
+
+// SetVoltage makes the load report the voltage v.
+func (r *Rig) SetVoltage(v float64) { r.car.SetVoltage(v) }
+
+// SetYield changes the share of its draw the load's register counts.
+func (r *Rig) SetYield(y float64) { r.car.SetYield(y) }
+
 // commissionedCoverage is the real commissioning record of the load: a passed
 // check of the load as configured, its device identified, and either reaching
 // the top of its range or held short of it by a limit
@@ -1710,10 +1742,10 @@ func (r *Rig) RestartRegister() { r.car.RestartRegister(r.clk.Now()) }
 func (r *Rig) commissionedCoverage() *commission.Coverage {
 	const identity = "scenario device"
 	r.car.SetIdentity(identity)
-	rec := commission.Record{Passed: true, DeviceType: scenarioType, Identity: identity, CheckedAt: r.clk.Now()}
+	rec := commission.Record{Passed: true, Identity: identity, CheckedAt: r.clk.Now()}
 	for _, l := range r.inst.Loads() {
 		if l.Name == carName {
-			rec.Entry = commission.EntryOf(l)
+			rec.Entry, rec.DeviceType = commission.EntryOf(l), l.Declaration.Type
 		}
 	}
 	switch r.setup.Commissioned {

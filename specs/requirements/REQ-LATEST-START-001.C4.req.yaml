@@ -1,0 +1,12 @@
+id: REQ-LATEST-START-001.C4
+type: criterion
+title: An unmoved energy register is not slowness before it should have moved
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load whose energy register has not moved is predicted at its expected rate until the register should have moved for the energy the load was commanded to draw, at most that rate.
+links:
+  - target: REQ-LATEST-START-001
+    type: criterion-of

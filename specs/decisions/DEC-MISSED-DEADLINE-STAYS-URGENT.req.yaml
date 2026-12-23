@@ -3,11 +3,11 @@ type: decision
 category: tactical
 title: A deadline demand that misses its deadline stays urgent until its target is reached or the demand ends
 status: active
-version: 1
+version: 2
 decided_by: david
 decided_on: "2026-12-11"
 text: |
-  A deadline marks when the need starts, not when it stops. A deadline demand that has passed its latest start, including one that becomes active already late, stays urgent past its deadline until its target is reached or its window or session ends. The owner bounds how long by the demand's window.
+  A deadline marks when the need starts, not when it stops. A deadline demand that has passed its latest start, including one that becomes active already late, stays urgent past its deadline until its target is reached or its window or session ends. The owner bounds how long by the demand's window. One exception, before the deadline only: urgency raised only because the load's energy register was overdue to move ends when the first or second counted movement of the register shows the load on track.
 rationale: |
   ## Context
   Pass 1 said what happens before a deadline but not after it is missed.

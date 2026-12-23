@@ -36,7 +36,7 @@ func (s *sim) observe(drawW, deliveredW float64, ran bool) {
 	if ran {
 		s.wh += deliveredW * step.Hours()
 	}
-	s.l.Observe(cfg, s.now, s.wh, true, drawW, true, ran, 2*step)
+	s.l.Observe(cfg, s.now, deadline.Register{Wh: s.wh, At: s.now, Fresh: true}, drawW, deadline.Sent{W: drawW, CmdW: drawW, MostW: 1e6, StepW: 230}, true, ran, 2*step)
 }
 
 // runFor is one run: the load runs for d, then stops for a minute.
@@ -202,11 +202,11 @@ func TestSlowProgressMovesTheLatestStartEarlier(t *testing.T) {
 	base := planAt(t, &b, oneRun, f, 0)
 	slow := oneRun
 	slow.Samples = []float64{4600, 4600, 4600}
+	s := &sim{l: &slow, now: f.Now}
 	for range 100 { // a run delivering half what was predicted while drawing at it
-		s := &sim{l: &slow, now: f.Now}
 		s.observe(4600, 2300, true)
-		f.Now = s.now
 	}
+	f.Now = s.now
 	got := planAt(t, &b, slow, f, 0)
 	if !got.LatestStart.Before(base.LatestStart) {
 		t.Errorf("slow progress left the latest start at %v, was %v", got.LatestStart, base.LatestStart)
@@ -384,5 +384,33 @@ func TestBookSurvivesARestart(t *testing.T) {
 	var fresh deadline.Book
 	if p := planAt(t, &fresh, oneRun, facts(late.Add(time.Minute)), 9100); p.Urgent {
 		t.Errorf("with no record the same demand is urgent: %+v", p)
+	}
+}
+
+// A target or deadline changed within an occurrence keeps its open overdue
+// mark and first look (REQ-LATE-DEADLINE-001.C3).
+func TestAChangedTargetOrDeadlineKeepsTheOverdueMarkAndFirstLook(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change func(*deadline.Demand)
+	}{
+		{"target", func(d *deadline.Demand) { d.TargetWh += 1000 }},
+		{"deadline", func(d *deadline.Demand) { d.Deadline = d.Deadline.Add(time.Hour) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			looked := t0.Add(-time.Minute)
+			b := deadline.Book{Pending: map[string]*deadline.Occurrence{"by evening": {Start: t0, LastAt: t0,
+				Deadline: demandOf(0)[0].Deadline, TargetWh: demandOf(0)[0].TargetWh,
+				Urgent: true, UrgentAt: t0.Add(-time.Hour), LatestStart: t0, ByOverdue: true, LookedAt: looked}}}
+			ds := demandOf(0)
+			c.change(&ds[0])
+			p := b.Step(cfg, oneRun, facts(t0), ds)["by evening"]
+			if !p.ByOverdue || !p.LookedAt.Equal(looked) {
+				t.Errorf("overdue mark %v, first look %v; want both kept", p.ByOverdue, p.LookedAt)
+			}
+			if o := b.Pending["by evening"]; !o.ByOverdue || !o.LookedAt.Equal(looked) {
+				t.Errorf("kept mark %v, first look %v; want both", o.ByOverdue, o.LookedAt)
+			}
+		})
 	}
 }

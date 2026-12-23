@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T13:43:48.877844Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_unmoved_register_test.go::TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack,TestOverdueUrgencyDropsUpToTheDeadline
+    - internal/core/deadline/register_test.go::TestOverdueUrgencyIsJudgedOnAMeasuredMovement,TestASpanThatExpectedNothingIsNotCounted
+    - internal/core/deadline/deadline_test.go::TestAChangedTargetOrDeadlineKeepsTheOverdueMarkAndFirstLook
+  artifact_version: 78529808c6b53d5fda313dd70279b62be88d4b71
+attested_by: crun-cf3021a7d71246f6
+links:
+  - target: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE.C2
+    type: satisfies

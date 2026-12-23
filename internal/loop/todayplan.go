@@ -226,7 +226,7 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 		facts := deadline.Facts{Now: at, AchievableW: f.cfg.AchievableW(f.in), OffLeft: f.cfg.OffLeft(f.prev, at)}
 		var prior deadline.Standing
 		if occ := f.pending(e.Name, s); occ != nil && td.State == TodayActive {
-			prior = deadline.Standing{Urgent: occ.Urgent, UrgentAt: occ.UrgentAt, LatestStart: occ.LatestStart}
+			prior = occ.Standing()
 		}
 		j := deadline.PlanDemand(f.cfg.Deadline, f.learner, facts, by, remaining, prior, f.surplusW)
 		td.HasVerdict = true
@@ -577,7 +577,7 @@ func (l *Loop) factsAhead(name string, cfg core.Config, in core.Inputs, now time
 func planAhead(cfg core.Config, lr deadline.Learner, facts deadline.Facts, occ *deadline.Occurrence, by time.Time, remaining float64) deadline.Judged {
 	var prior deadline.Standing
 	if occ != nil {
-		prior = deadline.Standing{Urgent: occ.Urgent, UrgentAt: occ.UrgentAt, LatestStart: occ.LatestStart}
+		prior = occ.Standing()
 	}
 	return deadline.PlanDemand(cfg.Deadline, lr, facts, by, remaining, prior, nil)
 }

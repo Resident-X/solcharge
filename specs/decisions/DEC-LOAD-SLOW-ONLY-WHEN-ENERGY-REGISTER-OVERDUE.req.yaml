@@ -1,0 +1,55 @@
+id: DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE
+type: decision
+category: tactical
+title: A deadline load is judged slow only when its energy register is overdue to move
+status: active
+version: 7
+decided_by: david
+decided_on: "2026-12-23"
+text: |
+  The owner's two answers of 2026-12-23: a deadline load whose energy register has not moved is predicted at its expected (learned or cautious) rate until the register should have moved, judged from what was sent to the load, and urgency raised wrongly this way is dropped. Accepted cost: a stalled load is noticed later, and a load whose register has never moved is not caught before its predicted latest start.
+
+  The register's step is the largest single increase seen while observing a run, kept across restarts. The load is slow only when the energy expected since the last movement exceeds that step; exactly equal is not slow. The energy expected is summed over each counted interval at no more than the level sent to the load for that interval, and no more than its expected rate, so time held down by surplus, a hard limit, a cap, a share or a pause accrues only what the load could receive, and time sent off, or sent nothing, accrues nothing. What was sent to the load is the level the load's driver accepted, in its own unit, at the voltage it was converted with, after the load gate and any commissioning check: not what was decided, nor the power held for the command before that conversion, so a command they lower or hold back counts at what the load was actually sent, a command the driver refuses leaves the earlier sent level, and a write that fails after the driver accepted it still counts as sent. While the link is lost or being re-established, up to and including the first decision after it returns, the load's device fail-safe commands it and nothing is accrued; a link established anew counts as such a return even when no loss was seen. Accepted: a commissioning check that raises the command between two decisions can overcount the energy expected by at most one interval. It is counted only from a reading of the run to the receipt of a later one, so nothing before a run's first reading counts. Once overdue, the expected rate is scaled by the energy measured plus one step over the energy expected over the same time, never above one, so a load held low is not read as slow and the rate falls gradually, never straight to zero. With no step seen, the expected rate stands. A stale or unreadable register is never evidence of slowness: only a newly received, unchanged reading is, fresh by the stale-measurement rule.
+
+  Pace is measured from one register movement to a later one; a span with a decision gap, a register restart or draw below the level it accrues at is discarded. Only movement-to-movement rates from runs that meet the minimum are learned, and pace and learned rates take only spans in which the load was not held back and drew what it was sent. It is held back when sent nothing, or commanded below its expected rate and also a whole step or more below the most it can be commanded; a command that reaches the expected rate, or is less than a step short of the most (mains voltage moved under a full command), is full. The command, step (the coarser of the configured and the observed one) and most are those of the decision that sent it, allowing only for arithmetic error. A span with held-back time still judges urgency, but teaches nothing about the load. The command answers whether the system left a whole step unused; the level sent answers what the register could show.
+
+  Accepted cost: a rate learned from a command less than one step under the most the load can be commanded, then rounded down to the device's step. A later full run restores it.
+
+  Only urgency raised by an overdue register may drop, and it is marked so in the saved occurrence. It is judged at the first fully counted register movement, on the energy of that span against the energy expected over it: if the latest start is then still ahead it drops. If that movement does not show it, the judgement stays open and the next fully counted movement, a later one than the first look's, decides on its own span, from the movement before it (the first look's unless a span between was discarded), never on a run average: the urgency drops if the latest start is then ahead, and otherwise becomes ordinary held urgency. There is no third look for that raise. Every raise that comes only from an overdue register is judged afresh in this way, however often one occurrence has been raised and dropped before: there is no limit per occurrence. A register that freezes and catches up, or catches up part-way through a step, can read low at the first movement; the owner's answer of 2026-12-23 is that urgency raised wrongly this way is dropped too. Which movement got the first look is saved with the occurrence, so the same movement is never read as the second. A first look that does not show the load on track starts the run's pace and overdue totals again from that movement, so the low span before it does not slow the load afterwards. A drop clears the urgent time, the held latest start and the time booked to miss causes; import already drawn stays intended. A missed deadline stays urgent. Saved urgency with no mark holds until its occurrence ends.
+rationale: |
+  ## Context
+  A register that is merely coarse or quiet says nothing about the rate.
+
+  ## Trade-offs
+  A true stall is noticed later, in return for no grid import from meter behaviour alone. A second movement is allowed because one that follows a freeze can read low; neither look adds grid import. Stopping after the second holds a load that is still behind. A later freeze is judged again, because urgency the register raised wrongly is dropped each time (owner's answer of 2026-12-23).
+
+  No rule here limits how often urgency is raised and dropped: a new raise needs more than one step of expected energy with no movement after the last one. Switching of the load is limited only by its declared protections (minimum on time, minimum off time, stops per period), which hold for urgent and dropped urgency alike. An on/off device must declare minimum on and off times; the stop limit is optional, and other devices may declare none, so such a load can be started and stopped as often as its register freezes and catches up. The system's own minimum off hold does not hold an urgent start.
+
+  ## Reversibility
+  The learned step is additive state; the rule can change without migrating occurrences.
+
+  ## Consequences
+  A load whose register has never moved is not caught before its predicted latest start. The learned step never shrinks, so a catch-up jump after a freeze makes later stalls be noticed later.
+options_considered:
+  - option: Predict a load at its expected rate until its register should have moved, and drop urgency raised only by an overdue register once the register shows the load on track
+    reason_rejected: ""
+  - option: Read a register that has not moved for the minimum run as a delivery rate of zero
+    reason_rejected: a coarse or quiet meter then makes a healthy load import at once, and the urgency never clears
+  - option: Ignore only a pace of exactly zero
+    reason_rejected: one step early in a long run still gives a near-zero pace
+  - option: Configure each register's step
+    reason_rejected: asks the installer for a value they rarely know
+  - option: Clear the urgency outside the planning step
+    reason_rejected: previews would disagree with the decision
+  - option: Hold wrongly raised urgency until the occurrence ends
+    reason_rejected: the load keeps drawing from the grid after the register has shown it is on track
+  - option: Drop urgency at most once in an occurrence
+    reason_rejected: a second freeze would leave a healthy load importing to the end of the window
+chosen: Predict a load at its expected rate until its register should have moved, and drop urgency raised only by an overdue register once the register shows the load on track
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: addresses
+  - target: REQ-LATEST-START-001.C4
+    type: addresses
+  - target: REQ-LATE-DEADLINE-001.C3
+    type: addresses

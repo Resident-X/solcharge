@@ -1,0 +1,32 @@
+id: SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY
+type: deliverable
+category: solution
+title: A load slower than expected is learned at its true rate
+status: active
+version: 1
+text: |-
+  A load slower than expected is not learned reliably, so predictions and latest starts built on the learned rate are wrong. Both faults are on the main line.
+
+  (a) Repeated runs offering the load less than its most walk the learned rate far below the truth: the load draws a little under each offer and each result becomes the next expectation. A probe of a load taking a fixed share of each offer fell from about 6000 W to 1200-2300 W.
+
+  (b) A load drawing more than the discard tolerance below its rate is never learned as slower, even when offered its most: those spans are discarded. Nor does such a load move its latest start earlier, even as its register shows it progressing slowly: the discarded spans give no pace.
+
+  Restores REQ-TIME-TO-TARGET-001.C2 and, for fault (b), REQ-LATEST-START-001.C2.
+
+  Evidence for the build, from probes of two naive rules that failed:
+  - Never lowering on a smaller offer regresses slow-load detection: a slow load offered less than its most no longer moves the rate or the latest start (a load at 70% of its rate under a smaller offer stayed at the old rate).
+  - Scaling by the share of the offer taken creeps down on coarse, slow-reporting meters, which keep only the noisy-low readings (true 3420 W fell to about 2500-3100 W over 200 runs at 300 and 1000 Wh steps).
+  A load capped below its offer and a load taking a fixed share look the same at a single offer level.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: targets
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-LATEST-START-001.C2
+    type: targets

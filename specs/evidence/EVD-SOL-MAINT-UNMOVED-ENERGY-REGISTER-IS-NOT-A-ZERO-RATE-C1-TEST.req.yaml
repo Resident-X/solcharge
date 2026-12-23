@@ -1,0 +1,22 @@
+id: EVD-SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T13:43:48.787096Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_unmoved_register_test.go::TestAnUnmovedRegisterIsSlowOnlyOnceItShouldHaveMoved,TestTheRegisterStepSurvivesARestart,TestSlowProgressOnACoarseRegisterMovesTheLatestStartEarlier,TestTheRegisterIsOverdueOnWhatWasSentToTheLoad,TestADrawBelowWhatWasSentBeyondTheToleranceAccruesNothing,TestARaiseTheGateRefusesIsNotExpected,TestADrawOfZeroEndsTheOverdueRun,TestAStuckRegisterFallsDueOnTheLevelSent
+    - internal/core/deadline/register_test.go::TestTheRegisterIsOverdueOnlyAfterTheExpectedStep,TestExpectedEnergyRunsFromReadingToReading,TestExpectedEnergyAccruesAtWhatWasSent,TestNothingBeforeARunIsExpected,TestTheDrawToleranceBoundary,TestTheDecisionGapBoundary,TestAReadingsReceiptSplitsTheSpan,TestTheStepIsTheLargestIncrease,TestAReadingSeenAgainIsNotTheRunsFirst,TestTheSlowerOfThePaceAndTheOverdueRateStands,TestOnlyASpanNotHeldBackTeaches
+    - internal/loop/sent_test.go::TestNothingIsSentAcrossALostOrNewLink,TestANewLinkAgainstTheHeldStateSendsNothing,TestTheMostCommandableIsTheSendingDecisions,TestTheStepIsTheSendingDecisions
+    - internal/core/energy_usable_test.go::TestEnergyUsableBoundaries
+    - internal/load/sent_test.go::TestSentIsWhatTheDriverAccepted,TestSentToAWattsLoadIsTheAcceptedLevel,TestSentToAnOnOffLoadIsItsOnDraw,TestALostLinkForgetsWhatWasSent
+    - internal/load/passed_test.go::TestHoldAtFloorOnlyWhereItApplies
+  artifact_version: 78529808c6b53d5fda313dd70279b62be88d4b71
+attested_by: crun-cf3021a7d71246f6
+links:
+  - target: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE.C1
+    type: satisfies

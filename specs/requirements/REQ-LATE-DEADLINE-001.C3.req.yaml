@@ -1,0 +1,12 @@
+id: REQ-LATE-DEADLINE-001.C3
+type: criterion
+title: Urgency from an overdue register ends when the load is shown on track
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Before its deadline, a demand made urgent only because its load's energy register was overdue to move stops being urgent when the first or, failing that, the second counted movement of the register shows the load on track; urgency still unshown after the second, or raised otherwise, is held. Each such raise is judged afresh, however often the occurrence's urgency has been dropped before.
+links:
+  - target: REQ-LATE-DEADLINE-001
+    type: criterion-of

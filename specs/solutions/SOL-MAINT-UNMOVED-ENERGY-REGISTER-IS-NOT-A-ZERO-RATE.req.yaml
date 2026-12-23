@@ -3,17 +3,27 @@ type: deliverable
 category: solution
 title: A load whose energy register has not moved is not judged to have a zero rate
 status: active
-version: 1
+version: 5
 text: |
-  A register that has not moved for the minimum run while the load draws is read as a delivery rate of zero. The predicted time to target then becomes unbounded, the demand turns urgent at once, and the load draws from the grid; the urgency is held and persisted, so a later register step does not clear it. A coarse meter that steps less often than the minimum run is enough, with no fault. A register value that has stopped arriving is read the same way, and a near-zero run can be saved as a learned sample that skews later days.
+  A deadline load on surplus must not start importing only because its energy meter steps slowly or goes quiet. Today a register that has not moved for the minimum run while the load draws gives a run pace of zero, the time to target becomes unbounded, the demand turns urgent and the urgency is held and persisted. A register value that has stopped arriving is read the same way.
 
-  Work: a run's pace slows the prediction only where the register gives fresh progress it can resolve. Otherwise the learned or cautious rate stands, and no near-zero sample is kept.
+  Rule: a run's pace slows the prediction only once the register is overdue to move; otherwise the learned or cautious rate stands. What the register should have shown is judged from what was sent to the load, so a load held low is never read as slow. Urgency raised only by an overdue register can drop before the deadline, judged at its first counted movement and, if that does not show the load on track, once more at a later one; every such raise is judged afresh, with no limit per occurrence. The criteria give the exact rules. Accepted cost: a stalled load is noticed later, and a load whose register has never moved is not caught before its predicted latest start; the learned step never shrinks, so a catch-up jump delays later notice; a commissioning raise between decisions can overcount the expected energy by at most one interval.
+  Switching: urgency has no flip limit. The load's starts and stops are limited only by its declared protections (minimum on, minimum off, stops per period), urgent or not; on/off devices must declare minimum on and off, the stop limit is optional, and other devices may declare none. The system's own minimum off hold does not hold an urgent start.
 
-  Open, to be settled by the readiness pass before building:
-  1. How a load that has truly stalled is told from a coarse meter. A site owner would notice the choice: one reading risks a late target, the other an early grid draw.
-  2. What happens to urgency already raised wrongly this way and persisted.
+  Placement: extend the existing learner and the one planning step in the pure core, so decisions and previews share the rule and new persisted fields go in the existing sections of the state file. A learned register step commands nothing. The shown expected time stays separate from the start rule.
+  Rejected: skipping only a zero pace (one step in a long run still gives a near-zero rate); a configured register step (the installer rarely knows it); clearing urgency in the loop (previews would disagree with the decision).
 
-  Scope: the in-run pace, its effect on the latest start, and the samples saved from a run. Out of scope: the no-progress alert.
+  Code, as it stands on this branch:
+  - internal/core/deadline/deadline.go: Learner measures the rate between register movements and keeps the run's learned sample apart from the pace and overdue totals, which RestartTotals starts again. It accrues expected energy at the level sent, never above the expected rate, and keeps held-back spans out of pace and samples. PlanDemand is pure: it judges every overdue raise afresh, with at most two looks, each on its own counted span, and keeps the first look in Standing and Occurrence. Book.Step takes the learner by value, clears the time booked to miss causes on every drop and reports a failed first look in Plan.
+  - internal/load/gate.go records what the driver accepted, in watts (zero for no command and where the command in force is reset; a late or undelivered command leaves the earlier figure), and the load snapshot gives it as SentW.
+  - internal/loop/loop.go: planDeadlines feeds the learner through sentTo (zero on a lost or re-established link) and calls RestartTotals after a failed first look. The previews in internal/loop/todayplan.go take prior urgency from Occurrence.Standing() and restart nothing.
+  - docs/STATE.md and docs/MQTT.md describe this behaviour.
+  - Tests: internal/core/deadline/register_test.go, internal/load/sent_test.go and internal/reqscenario/req_unmoved_register_test.go.
+  No parity divergence entry: the oracle has no deadline logic.
+
+  The existing scenario in which a truly slow load turns urgent exactly at the minimum run stays green.
+
+  Out of scope: the no-progress alert; the shown finish time and the will-miss alert.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -21,3 +31,31 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+  - target: DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE
+    type: justified-by
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
+    type: justified-by
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
+  - target: DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING
+    type: justified-by
+  - target: DEC-STATE-IN-ONE-ATOMIC-FILE
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: REQ-LATEST-START-001.C4
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C3
+    type: targets
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: 6aacebe3e0bd9fc5a8b943cd7b90f427a35d2b5403615b0c4f0906e64e98a786
+  gating_profile: ""

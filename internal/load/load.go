@@ -632,6 +632,9 @@ type Snapshot struct {
 	// delivered since the control path last read a snapshot, up to this one's
 	// time ([Path.Snapshot]).
 	checked [][]Checked
+	// sent is, for each load, the level its driver had last accepted, in watts,
+	// when the snapshot was read.
+	sent []float64
 	// room is each load's room under the site's hard limit.
 	room []core.Room
 }
@@ -676,6 +679,20 @@ func (h *Path) Snapshot() Snapshot {
 	return s
 }
 
+// SentW is the level the named load's driver last accepted, on whichever path,
+// in watts as it was converted: what was sent to the load up to this snapshot
+// (DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE).
+func (s Snapshot) SentW(name string) float64 {
+	if s.by == nil {
+		return 0
+	}
+	i, ok := s.by.byKey[name]
+	if !ok {
+		return 0
+	}
+	return s.sent[i]
+}
+
 // Checked is the commands the commissioning check delivered to the named load
 // before the snapshot's time that the control path has not read before, in the
 // order sent.
@@ -715,6 +732,11 @@ func (f *Interface) Snapshot() Snapshot {
 			s.reps[i].Draw = r
 		}
 	}
+	f.mu.Lock()
+	for _, st := range f.gate {
+		s.sent = append(s.sent, st.sentW)
+	}
+	f.mu.Unlock()
 	s.at = f.clock.Now()
 	s.room = f.siteRooms(s)
 	return s
