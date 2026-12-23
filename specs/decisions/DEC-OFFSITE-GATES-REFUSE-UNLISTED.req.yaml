@@ -13,7 +13,7 @@ text: |
 
   1. The address handed to a listed dial or listen, including an option that adds one, is one the configuration names or is loopback.
   2. A run-time part inside the card's markup, or in text given to a style element built in code, is escaped, is markup the card itself wrote, or is a number.
-  3. A member reached by a computed name, or by a string the gate does not refuse, does not load, send or navigate.
+  3. A member reached by a computed name, by a string the gate does not refuse, or under another name (an alias), does not load, send or navigate.
   4. A change to a gate's lists or shapes: what the newly permitted name can send, and to where.
 
   Deliberate disguise (a name assembled from parts, escaped characters, a linker directive, assembly) and what home automation itself sends are covered by neither.
