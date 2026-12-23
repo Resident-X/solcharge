@@ -39,19 +39,21 @@ type Results struct {
 	// than took its results from the test cache, relative to the module. A
 	// package with no test files ran nothing and is not named.
 	Ran []string
-	// Suite is the sum of the times the top-level tests reported, passing,
-	// failing or skipped; a subtest's time is already in its parent's. A
-	// cached result replays its test's original time, so the sum is the same
+	// Suite is the sum of the top-level tests' times, passing, failing or
+	// skipped. A cached result replays its test's original time, so the sum is the same
 	// with a warm or a cold cache.
 	Suite time.Duration
-	// Times holds each top-level test's reported time, in the order reported.
+	// Times holds each top-level test's time, in the order reported: what it
+	// reported itself, plus the time of the subtests it ran side by side,
+	// which the runner leaves out of it. A subtest run in turn is already in
+	// its parent's time.
 	Times []TestTime
 	// PackageTimes holds each package's elapsed time, in the order reported,
 	// named relative to the module. A package with no test files is not named.
 	PackageTimes []TestTime
 }
 
-// TestTime is one top-level test's reported time.
+// TestTime is one top-level test's or package's time.
 type TestTime struct {
 	Name string // package.TestName, the package relative to the module
 	Took time.Duration
@@ -118,7 +120,7 @@ func ParseResults(r io.Reader, module string) (Results, error) {
 func parsePart(r io.Reader, module, label string) (Results, error) {
 	p := &resultsReader{module: module, label: label, res: Results{Output: map[string]string{}},
 		out: map[string]*strings.Builder{}, timesOf: map[string][]int{},
-		unfinished: map[string][]string{}, cachedPkg: map[string]bool{},
+		unfinished: map[string][]string{}, subs: map[string]*subtests{}, cachedPkg: map[string]bool{},
 		noTests: map[string]bool{}, cuts: map[string]*cutOff{}}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
@@ -154,6 +156,7 @@ type resultsReader struct {
 	unfinished         map[string][]string
 	cachedPkg, noTests map[string]bool
 	cuts               map[string]*cutOff
+	subs               map[string]*subtests
 }
 
 // relative is the package path shown relative to the module, with the part's
@@ -170,6 +173,9 @@ func (p *resultsReader) event(e event) {
 	d := time.Duration(e.Elapsed * float64(time.Second)).Round(time.Microsecond)
 	if e.Test != "" && !strings.Contains(e.Test, "/") {
 		p.topLevel(e, name, d)
+	}
+	if e.Test != "" {
+		p.subtest(e, d)
 	}
 	switch {
 	case e.Action == "output":
@@ -192,6 +198,53 @@ func (p *resultsReader) topLevel(e event, name string, d time.Duration) {
 		p.timesOf[e.Package] = append(p.timesOf[e.Package], len(p.res.Times))
 		p.res.Times = append(p.res.Times, TestTime{Name: name, Took: d})
 	}
+}
+
+// subtest keeps what a package's tests report about their subtests.
+func (p *resultsReader) subtest(e event, d time.Duration) {
+	s := p.subs[e.Package]
+	if s == nil {
+		s = &subtests{ran: map[string]bool{}, took: map[string]time.Duration{}, beside: map[string][]string{}}
+		p.subs[e.Package] = s
+	}
+	switch e.Action {
+	case "run":
+		s.ran[e.Test] = true
+	case "pause":
+		s.pause(e.Test)
+	case "pass", "fail", "skip":
+		s.took[e.Test] = d
+	}
+}
+
+// subtests are one package's tests by the names the runner gives them: which
+// ran, the time each reported, and each one's direct subtests that paused to
+// run side by side.
+type subtests struct {
+	ran    map[string]bool
+	took   map[string]time.Duration
+	beside map[string][]string
+}
+
+// pause files a paused subtest under its parent, the nearest name above it
+// that ran (a subtest's own name can hold a slash). A top-level test has none.
+func (s *subtests) pause(test string) {
+	for i := strings.LastIndex(test, "/"); i >= 0; i = strings.LastIndex(test[:i], "/") {
+		if s.ran[test[:i]] {
+			s.beside[test[:i]] = append(s.beside[test[:i]], test)
+			return
+		}
+	}
+}
+
+// unreported is the time of the subtests the test ran side by side, and of
+// those they ran so in turn: none of it is in the time the test reported.
+func (s *subtests) unreported(test string) time.Duration {
+	var sum time.Duration
+	for _, sub := range s.beside[test] {
+		sum += s.took[sub] + s.unreported(sub)
+	}
+	return sum
 }
 
 func (p *resultsReader) output(e event, name string) {
@@ -246,17 +299,17 @@ func (p *resultsReader) packageFailed(imp, pkg string) {
 		hung := pkg + "." + t
 		label, output := hung, text(p.out[hung])
 		if c != nil {
-			if len(c.running) > 0 {
-				subs, running := c.under(t)
-				if !running {
-					continue
-				}
-				label += " (cut off at the time limit"
-				if len(subs) > 0 {
-					label += " while running " + strings.Join(subs, ", ")
-				}
-				label += ")"
+			subs, running := c.under(t)
+			// With no list (a hung example is not in one) every unfinished
+			// test is the cut-off one.
+			if len(c.running) > 0 && !running {
+				continue
 			}
+			label += " (cut off at the time limit"
+			if len(subs) > 0 {
+				label += " while running " + strings.Join(subs, ", ")
+			}
+			label += ")"
 			output = c.report() + output
 		}
 		p.fail(label, output)
@@ -276,10 +329,16 @@ func (p *resultsReader) fail(name, output string) {
 	p.res.Output[name] = output
 }
 
-// settle marks the times of a package whose end is known as cached or not.
+// settle completes the times of a package once all its events are read, a
+// subtest's result being able to follow its parent's: it adds the subtests run
+// side by side and marks each time as cached or not.
 func (p *resultsReader) settle(imp string) {
 	for _, i := range p.timesOf[imp] {
-		p.res.Times[i].Cached = p.cachedPkg[imp]
+		t := &p.res.Times[i]
+		more := p.subs[imp].unreported(strings.TrimPrefix(t.Name, p.relative(imp)+"."))
+		t.Took += more
+		p.res.Suite += more
+		t.Cached = p.cachedPkg[imp]
 	}
 	delete(p.timesOf, imp)
 }

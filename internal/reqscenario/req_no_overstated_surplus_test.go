@@ -284,38 +284,34 @@ func TestACutGoesAheadWhileASecondLoadsDrawIsUncertain(t *testing.T) {
 			t.Errorf("%s: the loads end drawing %v W at %v W commanded, want no more than the twin's %v W and %v W", name, got.draw, got.lvl, twin.draw, twin.lvl)
 		}
 	}
-	// The subtests run beside each other inside one subtest, so this test's
-	// reported time covers them.
-	t.Run("cases", func(t *testing.T) {
-		for name, f := range silence {
-			t.Run("positive: "+name, func(t *testing.T) {
-				t.Parallel()
-				same(t, name, f, 0, 345)
-			})
-			t.Run("near-miss: "+name+", no import", func(t *testing.T) {
-				t.Parallel()
-				if got := play(t, f, 0, 0); got.cut {
-					t.Errorf("%s: a load was reduced %v after its meter went quiet with no import", name, got.at)
-				}
-			})
-			t.Run("boundary: "+name+", one watt of import", func(t *testing.T) {
-				t.Parallel()
-				same(t, name, f, 0, 1)
-			})
-			for bname, quiet := range map[string]time.Duration{
-				"import arriving as the reading is about to go stale": p.LoadFreshness - 5*time.Second,
-				"import one second inside the freshness bound":        p.LoadFreshness - time.Second,
-				"import at the freshness bound":                       p.LoadFreshness,
-				"import one second past the bound":                    p.LoadFreshness + time.Second,
-				"import well past the bound":                          3 * p.LoadFreshness,
-			} {
-				t.Run("boundary: "+name+", "+bname, func(t *testing.T) {
-					t.Parallel()
-					same(t, name+", "+bname, f, quiet, 345)
-				})
+	for name, f := range silence {
+		t.Run("positive: "+name, func(t *testing.T) {
+			t.Parallel()
+			same(t, name, f, 0, 345)
+		})
+		t.Run("near-miss: "+name+", no import", func(t *testing.T) {
+			t.Parallel()
+			if got := play(t, f, 0, 0); got.cut {
+				t.Errorf("%s: a load was reduced %v after its meter went quiet with no import", name, got.at)
 			}
+		})
+		t.Run("boundary: "+name+", one watt of import", func(t *testing.T) {
+			t.Parallel()
+			same(t, name, f, 0, 1)
+		})
+		for bname, quiet := range map[string]time.Duration{
+			"import arriving as the reading is about to go stale": p.LoadFreshness - 5*time.Second,
+			"import one second inside the freshness bound":        p.LoadFreshness - time.Second,
+			"import at the freshness bound":                       p.LoadFreshness,
+			"import one second past the bound":                    p.LoadFreshness + time.Second,
+			"import well past the bound":                          3 * p.LoadFreshness,
+		} {
+			t.Run("boundary: "+name+", "+bname, func(t *testing.T) {
+				t.Parallel()
+				same(t, name+", "+bname, f, quiet, 345)
+			})
 		}
-	})
+	}
 }
 
 // REQ-NO-OVERSTATED-SURPLUS-001.C1: while one load's own draw is not freshly

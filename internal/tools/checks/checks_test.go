@@ -187,6 +187,10 @@ func TestACutOffRunNamesWhatWasRunning(t *testing.T) {
 			printed("TestHang", timedOut("TestHang", "TestHang/quoted")...), printed("TestHang", timedOut("TestHang", "TestHang/s")...), end),
 			[]string{"internal/a.TestHang" + at + " while running TestHang/s)"},
 			[]string{header + "\t\tTestHang (2s)\n\t\tTestHang/s (2s)\n"}, []string{""}},
+		{"with no test in the runner's list, as a hung example has", stream(run("ExampleHang"),
+			printed("ExampleHang", "own line"), printed("ExampleHang", timedOut()...), end),
+			[]string{"internal/a.ExampleHang" + at + ")"},
+			[]string{"panic: test timed out after 2s\n"}, []string{"own line"}},
 		{"after the last test", stream(run("TestFine"), []string{ev("pass", "TestFine", "")},
 			printed("TestFine", timedOut()...), end),
 			[]string{"internal/a (package failed, cut off at the time limit)"},
@@ -230,6 +234,58 @@ func TestACutOffRunNamesWhatWasRunning(t *testing.T) {
 		}
 		if got := FailuresInLog(w.String()); len(got) != len(c.failed) || got[0] != "linux/amd64 "+c.failed[0] {
 			t.Errorf("%s: the daily result reads %q", c.name, got)
+		}
+	}
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: a top-level
+// test's time counts the subtests it ran side by side, at any depth through
+// such subtests, whether their results come before or after its own; a subtest
+// run in turn is in its parent's time already and is not counted again. The
+// event shapes are those `go test -json` writes.
+func TestATestsTimeCountsItsSubtestsRunSideBySide(t *testing.T) {
+	line := func(action, test string, secs float64) string {
+		b, err := json.Marshal(event{Action: action, Package: mod + "/internal/a", Test: test, Elapsed: secs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	run := func(test string) string { return line("run", test, 0) }
+	paused := func(test string) []string { return []string{run(test), line("pause", test, 0), line("cont", test, 0)} }
+	pass := func(test string, secs float64) string { return line("pass", test, secs) }
+	cases := []struct {
+		name string
+		in   [][]string
+		want time.Duration
+	}{
+		{"a paused child", [][]string{{run("TestA")}, paused("TestA/p"), {pass("TestA/p", 2), pass("TestA", 0)}}, 2 * time.Second},
+		{"paused children beside the test's own time", [][]string{{run("TestA")}, paused("TestA/p"), paused("TestA/q"),
+			{line("fail", "TestA/p", 2), line("skip", "TestA/q", 1), pass("TestA", 3)}}, 6 * time.Second},
+		{"a child run in turn", [][]string{{run("TestA"), run("TestA/s"), pass("TestA/s", 2), pass("TestA", 2)}}, 2 * time.Second},
+		{"paused under paused", [][]string{{run("TestA")}, paused("TestA/p"), paused("TestA/p/q"),
+			{pass("TestA/p/q", 4), pass("TestA/p", 1), pass("TestA", 0)}}, 5 * time.Second},
+		{"run in turn under paused", [][]string{{run("TestA")}, paused("TestA/p"),
+			{run("TestA/p/s"), pass("TestA/p/s", 1), pass("TestA/p", 1), pass("TestA", 0)}}, time.Second},
+		{"paused under run in turn, already in the test's own time", [][]string{{run("TestA"), run("TestA/s")}, paused("TestA/s/p"),
+			{pass("TestA/s/p", 2), pass("TestA/s", 0), pass("TestA", 2)}}, 2 * time.Second},
+		{"a result after its parent's", [][]string{{run("TestA")}, paused("TestA/p"), paused("TestA/p/q"),
+			{pass("TestA", 0), pass("TestA/p", 1), pass("TestA/p/q", 4)}}, 5 * time.Second},
+		{"a paused child with a slash in its name", [][]string{{run("TestA")}, paused("TestA/in/out"),
+			{pass("TestA/in/out", 2), pass("TestA", 0)}}, 2 * time.Second},
+		{"a paused top-level test", [][]string{paused("TestA"), {pass("TestA", 2)}}, 2 * time.Second},
+	}
+	for _, c := range cases {
+		// A package that reports its end and one whose run stops before it.
+		for _, end := range [][]string{{pass("", 9)}, nil} {
+			res, err := ParseResults(stream(append(c.in, end)...), mod)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []TestTime{{Name: "internal/a.TestA", Took: c.want}}
+			if !slices.Equal(res.Times, want) || res.Suite != c.want {
+				t.Errorf("%s: times %v, suite %s, want %s", c.name, res.Times, res.Suite, c.want)
+			}
 		}
 	}
 }
