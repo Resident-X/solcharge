@@ -2,11 +2,21 @@ id: SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE.C1
 type: criterion
 title: End times are said in site time whatever the host's zone
 status: active
-version: 1
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  With the host clock in a zone different from the site's, the words for a stop's end, a forced run's end, a target's end and a protection hold's end each state the site's local time, in reasons and in previews. Out of scope: how windows and daily totals are reckoned.
+  With the host clock in a zone different from the site's, each of these states the site's configured local time wherever it is said:
+  - a forced run's end: in the reason and the withdrawal preview;
+  - a protection hold's end: in its reason, the pending-stop sentence, the self-stopped restart time, the "is held by" words and the keeps-stopping alert;
+  - a stop's or target's stated clock end: in the reason.
+  "Today" and "tomorrow" follow the site's date, shown by a case where host and site are on different dates. A target's deadline, already said in site time, stays so.
+
+  The wording format is unchanged: a request's end is "HH:MM" and its day, a hold's end keeps seconds and the zone abbreviation (the site's). Every instant stored or published is unchanged, with the offset it had; words are rebuilt at each decision. A delayed stop still shows the protection's end, and answers and previews stay plain words with one meaning.
+
+  Proof: package tests run by go test -v ./internal/loop on a virtual clock started in a foreign zone, with a PASS line per case (a skip does not count). Forced-run ends and protection holds are reachable through the shipped program (a forced run with minutes, declared protections). A clock end on a stop or target has no MQTT field and is proven through the loop's request path. Test comments cite the requirement criterion, never this work item.
+
+  Out of scope: how windows and daily totals are reckoned.
 links:
   - target: SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE
     type: criterion-of

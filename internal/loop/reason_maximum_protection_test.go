@@ -78,7 +78,14 @@ func TestChargerAtItsMaximumReadsFullDraw(t *testing.T) {
 // reason at each decision, by time, with the decisions' times in order.
 func heaterRun(t *testing.T, surplusW float64, until time.Duration) (map[time.Time]string, []time.Time, *duo) {
 	t.Helper()
-	d := newDuoOff(t, t0, daytime("water", "heater")+daytime("sun", "car"), heaterFirst, 20*time.Minute)
+	return heaterRunFrom(t, t0, surplusW, until)
+}
+
+// heaterRunFrom is heaterRun on a clock started at start, which is t0 as the
+// host's own zone reads it.
+func heaterRunFrom(t *testing.T, start time.Time, surplusW float64, until time.Duration) (map[time.Time]string, []time.Time, *duo) {
+	t.Helper()
+	d := newDuoOff(t, start, daytime("water", "heater")+daytime("sun", "car"), heaterFirst, 20*time.Minute)
 	d.site.SetHouse(simsite.Constant(0))
 	d.site.SetSolar(simsite.Constant(surplusW))
 	d.loop.Start()
@@ -98,7 +105,7 @@ func heaterRun(t *testing.T, surplusW float64, until time.Duration) (map[time.Ti
 
 func isProtection(r string) bool { return strings.Contains(r, "The device's protection holds") }
 
-const holdEndWords = "This lasts until 10:20:00 UTC on 1 Jun."
+const holdEndWords = "This lasts until 11:20:00 BST on 1 Jun."
 
 // JRN-REVIEW-ENERGY-001.C1, DEF-BINDING-CONSTRAINT: a heater off under its
 // minimum off time, with the surplus to start it, reads the protection and when

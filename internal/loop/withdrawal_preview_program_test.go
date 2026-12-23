@@ -86,13 +86,8 @@ func (p *requestProgram) withdrawsAndServes(request, demand string) {
 
 func openProgram(t *testing.T, policy string) *requestProgram {
 	t.Helper()
-	// The clock reads in the site's zone, as a host at the site does, so a
-	// request's end is worded in site time.
-	zone, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := startProgram(t, t0.In(zone), policy, false)
+	// The host's clock is in another zone than the site's (OBL-USABILITY-001.C1).
+	p := startProgram(t, t0.In(zoneNamed(t, ahead)), policy, false)
 	registerAt(p.r, 0)
 	p.r.clock.Advance(10 * time.Second)
 	p.view()

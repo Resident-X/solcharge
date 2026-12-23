@@ -457,7 +457,7 @@ func TestAStopIsShownInTheReasonUntilItLapsesOrIsWithdrawn(t *testing.T) {
 		t.Errorf("a stop with an end is named from %s to %s (unbroken %v), want %s to %s", first, last, unbroken, stopAt, end.Add(-decisionEvery))
 	}
 	for at, r := range got {
-		if stopNamedAt(r) && !strings.Contains(r, "until 10:20 today") {
+		if stopNamedAt(r) && !strings.Contains(r, "until 11:20 today") {
 			t.Errorf("at %s the stop says %q, want its stated end", at, r)
 		}
 	}
@@ -530,7 +530,14 @@ func TestAStopOnALoadWithoutSessionsSaysUntilWithdrawnThroughTheLoop(t *testing.
 // each decision.
 func heaterStopRun(t *testing.T, stopAfter time.Duration, until time.Time) map[time.Time]string {
 	t.Helper()
-	d := newDuoWith(t, t0, daytime("water", "heater")+daytime("sun", "car"), heaterFirst, protect.Declared{MinOn: 10 * time.Minute}, t.TempDir(),
+	return heaterStopRunFrom(t, t0, stopAfter, until)
+}
+
+// heaterStopRunFrom is heaterStopRun on a clock started at start, which is t0
+// as the host's own zone reads it.
+func heaterStopRunFrom(t *testing.T, start time.Time, stopAfter time.Duration, until time.Time) map[time.Time]string {
+	t.Helper()
+	d := newDuoWith(t, start, daytime("water", "heater")+daytime("sun", "car"), heaterFirst, protect.Declared{MinOn: 10 * time.Minute}, t.TempDir(),
 		func(hd *device.Declaration) { hd.AlwaysAvailable = true })
 	d.site.SetHouse(simsite.Constant(300))
 	d.site.SetSolar(simsite.Constant(5000))
@@ -615,7 +622,7 @@ func TestAStopUnderAMinimumOnTimeIsPendingThenNamedThroughThePublishedView(t *te
 	if r := b[holdEnd.Add(-decisionEvery)]; !pendingAt(r) {
 		t.Errorf("a stop ending a decision after the protection shows %q at the decision before its end, want pending", r)
 	}
-	if r := b[holdEnd]; !stopNamedAt(r) || !strings.Contains(r, "10:12 today") {
+	if r := b[holdEnd]; !stopNamedAt(r) || !strings.Contains(r, "11:12 today") {
 		t.Errorf("a stop ending a decision after the protection shows %q at its end, want it named with its end", r)
 	}
 }

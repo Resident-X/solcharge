@@ -1,0 +1,16 @@
+id: SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE.C2
+type: criterion
+title: The decision's time is the clock's own value, unaltered
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  With a site zone different from the clock's, the time each decision is made at, as handed to the decision core, is identical to the value the clock gave: the same instant, the same zone and the monotonic reading intact. So freshness, lost-load, protection-hold and decision-bound judgements never come to rest on the wall clock. The time a one-off request is made at is likewise unaltered.
+
+  Proof: a loop test whose injected clock gives a time that carries a monotonic reading (the test first confirms it does, so it cannot pass on a clock without one), with a decision step that records the time it receives, compared for exact equality (==, not Equal), while the reason of the same run states the site's local time. Run by go test -v ./internal/loop with a PASS line.
+
+  Out of scope: the zone of times shown to people.
+links:
+  - target: SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE
+    type: criterion-of
