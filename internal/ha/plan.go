@@ -425,8 +425,9 @@ func span(d time.Duration) string {
 	return fmt.Sprintf("%d h %d min", m/60, m%60)
 }
 
-// afterWords says what the load does once a withdrawal has taken effect: the
-// one-off requests that remain, then the standing policy, one sentence each.
+// afterWords says what the load does once a withdrawal has taken effect, one
+// sentence each: a forced run that remains, which goes on whatever the standing
+// demands say, or else the one-off target that remains and what then governs.
 func afterWords(a loop.After) string {
 	var parts []string
 	if a.Stop {
@@ -434,13 +435,23 @@ func afterWords(a loop.After) string {
 	}
 	if a.Forced {
 		parts = append(parts, fmt.Sprintf("The forced run at %s goes on %s.", watt(a.ForcedW), a.ForcedEnds))
+		return strings.Join(parts, " ")
 	}
-	if a.Target {
+	switch {
+	case a.TargetReached:
+		parts = append(parts, plain.Sentence(a.TargetText+" has been reached"))
+	case a.Target:
 		parts = append(parts, plain.Sentence(a.TargetText+" stays in force"))
 	}
 	switch {
 	case a.Standing != "":
 		parts = append(parts, fmt.Sprintf("The standing demand %q then governs the load.", a.Standing))
+	case a.TargetReached:
+		parts = append(parts, "The load is off.")
+	case a.Target:
+		// Served as the load's own demand: the load is not off.
+	case a.AllReached:
+		parts = append(parts, "Every standing demand in its window has reached its target or bound. The load is off.")
 	case a.Governed:
 		parts = append(parts, "No standing demand covers now. The load is off.")
 	default:

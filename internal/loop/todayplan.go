@@ -399,6 +399,11 @@ type After struct {
 	// says the load has standing demands at all.
 	Standing string
 	Governed bool
+	// TargetReached says the remaining one-off target is already reached. A
+	// target that is not, with no standing demand governing, is served as the
+	// load's own demand. AllReached says no one-off target remains and every
+	// standing demand covering now has reached its target or bound.
+	TargetReached, AllReached bool
 }
 
 // PreviewRequest is what the request would do now if the load took it, and
@@ -438,9 +443,15 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 	case p.Withdrawn:
 		lv := l.reportedLevel(name, snap, cfg, now)
 		ov := l.overrideOf(name, v1, sess, cfg, lv)
-		out := demand.ResolveWith(zone, l.standing[name], l.windowOcc(name), now, ov)
+		// The demand named is the one the next decision would serve, so it is
+		// judged as the decision judges it, urgency included
+		// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION,
+		// DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST).
+		served := demand.ServedDemands(zone, l.standing[name], l.windowOcc(name), now, ov)
+		out := demand.ResolveWithPlans(zone, l.standing[name], l.windowOcc(name), now, ov, l.plansAhead(name, served, cfg, in, now))
 		p.After = After{Stop: v1.Command == request.Stop, Forced: v1.Command == request.Forced, ForcedW: v1.W, ForcedEnds: v1.Ends,
-			Target: v1.Target.Set(), TargetText: v1.Target.Text, Standing: out.Entry, Governed: out.Governed}
+			Target: v1.Target.Set(), TargetText: v1.Target.Text, Standing: out.Entry, Governed: out.Governed,
+			TargetReached: ov.Reached(), AllReached: out.Reached && !v1.Target.Set()}
 		if out.Entry == demand.OwnEntry {
 			p.After.Standing = ""
 		}
@@ -484,13 +495,9 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 		return
 	}
 	f := todayFacts{book: l.books[name], live: l.progress[name]}
-	var prior deadline.Standing
 	occ := f.pending(s.Key, s.Start)
-	if occ != nil {
-		prior = deadline.Standing{Urgent: occ.Urgent, UrgentAt: occ.UrgentAt, LatestStart: occ.LatestStart}
-	}
-	facts := deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now)}
-	j := deadline.PlanDemand(cfg.Deadline, lr, facts, s.By, remaining, prior, nil)
+	facts := l.factsAhead(name, cfg, in, now)
+	j := planAhead(cfg, lr, facts, occ, s.By, remaining)
 	p.Deadline, p.NeedsGrid = s.By.In(zone), j.Plan.Urgent
 	var expected time.Time
 	switch {
@@ -511,6 +518,46 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 	if !j.Plan.Urgent {
 		p.GridFrom = j.Plan.LatestStart.In(zone)
 	}
+}
+
+// factsAhead is what a look at the next decision's plan reads of the load. The
+// caller holds mu.
+func (l *Loop) factsAhead(name string, cfg core.Config, in core.Inputs, now time.Time) deadline.Facts {
+	return deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now)}
+}
+
+// planAhead is the decision's planning step for one demand, read only: from
+// the urgency its pending occurrence already holds, nil for none.
+func planAhead(cfg core.Config, lr deadline.Learner, facts deadline.Facts, occ *deadline.Occurrence, by time.Time, remaining float64) deadline.Judged {
+	var prior deadline.Standing
+	if occ != nil {
+		prior = deadline.Standing{Urgent: occ.Urgent, UrgentAt: occ.UrgentAt, LatestStart: occ.LatestStart}
+	}
+	return deadline.PlanDemand(cfg.Deadline, lr, facts, by, remaining, prior, nil)
+}
+
+// plansAhead is the plan the next decision would give each served deadline
+// demand, worked out without stepping the deadline records. As there, a demand
+// whose occurrence is finished, or whose target is reached, has none. The
+// caller holds mu.
+func (l *Loop) plansAhead(name string, served []demand.Served, cfg core.Config, in core.Inputs, now time.Time) map[string]deadline.Plan {
+	if l.books[name] == nil {
+		return nil
+	}
+	var lr deadline.Learner
+	if x := l.learners[name]; x != nil {
+		lr = *x
+	}
+	f, facts := todayFacts{book: l.books[name]}, l.factsAhead(name, cfg, in, now)
+	plans := map[string]deadline.Plan{}
+	for _, d := range demand.DeadlinesOf(served) {
+		occ := f.pending(d.Key, d.Start)
+		if occ != nil && occ.Done || d.DeliveredWh >= d.TargetWh {
+			continue
+		}
+		plans[d.Key] = planAhead(cfg, lr, facts, occ, d.Deadline, d.TargetWh-d.DeliveredWh).Plan
+	}
+	return plans
 }
 
 // oneOffServed is the one-off target among the served demands. Where none is
