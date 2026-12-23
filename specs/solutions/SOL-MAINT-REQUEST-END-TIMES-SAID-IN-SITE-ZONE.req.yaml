@@ -3,15 +3,34 @@ type: deliverable
 category: solution
 title: Request end times are said in the site's time zone
 status: active
-version: 1
+version: 2
 text: |
   The words for when a stop, a forced run or a target ends, and when a protection hold ends, are formatted in the zone of the host's clock rather than the site's configured zone. On a host set to another zone the same instant reads as the wrong hour, in reasons, answers and previews.
 
-  Work: every end time said to a person is formatted in the configured zone. Scope: stop, forced-run and target end words and protection-hold end words. Out of scope: how windows and daily totals are reckoned.
+  Work: every end time said to a person is formatted in the site's configured local time. Scope: stop, forced-run and target end words and protection-hold end words. Out of scope: how windows and daily totals are reckoned; the zone of drivers, the recorder and logs.
+
+  Code locus: the process clock returns host-local time (Real.Now, internal/clock/clock.go) and Interface.Snapshot (internal/load/load.go) stores it; stopTime (internal/core/request/request.go) and holdEnd (internal/core/reason.go) format in now's zone.
+
+  Placement: extend an existing seam. Interface.Snapshot gives its time in the interface's configured zone (Zone), guarded for nil; this is the only production change. Every decision, request and preview takes its time from the snapshot, and the word functions keep their convention of formatting in now's zone. The core never looks the zone up: it arrives with the injected time.
+  Rejected: converting at each loop call site (the next site added brings the defect back); passing a zone into the request book, the decision and the word functions (a wide signature change against the existing convention); wrapping the process clock (also changes drivers, the recorder and logs).
+
+  Tests and docs: the loop tests that expect UTC words, or look up maps keyed by UTC time, move to site time (load_state_test.go, reason_maximum_protection_test.go, request_book_test.go, and multiload_test.go or request_test.go); withdrawal_preview_program_test.go runs its host in a foreign zone and drops the workaround comment; internal/load gains a small snapshot test; in docs/MQTT.md the pending-stop example no longer says UTC and matches the served sentence. Run the slow cmd/solcharge tests and search for any remaining expectation of UTC words. Test comments cite the requirement criterion for saying things in the site's own terms, never this work item.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
   - target: OBL-USABILITY-001.C1
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN
+    type: justified-by
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
     type: justified-by
