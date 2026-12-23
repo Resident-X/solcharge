@@ -3,11 +3,11 @@ type: decision
 category: tactical
 title: Build checks pass or fail on results; time is reported against targets, never judged
 status: active
-version: 2
+version: 3
 decided_by: david
 risk_level: low
 text: |
-  A build's checks pass or fail on what the tests and checks find, never on how long they took. Time measured on a shared runner varies with the runner's load, with how many tests run beside each other, and with the times the test cache replays from earlier runs, so a check that judges it fails sound changes and passes on a rerun. Every round reports how long the checks took, the fast suite's time and its slowest tests against their configured targets, marks a time served from the test cache as cached, and names each fast test over the per-test target as a candidate to mark slow, as a warning that does not fail the round. A test or check that hangs still fails: the configured hard time limit stops it and the round reports it as a failure. The targets and the hard limit are tuning values, not nodes. This holds on every runner the checks run on, and for the daily full run.
+  A build's checks pass or fail on what the tests and checks find, never on how long they took. Time measured on a shared runner varies with the runner's load, with how many tests run beside each other, and with the times the test cache replays from earlier runs, so a check that judges it fails sound changes and passes on a rerun. Every round reports how long the checks took, the fast suite's time and its slowest tests against their configured targets, marks a time served from the test cache as cached, and names each fast test over the per-test target as a candidate to mark slow, as a warning that does not fail the round. A test or check that hangs still fails: the configured hard time limit stops it and the round reports it as a failure. A test that runs subtests side by side is reported with their time counted, worked out where the runner's results are read and not by shaping each test. The targets and the hard limit are tuning values, not nodes. This holds on every runner the checks run on, and for the daily full run.
 rationale: |-
   ## Context
   The check round judged the per-test, suite and build times against budgets. On the main branch it failed with every test passing: the fast suite measured 34s cold and 43s with cached times replayed, against a 30s budget, while the same suite measured 23s cold on another run. Fixes that tuned the judgement (a rerun alone, cached times not judged per test, a headroom share) each moved the failure elsewhere, and fitting the suite under a share meant cutting cases out of the fast tests. The owner decided on 2026-12-15 that tests must run whole and the checks must be robust to a slow or inconsistent runner.
