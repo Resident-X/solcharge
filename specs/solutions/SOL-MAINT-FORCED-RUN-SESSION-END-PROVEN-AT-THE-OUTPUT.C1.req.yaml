@@ -1,0 +1,12 @@
+id: SOL-MAINT-FORCED-RUN-SESSION-END-PROVEN-AT-THE-OUTPUT.C1
+type: criterion
+title: Commands show the forced run kept inside the configured absence and ended at it
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through readings and the request in and the load's command and reason out, in virtual time: a forced run whose load is unavailable for less than the configured absence resumes on its return; with one decision step less than the absence it still resumes; with exactly the absence the returning load is on its demands and no forced run holds it.
+links:
+  - target: SOL-MAINT-FORCED-RUN-SESSION-END-PROVEN-AT-THE-OUTPUT
+    type: criterion-of

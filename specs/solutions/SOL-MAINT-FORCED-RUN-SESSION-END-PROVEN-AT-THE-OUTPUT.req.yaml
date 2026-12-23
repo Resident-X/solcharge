@@ -1,0 +1,19 @@
+id: SOL-MAINT-FORCED-RUN-SESSION-END-PROVEN-AT-THE-OUTPUT
+type: deliverable
+category: solution
+title: A forced run's end with its session is proven at the loop's output
+status: active
+version: 1
+text: |
+  Restores the proof that a forced run ends with the load's session at the configured absence. The fast tests of the loop pin the instant one tick before the absence is over and the instant it is over only on the request handed to the decision. At the output, only a return well inside the absence and a return well after it are shown. The behaviour is not claimed wrong.
+
+  Scope: tests only. Readings and the request in, the load's command and reason out, in virtual time: a load back one decision step short of the absence resumes the forced run, and a load back at exactly the absence is on its demands with no forced run. Out of scope: changing behaviour and the other ways a forced run ends.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-OVERRIDE-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
