@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T13:43:48.964341Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/deadline/register_test.go::TestSamplesAreMeasuredBetweenRegisterMovements,TestASpanWithAGapRestartOrLowDrawIsDiscarded,TestASpanBelowTheExpectedRateTeachesNothing,TestRestartingTheTotalsKeepsTheSampleAndTheRun,TestOnlyASpanNotHeldBackTeaches,TestTheMinimumRunBoundary,TestASpanWithNothingSentTeachesNothing
+    - internal/reqscenario/req_unmoved_register_test.go::TestALoadCommandedWithinAStepOfFullIsLearned
+  artifact_version: 78529808c6b53d5fda313dd70279b62be88d4b71
+attested_by: crun-cf3021a7d71246f6
+links:
+  - target: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE.C3
+    type: satisfies
