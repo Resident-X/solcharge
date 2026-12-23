@@ -1,0 +1,12 @@
+id: SOL-MAINT-COARSE-METER-SAGGING-RATE-RAISES-NO-FALSE-WILL-MISS.C1
+type: criterion
+title: A load on track with a coarse meter is not reported as going to miss
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  In the running program, a load on track whose register steps coarsely raises no will-miss alert and shows a finish by its deadline at every decision between steps; a load truly too slow is still reported. Out of scope: the latest start and grid import.
+links:
+  - target: SOL-MAINT-COARSE-METER-SAGGING-RATE-RAISES-NO-FALSE-WILL-MISS
+    type: criterion-of

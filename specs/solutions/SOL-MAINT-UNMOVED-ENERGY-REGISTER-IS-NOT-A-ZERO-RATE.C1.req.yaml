@@ -1,12 +1,12 @@
 id: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE.C1
 type: criterion
-title: A register that has not moved does not make a demand urgent
+title: A register not yet overdue does not bring urgency earlier
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  In the running program, a surplus-fed load with a deadline demand whose energy register is stuck, stale or stepping in increments coarser than the minimum run has the same moment of urgency and the same grid draw as the learned or cautious rate predicts, until the register shows slower progress; with progress that does show slower, the demand still turns urgent earlier. No near-zero rate sample is saved. Out of scope: the no-progress alert.
+  In the running program, a surplus-fed load with a deadline demand and a coarse register has the same moment of urgency and the same grid draw as its learned or cautious rate predicts, up to and including the moment the register should have moved, and is judged slow at the first newly received unchanged reading after it. The register's step is the largest single increase seen while observing a run and survives a restart; the register is overdue only when the energy expected since its last movement exceeds that step, exactly equal not being overdue. Once overdue, the rate is at most the energy measured plus one step over the time counted, never straight to zero. With no step ever seen, the expected rate stands. A stale or unreadable register, by the ledger's freshness rule with a reading at its bound being stale, never makes the load slow. Measured slow progress still brings urgency earlier. Out of scope: the no-progress alert.
 links:
   - target: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE
     type: criterion-of

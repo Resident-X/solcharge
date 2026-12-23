@@ -1,0 +1,49 @@
+id: DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE
+type: decision
+category: tactical
+title: A deadline load is judged slow only when its energy register is overdue to move
+status: active
+version: 3
+decided_by: david
+decided_on: "2026-12-23"
+text: |
+  The owner's two answers of 2026-12-23: a deadline load whose energy register has not moved is predicted at its expected (learned or cautious) rate until the register should have moved, and urgency raised wrongly this way is dropped. Accepted cost: a stalled load is noticed later, and a load whose register has never moved is not caught before its predicted latest start.
+
+  The register's step is the largest single increase seen while observing a run, kept across restarts. The load is slow only when the energy expected since the last movement exceeds that step; exactly equal is not slow. Once overdue, the rate is at most the energy measured plus one step over the time counted, so it falls gradually and never straight to zero. With no step seen, the expected rate stands. A stale or unreadable register is never evidence of slowness: only a newly received, unchanged reading is, fresh by the stale-measurement rule.
+
+  Pace is measured from one register movement to a later one; a span with a decision gap, a register restart or draw below the expected rate is discarded. Only movement-to-movement rates from runs that meet the minimum are learned.
+
+  Only urgency raised by an overdue register may drop, and it is marked so in the saved occurrence. It is judged once, at the first fully counted register movement: if the latest start is then still ahead it drops, otherwise it becomes ordinary held urgency. A drop clears the urgent time, the held latest start and the time booked to miss causes; import already drawn stays intended. A missed deadline stays urgent. Saved urgency with no mark holds until its occurrence ends.
+rationale: |
+  ## Context
+  A register that is merely coarse or quiet says nothing about the rate.
+
+  ## Trade-offs
+  A true stall is noticed later, in return for no grid import from meter behaviour alone. Judging a drop once keeps a slow load from cycling on and off the grid.
+
+  ## Reversibility
+  The learned step is additive state; the rule can change without migrating occurrences.
+
+  ## Consequences
+  A load whose register has never moved is not caught before its predicted latest start.
+options_considered:
+  - option: Predict a load at its expected rate until its register should have moved, and drop urgency raised only by an overdue register once the register shows the load on track
+    reason_rejected: ""
+  - option: Read a register that has not moved for the minimum run as a delivery rate of zero
+    reason_rejected: a coarse or quiet meter then makes a healthy load import at once, and the urgency never clears
+  - option: Ignore only a pace of exactly zero
+    reason_rejected: one step early in a long run still gives a near-zero pace
+  - option: Configure each register's step
+    reason_rejected: asks the installer for a value they rarely know
+  - option: Clear the urgency outside the planning step
+    reason_rejected: previews would disagree with the decision
+  - option: Hold wrongly raised urgency until the occurrence ends
+    reason_rejected: the load keeps drawing from the grid after the register has shown it is on track
+chosen: Predict a load at its expected rate until its register should have moved, and drop urgency raised only by an overdue register once the register shows the load on track
+links:
+  - target: OBL-OBJECTIVE-001.C4
+    type: addresses
+  - target: REQ-LATEST-START-001.C4
+    type: addresses
+  - target: REQ-LATE-DEADLINE-001.C3
+    type: addresses

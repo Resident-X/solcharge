@@ -1,0 +1,12 @@
+id: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE.C2
+type: criterion
+title: Urgency raised by an overdue register drops when the load is shown on track
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Urgency raised by an overdue register is marked so in the saved occurrence and judged once, at the first fully counted register movement: if the latest start is then still ahead, also after a restart, the demand stops being urgent and previews agree; if that movement shows slow progress it becomes ordinary held urgency. A drop clears the urgent time, the held latest start and the time booked to miss causes, while import already drawn stays intended. Other urgency never drops: from measured slow progress, from the predicted latest start, past the deadline, or saved without the mark by an older version. Out of scope: the no-progress alert.
+links:
+  - target: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE
+    type: criterion-of
