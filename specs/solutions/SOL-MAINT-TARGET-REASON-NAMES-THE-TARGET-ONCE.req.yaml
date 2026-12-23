@@ -27,3 +27,7 @@ links:
     type: justified-by
   - target: DEC-CODE-CITES-LIVING-NODES
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: 5e41cf49734f01dabac9c76d14b482475f05da3120dfeb84aea39550ae82a34f
+  gating_profile: ""
