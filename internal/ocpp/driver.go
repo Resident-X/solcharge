@@ -247,16 +247,13 @@ func (d *Driver) Report() load.Report {
 			Words: "charger cannot have its power set, so it cannot be controlled"})
 	}
 	if !l.readable() {
-		var what []string
+		// what is for the log, unread for a person.
+		var what, unread []string
 		if !l.statusSeen {
-			what = append(what, "its state")
+			what, unread = append(what, "its state"), append(unread, "its state")
 		}
 		if !l.drawSeen {
-			what = append(what, "its own draw")
-		}
-		unread := make([]string, len(what))
-		for i, w := range what {
-			unread[i] = personReading[w]
+			what, unread = append(what, "its own draw"), append(unread, "its power reading")
 		}
 		r.Conditions = append(r.Conditions, load.Condition{Kind: load.Unreadable,
 			Cause: "no reading of " + strings.Join(what, " or ") + " has arrived on its current connection",
@@ -274,9 +271,6 @@ func (d *Driver) Report() load.Report {
 	}
 	return r
 }
-
-// personReading says what a charger has not sent in a person's words.
-var personReading = map[string]string{"its state": "its state", "its own draw": "its power reading"}
 
 // satisfiedLocked is whether the vehicle is suspended by itself: the charger
 // reports it suspended on this link, its fresh draw is at or below the

@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -80,5 +82,38 @@ func TestAShareGroupSavedInAnOrderIsPublishedInThatOrderAfterARestart(t *testing
 		if got := order(kept); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: after a restart the policy lists %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// OBL-USABILITY-001.C1: a kept policy that cannot be read is said in the
+// owner's words, with the cause in the log only.
+func TestAKeptPolicyThatCannotBeReadIsSaidInTheOwnersWords(t *testing.T) {
+	r := twoLoadsAt(t, time.Time{}, nil, nil)
+	b, err := os.ReadFile(r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.path, []byte(string(b)+filePolicy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := config.ReadFileEnv(r.path, device.Compiled(), getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := state.Empty().With(loop.PolicySection, "not a policy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Write(r.dir, f); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	_, source, unfit := startPolicy(inst, &log)
+	const want = "The standing policy you last saved cannot be read. The installation configuration's standing policy is in force. Send a policy change to replace it."
+	if unfit != want || source != ha.SourceFile {
+		t.Errorf("source %q, the owner is told %q, want %q", source, unfit, want)
+	}
+	if !strings.Contains(log.String(), "cannot unmarshal string") {
+		t.Errorf("the log does not give the cause: %s", log.String())
 	}
 }

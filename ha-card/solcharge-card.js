@@ -144,9 +144,14 @@ class SolchargeCard extends HTMLElement {
 
   // _send sends a command for the load with the slug (none for the policy) and tracks it at its place: a load's
   // through its "Request command" entity, the standing policy through the MQTT publish action. A load's command
-  // longer than its entity takes is not sent, and the card says so.
+  // longer than its entity takes is not sent, and the card says so. Nor is a target with a ready-by time while the
+  // site's time zone is not known, on its preview or on its confirm.
   _send(slug, kind, fields, preview) {
     const place = kind === "policy" ? "site" : loadPlace(slug);
+    if (fields.command === "target" && "by" in fields && !this._zone()) {
+      this._acts[place] = { step: "no-zone", kind, slug, at: Date.now() };
+      return this._render();
+    }
     const body = { id: "card-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7), ...fields };
     if (preview) body.preview = true;
     for (const k of Object.keys(body)) if (!FIELDS.includes(k)) throw new Error("not a command field: " + k);
@@ -636,12 +641,9 @@ class SolchargeCard extends HTMLElement {
       case "target": {
         const f = { command: "target", kwh: num("kwh") };
         if (form("by")) {
+          // Null where the zone is not known: _send refuses it.
           const zone = this._zone();
-          if (!zone) {
-            this._acts[loadPlace(load)] = { step: "no-zone", kind: "load", slug: load, at: Date.now() };
-            break;
-          }
-          f.by = nextAt(form("by"), new Date(), zone);
+          f.by = zone ? nextAt(form("by"), new Date(), zone) : null;
         }
         return this._send(load, "load", f, true);
       }

@@ -27,9 +27,18 @@ func has(r load.Report, kind load.ConditionKind) bool {
 // is the core's freshness rule, which holds the floor, not this condition.
 func TestUnreadableChargerReportedAndNotCommanded(t *testing.T) {
 	r := newRig(t)
+	told := func(want string) {
+		t.Helper()
+		for _, c := range r.d.Report().Conditions {
+			if c.Kind == load.Unreadable && c.Words != want {
+				t.Errorf("the person is told %q, want %q", c.Words, want)
+			}
+		}
+	}
 	if rep := r.d.Report(); !has(rep, load.Unreadable) {
 		t.Fatalf("before it connects: %+v, want it reported unreadable", rep.Conditions)
 	}
+	told("Its charger is not connected")
 	r.cp.SetImplausible(simcp.NonNumeric)
 	l, _ := r.newLoop()
 	l.Start()
@@ -39,6 +48,7 @@ func TestUnreadableChargerReportedAndNotCommanded(t *testing.T) {
 	if rep := r.d.Report(); !has(rep, load.Unreadable) {
 		t.Fatalf("with no draw read on its link: %+v, want it reported unreadable", rep.Conditions)
 	}
+	told("Its charger has not yet sent its power reading")
 	if got := limits(t, r.cp, 0); len(got) != 0 {
 		t.Errorf("an unreadable charger was commanded: limits %v", got)
 	}

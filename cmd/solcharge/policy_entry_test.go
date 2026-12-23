@@ -269,7 +269,7 @@ func newPolicyWalkSim(t *testing.T, start time.Time, file, siteExtra string, sim
 	if err := os.WriteFile(r.path, []byte(text+file), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w := &policyWalk{t: t, r: r, answers: collectAnswers(t, r.b), view: watchTopics(t, r, "solcharge/site/policy", "solcharge/site/policy/source", "solcharge/site/plan", "solcharge/site/plan/summary", "solcharge/site/alerts/attributes", "solcharge/load/+/+", "homeassistant/+/+/+/config")}
+	w := &policyWalk{t: t, r: r, answers: collectAnswers(t, r.b), view: watchTopics(t, r, "solcharge/site/policy", "solcharge/site/policy/source", "solcharge/site/plan", "solcharge/site/plan/summary", "solcharge/site/alerts/attributes", "solcharge/load/+/+", "solcharge/site/time_zone", "homeassistant/+/+/+/config")}
 	r.solar = func(time.Time) float64 { return 0 }
 	if code, out := r.commission(); code != exitOK {
 		t.Fatalf("the commissioning check did not pass: exit %d\n%s", code, out)
@@ -692,6 +692,7 @@ func TestAcceptedPolicySurvivesARestart(t *testing.T) {
 	// A state file with no kept policy starts from the file: the charger first.
 	w.run(func() {
 		r.pubOn = true
+		wantZoneAnnounced(t, w.view.get)
 		w.solarOf(3500)
 		if c, h := w.drawsAfter(4 * time.Minute); c < 2500 || h > 100 {
 			fail("no kept policy: the charger draws %.0f W and the heater %.0f W, want the file's order", c, h)

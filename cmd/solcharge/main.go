@@ -1008,12 +1008,15 @@ func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, 
 		return p, source, ""
 	}
 	var raw json.RawMessage
-	if ok, err := f.Get(loop.PolicySection, &raw); !ok || err != nil {
-		if err != nil {
-			say(stderr, "the standing policy kept in the state file cannot be read: %v\n", err)
-			unfit = plain.Sentences("The standing policy you last saved cannot be read", keptPolicyInForce, keptPolicyReplace)
-		}
-		return p, source, unfit
+	// A section of a file that was read is always read as it is written.
+	if ok, _ := f.Get(loop.PolicySection, &raw); !ok {
+		return p, source, ""
+	}
+	// A kept policy that is not a group of named values holds nothing to judge.
+	// The cause goes to the log and not to the owner (OBL-USABILITY-001.C1).
+	if err := json.Unmarshal(raw, &map[string]json.RawMessage{}); err != nil {
+		say(stderr, "the standing policy kept in the state file cannot be read: %v\n", err)
+		return p, source, plain.Sentences("The standing policy you last saved cannot be read", keptPolicyInForce, keptPolicyReplace)
 	}
 	kept, probs := inst.CheckPolicy(raw)
 	if len(probs) > 0 {

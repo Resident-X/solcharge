@@ -519,6 +519,8 @@ function scene(admin, cmdState, cmdMax) {
     c: { id: "c", identifiers: [["mqtt", "solcharge_car"]], via_device_id: "s", name: "car" } };
   const entities = { "sensor.p": { entity_id: "sensor.p", device_id: "s", name: "Standing policy" } };
   const states = { "sensor.p": { state: "configuration", attributes: { policy: { priority: [{ load: "car", demand: "d" }] } } } };
+  entities["sensor.z"] = { entity_id: "sensor.z", device_id: "s", name: "Time zone" };
+  states["sensor.z"] = { state: "Europe/London", attributes: {} };
   if (cmdState) {
     entities["text.c"] = { entity_id: "text.car_request_command", device_id: "c", name: "Request command" };
     states["text.car_request_command"] = { entity_id: "text.car_request_command", state: cmdState, attributes: cmdMax ? { max: cmdMax } : {} };
@@ -2194,13 +2196,24 @@ for (const [name, state] of [["unavailable", "unavailable"], ["unknown", "unknow
     want(calls.length === 1 && last().kwh === 5 && !("by" in last()), "a target with no ready-by time sent " + JSON.stringify(calls));
   });
 }
+for (const [name, state] of [["unavailable", "unavailable"], ["unknown", "unknown"], ["not a zone", "Nowhere/Town"], ["missing", null]]) {
+  check("no confirm: " + name, () => {
+    enter(field("car.kwh"), "5"); enter(field("car.by"), "07:00"); click(btn("target"));
+    answer(last().id, {});
+    if (state === null) { delete world.entities["sensor.z"]; update(); } else zone(state);
+    click(btn("confirm"));
+    want(calls.length === 1, "sent on Confirm " + JSON.stringify(calls.slice(1)));
+    want(page.shown.includes("The site's time zone is not available"), "the card does not say why");
+  });
+}
 check("ready by", () => {
   zone("Asia/Kolkata");
   enter(field("car.kwh"), "5"); enter(field("car.by"), "07:00"); click(btn("target"));
   want(/^\d{4}-\d\d-\d\dT07:00:00\+05:30$/.test(last().by), "sent " + last().by);
 });
 `, "browser zone", "site zone", "no times: unavailable", "no times: unknown", "no times: not a zone", "no times: missing",
-		"no ready-by: unavailable", "no ready-by: unknown", "no ready-by: not a zone", "no ready-by: missing", "ready by")
+		"no ready-by: unavailable", "no ready-by: unknown", "no ready-by: not a zone", "no ready-by: missing",
+		"no confirm: unavailable", "no confirm: unknown", "no confirm: not a zone", "no confirm: missing", "ready by")
 }
 
 // OBL-USABILITY-001.C3: before Confirm, a policy change shows the program's
