@@ -13,7 +13,7 @@ import (
 // Near-miss: the same link, and the decision after, count the command in force.
 func TestNothingIsSentAcrossALostOrNewLink(t *testing.T) {
 	at := time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
-	l := &Loop{links: map[string]time.Time{}, most: map[string]float64{}}
+	l := &Loop{links: map[string]time.Time{}, most: map[string]commandable{}}
 	held := func(link, lost time.Time) core.State {
 		return core.State{Command: core.Level(1400), Link: link, LostSince: lost}
 	}
@@ -34,7 +34,7 @@ func TestNothingIsSentAcrossALostOrNewLink(t *testing.T) {
 		// the link last seen here shows it, across the decision with none.
 		{"a new link after none", later.Add(2 * time.Minute), held(later.Add(2*time.Minute), time.Time{}), 0},
 	} {
-		if got := l.sentTo("car", core.Config{}, core.Inputs{Link: c.link}, c.prev).W; got != c.want {
+		if got := l.sentTo("car", core.Config{}, core.Inputs{Link: c.link}, c.prev, 1400).W; got != c.want {
 			t.Errorf("%s: sent %v W, want %v", c.name, got, c.want)
 		}
 	}
@@ -43,10 +43,10 @@ func TestNothingIsSentAcrossALostOrNewLink(t *testing.T) {
 // DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a link the held state knew
 // and the loop has not seen, as after a restart, is still seen to be new.
 func TestANewLinkAgainstTheHeldStateSendsNothing(t *testing.T) {
-	l := &Loop{links: map[string]time.Time{}, most: map[string]float64{}}
+	l := &Loop{links: map[string]time.Time{}, most: map[string]commandable{}}
 	at := time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
 	prev := core.State{Command: core.Level(1400), Link: at}
-	if got := l.sentTo("car", core.Config{}, core.Inputs{Link: at.Add(time.Minute)}, prev).W; got != 0 {
+	if got := l.sentTo("car", core.Config{}, core.Inputs{Link: at.Add(time.Minute)}, prev, 1400).W; got != 0 {
 		t.Errorf("sent %v W, want nothing", got)
 	}
 }
@@ -55,14 +55,14 @@ func TestANewLinkAgainstTheHeldStateSendsNothing(t *testing.T) {
 // commanded to is the one in force when the command was sent, not the one the
 // measured voltage gives at the decision that judges it.
 func TestTheMostCommandableIsTheSendingDecisions(t *testing.T) {
-	l := &Loop{links: map[string]time.Time{}, most: map[string]float64{}}
+	l := &Loop{links: map[string]time.Time{}, most: map[string]commandable{}}
 	at := func(maxW float64) core.Config {
 		var c core.Config
 		c.Control.MaxW = maxW
 		return c
 	}
 	for i, c := range []struct{ now, want float64 }{{3680, 3680}, {3700, 3680}, {3660, 3700}} {
-		if got := l.sentTo("car", at(c.now), core.Inputs{}, core.State{}).MostW; got != c.want {
+		if got := l.sentTo("car", at(c.now), core.Inputs{}, core.State{}, 0).MostW; got != c.want {
 			t.Errorf("decision %d: the most was %v W, want %v", i, got, c.want)
 		}
 	}

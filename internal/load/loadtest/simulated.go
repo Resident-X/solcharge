@@ -91,6 +91,8 @@ type body struct {
 	progressFrozen time.Time
 	// identity is the identity the load reports of itself, empty for none.
 	identity string
+	// volts is the voltage the load reports, zero for a load reporting none.
+	volts float64
 	// alt: the alternative means is engaged by the latest command passed.
 	alt bool
 	// fault: the load reports a fault.
@@ -126,6 +128,13 @@ type Delivery struct {
 // start, read on the given clock.
 func NewSimulated(now func() time.Time, start time.Time, b Behaviour) *Simulated {
 	return &Simulated{body: &body{now: now, start: start, b: b, avail: !b.Unavailable}}
+}
+
+// SetVoltage makes each report carry the voltage v, zero for none.
+func (m *Simulated) SetVoltage(v float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.volts = v
 }
 
 // Restarted is the same load as a fresh driver, for a system that has
@@ -215,6 +224,9 @@ func (m *Simulated) Report() load.Report {
 	rep := load.Report{Available: m.avail, Link: m.linkTime(), FailSafeArmed: m.armedTime(),
 		Device: "simulated", LastReport: t, Refused: m.refuse, Satisfied: m.satisfied}
 	rep.Draw = site.Reading{Value: m.drawAt(r), Received: r}
+	if m.volts > 0 {
+		rep.Voltage = site.Reading{Value: m.volts, Received: t}
+	}
 	if !m.lostAt.IsZero() {
 		rep.LastReport = m.lostAt
 	}

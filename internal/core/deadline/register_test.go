@@ -26,6 +26,8 @@ type meter struct {
 	wh, phaseWh  float64
 	drawW, trueW float64
 	sentW, mostW float64
+	// cmdW and stepW are the command of the sending decision and its step.
+	cmdW, stepW float64
 	// age is how long before the decision each reading was received.
 	age   time.Duration
 	stuck bool
@@ -33,7 +35,7 @@ type meter struct {
 }
 
 func newMeter(trueW, phaseWh float64) *meter {
-	return &meter{now: t0, drawW: 3600, trueW: trueW, phaseWh: phaseWh, sentW: 3600, mostW: 7200}
+	return &meter{now: t0, drawW: 3600, trueW: trueW, phaseWh: phaseWh, sentW: 3600, mostW: 7200, cmdW: 3600, stepW: 230}
 }
 
 func (m *meter) value() float64 {
@@ -53,7 +55,7 @@ func (m *meter) tick() {
 // read is the decision at m.now with the reading given, or the latest taken.
 func (m *meter) read(reg deadline.Register) {
 	reg.MaxAge = time.Minute
-	m.l.Observe(ccfg, m.now, reg, m.drawW, deadline.Sent{W: m.sentW, MostW: m.mostW}, true, true, 2*step)
+	m.l.Observe(ccfg, m.now, reg, m.drawW, deadline.Sent{W: m.sentW, CmdW: m.cmdW, MostW: m.mostW, StepW: m.stepW}, true, true, 2*step)
 }
 
 func (m *meter) run(d time.Duration) {
@@ -107,7 +109,7 @@ func TestTheRegisterIsOverdueOnlyAfterTheExpectedStep(t *testing.T) {
 		{"not fresh", deadline.Register{Wh: m.shown, At: m.now.Add(step)}},
 	} {
 		l := m.l
-		l.Observe(ccfg, m.now.Add(step), c.reg, 3600, deadline.Sent{W: 3600, MostW: 7200}, true, true, 2*step)
+		l.Observe(ccfg, m.now.Add(step), c.reg, 3600, deadline.Sent{W: 3600, CmdW: 3600, MostW: 7200, StepW: 230}, true, true, 2*step)
 		if got := l.Effective(ccfg); got != 3600 {
 			t.Errorf("%s: the rate is %v, want the expected 3600 W", c.name, got)
 		}
@@ -179,7 +181,7 @@ func TestSamplesAreMeasuredBetweenRegisterMovements(t *testing.T) {
 		t.Errorf("samples %v and %v, want none", never.l.Samples, short.l.Samples)
 	}
 	enough := newMeter(36000, 0)
-	enough.drawW, enough.sentW, enough.mostW = 36000, 36000, 36000
+	enough.drawW, enough.sentW, enough.cmdW, enough.mostW = 36000, 36000, 36000, 36000
 	enough.run(ccfg.MinRun + step)
 	enough.stop()
 	if len(enough.l.Samples) != 1 {
@@ -514,6 +516,7 @@ func TestExpectedEnergyAccruesAtWhatWasSent(t *testing.T) {
 		due   time.Duration
 	}{
 		{"its rate", 3600, 300 * time.Second},
+		{"below the command, as rounded down to a step", 3400, 300 * time.Second * 3600 / 3400},
 		{"half its rate", 1800, 600 * time.Second},
 		{"more than its rate", 7200, 300 * time.Second},
 		{"nothing", 0, 0},
@@ -539,7 +542,7 @@ func TestExpectedEnergyAccruesAtWhatWasSent(t *testing.T) {
 // load's own rate still judges urgency but teaches no pace or sample.
 func TestASpanBelowTheExpectedRateTeachesNothing(t *testing.T) {
 	m := newMeter(1800, 0)
-	m.sentW, m.drawW = 1800, 1800
+	m.sentW, m.cmdW, m.drawW = 1800, 1800, 1800
 	m.run(30 * time.Minute)
 	if !(m.l.CountedExpectedWh > 0) || m.l.OverExpectedWh <= 0 || m.l.MovedFor != 0 || m.l.SampleFor != 0 {
 		t.Fatalf("%+v, want spans counted for urgency and none for pace or sample", m.l)
@@ -594,31 +597,36 @@ func TestASpanThatExpectedNothingIsNotCounted(t *testing.T) {
 	}
 }
 
-// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a span sent less than the
-// load's own rate, or than the most it can be commanded to where that is lower,
-// still judges urgency and teaches no pace or sample, with no tolerance on what
-// was sent: only float error.
-func TestOnlyASpanSentTheLoadsOwnRateTeaches(t *testing.T) {
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a load is held back where it
+// is commanded a whole step or more below its expected rate, or the most it can
+// be commanded where lower. Such a span still judges urgency and teaches no pace
+// or sample. A command less than one step short is not held back, whatever was
+// sent once rounded down, and only float error is allowed for.
+func TestOnlyASpanNotHeldBackTeaches(t *testing.T) {
+	const stepW = 230.0
 	for _, c := range []struct {
-		name                  string
-		learned, sentW, mostW float64
-		teaches               bool
+		name                       string
+		learned, cmdW, sentW, most float64
+		teaches                    bool
 	}{
-		{"just below the rate", 0, 3599, 7200, false},
-		{"float error below it", 0, 3600 * (1 - 1e-12), 7200, true},
-		{"at the rate", 0, 3600, 7200, true},
-		{"above it", 0, 3601, 7200, true},
-		{"a learned rate above the most, just below the most", 4000, 3679, 3680, false},
-		{"a learned rate above the most, at the most", 4000, 3680, 3680, true},
-		{"a rate below the most, sent the rate", 3000, 3000, 3680, true},
-		{"at the float error bound", 0, floatBound(3600), 7200, true},
+		{"just below the rate", 0, 3599, 3599, 7200, true},
+		{"at the rate", 0, 3600, 3600, 7200, true},
+		{"above it", 0, 3601, 3601, 7200, true},
+		{"a watt less than a step short", 0, 3371, 3371, 7200, true},
+		{"exactly a step short", 0, 3370, 3370, 7200, false},
+		{"a step short within float error", 0, 3600*(1+1e-12) - stepW, 3370, 7200, false},
+		{"a step short beyond float error", 0, 3600*(1+2e-9) - stepW, 3370, 7200, true},
+		{"rounded down a step when sent", 0, 3599, 3400, 7200, true},
+		{"a learned rate above the most, a step below the most", 4000, 3450, 3450, 3680, false},
+		{"a learned rate above the most, less than a step below it", 4000, 3451, 3451, 3680, true},
+		{"a rate below the most, commanded the rate", 3000, 3000, 3000, 3680, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := newMeter(c.sentW, 0)
 			if c.learned > 0 {
 				m.l.Samples = []float64{c.learned, c.learned, c.learned}
 			}
-			m.sentW, m.mostW, m.drawW = c.sentW, c.mostW, c.sentW
+			m.cmdW, m.sentW, m.mostW, m.drawW = c.cmdW, c.sentW, c.most, c.sentW
 			m.run(20 * time.Minute)
 			if !(m.l.OverExpectedWh > 0) {
 				t.Fatalf("premise: spans counted for urgency: %+v", m.l)
@@ -627,6 +635,24 @@ func TestOnlyASpanSentTheLoadsOwnRateTeaches(t *testing.T) {
 				t.Errorf("teaches %v, want %v: %+v", teaches, c.teaches, m.l)
 			}
 		})
+	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a load sent nothing is held
+// back whatever was commanded, so a span with such time in it teaches nothing
+// and still judges urgency.
+func TestASpanWithNothingSentTeachesNothing(t *testing.T) {
+	m := newMeter(3600, 0)
+	m.run(5 * time.Second)
+	m.toStep()
+	m.toStep()
+	moved, counted := m.l.MovedFor, m.l.CountedAt
+	m.sentW = 0
+	m.tick()
+	m.sentW = 3600
+	m.toStep()
+	if m.l.MovedFor != moved || !m.l.CountedAt.After(counted) {
+		t.Errorf("want the span counted for urgency and not for pace: %+v", m.l)
 	}
 }
 
@@ -697,7 +723,7 @@ func TestTheStepIsTheLargestIncrease(t *testing.T) {
 	for _, c := range []struct{ next, want float64 }{{200, 300}, {300, 300}, {400, 400}} {
 		l := deadline.Learner{InRun: true, RunRead: true, HaveWh: true, StepWh: 300, LastAt: t0, RegAt: t0}
 		l.Observe(ccfg, t0.Add(step), deadline.Register{Wh: c.next, At: t0.Add(step), Fresh: true, MaxAge: time.Minute},
-			3600, deadline.Sent{W: 3600, MostW: 7200}, true, true, 2*step)
+			3600, deadline.Sent{W: 3600, CmdW: 3600, MostW: 7200, StepW: 230}, true, true, 2*step)
 		if l.StepWh != c.want {
 			t.Errorf("after an increase of %v the step is %v, want %v", c.next, l.StepWh, c.want)
 		}

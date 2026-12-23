@@ -70,14 +70,14 @@ type Learner struct {
 	SampleWh  float64       `json:"sample_wh,omitempty"`
 	SampleFor time.Duration `json:"sample_for,omitempty"`
 	// OverWh and OverExpectedWh are the energy measured and expected over the
-	// run's counted spans, those commanded below the expected rate included:
+	// run's counted spans, those with the load held back included:
 	// what an overdue register is judged against.
 	OverWh         float64 `json:"over_wh,omitempty"`
 	OverExpectedWh float64 `json:"over_expected_wh,omitempty"`
 	// SpanFor and SpanWh are the time and expected energy since the register
 	// last moved, or since the run's first reading. Anchored is whether that
 	// span began at a movement, Discarded whether it can no longer be measured
-	// and Below whether some of it was sent less than the load's own rate.
+	// and Below whether the load was held back in some of it.
 	SpanFor   time.Duration `json:"span_for,omitempty"`
 	SpanWh    float64       `json:"span_wh,omitempty"`
 	Anchored  bool          `json:"anchored,omitempty"`
@@ -111,7 +111,7 @@ type Learner struct {
 
 // Interval is one stretch between decisions of the span in progress: its end
 // and length, the energy expected over it, and whether it spoils the span's
-// measurement or was below the load's own rate.
+// measurement or had the load held back.
 type Interval struct {
 	End       time.Time     `json:"end"`
 	For       time.Duration `json:"for"`
@@ -179,11 +179,13 @@ func (l Learner) shown(cfg Config) float64 {
 	return r
 }
 
-// Sent is what was sent to the load for the time since the last decision: the
-// level in watts, and the most the load could then be commanded to, in watts
+// Sent is what was sent to the load for the time since the last decision: W is
+// the level its driver accepted, in watts as it was converted, and CmdW, MostW
+// and StepW are the command of the decision that sent it, the most the load
+// could then be commanded to and the step it was commanded in, all in watts
 // reckoned as that command was.
 type Sent struct {
-	W, MostW float64
+	W, CmdW, MostW, StepW float64
 }
 
 // Effective is the rate the next prediction uses: the load's rate, or slower
@@ -229,10 +231,11 @@ func (l *Learner) Observe(cfg Config, now time.Time, reg Register, drawW float64
 
 // count takes the interval of dt ending at now. It accrues what the load was
 // sent, never above its expected rate, unless it drew below that level, which
-// spoils the span: the configured tolerance is the measured draw's alone. A span
-// sent less than the expected rate, or than the most the load can be commanded
-// to where that is lower, is below its own rate; only other time counts towards
-// a run. The interval a run starts in accrues nothing: no reading of the
+// spoils the span: the configured tolerance is the measured draw's alone. The
+// load was held back where it was sent nothing, or commanded a whole step or
+// more below its expected rate, or the most it can be commanded where that is
+// lower; only other time counts towards a run. The command answers whether the
+// system left a whole step unused, the level sent what the register could show. The interval a run starts in accrues nothing: no reading of the
 // run is before it.
 func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float64, sent Sent, wasRunning bool) {
 	expected, _ := l.Rate(cfg)
@@ -243,7 +246,7 @@ func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float
 		iv.Discarded = true
 	default:
 		iv.Wh = level * dt.Hours()
-		if sent.W < math.Min(expected, sent.MostW)*(1-1e-9) {
+		if sent.W <= 0 || sent.CmdW+sent.StepW <= math.Min(expected, sent.MostW)*(1+1e-9) {
 			iv.Below = true
 		} else {
 			l.RunFor += dt

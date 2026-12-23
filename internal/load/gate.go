@@ -8,6 +8,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/device"
 )
 
 // Reason is why the gate lowered a command; empty where it passed as issued.
@@ -131,8 +132,13 @@ type gateState struct {
 	// seq is the decision sequence of the last command passed to it.
 	seq     uint64
 	inForce Command
-	rec     core.Record
-	lostW   float64
+	// sentW is the level the load's driver last accepted, in watts as that
+	// level was converted: zero for nothing sent, and wherever the gate resets
+	// its command in force
+	// (DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE).
+	sentW float64
+	rec   core.Record
+	lostW float64
 	// anchor is when the load was last seen connected, whose decision commanded
 	// it, which its device fail-safe time runs from; known says one was seen. A
 	// load first seen lost has none, and is timed from that first sight
@@ -305,7 +311,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		v.countW, v.measured = v.cfg.PlausibleDraw(v.rep.Draw, now)
 		st := &f.gate[i]
 		if st.rec.Protect.Begun.IsZero() && !st.rec.Lost {
-			st.inForce = offOf(v.cfg.Levels())
+			st.inForce, st.sentW = offOf(v.cfg.Levels()), 0
 		}
 		returning := st.rec.Lost
 		if !returning {
@@ -313,7 +319,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 		}
 		st.rec = v.cfg.Track(st.rec, in, st.inForce.Core(v.cfg.Levels()), now)
 		if st.rec.Lost && !returning {
-			st.lostW, st.inForce = st.inForce.draw(), offOf(v.cfg.Levels())
+			st.lostW, st.inForce, st.sentW = st.inForce.draw(), offOf(v.cfg.Levels()), 0
 		}
 		if !st.rec.Lost {
 			st.anchor, st.known = now, true
@@ -559,6 +565,7 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 		// protection record stay as they are (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
 		return p
 	}
+	st.sentW = f.sentWatts(i, p, v, now)
 	decl := f.in().Load(i).Protections
 	pr := &st.rec.Protect
 	switch {
@@ -573,4 +580,17 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 	}
 	st.inForce = cmd
 	return p
+}
+
+// sentWatts is the level a driver accepted in watts: a level in amps at the
+// voltage it was converted with, one in watts as it is, and an on/off command,
+// which carries no level of its own, at the command's watts.
+func (f *Interface) sentWatts(i int, p Passed, v view, now time.Time) float64 {
+	switch {
+	case p.command.Kind == OnOff:
+		return p.command.draw()
+	case f.in().Load(i).Declaration.Unit == device.Watts:
+		return p.level
+	}
+	return p.level * f.in().Voltage(i, v.rep.Voltage, now)
 }

@@ -490,6 +490,12 @@ func loadFieldText(t *testing.T, text string, s Setup, anchor string) string {
 		}
 		text = mustReplace(text, "    hard_limit_a: "+loadLimitA(text)+"\n", "    hard_limit_a: "+s.LoadHardLimitA+"\n")
 	}
+	if s.StepA != "" {
+		if strings.ContainsFunc(s.StepA, unicode.IsControl) {
+			t.Fatalf("step %q: control characters are not allowed", s.StepA)
+		}
+		text = mustReplace(text, anchor, anchor+"    step_a: "+s.StepA+"\n")
+	}
 	if s.CautiousRateW != "" {
 		if strings.ContainsFunc(s.CautiousRateW, unicode.IsControl) {
 			t.Fatalf("cautious rate %q: control characters are not allowed", s.CautiousRateW)
@@ -1715,6 +1721,9 @@ func (r *Rig) ReplaceDevice(identity string) { r.car.SetIdentity(identity) }
 
 // AgeRegister makes each energy reading arrive said to be age old.
 func (r *Rig) AgeRegister(age time.Duration) { r.car.AgeRegister(age) }
+
+// SetVoltage makes the load report the voltage v.
+func (r *Rig) SetVoltage(v float64) { r.car.SetVoltage(v) }
 
 // SetYield changes the share of its draw the load's register counts.
 func (r *Rig) SetYield(y float64) { r.car.SetYield(y) }

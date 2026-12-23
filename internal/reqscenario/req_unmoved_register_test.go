@@ -605,3 +605,82 @@ func TestADrawOfZeroEndsTheOverdueRun(t *testing.T) {
 		t.Errorf("drawing again it is still slow: latest start %v, predicted %v", p.LatestStart.Sub(r.Epoch()), predictedStart(r, p).Sub(r.Epoch()))
 	}
 }
+
+// learnedAfterARun runs a demand on a load taken to need 7000 W, more than its
+// 16 A give, commanded in steps of an amp, on a register that counts half of
+// what it draws; ends the run; and reports whether its latest start is then the
+// one a learned rate gives, far ahead of the one its full 16 A would. The
+// reported voltage drops by wobble volts below and above 230 V, mostly above.
+func learnedAfterARun(t *testing.T, surplus, wobble float64) (learned bool, levelW float64) {
+	t.Helper()
+	r := latestStartSetup{hours: 1.5, deadline: "19:00"}.rig(t, 0.5, rs.Setup{CautiousRateW: "7000", LoadHardLimitA: "16",
+		StepA: "1", Tuning: map[string]string{"deadline_runs": "1"}, Load: rs.LoadModel{RegisterStepWh: coarseStepWh}})
+	r.SetSurplus(surplus)
+	for i := range int(time.Hour / decisionEvery) {
+		if wobble > 0 {
+			v := 230 + wobble
+			if i/4%4 == 0 {
+				v = 230 - wobble
+			}
+			r.SetVoltage(v)
+		}
+		r.Run(decisionEvery)
+	}
+	levelW = r.LevelW()
+	r.SetVoltage(230)
+	r.SetSurplus(0)
+	r.Run(10 * time.Minute)
+	if w := r.DrawW(); w != 0 {
+		t.Fatalf("premise: the run has ended, drawing %v W", w)
+	}
+	p, k := r.Progress(), r.Params()
+	full := p.Deadline.Add(-k.DeadlineMargin - time.Duration((p.TargetWh-p.DeliveredWh)/(16*230)*float64(time.Hour)))
+	return p.LatestStart.Before(full.Add(-30 * time.Minute)), levelW
+}
+
+// REQ-LATEST-START-001.C2: a load's rate is learned unless the system left a
+// whole step of it unused.
+//   - Positive: commanded all it can be, its rate is learned, also while the
+//     reported voltage wobbles so that the level sent is rounded down a step.
+//   - Near-miss: commanded a step or more less, nothing is learned and the
+//     cautious rate stands.
+func TestALoadCommandedWithinAStepOfFullIsLearned(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		surplus, wobble float64
+		learned         bool
+	}{
+		{"all it can be commanded", coarseSurplus, 0, true},
+		{"all it can be, the voltage wobbling", coarseSurplus, 0.7, true},
+		{"a whole step or more less", 3500, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			learned, w := learnedAfterARun(t, c.surplus, c.wobble)
+			if !c.learned && !(w > 0 && w <= 15*230) {
+				t.Fatalf("premise: commanded a step or more below its 16 A, at %v W", w)
+			}
+			if learned != c.learned {
+				t.Errorf("learned %v, want %v", learned, c.learned)
+			}
+		})
+	}
+}
+
+// REQ-LATEST-START-001.C4: a stuck register falls due on what was sent, a
+// command rounded down to the load's step, and not on the command: a check's
+// 2050 W is sent as 8 A, 1840 W.
+func TestAStuckRegisterFallsDueOnTheLevelSent(t *testing.T) {
+	const checkW, sentW = 2050.0, 8 * 230.0
+	r := latestStartSetup{hours: 4, deadline: "19:00"}.rig(t, coarseYield, rs.Setup{CautiousRateW: coarseRateW, LoadHardLimitA: "16",
+		StepA: "1", Load: rs.LoadModel{RegisterStepWh: coarseStepWh}})
+	r.SetSurplus(coarseSurplus)
+	r.Run(decisionEvery)
+	moved := toMovement(t, r, 3)
+	c := r.Claim()
+	r.StickRegister(true)
+	got := firstSlow(t, r, moved.At, func() { c.Command(checkW) })
+	// One decision at the loop's own level may precede the check's first.
+	if due := stepTime(sentW); got < due-2*decisionEvery || got > due+2*decisionEvery {
+		t.Errorf("judged slow %v after the movement, want about %v (the command would give %v)", got, due, stepTime(checkW))
+	}
+}
