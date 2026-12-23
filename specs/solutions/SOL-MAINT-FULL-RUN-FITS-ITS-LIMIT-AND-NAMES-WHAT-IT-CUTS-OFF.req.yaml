@@ -27,3 +27,7 @@ links:
     type: justified-by
   - target: DEC-CI-GITHUB-HOSTED-RUNNERS
     type: justified-by
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: 5a01dc00c0a204c6282a4f3b850ab19f374e4b6eb438e5687d463644e563b47a
+  gating_profile: ""
