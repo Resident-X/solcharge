@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Resident-X/solcharge/internal/simcp"
 	"os"
 	"strconv"
 	"strings"
@@ -251,7 +252,13 @@ func newPolicyWalkOn(t *testing.T, file, siteExtra string) *policyWalk {
 // usual Monday 09:00 when it is zero.
 func newPolicyWalkAt(t *testing.T, start time.Time, file, siteExtra string) *policyWalk {
 	t.Helper()
-	r := twoLoadsAt(t, start, nil, nil)
+	return newPolicyWalkSim(t, start, file, siteExtra, nil)
+}
+
+// newPolicyWalkSim is the same with the simulated charger set up by sim.
+func newPolicyWalkSim(t *testing.T, start time.Time, file, siteExtra string, sim func(*simcp.ChargePoint)) *policyWalk {
+	t.Helper()
+	r := twoLoadsAt(t, start, nil, sim)
 	b, err := os.ReadFile(r.path)
 	if err != nil {
 		t.Fatal(err)

@@ -295,6 +295,13 @@ func (cp *ChargePoint) HoldFrames(on bool) {
 	}
 }
 
+// SetVoltage is the voltage the charge point runs and reports at.
+func (cp *ChargePoint) SetVoltage(v float64) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.o.VoltageV = v
+}
+
 // SetSlowResponse makes each charging profile it is sent take effect only
 // after delay, though it answers at once: a load slower to follow than its
 // device type declares. Zero is as declared.

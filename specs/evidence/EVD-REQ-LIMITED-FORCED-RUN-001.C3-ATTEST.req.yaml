@@ -1,0 +1,30 @@
+id: EVD-REQ-LIMITED-FORCED-RUN-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-LIMITED-FORCED-RUN-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-23T11:25:15Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIMITED-FORCED-RUN-001.C3","synthesised_at":"2026-12-23T11:25:15.233854Z","entries":[{"input_id":"SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY","kind":"solution","state":"satisfied","status":"active","artifact_version":"0821d372565a8bd4ef421b699e1eb11082b68c4c"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIMITED-FORCED-RUN-001.C3.
+
+  Final-state intent: the run is off on account of a limit only when the room is below the floor.
+
+  Composition: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY with active test evidence.
+
+  Intent fit: TestAForcedRunIsOffOnlyWhenItsFloorDoesNotFit: floor, a step above and one watt below under all three room limits, and the on draw for the on/off load (cmd/solcharge/limited_forced_run_test.go unless another path is named). An independent refute pass ran the tests and judged it met.
+
+  Acknowledged scope boundary: forced runs only; the request preview belongs to the sibling solution.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-LIMITED-FORCED-RUN-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,39 @@
+id: DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS
+type: decision
+category: tactical
+title: A forced run held below its power by a limit runs at what fits and says so, rather than waiting for the full power
+status: active
+version: 1
+decided_by: david
+text: |
+  A forced run that a limit holds below its power runs at the highest level the limit allows, from off too, goes back up as room returns, and is off only when not even the load's floor fits. While limited or off it says that it is limited, to what, and by which limit. This holds for every limit that binds a forced run. No safety rule is loosened: hard limits, import caps, device protections and the rules against raising on stale or missing data apply as before.
+rationale: |
+  ## Context
+  A household member asked for 3 kW where a limit left room for 2.5 kW. The shipped program refused the whole raise and kept the command already in force, so a stopped load did not run at all while its status said the request was setting it. The owner: "Waiting doesn't make sense, any charge is better than no charge. You charge with what you can and make it clear it is being actively limited by total load or what evr".
+
+  ## Trade-offs
+  A run for a duration delivers less energy than asked, and the person can only act on that if told. Waiting would deliver the full power or nothing.
+
+  ## Relation to the command gate
+  DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE has the gate answer a raise that does not fit by passing the command in force. That remains a safe backstop, but it does not by itself give this behaviour: what is asked of the gate must already fit, or that decision must be amended deliberately.
+
+  ## Reversibility
+  Reversible: waiting for the full power would be a change to what a forced run asks for, with no stored data or safety rule to undo.
+
+  ## Consequences
+  A forced run can deliver less energy than asked by its end, and every surface that reports one must be able to say which limit holds it.
+options_considered:
+  - option: Run at the highest level the limit allows and say it is limited
+    reason_rejected: ""
+  - option: Wait until the full power fits
+    reason_rejected: Waiting does not make sense when any charge is better than none
+chosen: Run at the highest level the limit allows and say it is limited
+links:
+  - target: JRN-OVERRIDE-001.C7
+    type: addresses
+  - target: JRN-OVERRIDE-001.C8
+    type: addresses
+  - target: DEF-FORCED-RUN
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term

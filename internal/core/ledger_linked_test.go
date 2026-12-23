@@ -279,7 +279,7 @@ func TestAllLoadCausedImportIsIntendedOrFiledUnderADocumentedConstraint(t *testi
 		"rise-hysteresis", "load-maximum", "unconfirmed-change", "underdraw-headroom", "awaiting-load-reading", "import-cap",
 		"import-cut", "cycling-house-load", "request", "scheduled-run", "no-demand", "device-protection", "alternative-reduction", "lost-link", "fault",
 		"fail-safe-unconfirmed", "guaranteed-draw-first", "higher-ranked-demand", "shared-rank", "waiting-for-give-way",
-		"one-change-per-step", "battery-covering-draw"}
+		"one-change-per-step", "battery-covering-draw", "site-hard-limit"}
 	documented := map[core.Binding]bool{}
 	for _, b := range documentedList {
 		documented[b] = true

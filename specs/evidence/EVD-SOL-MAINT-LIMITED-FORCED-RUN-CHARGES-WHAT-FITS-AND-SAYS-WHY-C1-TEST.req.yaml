@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T11:13:10.470725Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/limited_forced_run_test.go::TestAForcedRunDrawsTheHighestStepThatFitsUnderEachLimit
+    - cmd/solcharge/program_walks_policy_view_test.go::TestAForcedRunAcrossAPolicyChangeIsHeldToTheRoomTheSiteLimitLeaves
+    - internal/loop/request_test.go::TestAcceptedForcedRunStillMeetsTheSiteHardLimit
+  artifact_version: 0821d372565a8bd4ef421b699e1eb11082b68c4c
+attested_by: crun-2e9cd2fc7a1b0528
+links:
+  - target: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C1
+    type: satisfies

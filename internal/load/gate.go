@@ -3,6 +3,7 @@ package load
 import (
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/config"
@@ -232,7 +233,7 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes Coverage) []Passed {
 		}
 		return out
 	}
-	p := f.view(snap, now)
+	p := f.view(snap, now, f.gate)
 	for _, is := range issued {
 		i, ok := f.byKey[is.Load]
 		if !ok {
@@ -279,7 +280,7 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes Coverage) []Passed {
 // rule is commanded by its device fail-safe, not the gate, so its command in
 // force is off from then (DEC-DEVICES-OWN-THEIR-FAIL-SAFE); it stays counted
 // against the site's hard limit at the command it had until it has returned.
-func (f *Interface) view(snap Snapshot, now time.Time) *pass {
+func (f *Interface) view(snap Snapshot, now time.Time, gate []gateState) *pass {
 	p := &pass{f: f, snap: snap, now: now, loads: make([]view, len(f.drv))}
 	for i := range f.drv {
 		v := view{rep: snap.reps[i]}
@@ -303,7 +304,7 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 			v.drawW = v.rep.Draw.Value
 		}
 		v.countW, v.measured = v.cfg.PlausibleDraw(v.rep.Draw, now)
-		st := &f.gate[i]
+		st := &gate[i]
 		if st.rec.Protect.Begun.IsZero() && !st.rec.Lost {
 			st.inForce = offOf(v.cfg.Levels())
 		}
@@ -333,6 +334,28 @@ func (f *Interface) view(snap Snapshot, now time.Time) *pass {
 	}
 	return p
 }
+
+// siteRooms is each load's room under the site's hard limit on the snapshot:
+// the watts it could be counted at beside every other load as a pass would
+// count it, none of them lowered for it. It is the gate's own counting
+// ([Interface.view], [pass.siteBreach]), run on copies of the gate's records so
+// that reading it changes nothing
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+func (f *Interface) siteRooms(snap Snapshot) []core.Room {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := f.view(snap, snap.at, slices.Clone(f.gate))
+	rooms := make([]core.Room, len(p.loads))
+	for i, v := range p.loads {
+		leftA := f.in().Site().HardLimitA + siteEpsA - (p.totalA - v.countedA)
+		rooms[i] = core.Room{Set: true, W: math.Max(leftA/f.in().AmpsAt(i, 1, v.rep.Voltage, snap.at), 0)}
+	}
+	return rooms
+}
+
+// siteEpsA forgives the rounding of the sum of currents judged against the
+// site's hard limit.
+const siteEpsA = 1e-9
 
 // judge is the command the gate passes for an issued one to load i, the
 // reason it lowered it, and whether the load runs as the gate sees it.
@@ -500,9 +523,8 @@ func (p *pass) refuse(i int, w float64, exempt, covered, running bool) Reason {
 // siteBreach reports whether load i counted at w, with every other load as
 // the pass counts it, would break the site's hard limit.
 func (p *pass) siteBreach(i int, w float64) bool {
-	const epsA = 1e-9
 	v := p.loads[i]
-	return p.totalA-v.countedA+p.f.in().AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now) > p.f.in().Site().HardLimitA+epsA
+	return p.totalA-v.countedA+p.f.in().AmpsAt(i, math.Max(w, v.countW), v.rep.Voltage, p.now) > p.f.in().Site().HardLimitA+siteEpsA
 }
 
 // take deducts a passed raise of load i to w from the shared headroom and the

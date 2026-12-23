@@ -1,0 +1,12 @@
+id: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C4
+type: criterion
+title: The load's status says the run is limited, to what and by which limit
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |
+  Through the running program, once the run has settled, the load's published reason says, for each of the limits in C1 and for the load's own maximum, that the forced run is limited, the level it runs at in whole watts and which limit holds it, or, under the limits in C1, that it does not run and which limit holds it. With room exactly equal to the power at the load's own step it names no limit, with one watt less it does, and it stops naming one once the power is restored. A load on its first run since its link came up with no room for its floor names the limit, not that it has not reported. The limit named is the one giving the lowest level; on a tie a hard limit comes before an import limit and the site's import limit before the policy's peak-import cap. The limits are called "the site's hard limit", "the site's import limit" and "the policy's peak-import cap", and the load's own maximum is named for what sets it: "the load's hard limit", "the site's hard limit" or "the device's maximum". While a scheduled run is in force and held below its power, today's plan says it is limited or not running, with the same level and limit name as the reason; before it starts the plan states its requested power and no limit. A one-off run keeps the sentence saying until when it holds. Stale data, faults, a lost link, protections and an unconfirmed fail-safe outrank these words, and loads with no forced run keep their words. Out of scope: the preview, and the card's layout.
+links:
+  - target: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY
+    type: criterion-of

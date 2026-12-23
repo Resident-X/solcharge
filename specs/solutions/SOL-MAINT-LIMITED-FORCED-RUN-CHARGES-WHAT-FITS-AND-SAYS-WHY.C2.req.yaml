@@ -1,0 +1,12 @@
+id: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C2
+type: criterion
+title: A forced run is off only when its floor does not fit
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |
+  Through the running program, a forced run runs at the floor with room exactly equal to it, above the floor at the highest step that fits with room one step higher, and is off with room one watt short of the floor; an on/off load runs with room exactly equal to its on draw and is off with one watt less. Room is what the other loads leave, none of them lowered for the run. Proven under each limit of C1; the load's own maximum cannot stop a run, as configuration refuses a floor above it. Out of scope: how the status words a limit, and device protections.
+links:
+  - target: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY
+    type: criterion-of

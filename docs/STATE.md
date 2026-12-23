@@ -70,6 +70,7 @@ unintended import and missed surplus) are these, and no others:
 - `waiting-for-give-way`
 - `one-change-per-step`
 - `battery-covering-draw`
+- `site-hard-limit`
 
 ## The demand-windows section
 

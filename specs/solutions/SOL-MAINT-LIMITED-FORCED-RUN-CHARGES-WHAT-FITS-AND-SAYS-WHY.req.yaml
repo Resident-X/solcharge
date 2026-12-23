@@ -1,0 +1,87 @@
+id: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY
+type: deliverable
+category: solution
+title: A limited forced run charges what fits and says why
+status: active
+version: 2
+text: |
+  Restores the household member's forced run, one-off or scheduled, where a limit leaves less room than its power: it gets the highest level that fits and is told what holds it back. Under the site's hard limit a raise that does not fit is refused whole, so a stopped load does not run. Under the site's import limit and the policy's peak-import cap the level already fits and only the words are missing, as under the load's own hard limit.
+
+  Rules:
+  - Its power is the requested power at the load's own step. Every limit that binds it counts, the load's own hard limit included.
+  - Room is what the other loads leave: no other load is lowered to make room for it.
+  - Surplus sharing reserves for the run no more than the level it can take.
+  - The limit named is the one giving the lowest level. On a tie a hard limit comes before an import limit, and the site's import limit before the policy's peak-import cap; among the maxima, the load's hard limit, then the site's hard limit, then the device's maximum.
+  - The load's own maximum is named for what sets it: "the load's hard limit", "the site's hard limit" or "the device's maximum" (the declared maximum of its device type).
+  - The site's hard limit, as room or as that maximum, has its own binding; the two import limits keep the import-cap binding; the load's hard limit and the device's maximum keep the load-maximum one.
+  - Only forced runs get the new words; other loads keep today's. Limited: "The forced run is limited to 2.415 kW by the site's import limit." Off: "The forced run is not running. The site's import limit leaves no room for it." The import limits are called "the site's import limit" and "the policy's peak-import cap". A one-off run keeps its "It holds until…" sentence. Levels are in whole watts.
+  - Stale data, faults, a lost link, protections and an unconfirmed fail-safe outrank these words.
+  - Today's plan: while a scheduled forced run is in force and held below its power, its "today" words are the limited or off sentence, with the same level and limit name as the status, then "It runs until <end>." or, when off, "It is due to end at <end>." An energy bound's end is reckoned at no more than the held level, and when off reads by the energy and the window's end. A run not yet started states its requested power, as the limits it will meet are not known. Where status words are outranked, the plan names no limit.
+
+  Surfaces that say a forced run. Covered:
+  - the status reason and its attributes, one-off and scheduled;
+  - the card, which shows the reason and the plan's "today" words as published, so it needs no change;
+  - today's plan, the "today" words of a scheduled run in force (a one-off run is not listed in the plan);
+  - a deadline outcome's cause for another demand, which takes the new binding's words from the reason table;
+  - docs/MQTT.md.
+  Not covered:
+  - the plan's "grid" words and the policy's own echo: they state the run's configured terms, not what it draws;
+  - the plan's summary and verdicts: a forced run is not judged;
+  - the plan's words for a run not started, ended or with its bound met: not in force, and nothing records which limit held a past run;
+  - a preview of a policy change: the candidate is not in force, so it states requested power;
+  - the forced-run request preview: the sibling solution's;
+  - a withdrawal preview's "The forced run at … goes on …": it identifies the request that remains by its set power, and the status names the level and limit;
+  - the request answer and refusals: what was asked or why it was refused, given before any level is decided;
+  - the demand, demand source, progress and state entities and the draw sensor: they name the run or report measured values, and claim no power;
+  - alerts and alert history: none speaks of a forced run's power or limit;
+  - recorded sessions: energy and cost only;
+  - the forced-run switch and minutes controls: they show the request held.
+
+  Placement: extend two existing seams; the gate's judgement does not change.
+  - The load interface's snapshot gains each load's room under the site's hard limit, worked out by the gate's own counting, factored to run on copies of the gate's records.
+  - The loop passes that room to the decision core, where unset means no limit and changes no command.
+  - One new entry in the precedence table, in the propose phase so protections and stale-data rules still apply, lowers a forced run to the highest step that fits, or to off below the floor. The guaranteed draw's level is capped the same.
+  Rejected: the gate trimming instead of refusing (changes the commissioning check, which reads the gate's refusals, and leaves the core's reason wrong); the loop or core counting amps itself (a second copy of the gate's rule); using the previous decision's counted power (one decision old).
+
+  Code: internal/load (load.go, gate.go); internal/config/fingerprint.go (what sets the load's maximum); internal/core (core.go, precedence.go, reason.go, and the documented binding list in ledger_linked_test.go); internal/loop (loop.go, todayplan.go: the plan takes the level and limit of the decision in force); internal/ha/plan.go; docs/MQTT.md. In core.go the reason is chosen by binding: the limit words must apply to a limited run whatever its binding, keep a one-off run's "It holds until" sentence, and not take a standing demand's sentence after them. The existing program walk of the site limit on a forced run (cmd/solcharge/program_walks_policy_view_test.go) accepts any draw below the requested power, zero included, and is tightened to the level expected.
+
+  Test note: the load's own maximum binds only an amp-commanded load whose voltage is below nominal, so that case needs a simulated charger below nominal voltage.
+
+  Scope boundary: forced runs only. No safety rule changes (hard limits, import caps, device protections, stale or missing data, commissioning and fail-safe holds). The preview is a separate solution.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-OVERRIDE-001.C1
+    type: targets
+  - target: JRN-OVERRIDE-001.C7
+    type: targets
+  - target: JRN-OVERRIDE-001.C8
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C1
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C2
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C3
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-002.C1
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-002.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-CORE-PER-KIND-CONTROLLER
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: ae77a45d97ec0689df00e6eeddfa06caeba113e03c8caf7574b40f1b93bfee5f
+  gating_profile: ""

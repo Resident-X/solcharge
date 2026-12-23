@@ -86,24 +86,21 @@ func TestSurplusRaisesWithoutARequestAreHeldToOneChangeAStep(t *testing.T) {
 	}
 }
 
-// Boundary: a forced run at exactly what the site's hard limit leaves is
-// commanded; one watt over it (rounded up to the next level) is limited by the
-// gate, which the one-change rule never bypasses.
+// REQ-LIMITED-FORCED-RUN-001.C1: a forced run at exactly what the site's hard
+// limit leaves is commanded at it; one watt over it (rounded up to the next
+// level) runs at the level that fits, which the one-change rule never bypasses.
 func TestAcceptedForcedRunStillMeetsTheSiteHardLimit(t *testing.T) {
 	limited := strings.Replace(fixture, "hard_limit_a: 40", "hard_limit_a: 39", 1) + van
-	for _, c := range []struct {
-		w    float64
-		runs bool
-	}{{4370, true}, {4371, false}} {
+	for _, w := range []float64{4370, 4371} {
 		p := requestPair(t, limited)
-		if err := p.runRequesting(4*time.Minute, 3*time.Minute, "van", request.Request{Kind: request.Forced, W: c.w, EnergyWh: 1e6}); err != nil {
+		if err := p.runRequesting(4*time.Minute, 3*time.Minute, "van", request.Request{Kind: request.Forced, W: w, EnergyWh: 1e6}); err != nil {
 			t.Fatalf("the forced run was refused: %v", err)
 		}
-		if got := !p.firstOn("van").IsZero(); got != c.runs {
-			t.Errorf("a forced run of %v W beside the car at 20 A under a 39 A limit runs: %v, want %v", c.w, got, c.runs)
+		if got := p.van.Report().Draw.Value; !atLevel(got, 4370) {
+			t.Errorf("a forced run of %v W beside the car at 20 A under a 39 A limit draws %v W, want 4370 W", w, got)
 		}
 		if amps := (p.car.Report().Draw.Value + p.van.Report().Draw.Value) / 230; amps > 39+0.01 {
-			t.Errorf("%v W: the loads draw %v A, over the 39 A hard limit", c.w, amps)
+			t.Errorf("%v W: the loads draw %v A, over the 39 A hard limit", w, amps)
 		}
 	}
 }

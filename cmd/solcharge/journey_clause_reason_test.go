@@ -13,7 +13,6 @@ const (
 	notEnoughWords   = "The newest site measurement does not leave enough surplus."
 	staleWords       = "A measurement it relies on is out of date. Nothing is started or raised."
 	requestWords     = "A one-off request sets the load."
-	importCapWords   = "Grid import is at or over a limit, so the load is held down."
 	unavailableWords = "The load is not available, so it stays off."
 	noDemandWords    = "No standing demand covers this time. The load is off."
 )
@@ -136,7 +135,10 @@ func TestEachLoadShowsItsStateDrawAndReasonInWords(t *testing.T) {
 		policy("a peak-import cap of 2000 W", walkDoc(chargerFirst, oneOffLimits+`"peak_import_cap_w":2000,`, ""))
 		w.r.advance(3 * time.Minute)
 		ch, _ = c.paired()
-		is("the charger at the import cap", ch, cp(), "running", 1495, words(importCapWords))
+		// REQ-LIMITED-FORCED-RUN-002.C1: the run says it is limited, and by which limit.
+		is("the charger at the import cap", ch, cp(), "running", 1495, func(s string) bool {
+			return strings.HasPrefix(s, "The forced run is limited to 1.495 kW by the policy's peak-import cap. It holds until ")
+		})
 		if _, a := c.ask("charger", `"command":"withdraw","request":"forced_run"`); !a.Accepted {
 			fail("withdrawing the forced run was answered %+v", a)
 		}

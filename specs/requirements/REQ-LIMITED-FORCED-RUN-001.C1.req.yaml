@@ -1,0 +1,12 @@
+id: REQ-LIMITED-FORCED-RUN-001.C1
+type: criterion
+title: The run takes the highest level that fits, from off or running
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load that is off and a load already running below the level that fits are both brought to the highest level the load can be given within the room the limit leaves; with room exactly equal to the forced run's power the load runs at that power, and with one watt less at the next level down.
+links:
+  - target: REQ-LIMITED-FORCED-RUN-001
+    type: criterion-of

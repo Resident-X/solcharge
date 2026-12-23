@@ -1,0 +1,22 @@
+id: REQ-LIMITED-FORCED-RUN-001
+type: requirement
+category: functional
+title: A forced run held back by a limit runs at the highest level the limit allows
+status: active
+priority: must
+version: 1
+text: |
+  While a limit that binds a forced run leaves room for less than the forced run's power, the system shall run the load at the highest level that limit allows.
+rationale: |
+  Part of the power asked for is more use to the person than none. The limits are every one that binds a forced run, for example the load's or the site's hard limit, the site's import limit or the policy's peak-import cap. The level is one the load can be given. The safety rules still govern when a load may be started or raised.
+links:
+  - target: JRN-OVERRIDE-001.C7
+    type: derives-from
+  - target: DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS
+    type: justified-by
+  - target: DEF-FORCED-RUN
+    type: uses-term
+  - target: DEF-FLOOR
+    type: uses-term
+  - target: DEF-HARD-LIMIT
+    type: uses-term
