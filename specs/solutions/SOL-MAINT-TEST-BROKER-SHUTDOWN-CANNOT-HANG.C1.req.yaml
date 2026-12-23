@@ -2,11 +2,13 @@ id: SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG.C1
 type: criterion
 title: A test broker always finishes shutting down
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A test's broker shuts down however its clients disconnect at the same time: a case that disconnects clients while the broker closes completes, repeatedly, where the shutdown can hang today. No longer time limit, retry or sleep. Out of scope: program behaviour.
+  A test's broker finishes shutting down in each of these cases: clients disconnecting while it closes; a connection open that has not completed its connect; and more sessions established than the helper's session record holds, with none read. Each case can hang today and completes after the change. Shutdown closes every connection the broker accepted and never asks the library to list its clients. A case that does not finish fails by name; a time bound inside a test may only turn a hang into that failure, and the shutdown never depends on one. No longer package time limit, retry or sleep.
+
+  Proof: the second and third cases are deterministic tests that fail before the change. A deterministic guard closes the listener with a closer that fails the test if called. The disconnect race runs as a short sweep over the disconnect offset in the fast tests, and a longer before-and-after sweep is recorded as evidence. Out of scope: program behaviour.
 links:
   - target: SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG
     type: criterion-of

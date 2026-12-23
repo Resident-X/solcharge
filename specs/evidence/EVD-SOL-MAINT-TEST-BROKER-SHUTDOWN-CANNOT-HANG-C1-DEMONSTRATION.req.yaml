@@ -1,0 +1,44 @@
+id: EVD-SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG-C1-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG.C1
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-23T08:42:05.062913Z"
+artifact:
+  kind: inline
+  artifact_version: 8fad2bc0616268ed720e3e80fd07b91b1b8544e9
+attested_by: crun-c18dc44c8caef7bb
+text: |-
+  Before-and-after run of the new tests, on darwin/arm64.
+
+  "Before" is the helper as of commit fca9e43e, run through `go test -overlay` from a directory outside the worktree, so the tree was never changed. Its only adaptation is splitting StartAt into start (no cleanup) plus StartAt, so that a test can shut the broker down itself; it keeps the library's TCP listener and the blocking session hook. The two tests of the new listener type are left out of the "before" run, as that type does not exist there.
+
+  Command (before): go test -overlay <overlay.json> -count=1 -timeout 120s -run 'NeverConnected|MoreSessions|LibrarysCloser' ./internal/broker/brokertest
+  Output:
+  --- FAIL: TestShutdownClosesAConnectionThatNeverConnected (10.00s)
+      broker shutdown did not finish: a connection open that has not completed its connect
+  --- FAIL: TestShutdownFinishesWithMoreSessionsThanTheRecordHolds (10.01s)
+      broker shutdown did not finish: more sessions established than the record holds, with none read
+  --- FAIL: TestShutdownNeverCallsTheLibrarysCloser (20.00s)
+      shutdown called the library's closer, which lists the clients
+      shutdown left a connection the broker accepted open
+      broker shutdown did not finish: the broker, after its listener closed
+
+  Disconnect race, before: go test -overlay <overlay.json> -count=200 -timeout 500s -run WhileClients ./internal/broker/brokertest
+  (each repetition is up to 100 shutdowns with 12 clients, offsets 0 to 297 us in 3 us steps; a repetition stops at its first hang)
+  Exit 1; 13 of 200 repetitions hung, for example:
+      broker shutdown did not finish: clients disconnecting while it closes, 3us after they asked to
+      broker shutdown did not finish: clients disconnecting while it closes, 36us after they asked to
+      broker shutdown did not finish: clients disconnecting while it closes, 48us after they asked to
+
+  Disconnect race, after: go test -count=200 -timeout 300s -run WhileClients ./internal/broker/brokertest
+  ok, 68.3s: all 200 repetitions (20,000 shutdowns) finished.
+
+  After, all tests: go test -race -count=20 -timeout 120s ./internal/broker/brokertest passed.
+
+  Mutations of the fixed code, each applied by overlay, each failing the named test: the session hook no longer giving up its send (more-sessions case); Close not closing tracked connections (never-connected, more-sessions, closer and handler-wait tests); a connection arriving after closing began not closed (arrival test); Close not waiting for handlers (handler-wait test); Close calling the library's closer (closer test).
+links:
+  - target: SOL-MAINT-TEST-BROKER-SHUTDOWN-CANNOT-HANG.C1
+    type: satisfies
