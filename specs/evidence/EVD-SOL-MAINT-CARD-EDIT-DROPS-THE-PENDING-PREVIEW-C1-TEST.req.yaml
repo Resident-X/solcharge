@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CARD-EDIT-DROPS-THE-PENDING-PREVIEW-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CARD-EDIT-DROPS-THE-PENDING-PREVIEW.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T03:17:29.396992Z"
+artifact:
+  kind: external
+  reference: internal/ha/card_logic_test.go::TestCardConfirmsOnlyTheAcceptedAnswerToThePreviewItSends,TestCardLoadFormEditWithdrawsItsOwnPreviewOnly,TestCardPolicyEditWithdrawsThePreviewAndOffersSave,TestCardRedrawNeverTakesAControlFromUnderThePerson
+  artifact_version: e40a6a151b22b8fc9ad8c112722743fbf48bab91
+attested_by: crun-ba9070718b0c9bb7
+links:
+  - target: SOL-MAINT-CARD-EDIT-DROPS-THE-PENDING-PREVIEW.C1
+    type: satisfies

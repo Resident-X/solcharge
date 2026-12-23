@@ -1,13 +1,26 @@
 id: SOL-MAINT-CARD-EDIT-DROPS-THE-PENDING-PREVIEW
 type: deliverable
 category: solution
-title: An edit after a policy preview withdraws its Confirm
+title: An edit after a preview withdraws its Confirm
 status: active
-version: 1
+version: 4
 text: |
-  In the card's standing-policy editor, moving a demand or changing a share group after the change has been previewed leaves the preview and its Confirm on screen, and Confirm sends the order that was previewed, not the one now shown. A person can therefore confirm a change that differs from what is in front of them. Found by reading the card and reproduced by driving it.
+  In the card, a preview and its Confirm stay on screen when the person then changes what was previewed, and Confirm sends the command that was previewed, not the one now shown. In the standing-policy editor this happens on moving a demand, changing share group membership or typing a share figure. On the load request forms it happens on changing a field the previewed request was built from: previewing a 5 kWh session target, typing 12 and pressing Confirm sends 5. A person can therefore confirm a change that differs from what is in front of them. Found by reading the card and reproduced by driving it.
 
-  Scope: the card drops a pending policy preview as soon as the editor's content changes (order, share group membership and share figures), so only a new preview can be confirmed. The card's tests also pin what they do not today, each of which could be broken with every test still passing: no Confirm before the answer to this preview, on another request's answer or on a refusal, and a confirmed command equal to the previewed one apart from its identifier and preview mark. Out of scope: what the program answers to a preview.
+  Scope: the card withdraws a pending preview as soon as what it was built from is edited, so only a new preview can be confirmed.
+
+  - What withdraws: every edit action in the policy editor (moving a demand up or down, joining or leaving a share group, typing or clearing a share figure), and on a load form a change to any field of the form the previewed request came from, one left empty at preview included (target: amount and by-time; forced run: minutes, energy, power and end). A share figure that is cleared or not yet a number withdraws too, so the withdrawal comes before the share listener's early return. No content is compared, so moving a demand down and back again still needs a new preview. An edit to a field of another form or another load leaves it, and a request built from no field (stop, resume, clear target, cancel forced run) is left by every field edit: typing a target amount leaves a pending stop or clear-target preview.
+  - Which actions: only those still at the preview step, whether unanswered, accepted or refused. A confirmed command keeps its answer until dismissed. A late answer to a withdrawn preview is ignored.
+  - After a withdrawal the policy editor offers Cancel and Save again at once, after a typed share figure too, and Save previews the edited policy. The load forms keep their own buttons.
+  - While typing, Confirm goes at the first keystroke and the focused field keeps its focus and is not redrawn: the preview block is replaced in place, and in the policy editor what replaces it is the Cancel and Save row, wired.
+  - A redraw the person did not cause never takes a control from under them. There are three: a home automation state update, which today waits only while a field has focus; the reply timer a sent command sets, which does not wait; and the release of a waiting redraw when a field is left, which does not look at where the person went. All three go through one deferring redraw, which waits while any field in the card has focus or a press on the card is under way (from the press until the click it makes has been handled, however the press ends, released elsewhere or cancelled included) and draws once both are over. So moving from one field to the next keeps the next field, and the first press of any button after typing does what it says. A redraw the person's own action causes (a button, choosing the forced run's end) is immediate, as today.
+  - Placement: extend the card's existing pending-action state (one per place on the card) with one method that withdraws a place's pending preview, called from each edit path. Rejected: comparing content when Confirm is pressed (leaves a dead Confirm on screen); sending the current content on Confirm (it was never previewed); disabling the editor during a preview (adds steps and blocks correcting a refusal); a second dialog state (duplicates the pending action).
+
+  The card's tests also pin what they do not today, each of which could be broken with every test still passing: no Confirm before the answer to this preview, on another request's answer or on a refusal, and a confirmed command equal to the previewed one apart from its identifier and preview mark. The card already behaves so, and for these the work is tests only. The tests drive edits through the card's own input and change listeners and answers through the state the card is given by home automation, use request identifiers that differ between requests, and compare the whole decoded command. They run on macOS and are skipped on Linux, so their proof is the pass lines of a macOS run.
+
+  The press and focus cases are driven with the events in the order a browser gives them, through the card's own listeners.
+
+  Out of scope: what the program answers to a preview, and keeping keyboard focus on a button across a redraw, which the card does not do today.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -17,3 +30,11 @@ links:
     type: justified-by
   - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
     type: depends-on
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-opus-5-6 (independent brief reviewer executor)
+  fingerprint: cacbeb2242b9b7999ccae4b7b4f1d4fa261f47fd3886511ee31dd2cb70fb9890
+  gating_profile: ""

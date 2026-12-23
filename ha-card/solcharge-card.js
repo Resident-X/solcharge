@@ -62,6 +62,12 @@ const GONE = new Set(["unavailable", "unknown"]);
 const WAIT_MS = 15000;
 // The most characters Home Assistant lets a text entity take, where the entity does not say.
 const MAX_TEXT = 255;
+// The command each load form's fields build, by field: an edit to one withdraws only that command's preview.
+const BUILDS = { kwh: "target", by: "target", minutes: "forced_run", energy: "forced_run", kw: "forced_run", end: "forced_run" };
+// What can end a press on the card. A release's click may come after it (a touch), or never (released elsewhere), so
+// a release waits this long for one.
+const PRESS_ENDS = ["pointerup", "pointercancel", "contextmenu", "click"];
+const CLICK_MS = 500;
 
 class SolchargeCard extends HTMLElement {
   setConfig(config) {
@@ -72,19 +78,13 @@ class SolchargeCard extends HTMLElement {
     this._dialog = null; // the policy editor: {items, joins}
     this._history = false;
     this._plan = false;
-    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" }).addEventListener("pointerdown", (ev) => this._press(ev.target));
   }
 
   set hass(hass) {
     this._hass = hass;
     this._settle();
-    // Typing is never interrupted: a redraw waits until the field loses focus.
-    const a = this.shadowRoot.activeElement;
-    if (a && (a.tagName === "INPUT" || a.tagName === "SELECT")) {
-      this._deferred = true;
-      return;
-    }
-    this._render();
+    this._redraw();
   }
 
   getCardSize() {
@@ -161,7 +161,7 @@ class SolchargeCard extends HTMLElement {
       this._hass.callService("text", "set_value", { entity_id: cmd.entity_id, value: payload });
     }
     this._acts[place] = act;
-    setTimeout(() => this._render(), WAIT_MS + 100);
+    setTimeout(() => this._redraw(), WAIT_MS + 100);
     this._render();
   }
 
@@ -193,10 +193,69 @@ class SolchargeCard extends HTMLElement {
     this._render();
   }
 
+  // _withdraw drops the preview pending at the place, if it is one of the command (none for the policy), because what
+  // it was built from is being edited. Only its block is replaced, so a field being typed in is left as it is.
+  _withdraw(place, command) {
+    const a = this._acts[place];
+    if (!a || a.step !== "preview" || a.fields.command !== command) return;
+    delete this._acts[place];
+    const el = [...this.shadowRoot.querySelectorAll("[data-answer]")].find((x) => x.dataset.answer === place);
+    if (!el) return;
+    // The policy editor is centred and scrolls, so a shorter foot would move the field: it keeps its height until the
+    // next full redraw. A load's block sits below its fields and moves none of them.
+    if (place === "site") {
+      const height = el.getBoundingClientRect().height;
+      el.innerHTML = `<div class="foot" style="min-height:${height}px">${this._dialogEndHtml()}</div>`;
+    } else el.innerHTML = `${this._actHtml(place, false)}`;
+    this._wire(el);
+  }
+
+  // _edited withdraws the preview built from the field: the policy's for a share, else that of the command it builds.
+  _edited(el) {
+    if (el.dataset.share !== undefined) return this._withdraw("site");
+    const name = el.dataset.field;
+    const dot = name.lastIndexOf(".");
+    this._form[name] = el.value;
+    this._withdraw(loadPlace(name.slice(0, dot)), BUILDS[name.slice(dot + 1)]);
+  }
+
   // ---- drawing ----
+
+  // _redraw is every redraw the person did not cause. It never takes a control from under them: it waits while a field
+  // has focus or a press is under way, and is drawn once both are over.
+  _redraw() {
+    const a = this.shadowRoot.activeElement;
+    this._deferred = !!this._pressed || (!!a && (a.tagName === "INPUT" || a.tagName === "SELECT"));
+    if (!this._deferred) this._render();
+  }
+
+  // _press holds redraws from a press on the card until the click it makes has been handled, however it ends.
+  _press(el) {
+    this._lift();
+    let timer;
+    const ended = (ev) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        this._lift();
+        if (this._deferred) this._redraw();
+      }, ev.type === "pointerup" ? CLICK_MS : 0);
+    };
+    const drop = () => {
+      clearTimeout(timer);
+      PRESS_ENDS.forEach((t) => window.removeEventListener(t, ended, true));
+    };
+    PRESS_ENDS.forEach((t) => window.addEventListener(t, ended, true));
+    this._pressed = { el, drop };
+  }
+
+  _lift() {
+    if (this._pressed) this._pressed.drop();
+    this._pressed = null;
+  }
 
   _render() {
     this._deferred = false;
+    this._lift(); // what was pressed is replaced
     if (!this._hass || !this._cfg) return;
     const site = this._site();
     const root = this.shadowRoot;
@@ -205,6 +264,11 @@ class SolchargeCard extends HTMLElement {
       return;
     }
     const loads = this._loads();
+    // A forced run's power, left untouched, is shown as the policy's limit: a new limit changes the request on screen.
+    for (const { slug: s } of loads) {
+      const a = this._acts[loadPlace(s)];
+      if (a && a.fields && this._form[s + ".kw"] === undefined && a.fields.power_w !== this._oneOff(s).maxW) this._withdraw(loadPlace(s), "forced_run");
+    }
     root.innerHTML = `${STYLE}<ha-card>
       ${this._siteHtml(site)}
       <div class="loads">${loads.map((l) => this._loadHtml(l)).join("") || `<div class="empty">No loads</div>`}</div>
@@ -312,7 +376,7 @@ class SolchargeCard extends HTMLElement {
           </div>
         </div>` : ""}
       </div>`}
-      ${this._actHtml(loadPlace(l.slug), false)}
+      <div data-answer="${esc(loadPlace(l.slug))}">${this._actHtml(loadPlace(l.slug), false)}</div>
     </div>`;
   }
 
@@ -417,9 +481,14 @@ class SolchargeCard extends HTMLElement {
       <div class="head"><span class="title">Standing policy</span><button class="icon" data-act="close-dialog" aria-label="Close">✕</button></div>
       <div class="sub muted">Priority list: top goes first. A share group splits the surplus by its percents.</div>
       <ol class="prio">${list}</ol>
-      ${this._actHtml("site", true)}
-      ${this._acts.site ? "" : `<div class="row end"><button class="pill quiet" data-act="close-dialog">Cancel</button><button class="pill" data-act="save">Save</button></div>`}
+      <div class="foot" data-answer="site">${this._dialogEndHtml()}</div>
     </div>`;
+  }
+
+  // _dialogEndHtml is the foot of the policy editor: the action under way, or Cancel and Save while there is none.
+  _dialogEndHtml() {
+    if (this._acts.site) return this._actHtml("site", true);
+    return `<div class="row end"><button class="pill quiet" data-act="close-dialog">Cancel</button><button class="pill" data-act="save">Save</button></div>`;
   }
 
   _move(i, d) {
@@ -437,9 +506,12 @@ class SolchargeCard extends HTMLElement {
   // ---- events ----
 
   _wire(root) {
-    root.querySelectorAll("[data-field]").forEach((el) =>
-      el.addEventListener("input", () => (this._form[el.dataset.field] = el.value)),
-    );
+    root.querySelectorAll("[data-field],[data-share]").forEach((el) => {
+      el.addEventListener("input", () => this._edited(el));
+      // A time typed in part leaves the value empty and makes no input event. A field is drawn whole, so one that is
+      // incomplete has been edited since. The key's release can land elsewhere, so leaving the field counts too.
+      ["keyup", "blur"].forEach((t) => el.addEventListener(t, () => el.validity.badInput && this._edited(el)));
+    });
     // Choosing the forced run's end redraws its field in the chosen unit, ready to type in.
     root.querySelectorAll("select[data-field]").forEach((el) =>
       el.addEventListener("change", () => {
@@ -450,7 +522,12 @@ class SolchargeCard extends HTMLElement {
       }),
     );
     root.querySelectorAll("[data-field],[data-share]").forEach((el) =>
-      el.addEventListener("blur", () => this._deferred && setTimeout(() => this._render(), 0)),
+      el.addEventListener("blur", () => {
+        // A list that opened over the page can keep the release of the press that opened it.
+        if (this._pressed && this._pressed.el === el) this._lift();
+        // By then the next field has focus, if the person went to one.
+        setTimeout(() => this._deferred && this._redraw(), 0);
+      }),
     );
     root.querySelectorAll("[data-share]").forEach((el) => {
       const i = Number(el.dataset.share);
@@ -504,12 +581,14 @@ class SolchargeCard extends HTMLElement {
         const before = this._groups().map((g) => g.map((i) => this._dialog.items[i]));
         this._move(Number(d.i), d.act === "up" ? -1 : 1);
         this._regroup(before);
+        this._withdraw("site");
         break;
       }
       case "join": {
         const before = this._groups().map((g) => g.map((i) => this._dialog.items[i]));
         this._dialog.joins[Number(d.i)] = !this._dialog.joins[Number(d.i)];
         this._regroup(before);
+        this._withdraw("site");
         break;
       }
       case "save": {
@@ -901,7 +980,8 @@ const STYLE = `<style>
   .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; }
   .dialog { position: fixed; z-index: 11; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box;
     background: var(--card-background-color, #fff); color: var(--primary-text-color); border-radius: 16px; padding: 16px; box-shadow: 0 8px 32px rgba(0,0,0,.35); }
-  .prio { list-style: none; margin: 8px 0; padding: 0; counter-reset: p; }
+  .prio { list-style: none; margin: 8px 0 0; padding: 0; counter-reset: p; }
+  .foot { display: flex; flex-direction: column; justify-content: flex-end; }
   .prio li.blk { display: flex; flex-direction: column; align-items: stretch; padding: 4px 8px; border: 1px solid var(--divider-color); border-radius: 8px; }
   .prio li.grp { border-color: var(--primary-color); background: rgba(127,127,127,.06); }
   .prio li.gap { display: flex; justify-content: center; padding: 3px 0; }

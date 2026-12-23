@@ -3,7 +3,8 @@ package main
 import (
 	"go/parser"
 	"go/token"
-	"io/fs"
+	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -72,60 +73,98 @@ func offSiteViolations(graph map[string][]string, offSite []string) []string {
 	return out
 }
 
-// importGraph reads the module's non-test packages under internal and the
-// commands, and the packages each imports within the module.
-func importGraph(t *testing.T) map[string][]string {
+// moduleDir is the directory of one of the module's own packages, "." for the
+// one at its root, or false for any other import path.
+func moduleDir(importPath string) (string, bool) {
+	if importPath+"/" == offSiteModule {
+		return ".", true
+	}
+	return strings.CutPrefix(importPath, offSiteModule)
+}
+
+// sourceFiles is the non-test Go files of the module's package at pkg under
+// root, whatever their build constraints, as module-relative paths.
+func sourceFiles(t *testing.T, root, pkg string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(pkg)))
+	if err != nil {
+		t.Fatalf("a package the program imports cannot be read: %v", err)
+	}
+	var out []string
+	for _, e := range entries {
+		if n := e.Name(); !e.IsDir() && strings.HasSuffix(n, ".go") && !strings.HasSuffix(n, "_test.go") {
+			out = append(out, path.Join(pkg, n))
+		}
+	}
+	return out
+}
+
+// importGraph is the module's own packages reached by following imports from
+// the command, and from each of also, and what each imports within the module.
+func importGraph(t *testing.T, also ...string) map[string][]string {
+	t.Helper()
+	return importGraphUnder(t, "../..", also...)
+}
+
+// importGraphUnder is importGraph of the tree under root. A package is reached
+// by being imported, under any build constraint, and by nothing about what its
+// directory is called (DEC-OFFSITE-GATES-REFUSE-UNLISTED): no tree is walked
+// and no directory skipped.
+func importGraphUnder(t *testing.T, root string, also ...string) map[string][]string {
 	t.Helper()
 	graph := map[string][]string{}
-	err := filepath.WalkDir("../..", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	queue := append([]string{"cmd/solcharge"}, also...)
+	for i := 0; i < len(queue); i++ {
+		pkg := queue[i]
+		if _, done := graph[pkg]; done {
+			continue
 		}
-		rel, _ := filepath.Rel("../..", p)
-		rel = filepath.ToSlash(rel)
-		if d.IsDir() && (rel == "engine" || rel == ".git" || rel == "dist" || rel == ".tools" || d.Name() == "testdata") {
-			return filepath.SkipDir
-		}
-		if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
-			return nil
-		}
-		f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.ImportsOnly)
-		if err != nil {
-			return err
-		}
-		pkg := path.Dir(rel)
-		if _, ok := graph[pkg]; !ok {
-			graph[pkg] = nil
-		}
-		for _, im := range f.Imports {
-			ip, _ := strconv.Unquote(im.Path.Value)
-			if r, ok := strings.CutPrefix(ip, offSiteModule); ok && !slices.Contains(graph[pkg], r) {
-				graph[pkg] = append(graph[pkg], r)
+		graph[pkg] = nil
+		for _, rel := range sourceFiles(t, root, pkg) {
+			f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(root, filepath.FromSlash(rel)), nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatalf("%s: %v", rel, err)
+			}
+			for _, im := range f.Imports {
+				ip, _ := strconv.Unquote(im.Path.Value)
+				if r, _ := moduleDir(ip); ownPackage(ip) && !slices.Contains(graph[pkg], r) {
+					graph[pkg] = append(graph[pkg], r)
+					queue = append(queue, r)
+				}
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	return graph
 }
 
+// shippedPackages is the module's packages the shipped program is built from
+// under any build constraint: the command and all it imports, directly or not.
+func shippedPackages(t *testing.T, root string) []string {
+	t.Helper()
+	return slices.Sorted(maps.Keys(importGraphUnder(t, root)))
+}
+
+// offSitePackages is the packages of the files that dial, wherever they are.
+func offSitePackages(found map[string]dialCall) []string {
+	var out []string
+	for rel := range found {
+		if pkg := path.Dir(rel); !slices.Contains(out, pkg) {
+			out = append(out, pkg)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // OBL-LOCAL-CORE-001.C3: an off-site feature never overrides the core. No
-// package that dials off the host (found by the walk the dial guard uses, so a
+// package that dials off the host (found as the dial guard finds them, so a
 // newly permitted dial is covered, the permitted ones included) reaches the
 // decision core, the control loop or the command path by any chain of imports
 // that does not pass through the bounded entry for standing policy and
 // one-off requests.
 func TestOffSitePackagesReachTheCoreOnlyThroughTheBoundedEntry(t *testing.T) {
-	var offSite []string
-	for rel := range dialingFiles(t, "../..") {
-		if pkg := path.Dir(rel); strings.HasPrefix(pkg, "internal/") && !slices.Contains(offSite, pkg) {
-			offSite = append(offSite, pkg)
-		}
-	}
-	sort.Strings(offSite)
-	graph := importGraph(t)
+	offSite := offSitePackages(dialingFiles(t, "../.."))
+	graph := importGraph(t, offSite...)
 	if len(offSite) < 3 || len(graph[offSiteEntry]) == 0 || len(graph["internal/loop"]) == 0 {
 		t.Fatalf("the walk is not finding the program: off-site %v, graph of %d packages", offSite, len(graph))
 	}
