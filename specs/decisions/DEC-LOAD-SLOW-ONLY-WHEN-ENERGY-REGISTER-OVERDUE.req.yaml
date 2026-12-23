@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: A deadline load is judged slow only when its energy register is overdue to move
 status: active
-version: 8
+version: 9
 decided_by: david
 decided_on: "2026-12-23"
 text: |
@@ -15,7 +15,9 @@ text: |
 
   Accepted cost: a rate learned from a command less than one step under the most the load can be commanded, then rounded down to the device's step. A later full run restores it.
 
-  Accepted cost: a load that has become slightly slower (within the discard tolerance) is learned only from a run that offers it the most; a run that urgency drives offers the most.
+  Accepted cost: a load that has become slightly slower (within the discard tolerance) is learned only from a run that offers it the most. A run that urgency drives often does, but where an import limit or a shared circuit holds urgent runs a step or more below the load's configured ceiling, a slightly slower load on such a site is not learned as slower.
+
+  Accepted cost: where a load reports slowly and runs are short, timing noise can raise a rate learned from smaller offers by somewhat more than the tolerance.
 
   Only urgency raised by an overdue register may drop, and it is marked so in the saved occurrence. It is judged at the first fully counted register movement, on the energy of that span against the energy expected over it: if the latest start is then still ahead it drops. If that movement does not show it, the judgement stays open and the next fully counted movement, a later one than the first look's, decides on its own span, from the movement before it (the first look's unless a span between was discarded), never on a run average: the urgency drops if the latest start is then ahead, and otherwise becomes ordinary held urgency. There is no third look for that raise. Every raise that comes only from an overdue register is judged afresh in this way, however often one occurrence has been raised and dropped before: there is no limit per occurrence. A register that freezes and catches up, or catches up part-way through a step, can read low at the first movement; the owner's answer of 2026-12-23 is that urgency raised wrongly this way is dropped too. Which movement got the first look is saved with the occurrence, so the same movement is never read as the second. A first look that does not show the load on track starts the run's pace and overdue totals again from that movement, so the low span before it does not slow the load afterwards. A drop clears the urgent time, the held latest start and the time booked to miss causes; import already drawn stays intended. A missed deadline stays urgent. Saved urgency with no mark holds until its occurrence ends.
 rationale: |
