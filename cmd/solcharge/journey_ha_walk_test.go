@@ -167,6 +167,9 @@ func atWatts(got, want float64) bool { return within(got, want, 150) }
 // the owner's and the household member's journeys walked through the
 // home-automation contract alone.
 func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow. Measured at 3.5 s
 		// (go test -run TestHomeAutomationJourneys -v, not -short), over the fast-test

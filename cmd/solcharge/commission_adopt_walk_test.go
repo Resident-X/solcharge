@@ -105,6 +105,9 @@ func TestWalkCoarseChargerIsAdoptedChecksAgainAndIsControlled(t *testing.T) {
 // untouched; the adopted on draw is written, the heater passes again and then
 // draws what it is commanded on the adopted value.
 func TestWalkHeaterOnDrawIsAdoptedChecksAgainAndIsControlled(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	r := twoLoads(t, func(e string) string { return strings.Replace(e, "    on_draw_w: 2000\n", "    on_draw_w: 1500\n", 1) }, nil)
 	r.solar = func(time.Time) float64 { return 9000 }
 	_, out := r.commission()

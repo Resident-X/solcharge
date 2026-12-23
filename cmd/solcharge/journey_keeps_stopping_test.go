@@ -15,6 +15,9 @@ import (
 // (three in an hour) and not one before, and the alert clears when the period
 // passes with no further self-stop.
 func TestWalkALoadThatKeepsStoppingByItselfIsAlertedAndTheAlertClears(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	runUnreachableWalk(t, func(w *unreachableWalk) {
 		const alerts = "solcharge/load/onoff-device/alerts"
 		dev, other := w.fleet.Device("onoff-device"), w.fleet.Device("device")
@@ -92,6 +95,9 @@ func TestWalkTheKeepsStoppingAlertSaysWhenTheLoadIsRestarted(t *testing.T) {
 // stopped by itself and when it is restarted, and no keeps-stopping alert is
 // raised, at the number or after it.
 func TestWalkALoadThatCannotTellATripIsShownStoppedByItselfAndNeverAlerted(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	noSatisfied := func(profile string) string {
 		const role = "  satisfied:\n    topic: need\n    states: {\"1\": satisfied, \"0\": in-need}\n"
 		if !strings.Contains(profile, role) {

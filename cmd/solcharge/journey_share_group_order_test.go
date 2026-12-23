@@ -46,6 +46,9 @@ func groupMembers(doc string) ([]string, error) {
 // restart, the retained policy topic cleared between runs as a broker restart
 // would, so the restarted program's own publish is what is read.
 func TestShareGroupOrderIsPublishedAsSavedLiveAndAfterRestart(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
 		// over a test broker in virtual time.

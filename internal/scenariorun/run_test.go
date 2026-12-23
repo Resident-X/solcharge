@@ -113,6 +113,7 @@ func TestReplayGivesTheSameLedger(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: two whole days; runs in the daily full run and on demand")
 	}
+	t.Parallel()
 	a, b := playDay(t, "clear-summer/2"), playDay(t, "clear-summer/2")
 	if a.Ledger.Site.Total != b.Ledger.Site.Total || a.Ledger.Loads["car"].Total != b.Ledger.Loads["car"].Total || a.Decisions != b.Decisions {
 		t.Errorf("one identifier gave two different days: %+v / %+v", a.Ledger.Site.Total, b.Ledger.Site.Total)
@@ -153,10 +154,16 @@ func TestEveryClassRunsToEndOfDay(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: every class at several seeds, a whole day each in virtual time; runs in the daily full run and on demand")
 	}
+	t.Parallel()
+	// Each day has its own virtual clock and site, so the days run beside
+	// each other.
 	for _, c := range scenario.Classes() {
 		for seed := 1; seed <= 3; seed++ {
 			id := c.Name + "/" + strconv.Itoa(seed)
-			onlyItsFaults(t, id, playDay(t, id))
+			t.Run(id, func(t *testing.T) {
+				t.Parallel()
+				onlyItsFaults(t, id, playDay(t, id))
+			})
 		}
 	}
 }

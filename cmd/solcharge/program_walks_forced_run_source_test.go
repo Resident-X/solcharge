@@ -14,6 +14,9 @@ import (
 // demand's own. Boundary: the decision made as the run is accepted and the last
 // before its end read one-off request; the one at its end reads as before.
 func TestAOneOffForcedRunIsPublishedAsAOneOffRequest(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip(slowWalk)
 	}

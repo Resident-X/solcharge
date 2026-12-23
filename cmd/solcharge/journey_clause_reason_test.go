@@ -33,6 +33,9 @@ const (
 // charger's higher-ranked demand and by its shared rank, and running on stale
 // site readings says so.
 func TestEachLoadShowsItsStateDrawAndReasonInWords(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
 		// over a test broker in virtual time; it runs on demand for its area and

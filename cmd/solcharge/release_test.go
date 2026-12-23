@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -291,10 +292,20 @@ func (l *relLink) Close() {
 // simulated device so the rig waits for it to arrive.
 func (l *relLink) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
 	err := l.publish(topic, payload, retain, wait)
-	if err == nil && l.r.observe != nil {
+	if l.handedOver(err) && l.r.observe != nil {
 		l.r.observe(topic, payload, retain)
 	}
 	return err
+}
+
+// handedOver reports whether a publish handed its message to the broker: every
+// outcome but a refusal before anything is sent, or a failure while the rig has
+// cut the path, which then carries nothing. A late acknowledgement is one of
+// them, since the message may still be delivered; taking it back would leave
+// the rig's count of messages sent one behind the count received for good
+// (PER-MAINTAINER-001.C2).
+func (l *relLink) handedOver(err error) bool {
+	return err == nil || !errors.Is(err, broker.ErrNotConnected) && !l.r.cut.Load()
 }
 
 func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.Duration) error {
@@ -308,16 +319,18 @@ func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.D
 	b := l.r.bridge
 	if b == nil || !b.toDevice[topic] {
 		err := l.closer.Publish(topic, payload, retain, wait)
-		if err == nil {
+		if l.handedOver(err) {
 			l.r.links.mu.Lock()
 			l.r.links.out = append(l.r.links.out, relOut{topic, string(payload), retain})
 			l.r.links.mu.Unlock()
 		}
 		return err
 	}
+	// Counted before it is sent, so no moment shows the two counts level with
+	// the message still to arrive.
 	b.cmdOut.Add(1)
 	err := l.closer.Publish(topic, payload, retain, wait)
-	if err != nil {
+	if !l.handedOver(err) {
 		b.cmdOut.Add(-1)
 	}
 	return err
@@ -1660,6 +1673,9 @@ func TestReleaseCommissionsAndControlsASimulatedChargerEndToEnd(t *testing.T) {
 
 // DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, REQ-DECISION-TIMING-001.C1: the full day on the built-in tuning.
 func TestReleaseCommissionsAndControlsASimulatedChargerForAFullDay(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a full scripted day in virtual time over real links; runs in the daily full run and on demand")
 	}

@@ -188,6 +188,9 @@ func TestTheOffSiteComparisonMustBeMadeOnlyOnAHostedLinuxAmd64Run(t *testing.T) 
 // the image not pulled), the last two with the runtime's own output; and a
 // runtime that answers with the image is used, docker before podman.
 func TestTheReasonTheOffSiteComparisonCannotBeMadeNamesWhatIsMissing(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	const (
 		silent  = `echo "${0##*/}: cannot reach the engine" >&2; exit 1`
 		ready   = `case "$1" in image) echo ` + offsitePlatform + `;; pull) echo "pulled an image it had" >&2; exit 1;; esac`
@@ -285,6 +288,9 @@ func TestTheOffSiteComparisonWithNoRuntimeFailsWhereItMustBeMade(t *testing.T) {
 // and where it cannot be made it fails on a hosted linux/amd64 run and skips
 // anywhere else, saying what was missing.
 func TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: builds a static test program and runs two containers; runs in the daily full run and on demand")
 	}

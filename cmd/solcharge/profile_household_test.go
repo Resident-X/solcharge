@@ -35,6 +35,9 @@ const (
 // (boundary), and after a restart the state is as the household left it, in each
 // state, with a retained command to the opposite not acted on.
 func TestAHouseholdSetsAProfileLoadSatisfiedAndItSurvivesARestart(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: whole simulated runs in virtual time over a real broker; runs in the daily full run and on demand")
 	}

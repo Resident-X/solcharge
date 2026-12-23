@@ -217,6 +217,9 @@ const lostSlackWh = 0.5
 // in force at every decision of the gap, the gap's import up to the guarantee
 // over the gap is intended and the rest is attributed to the lost link.
 func TestLostLinkUnderAGuaranteeHeldThroughoutIsIntendedUpToIt(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	p := sharedLostLinkDay(t)
 	g := p.lostGap(t, "gapA")
 	p.checkLostGapIsImport(t, "held", g)
@@ -231,6 +234,9 @@ func TestLostLinkUnderAGuaranteeHeldThroughoutIsIntendedUpToIt(t *testing.T) {
 // intended import is the guarantee over the time it was in force, less than a
 // guarantee held throughout would credit, and the rest is attributed.
 func TestLostLinkWhereTheGuaranteeLapsesInsideTheGapIsIntendedOnlyWhileInForce(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	p := sharedLostLinkDay(t)
 	g := p.lostGap(t, "gapB")
 	p.checkLostGapIsImport(t, "lapses", g)
@@ -251,6 +257,9 @@ func TestLostLinkWhereTheGuaranteeLapsesInsideTheGapIsIntendedOnlyWhileInForce(t
 // guarantee ends the minute the gap settles, after every decision inside it,
 // so the gap counts as covered throughout and is credited in full.
 func TestLostLinkWhereTheGuaranteeLapsesAtTheSettlingDecisionIsCreditedInFull(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	p := sharedLostLinkDay(t)
 	g := p.lostGap(t, "gapC")
 	p.checkLostGapIsImport(t, "settles", g)

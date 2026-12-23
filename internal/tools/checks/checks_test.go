@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -98,6 +99,182 @@ func TestAHungTestIsNamedAsAFailure(t *testing.T) {
 		`{"Action":"fail","Package":"example.com/m/internal/c","Elapsed":0.2}`), mod)
 	if want := []string{"internal/c (package failed)"}; !slices.Equal(res.Failed, want) {
 		t.Errorf("failed %v, want %v", res.Failed, want)
+	}
+}
+
+// event is one `go test -json` line of package a, for a test (empty for the
+// package's own).
+func ev(action, test, output string) string {
+	b, _ := json.Marshal(event{Action: action, Package: "example.com/m/internal/a", Test: test, Output: output, Elapsed: 2})
+	return string(b)
+}
+
+// printed is output events for a test, one for each line.
+func printed(test string, lines ...string) []string {
+	var out []string
+	for _, l := range lines {
+		out = append(out, ev("output", test, l+"\n"))
+	}
+	return out
+}
+
+// timedOut is the runner's timeout panic as it prints it, the running tests
+// named.
+func timedOut(running ...string) []string {
+	out := []string{"panic: test timed out after 2s"}
+	if len(running) > 0 {
+		out = append(out, "\trunning tests:")
+		for _, r := range running {
+			out = append(out, "\t\t"+r+" (2s)")
+		}
+	}
+	return append(out, "", "goroutine 5 [running]:")
+}
+
+func stream(parts ...[]string) *strings.Reader {
+	var all []string
+	for _, p := range parts {
+		all = append(all, p...)
+	}
+	return jsonl(all...)
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: a run cut off at
+// the hard time limit says so and names what was running, whichever test or
+// subtest the runner attached its panic to, the message and list ahead of the
+// unfinished test's own output; a paused test is not named; a package cut off
+// with no unfinished test says cut off itself. Near-miss: an ordinary failure,
+// and a package killed without the runner's panic, are reported as before.
+func TestACutOffRunNamesWhatWasRunning(t *testing.T) {
+	const at = " (cut off at the time limit"
+	header := "panic: test timed out after 2s\n\trunning tests:\n"
+	run := func(tests ...string) []string {
+		var out []string
+		for _, x := range tests {
+			out = append(out, ev("run", x, ""))
+		}
+		return out
+	}
+	end := []string{ev("fail", "", "")}
+	cases := []struct {
+		name   string
+		in     *strings.Reader
+		failed []string
+		// output is each failure's, in the order of failed: what it starts
+		// with and what else it holds.
+		starts []string
+		holds  []string
+	}{
+		{"attached to the top-level test", stream(run("TestHang"),
+			printed("TestHang", "own line"), printed("TestHang", timedOut("TestHang")...), end),
+			[]string{"internal/a.TestHang" + at + ")"},
+			[]string{header + "\t\tTestHang (2s)\n"}, []string{"own line"}},
+		{"attached to a subtest", stream(run("TestHang", "TestHang/s", "TestHang/s/deep_one"),
+			printed("TestHang", "own line"), printed("TestHang/s/deep_one", timedOut("TestHang", "TestHang/s", "TestHang/s/deep_one")...), end),
+			[]string{"internal/a.TestHang" + at + " while running TestHang/s, TestHang/s/deep_one)"},
+			[]string{header + "\t\tTestHang (2s)\n\t\tTestHang/s (2s)\n\t\tTestHang/s/deep_one (2s)\n"}, []string{"own line"}},
+		{"with paused tests, one of them unfinished", stream(run("TestPaused", "TestHang", "TestHang/a", "TestHang/b"),
+			[]string{ev("pause", "TestPaused", ""), ev("pause", "TestHang/b", "")},
+			printed("TestHang/a", timedOut("TestHang/a")...), end),
+			[]string{"internal/a.TestHang" + at + " while running TestHang/a)"},
+			[]string{header + "\t\tTestHang/a (2s)\n"}, []string{""}},
+		{"two running at once, the panic run into a test's unfinished line", stream(run("TestOne", "TestTwo"),
+			printed("TestTwo", "partial"+timedOut("TestOne", "TestTwo")[0]),
+			printed("TestTwo", timedOut("TestOne", "TestTwo")[1:]...), end),
+			[]string{"internal/a.TestOne" + at + ")", "internal/a.TestTwo" + at + ")"},
+			[]string{header, header}, []string{"", "partial"}},
+		{"a second panic, one a test passed on from a process of its own", stream(run("TestHang", "TestOther"),
+			printed("", timedOut("TestHang", "TestHang/s")...), printed("TestOther", timedOut("TestOther", "TestHang")...), end),
+			[]string{"internal/a.TestHang" + at + " while running TestHang/s)", "internal/a.TestOther" + at + ")"},
+			[]string{header + "\t\tTestHang (2s)\n\t\tTestHang/s (2s)\n", header}, []string{"TestOther (2s)", ""}},
+		{"after the last test", stream(run("TestFine"), []string{ev("pass", "TestFine", "")},
+			printed("TestFine", timedOut()...), end),
+			[]string{"internal/a (package failed, cut off at the time limit)"},
+			[]string{"panic: test timed out after 2s\n"}, []string{""}},
+		{"with only a test that is not running unfinished", stream(run("TestPaused"),
+			printed("", timedOut("FuzzSeed")...), end),
+			[]string{"internal/a (package failed, cut off at the time limit)"},
+			[]string{header}, []string{"goroutine 5"}},
+		{"killed without the panic", stream(run("TestHang", "TestHang/s"),
+			printed("TestHang", "own line"), printed("", "SIGQUIT: quit"), end),
+			[]string{"internal/a.TestHang"}, []string{"own line\n"}, []string{""}},
+		{"an ordinary failure", stream(run("TestBroken"),
+			printed("TestBroken", "wrong"), []string{ev("fail", "TestBroken", "")}, end),
+			[]string{"internal/a.TestBroken"}, []string{"wrong\n"}, []string{""}},
+		{"a failing test quoting a timeout, indented", stream(run("TestBroken"),
+			printed("TestBroken", "        "+timedOut()[0], "        \trunning tests:", "        \t\tTestBroken (2s)"),
+			[]string{ev("fail", "TestBroken", "")}, end),
+			[]string{"internal/a.TestBroken"}, []string{"        panic:"}, []string{""}},
+	}
+	for _, c := range cases {
+		res, err := ParseResults(c.in, mod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(res.Failed, c.failed) {
+			t.Errorf("%s: failed %q, want %q", c.name, res.Failed, c.failed)
+			continue
+		}
+		for i, f := range res.Failed {
+			if o := res.Output[f]; !strings.HasPrefix(o, c.starts[i]) || !strings.Contains(o, c.holds[i]) {
+				t.Errorf("%s: %s output %q, want it to start %q and hold %q", c.name, f, o, c.starts[i], c.holds[i])
+			}
+		}
+		// The daily result reads the same words off the marker line.
+		var w bytes.Buffer
+		for _, l := range FailureLines("linux/amd64", res.Failed) {
+			w.WriteString(l + "\n")
+		}
+		if got := FailuresInLog(w.String()); len(got) != len(c.failed) || got[0] != "linux/amd64 "+c.failed[0] {
+			t.Errorf("%s: the daily result reads %q", c.name, got)
+		}
+	}
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY,
+// PER-MAINTAINER-001.C5: the full run prints each test package's elapsed time
+// beside the hard time limit and names its slowest tests, over passing and
+// failing runner output; a package with no test files prints no time, and no
+// line carries the failure marker, however long a package took.
+func TestTheFullRunPrintsPackageTimes(t *testing.T) {
+	pass := []string{
+		`{"Action":"run","Package":"example.com/m/internal/a","Test":"TestA"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/a","Test":"TestA","Elapsed":61}`,
+		`{"Action":"pass","Package":"example.com/m/internal/a","Elapsed":62.5}`,
+		`{"Action":"output","Package":"example.com/m/internal/none","Output":"?   \texample.com/m/internal/none\t[no test files]\n"}`,
+		`{"Action":"skip","Package":"example.com/m/internal/none","Elapsed":0}`,
+		`{"Action":"pass","Package":"example.com/m","Elapsed":0.5}`,
+	}
+	failing := []string{
+		`{"Action":"run","Package":"example.com/m/internal/b","Test":"TestB"}`,
+		`{"Action":"fail","Package":"example.com/m/internal/b","Test":"TestB","Elapsed":2}`,
+		`{"Action":"fail","Package":"example.com/m/internal/b","Elapsed":1201}`,
+	}
+	for _, c := range []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{"passing", pass, []string{
+			"time: package internal/a took 1m2.5s (hard limit 20m0s)",
+			"time: package . took 500ms (hard limit 20m0s)",
+			"time: slowest: internal/a.TestA 1m1s"}},
+		{"failing", failing, []string{
+			"time: package internal/b took 20m1s (hard limit 20m0s)",
+			"time: slowest: internal/b.TestB 2s"}},
+	} {
+		res, err := ParseResults(jsonl(c.in...), mod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w bytes.Buffer
+		packageTimes(&w, res, 20*time.Minute)
+		if got := lines(w.String()); !slices.Equal(got, c.want) {
+			t.Errorf("%s: printed %q, want %q", c.name, got, c.want)
+		}
+		if strings.Contains(w.String(), marker) {
+			t.Errorf("%s: a time carried the failure marker", c.name)
+		}
 	}
 }
 

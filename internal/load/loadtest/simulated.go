@@ -153,10 +153,15 @@ func (m *Simulated) drawAt(t time.Time) float64 {
 	if m.ignore > 0 {
 		return m.ignore
 	}
+	// The command followed is the last kept that has had its lag by t, which
+	// the list's order gives and its times do not ([Simulated.StopByItself]
+	// keeps one dated back). Looked for from the end, it costs no rescan of
+	// every command ever sent at each second of a simulated day.
 	w, seen := 0.0, false
-	for _, c := range m.cmds {
-		if !c.at.Add(m.b.FollowLag).After(t) {
+	for i := len(m.cmds) - 1; i >= 0; i-- {
+		if c := m.cmds[i]; !c.at.Add(m.b.FollowLag).After(t) {
 			w, seen = c.w, true
+			break
 		}
 	}
 	if w > 0 && m.b.ActualOnW > 0 {

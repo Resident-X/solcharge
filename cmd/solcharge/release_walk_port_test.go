@@ -81,6 +81,9 @@ func TestFreePortSkipsHeldAndGivenPorts(t *testing.T) {
 // own status that the release walk makes still fails, and the program's exit
 // names the port it could not listen on.
 func TestStatusIsNotOnlineWhenTheListenerPortIsHeld(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	passwordSet(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

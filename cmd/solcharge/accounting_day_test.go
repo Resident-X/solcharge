@@ -714,6 +714,9 @@ func TestAccountedDayAgreesWithThePredecessor(t *testing.T) {
 // JRN-UNATTENDED-DAY-001.C2: the
 // whole 23-hour local day, midnight to midnight, on the built-in tuning.
 func TestAccountedFullLocalDay(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole 23-hour local day in virtual time over real links; runs in the daily full run and on demand")
 	}

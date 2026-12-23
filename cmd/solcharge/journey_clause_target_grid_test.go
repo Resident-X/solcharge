@@ -19,6 +19,9 @@ import (
 // accepted then reads ON. Positive: a step past it, still met, the preview
 // reads needing grid import now.
 func TestTargetPreviewSaysWhenGridIsNeeded(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
 		// over a test broker in virtual time; it runs on demand for its area and

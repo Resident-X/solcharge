@@ -166,6 +166,7 @@ func TestBatteryCoverEveryClassWholeDay(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: every battery class at several seeds, a whole day each in virtual time; runs in the daily full run and on demand")
 	}
+	t.Parallel()
 	var covered float64
 	var bounded int
 	for _, c := range batteryClasses() {

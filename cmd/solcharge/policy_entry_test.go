@@ -248,6 +248,9 @@ func (w *policyWalk) solarOf(watts float64) { w.r.solar = func(time.Time) float6
 // virtual time, not here). Boundary: surplus exactly covering both members'
 // minimums is shared exactly.
 func TestPolicyOrderGroupsAndWeightsReachTheAllocator(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -384,6 +387,9 @@ func (w *policyWalk) deliveredWhOnceHolds(load string, ok func(float64) bool) fl
 // a redelivered id, an unreadable payload and one with no id get no answer and
 // change nothing.
 func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -555,6 +561,9 @@ func (w *policyWalk) alerts() string { return w.view.get("solcharge/site/alerts/
 // and none is raised for one that fits; a policy that cannot be written is
 // still applied, and the failure is the state-file alert.
 func TestAcceptedPolicySurvivesARestart(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -711,6 +720,9 @@ func (w *policyWalk) press(load, key, payload string) answerSeen {
 // is refused with the reason; boundary: a request, and the control, at exactly
 // the new limit.
 func TestAPolicyChangeDoesNotCutARunInForceAndWithdrawsOnlyWhatIsNotHeld(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -867,6 +879,9 @@ func (w *policyWalk) toMinute(atLeast time.Duration) time.Time {
 // Boundary: a demand whose window ends at the instant the change is accepted is
 // judged as ended and not served again.
 func TestAPolicyChangeKeepsTheWindowProgressOfADemandKeptByName(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -940,6 +955,9 @@ func TestAPolicyChangeKeepsTheWindowProgressOfADemandKeptByName(t *testing.T) {
 // allowance leaves the heater's commands unchanged. Boundary: a window changed
 // to start at exactly the current time governs that decision.
 func TestAnyOtherPartOfAPolicyChangeGovernsFromTheNextDecision(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -1034,6 +1052,9 @@ func (w *policyWalk) batteryAt(kw, soc float64) {
 // power while its charge is under its threshold, so the heater is not served;
 // once a change puts the threshold under the charge, the heater is.
 func TestAChangedBatteryThresholdChangesWhetherTheBatteryServesADemand(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}
@@ -1089,6 +1110,9 @@ func (w *policyWalk) previewIn(topic, id, body string) answerSeen {
 // drawing as they did, the policy and the plan keep what they said, and the
 // same policy sent for real is then accepted and governs.
 func TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time; runs in the daily full run and on demand")
 	}

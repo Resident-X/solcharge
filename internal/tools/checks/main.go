@@ -471,7 +471,7 @@ func timeReport(w io.Writer, res Results, took time.Duration, t Targets) {
 	}
 }
 
-// slowestNamed is how many of the slowest tests every round names.
+// slowestNamed is how many of the slowest tests every round and full run name.
 const slowestNamed = 5
 
 func full(w io.Writer, b limited, limit time.Duration) int {
@@ -490,7 +490,20 @@ func full(w io.Writer, b limited, limit time.Duration) int {
 		return finish(w, "Full run", append(failed, stoppedFailure("go test", err)))
 	}
 	report(w, res)
+	packageTimes(w, res, limit)
 	return finish(w, "Full run", append(failed, res.Failed...))
+}
+
+// packageTimes prints each test package's elapsed time beside the full run's
+// hard time limit, and the run's slowest tests. It only reports: its lines
+// never carry the failure marker (DEC-BUILD-TIME-REPORTED-NOT-JUDGED).
+func packageTimes(w io.Writer, res Results, limit time.Duration) {
+	for _, p := range res.PackageTimes {
+		sayf(w, "time: package %s took %s (hard limit %s)\n", p.Name, p.Took, limit)
+	}
+	if s := res.Slowest(slowestNamed); len(s) > 0 {
+		sayf(w, "time: slowest: %s\n", strings.Join(s, ", "))
+	}
 }
 
 // ranReport names each package that ran rather than took its results from

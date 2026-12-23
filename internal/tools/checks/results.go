@@ -45,6 +45,9 @@ type Results struct {
 	Suite time.Duration
 	// Times holds each top-level test's reported time, in the order reported.
 	Times []TestTime
+	// PackageTimes holds each package's elapsed time, in the order reported,
+	// named relative to the module. A package with no test files is not named.
+	PackageTimes []TestTime
 }
 
 // TestTime is one top-level test's reported time.
@@ -81,31 +84,19 @@ func (r Results) Slowest(n int) []string {
 // its package failed (one stopped at the hard time limit, which go reports
 // only as the package failing) is named as a failing test, with its own
 // output (DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5).
+//
+// Where the package's output holds the runner's own timeout panic, whichever
+// test or subtest the runner attached it to, the failure says the test was cut
+// off and names the subtests the runner listed as running, and its output
+// opens with the panic and that list. A test the list does not hold (one
+// paused, waiting to run beside others) is not named. A package cut off with
+// no unfinished test to name is named itself, as cut off. A package stopped
+// without that panic is reported by its unfinished tests alone.
 func ParseResults(r io.Reader, module string) (Results, error) {
-	res := Results{Output: map[string]string{}}
-	out := map[string]*strings.Builder{}
-	// Each package's times (as indexes into res.Times) and unfinished
-	// top-level tests wait for the package's terminal event: the cache marker
-	// comes after the test events and before it.
-	timesOf := map[string][]int{}
-	unfinished := map[string][]string{}
-	cachedPkg := map[string]bool{}
-	noTests := map[string]bool{}
-	ran := func(imp string) {
-		if !cachedPkg[imp] && !noTests[imp] {
-			name := strings.TrimPrefix(strings.TrimPrefix(imp, module), "/")
-			if name == "" {
-				name = "." // the module's root package
-			}
-			res.Ran = append(res.Ran, name)
-		}
-	}
-	settle := func(imp string) {
-		for _, i := range timesOf[imp] {
-			res.Times[i].Cached = cachedPkg[imp]
-		}
-		delete(timesOf, imp)
-	}
+	p := &resultsReader{module: module, res: Results{Output: map[string]string{}},
+		out: map[string]*strings.Builder{}, timesOf: map[string][]int{},
+		unfinished: map[string][]string{}, cachedPkg: map[string]bool{},
+		noTests: map[string]bool{}, cuts: map[string]*cutOff{}}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
 	for sc.Scan() {
@@ -115,79 +106,229 @@ func ParseResults(r io.Reader, module string) (Results, error) {
 		}
 		var e event
 		if err := json.Unmarshal(line, &e); err != nil {
-			return res, fmt.Errorf("go test -json: %v: %s", err, line)
+			return p.res, fmt.Errorf("go test -json: %v: %s", err, line)
 		}
-		pkg := strings.TrimPrefix(strings.TrimPrefix(e.Package, module), "/")
-		name := pkg
-		if e.Test != "" {
-			name = pkg + "." + e.Test
-		}
-		d := time.Duration(e.Elapsed * float64(time.Second)).Round(time.Microsecond)
-		if top := e.Test != "" && !strings.Contains(e.Test, "/"); top {
-			switch e.Action {
-			case "run":
-				unfinished[e.Package] = append(unfinished[e.Package], e.Test)
-			case "pass", "fail", "skip":
-				unfinished[e.Package] = slices.DeleteFunc(unfinished[e.Package], func(t string) bool { return t == e.Test })
-				res.Suite += d
-				timesOf[e.Package] = append(timesOf[e.Package], len(res.Times))
-				res.Times = append(res.Times, TestTime{Name: name, Took: d})
-			}
-		}
-		switch e.Action {
-		case "output":
-			if out[name] == nil {
-				out[name] = &strings.Builder{}
-			}
-			out[name].WriteString(e.Output)
-			if e.Test == "" && cachedLine(e.Output) {
-				res.Cached++
-				cachedPkg[e.Package] = true
-			}
-			if e.Test == "" && strings.Contains(e.Output, "[no test files]") {
-				noTests[e.Package] = true
-			}
-		case "fail":
-			if e.Test == "" {
-				settle(e.Package)
-				res.Packages++
-				ran(e.Package)
-				for _, t := range unfinished[e.Package] {
-					hung := pkg + "." + t
-					res.Failed = append(res.Failed, hung)
-					res.Output[hung] = text(out[hung])
-				}
-				delete(unfinished, e.Package)
-				if !hasPrefix(res.Failed, pkg+".") {
-					name = pkg + " (package failed)"
-					res.Failed = append(res.Failed, name)
-					res.Output[name] = text(out[pkg])
-				}
-				continue
-			}
-			res.Failed = append(res.Failed, name)
-			res.Output[name] = text(out[name])
-		case "pass":
-			if e.Test == "" {
-				settle(e.Package)
-				res.Packages++
-				ran(e.Package)
-				continue
-			}
-		case "skip":
-			if e.Test == "" {
-				settle(e.Package)
-				res.Packages++
-				ran(e.Package)
-			}
-		}
+		p.event(e)
 	}
 	// A package that never reported its end (an aborted run) has no cache
 	// marker either, so its results are fresh.
-	for imp := range timesOf {
-		settle(imp)
+	for imp := range p.timesOf {
+		p.settle(imp)
 	}
-	return res, sc.Err()
+	return p.res, sc.Err()
+}
+
+// resultsReader is the state of one [ParseResults] reading.
+type resultsReader struct {
+	module string
+	res    Results
+	out    map[string]*strings.Builder
+	// Each package's times (as indexes into res.Times) and unfinished
+	// top-level tests wait for the package's terminal event: the cache marker
+	// comes after the test events and before it.
+	timesOf            map[string][]int
+	unfinished         map[string][]string
+	cachedPkg, noTests map[string]bool
+	cuts               map[string]*cutOff
+}
+
+// relative is the package path shown relative to the module.
+func (p *resultsReader) relative(imp string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(imp, p.module), "/")
+}
+
+func (p *resultsReader) event(e event) {
+	name := p.relative(e.Package)
+	if e.Test != "" {
+		name += "." + e.Test
+	}
+	d := time.Duration(e.Elapsed * float64(time.Second)).Round(time.Microsecond)
+	if e.Test != "" && !strings.Contains(e.Test, "/") {
+		p.topLevel(e, name, d)
+	}
+	switch {
+	case e.Action == "output":
+		p.output(e, name)
+	case e.Test == "" && (e.Action == "pass" || e.Action == "fail" || e.Action == "skip"):
+		p.packageEnd(e, d)
+	case e.Action == "fail":
+		p.fail(name, text(p.out[name]))
+	}
+}
+
+// topLevel follows a top-level test from its start to its result.
+func (p *resultsReader) topLevel(e event, name string, d time.Duration) {
+	switch e.Action {
+	case "run":
+		p.unfinished[e.Package] = append(p.unfinished[e.Package], e.Test)
+	case "pass", "fail", "skip":
+		p.unfinished[e.Package] = slices.DeleteFunc(p.unfinished[e.Package], func(t string) bool { return t == e.Test })
+		p.res.Suite += d
+		p.timesOf[e.Package] = append(p.timesOf[e.Package], len(p.res.Times))
+		p.res.Times = append(p.res.Times, TestTime{Name: name, Took: d})
+	}
+}
+
+func (p *resultsReader) output(e event, name string) {
+	if p.out[name] == nil {
+		p.out[name] = &strings.Builder{}
+	}
+	p.out[name].WriteString(e.Output)
+	if p.cuts[e.Package] == nil {
+		p.cuts[e.Package] = &cutOff{}
+	}
+	p.cuts[e.Package].read(e.Output)
+	if e.Test != "" {
+		return
+	}
+	if cachedLine(e.Output) {
+		p.res.Cached++
+		p.cachedPkg[e.Package] = true
+	}
+	if strings.Contains(e.Output, "[no test files]") {
+		p.noTests[e.Package] = true
+	}
+}
+
+func (p *resultsReader) packageEnd(e event, d time.Duration) {
+	p.settle(e.Package)
+	p.res.Packages++
+	pkg := p.relative(e.Package)
+	shown := pkg
+	if shown == "" {
+		shown = "." // the module's root package
+	}
+	if !p.cachedPkg[e.Package] && !p.noTests[e.Package] {
+		p.res.Ran = append(p.res.Ran, shown)
+	}
+	if e.Action != "skip" {
+		p.res.PackageTimes = append(p.res.PackageTimes, TestTime{Name: shown, Took: d, Cached: p.cachedPkg[e.Package]})
+	}
+	if e.Action == "fail" {
+		p.packageFailed(e.Package, pkg)
+	}
+}
+
+// packageFailed names what a failed package left unreported: each unfinished
+// test, or the package itself.
+func (p *resultsReader) packageFailed(imp, pkg string) {
+	c := p.cuts[imp]
+	if c == nil || c.message == "" {
+		c = nil
+	}
+	named := false
+	for _, t := range p.unfinished[imp] {
+		hung := pkg + "." + t
+		label, output := hung, text(p.out[hung])
+		if c != nil {
+			if len(c.running) > 0 {
+				subs, running := c.under(t)
+				if !running {
+					continue
+				}
+				label += " (cut off at the time limit"
+				if len(subs) > 0 {
+					label += " while running " + strings.Join(subs, ", ")
+				}
+				label += ")"
+			}
+			output = c.report() + output
+		}
+		p.fail(label, output)
+		named = true
+	}
+	delete(p.unfinished, imp)
+	switch {
+	case c != nil && !named:
+		p.fail(pkg+" (package failed, cut off at the time limit)", c.report()+text(p.out[pkg]))
+	case c == nil && !hasPrefix(p.res.Failed, pkg+"."):
+		p.fail(pkg+" (package failed)", text(p.out[pkg]))
+	}
+}
+
+func (p *resultsReader) fail(name, output string) {
+	p.res.Failed = append(p.res.Failed, name)
+	p.res.Output[name] = output
+}
+
+// settle marks the times of a package whose end is known as cached or not.
+func (p *resultsReader) settle(imp string) {
+	for _, i := range p.timesOf[imp] {
+		p.res.Times[i].Cached = p.cachedPkg[imp]
+	}
+	delete(p.timesOf, imp)
+}
+
+// The runner's own report of a test binary it stopped at the hard time limit:
+// the panic's line, then, where tests were running, this header and one
+// indented line for each.
+const (
+	timeoutPanic  = "panic: test timed out after "
+	runningHeader = "\trunning tests:"
+)
+
+// cutOff reads, from one package's output lines in order, the runner's timeout
+// panic and its list of running tests. A package can print more than one such
+// panic (a test that runs its own test process passes that one's on), and
+// their lists are read together.
+type cutOff struct {
+	message string   // the panic's line, empty when there was none
+	running []string // the list's lines, as printed
+	last    string   // a panic found in the line before, for the header to confirm
+	inList  bool
+}
+
+func (c *cutOff) read(line string) {
+	line = strings.TrimSuffix(line, "\n")
+	if c.inList {
+		if strings.HasPrefix(line, "\t\t") {
+			c.running = append(c.running, line)
+			return
+		}
+		c.inList = false
+	}
+	if line == runningHeader && c.last != "" {
+		if c.message == "" {
+			c.message = c.last
+		}
+		c.inList = true
+	}
+	c.last = ""
+	// A test's unfinished line of output can run into the panic's: that one
+	// is the runner's only when the list's header follows it.
+	if i := strings.Index(line, timeoutPanic); i >= 0 {
+		c.last = line[i:]
+		if i == 0 && c.message == "" {
+			c.message = line
+		}
+	}
+}
+
+// under is the running subtests of the top-level test, and whether it or any
+// of them was running.
+func (c *cutOff) under(top string) (subs []string, running bool) {
+	for _, l := range c.running {
+		name := strings.TrimSpace(l)
+		if i := strings.LastIndex(name, " ("); i >= 0 {
+			name = name[:i] // the time it had run, which differs between runs
+		}
+		if strings.HasPrefix(name, top+"/") {
+			subs, running = append(subs, name), true
+		}
+		if name == top {
+			running = true
+		}
+	}
+	return subs, running
+}
+
+// report is the runner's message and list, as printed.
+func (c *cutOff) report() string {
+	out := c.message + "\n"
+	if len(c.running) > 0 {
+		out += runningHeader + "\n" + strings.Join(c.running, "\n") + "\n"
+	}
+	return out
 }
 
 // cachedLine reports whether a package's output line is go test's marker

@@ -95,6 +95,9 @@ func liveSite(t *testing.T, b *brokertest.Broker, extra string) (path, dir strin
 // combined grid in the home-automation view, states what it is, and finds the
 // vehicle as the household left it after a restart.
 func TestLiveSimulationLoopback(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: commissions a simulated charger over a real OCPP link and a real broker end to end; runs in the daily full run and on demand")
 	}

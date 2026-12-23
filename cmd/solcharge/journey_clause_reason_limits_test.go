@@ -32,6 +32,9 @@ const (
 // lifts it to exactly its maximum it does (boundary), and one watt under that
 // it draws one step less and reads what holds it instead (near-miss).
 func TestChargerAtItsMaximumReadsFullDrawInTheWalk(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
 		// over a test broker in virtual time.
@@ -87,6 +90,9 @@ var untilClock = regexp.MustCompile(`until (\d\d):(\d\d):(\d\d) `)
 // before it (the boundary) the decision does not, whatever the second the
 // protection ends in.
 func TestHeaterHeldByItsProtectionReadsItUntilItEnds(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, a whole run of the program
 		// over a test broker in virtual time.

@@ -79,6 +79,9 @@ func TestAReadWhileADecisionIsHeldIsRefusedAsNotSettled(t *testing.T) {
 // and not arrived, names the count. Boundary: the arrival makes the rig quiet at
 // once. A topic no link takes counts nothing and cannot hold the rig.
 func TestAMessagePublishedButNotYetArrivedIsRefusedAsNotSettled(t *testing.T) {
+	if inOwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("slow: a whole run of the program over a test broker in virtual time")
 	}
