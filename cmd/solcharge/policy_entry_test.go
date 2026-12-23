@@ -537,11 +537,11 @@ func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
 		// Two problems are both named: a demand left out and an unknown load.
 		two := `{"peak_import_cap_w":-5,"demands":[{"name":"charge","load":"kettle",` + allDays + `},{"name":"hot","load":"heater",` + allDays + `}],"priority":[{"load":"heater","demand":"hot"}]}`
 		a = w.send("c-2", `"policy":`+two)
-		if a.Accepted || len(a.Reasons) < 2 || !strings.Contains(strings.Join(a.Reasons, "|"), "kettle") || !strings.Contains(strings.Join(a.Reasons, "|"), "peak_import_cap_w") {
+		if a.Accepted || len(a.Reasons) < 2 || !strings.Contains(strings.Join(a.Reasons, "|"), "kettle") || !strings.Contains(strings.Join(a.Reasons, "|"), "The import cap: ") {
 			fail("a policy with two problems was answered %+v", a)
 		}
 		a = w.send("c-3", `"policy":{"peak_import_cap_w":-1}`)
-		if a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "peak_import_cap_w") {
+		if a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "The import cap: ") {
 			fail("a negative cap was answered %+v", a)
 		}
 		a = w.send("c-4", `"policy":{"demands":[{"name":"x","load":"charger","days":["mon"],"from":"00:00","until":"23:00","minimum_power_w":99999}],"priority":[{"load":"charger","demand":"x"}]}`)
@@ -1236,7 +1236,7 @@ func TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram(t *testing.T) {
 
 		// A policy change with the heater first, previewed: answered with today's plan, nothing changes.
 		a := w.previewIn(policyTopic, "pv-1", `"policy":`+policyJSON(heaterFirst, ""))
-		if !a.Accepted || !a.Preview || !strings.HasPrefix(a.Words, "With this standing policy, ") {
+		if !a.Accepted || !a.Preview || a.Words != "This is what the standing policy would do today." {
 			fail("a policy preview was answered %+v", a)
 		}
 		// A target preview on the charger.
@@ -1254,7 +1254,7 @@ func TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram(t *testing.T) {
 		if got := plan.get("solcharge/site/plan"); got != planBefore {
 			fail("a preview changed the plan:\n%s\n%s", planBefore, got)
 		}
-		if st := w.view.get("solcharge/load/charger/request_answer"); strings.Contains(st, "expected by") || strings.Contains(st, "With this standing policy") {
+		if st := w.view.get("solcharge/load/charger/request_answer"); strings.Contains(st, "expected by") || strings.Contains(st, "This is what the standing policy would do today.") {
 			fail("a preview is the load's latest answer: %q", st)
 		}
 		// The same policy for real, under the same id the preview used, governs.
