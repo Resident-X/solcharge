@@ -424,13 +424,16 @@ func TestTheDialGuardCatchesEachOutboundCall(t *testing.T) {
 	}
 }
 
-// OBL-LOCAL-CORE-001.C1, OBL-LOCAL-CORE-001.C2: the walk hands each non-test file to the
-// judge, so a lookup only the judge sees (under an aliased import, which the
+// OBL-LOCAL-CORE-001.C1, OBL-LOCAL-CORE-001.C2: each non-test file is handed to the
+// judge, those of an imported package in a directory the walk skips included, so a lookup only the judge sees (under an aliased import, which the
 // text pattern misses) is found in a file, and a file that only listens and a
 // test file that dials are not.
 func TestTheDialGuardJudgesEachFileItWalks(t *testing.T) {
 	root := t.TempDir()
 	for rel, src := range map[string]string{
+		"cmd/solcharge/main.go":          "package main\n\nimport _ " + strconv.Quote(offSiteModule+"dist/a") + "\n",
+		"dist/a/a.go":                    "package a\n\nimport \"net\"\n\nvar d = net.Dial\n",
+		"dist/unimported/u.go":           "package u\n\nimport \"net\"\n\nvar d = net.Dial\n",
 		"internal/lookup/lookup.go":      "package lookup\n\nimport n \"net\"\n\nvar r = n.DefaultResolver\n",
 		"internal/listen/listen.go":      "package listen\n\nimport \"net\"\n\nvar l = net.Listen\n",
 		"internal/listen/listen_test.go": "package listen\n\nimport \"net\"\n\nvar d = net.Dial\n",
@@ -443,20 +446,44 @@ func TestTheDialGuardJudgesEachFileItWalks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := map[string]dialCall{"internal/lookup/lookup.go": {"net.DefaultResolver", 5}}
+	want := map[string]dialCall{"internal/lookup/lookup.go": {"net.DefaultResolver", 5}, "dist/a/a.go": {"net.Dial", 5}}
 	if got := dialingFiles(t, root); !maps.Equal(got, want) {
 		t.Errorf("the walk found %v, want %v", got, want)
 	}
 }
 
-// dialingFiles walks the non-test source under root, the repository's for the
+// dialingFiles judges the non-test source under root, the repository's for the
 // artefact, and returns each file that starts an outbound connection or request
-// or looks a name up, with the call the judge found. The walk is the one the dial guard and the off-site import
-// rule share, so a newly permitted dial is judged off-site with no second list
-// to keep.
+// or looks a name up, with the call the judge found. It judges every file of
+// every package the program imports, whatever its directory is called, and
+// beyond those walks the tree, leaving out what is not the program's: a skipped
+// directory never hides an imported package. The dial guard and the off-site
+// import rule share it, so a newly permitted dial is judged off-site with no
+// second list to keep.
 func dialingFiles(t *testing.T, root string) map[string]dialCall {
 	t.Helper()
 	found := map[string]dialCall{}
+	judge := func(rel string) error {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			return err
+		}
+		call, err := outboundCall(b)
+		if err != nil {
+			return fmt.Errorf("%s: %w", rel, err)
+		}
+		if call.name != "" {
+			found[rel] = call
+		}
+		return nil
+	}
+	for _, pkg := range shippedPackages(t, root) {
+		for _, rel := range sourceFiles(t, root, pkg) {
+			if err := judge(rel); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -468,18 +495,7 @@ func dialingFiles(t *testing.T, root string) map[string]dialCall {
 		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		call, err := outboundCall(b)
-		if err != nil {
-			return fmt.Errorf("%s: %w", rel, err)
-		}
-		if call.name != "" {
-			found[filepath.ToSlash(rel)] = call
-		}
-		return nil
+		return judge(filepath.ToSlash(rel))
 	})
 	if err != nil {
 		t.Fatal(err)

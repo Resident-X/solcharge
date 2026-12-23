@@ -2,7 +2,8 @@ package main
 
 // The program's off-site gate by plain name (PER-OWNER-001.C5,
 // OBL-LOCAL-CORE-001.C2, DEC-OFFSITE-GATES-REFUSE-UNLISTED): in every non-test
-// file of every package of this module that the shipped program imports, a file
+// file of every package of this module that the shipped program imports,
+// whatever its build constraints and its directory's name, a file
 // uses only the names on its own list from the packages that open connections,
 // run programs, call the system or come from outside the standard library, and
 // uses each dialling name exactly as many times as its list states. It infers
@@ -26,16 +27,16 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -94,24 +95,27 @@ func toolchain(args ...string) []byte {
 	return out
 }
 
-// standardLibrary is the toolchain's own list of the standard library. A
-// path's shape does not say where a package comes from: a module may be named
-// without a dot.
-var standardLibrary = sync.OnceValue(func() map[string]bool {
-	std := map[string]bool{}
-	for _, p := range strings.Fields(string(toolchain("list", "std"))) {
-		std[p] = true
+// standardLibrary is the toolchain's own list of the standard library, each
+// package with the name it states. A path's shape says neither where a package
+// comes from (a module may be named without a dot) nor what it is called.
+var standardLibrary = sync.OnceValue(func() map[string]string {
+	std := map[string]string{}
+	for _, line := range strings.Split(string(toolchain("list", "-f", "{{.ImportPath}} {{.Name}}", "std")), "\n") {
+		if p, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
+			std[p] = name
+		}
 	}
 	return std
 })
 
-// requiredModules is the modules go.mod requires or replaces.
-var requiredModules = sync.OnceValue(func() []string {
+// modulesIn is the modules the module file requires or replaces, as the
+// toolchain reads it.
+func modulesIn(gomod string) []string {
 	var mod struct {
 		Require []struct{ Path string }
 		Replace []struct{ Old struct{ Path string } }
 	}
-	if err := json.Unmarshal(toolchain("mod", "edit", "-json"), &mod); err != nil {
+	if err := json.Unmarshal(toolchain("mod", "edit", "-json", gomod), &mod); err != nil {
 		panic(err)
 	}
 	var out []string
@@ -122,7 +126,24 @@ var requiredModules = sync.OnceValue(func() []string {
 		out = append(out, r.Old.Path)
 	}
 	return out
-})
+}
+
+// requiredModules is the modules go.mod requires or replaces.
+var requiredModules = sync.OnceValue(func() []string { return modulesIn("../../go.mod") })
+
+// resolutionRefusal is why the module at root, built under the workspace file
+// gowork (as go env GOWORK states it), cannot be judged: either can change what
+// an import resolves to, which the gate does not guess at. It is empty where
+// neither is there.
+func resolutionRefusal(root, gowork string) string {
+	if gowork != "" && gowork != "off" {
+		return gowork + ": found a workspace file. Refused: it can change what an import resolves to, which the gate does not read. Instead: remove it, or set GOWORK=off."
+	}
+	if _, err := os.Lstat(filepath.Join(root, "vendor")); !errors.Is(err, fs.ErrNotExist) {
+		return "vendor: found a vendor directory. Refused: it can change what an import resolves to, which the gate does not read. Instead: remove it."
+	}
+	return ""
+}
 
 // ownPackage reports a package of this module: under its path and in no module
 // go.mod requires or replaces, whatever that module is named.
@@ -145,7 +166,8 @@ func standardOrExempt(p string) bool {
 	case slices.Contains([]string{"crypto/tls", "log/syslog", "os/exec", "syscall", "plugin", "unsafe", "C", "expvar"}, p):
 		return false
 	}
-	return standardLibrary()[p]
+	_, std := standardLibrary()[p]
+	return std
 }
 
 // listed reports a package a file uses only the listed names of.
@@ -161,8 +183,6 @@ func dialMethod(name string) bool {
 		slices.Contains([]string{"ListenPacket", "ListenUDP", "ListenIP", "ListenMulticastUDP", "ListenUnixgram", "FileConn", "FilePacketConn"}, name)
 }
 
-var versionElement = regexp.MustCompile(`^v[0-9]+$`)
-
 // packageNames states the name each package outside the standard library is
 // used by when imported without an alias. A name is never worked out from such
 // a path: an import of a listed package that is neither here nor aliased is
@@ -170,8 +190,8 @@ var versionElement = regexp.MustCompile(`^v[0-9]+$`)
 var packageNames = map[string]string{pahoPath: "mqtt", websocketPath: "websocket"}
 
 // packageName is the name an import of p without an alias is used by, or false
-// where it is not stated. The standard library's is its path's last element,
-// before any version, and cgo's is C.
+// where it is not stated. The standard library's is what the toolchain states,
+// and cgo's is C.
 func packageName(p string) (string, bool) {
 	if name, ok := packageNames[p]; ok {
 		return name, true
@@ -179,13 +199,8 @@ func packageName(p string) (string, bool) {
 	if p == "C" {
 		return p, true
 	}
-	if !standardLibrary()[p] {
-		return "", false
-	}
-	if versionElement.MatchString(path.Base(p)) {
-		p = path.Dir(p)
-	}
-	return path.Base(p), true
+	name, ok := standardLibrary()[p]
+	return name, ok
 }
 
 // namedOtherwise is every name the file has anywhere but on either side of a
@@ -234,6 +249,8 @@ const (
 
 const nameInstead = "give the import an explicit alias, or state its name in packageNames in cmd/solcharge/offsite_names_test.go"
 
+const dotInstead = "import it without the dot"
+
 const programInstead = "use only what the file's list already has, or change programLists in cmd/solcharge/offsite_names_test.go, where review checks what the newly permitted name can send and to where"
 
 func (f programFinding) String() string {
@@ -242,8 +259,11 @@ func (f programFinding) String() string {
 		at = fmt.Sprintf("%s:%d", f.file, f.line)
 	}
 	instead := programInstead
-	if f.why == whyUnnamed {
+	switch f.why {
+	case whyUnnamed:
 		instead = nameInstead
+	case whyDot: // no list permits one
+		instead = dotInstead
 	}
 	return fmt.Sprintf("%s: found %s. Refused: %s. Instead: %s.", at, f.found, f.why, instead)
 }
@@ -342,23 +362,6 @@ func judgeProgramFile(file string, src []byte, list fileList) ([]programFinding,
 	return out, nil
 }
 
-// shippedPackages is the module's packages the shipped program is built from
-// under any build constraint: the command and all it imports, directly or not.
-func shippedPackages(graph map[string][]string) []string {
-	seen := map[string]bool{"cmd/solcharge": true}
-	queue := []string{"cmd/solcharge"}
-	for len(queue) > 0 {
-		for _, n := range graph[queue[0]] {
-			if !seen[n] {
-				seen[n] = true
-				queue = append(queue, n)
-			}
-		}
-		queue = queue[1:]
-	}
-	return slices.Sorted(maps.Keys(seen))
-}
-
 // programFindings judges every non-test file of every package of the program
 // under root against lists. A listed file that is not there has too few uses.
 func programFindings(t *testing.T, root string, lists map[string]fileList) []programFinding {
@@ -372,20 +375,12 @@ func programFindings(t *testing.T, root string, lists map[string]fileList) []pro
 		}
 		out = append(out, got...)
 	}
-	for _, pkg := range shippedPackages(importGraphUnder(t, root)) {
-		files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(pkg), "*.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, file := range files {
-			if strings.HasSuffix(file, "_test.go") {
-				continue
-			}
-			src, err := os.ReadFile(file)
+	for _, pkg := range shippedPackages(t, root) {
+		for _, rel := range sourceFiles(t, root, pkg) {
+			src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 			if err != nil {
 				t.Fatal(err)
 			}
-			rel := path.Join(pkg, filepath.Base(file))
 			judged[rel] = true
 			judge(rel, src)
 		}
@@ -402,10 +397,16 @@ func programFindings(t *testing.T, root string, lists map[string]fileList) []pro
 // not have, and the gate judges every package the toolchain builds it from, the
 // command's own main.go included.
 func TestTheShippedProgramUsesOnlyItsListedNames(t *testing.T) {
+	if refusal := resolutionRefusal("../..", strings.TrimSpace(string(toolchain("env", "GOWORK")))); refusal != "" {
+		t.Fatal(refusal)
+	}
+	if !slices.Contains(requiredModules(), yamlParser) {
+		t.Fatalf("go.mod was not read: %v", requiredModules())
+	}
 	for _, f := range programFindings(t, "../..", programLists) {
 		t.Error(f)
 	}
-	judged := shippedPackages(importGraphUnder(t, "../.."))
+	judged := shippedPackages(t, "../..")
 	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", ".").Output()
 	if err != nil {
 		t.Fatalf("go list: %v", err)
@@ -456,8 +457,12 @@ func checkProgramFindings(t *testing.T, file string, got []programFinding, want 
 		msg := got[i].String()
 		if !strings.HasPrefix(msg, at+"found "+w.found) || !strings.Contains(msg, ". Refused: ") ||
 			!strings.Contains(msg, "Instead: use only what the file's list already has, or change programLists") &&
-				!strings.Contains(msg, "Instead: give the import an explicit alias") {
+				!strings.Contains(msg, "Instead: give the import an explicit alias") &&
+				!strings.HasSuffix(msg, "Instead: import it without the dot.") {
 			t.Errorf("finding %d is %q, want it to start %q and say what to do", i, msg, at+"found "+w.found)
+		}
+		if strings.HasPrefix(w.found, "a dot import") && !strings.HasSuffix(msg, "Instead: import it without the dot.") {
+			t.Errorf("finding %d is %q, want it to say to import without the dot", i, msg)
 		}
 	}
 }
@@ -683,5 +688,91 @@ func TestTheProgramGateJudgesEveryFileTheProgramImports(t *testing.T) {
 	want := []string{"root.go:5", "cmd/solcharge/send.go:5", "internal/b/b.go:5", "internal/gone/gone.go:0"}
 	if !slices.Equal(at, want) {
 		t.Errorf("the gate refused %v, want %v: %v", at, want, got)
+	}
+}
+
+// OBL-LOCAL-CORE-001.C2: a package the program imports is judged whatever its
+// directory is called and whichever platform's build constraint the import is
+// under, with all it imports in turn; the same directories unimported are not.
+func TestTheProgramGateFollowsAnImportIntoAnyDirectory(t *testing.T) {
+	root := t.TempDir()
+	const run = "import \"os/exec\"\n\nvar x = exec.Command\n"
+	imports := func(constraint, pkg, imported string) string {
+		return constraint + "package " + pkg + "\n\nimport _ " + strconv.Quote(offSiteModule+imported) + "\n"
+	}
+	files := map[string]string{
+		"cmd/solcharge/main.go":      "package main\n",
+		"cmd/solcharge/x.go":         imports("//go:build linux\n\n", "main", "internal/x/testdata/a"),
+		"cmd/solcharge/y.go":         imports("//go:build darwin\n\n", "main", "dist/a"),
+		"internal/x/testdata/a/a.go": imports("", "a", "internal/y"),
+		"dist/a/a.go":                imports("", "a", "engine/_b"),
+		"engine/_b/b.go":             imports("", "b", "internal/z"),
+		"internal/z/z.go":            "package z\n\n" + run,
+		"internal/y/y.go":            "package y\n\n" + run,
+		"engine/_b/run.go":           "package b\n\n" + run,
+		"dist/other/other.go":        "package other\n\n" + run,
+		"internal/x/testdata/o.go":   "package testdata\n\n" + run,
+	}
+	for rel, src := range files {
+		file := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var at []string
+	for _, f := range programFindings(t, root, nil) {
+		at = append(at, fmt.Sprintf("%s:%d", f.file, f.line))
+	}
+	if want := []string{"engine/_b/run.go:5", "internal/y/y.go:5", "internal/z/z.go:5"}; !slices.Equal(at, want) {
+		t.Errorf("the gate refused %v, want %v", at, want)
+	}
+}
+
+// OBL-LOCAL-CORE-001.C3: a package that dials is held to the import rule
+// wherever it is, not only at the module's root and under internal.
+func TestEveryDialingPackageIsOffSite(t *testing.T) {
+	got := offSitePackages(map[string]dialCall{"root.go": {}, "helper/h.go": {}, "helper/i.go": {}, "cmd/solcharge/x.go": {}, "internal/a/a.go": {}})
+	if want := []string{".", "cmd/solcharge", "helper", "internal/a"}; !slices.Equal(got, want) {
+		t.Errorf("off-site %v, want %v", got, want)
+	}
+}
+
+// OBL-LOCAL-CORE-001.C2: the module file's required and replaced modules are
+// both read, so neither is taken for a package of this module.
+func TestTheModulesAreReadFromTheModuleFile(t *testing.T) {
+	gomod := filepath.Join(t.TempDir(), "go.mod")
+	text := "module example.org/m\n\ngo 1.26\n\nrequire example.org/required v1.0.0\n\nreplace example.org/replaced => ./replaced\n"
+	if err := os.WriteFile(gomod, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := modulesIn(gomod), []string{"example.org/required", "example.org/replaced"}; !slices.Equal(got, want) {
+		t.Errorf("modules %v, want %v", got, want)
+	}
+}
+
+// OBL-LOCAL-CORE-001.C2: a workspace file or a vendor directory, which can
+// change what an import resolves to, is refused; a vendor directory below the
+// module's root, which changes nothing, passes.
+func TestTheProgramGateRefusesWhatChangesResolution(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "internal", "vendor"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, gowork := range []string{"", "off"} {
+		if got := resolutionRefusal(root, gowork); got != "" {
+			t.Errorf("GOWORK %q: refused %q", gowork, got)
+		}
+	}
+	if got := resolutionRefusal(root, "/w/go.work"); !strings.HasPrefix(got, "/w/go.work: found a workspace file. Refused: ") {
+		t.Errorf("a workspace file: %q", got)
+	}
+	if err := os.Mkdir(filepath.Join(root, "vendor"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolutionRefusal(root, ""); !strings.HasPrefix(got, "vendor: found a vendor directory. Refused: ") {
+		t.Errorf("a vendor directory: %q", got)
 	}
 }
