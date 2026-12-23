@@ -3,6 +3,7 @@ package ha
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -337,11 +338,14 @@ type detail struct {
 	Met      *bool   `json:"met,omitempty"`
 	GridNow  *bool   `json:"grid_needed_now,omitempty"`
 	GridFrom string  `json:"grid_from,omitempty"`
-	PowerW   float64 `json:"power_w,omitempty"`
-	Until    string  `json:"until,omitempty"`
-	EnergyKW float64 `json:"energy_kwh,omitempty"`
-	After    string  `json:"after,omitempty"`
-	IfMissed string  `json:"if_deadline_missed,omitempty"`
+	// PowerW is the level a forced run is expected to run at, in whole watts,
+	// zero where it does not run; absent for every other request.
+	PowerW    *float64 `json:"power_w,omitempty"`
+	LimitedBy string   `json:"limited_by,omitempty"`
+	Until     string   `json:"until,omitempty"`
+	EnergyKW  float64  `json:"energy_kwh,omitempty"`
+	After     string   `json:"after,omitempty"`
+	IfMissed  string   `json:"if_deadline_missed,omitempty"`
 }
 
 // expectation is a request preview in a plain sentence and the expected
@@ -372,18 +376,7 @@ func previewWords(p loop.RequestPreview) (string, any) {
 		d.Outcome = "stops now"
 		return "Stops now.", d
 	case p.Kind == request.Forced:
-		d.Outcome, d.PowerW = "runs", p.PowerW
-		run := "Runs at " + watt(p.PowerW)
-		switch {
-		case !p.Until.IsZero() && p.EnergyWh > 0:
-			d.Until, d.EnergyKW = stamp(p.Until), p.EnergyWh/1000
-			return fmt.Sprintf("%s until %s or until %s is delivered, whichever is first.", run, at(p.Until, now), kwh(p.EnergyWh)), d
-		case !p.Until.IsZero():
-			d.Until = stamp(p.Until)
-			return fmt.Sprintf("%s for %s, until %s.", run, span(p.Until.Sub(now)), at(p.Until, now)), d
-		}
-		d.EnergyKW = p.EnergyWh / 1000
-		return fmt.Sprintf("%s until %s is delivered.", run, kwh(p.EnergyWh)), d
+		return forcedWords(p, d)
 	}
 	d.TargetKW = p.TargetWh / 1000
 	if !p.Expected.IsZero() {
@@ -440,6 +433,48 @@ func previewWords(p loop.RequestPreview) (string, any) {
 	return fmt.Sprintf("Will miss %s. %s %s", deadline, expect, grid), d
 }
 
+// forcedWords is a forced run's preview: the level it is expected to run at
+// and its end, then, where a limit holds it, which one and whether room
+// returning changes it (OBL-USABILITY-001.C2, .C3).
+func forcedWords(p loop.RequestPreview, d detail) (string, detail) {
+	level := p.PowerW
+	if p.Limit.Holds() {
+		level, d.LimitedBy = p.Limit.LevelW, p.Limit.By
+	}
+	level = math.Round(level)
+	d.Outcome, d.PowerW, d.EnergyKW = "runs", &level, p.EnergyWh/1000
+	if !p.Until.IsZero() {
+		d.Until = p.Until.Format(time.RFC3339)
+	}
+	if p.Limit.Holds() && !(level > 0) {
+		d.Outcome = "does not run"
+		starts := "It starts when room returns."
+		if !p.Until.IsZero() {
+			starts = fmt.Sprintf("It starts if room returns before %s.", at(p.Until, p.Now))
+		}
+		return fmt.Sprintf("Does not run now. %s leaves no room for it. %s", capitalised(p.Limit.By), starts), d
+	}
+	words := "Runs at " + watt(level)
+	switch {
+	case !p.Until.IsZero() && p.EnergyWh > 0:
+		words = fmt.Sprintf("%s until %s or until %s is delivered, whichever is first.", words, at(p.Until, p.Now), kwh(p.EnergyWh))
+	case !p.Until.IsZero():
+		words = fmt.Sprintf("%s for %s, until %s.", words, span(p.Until.Sub(p.Now)), at(p.Until, p.Now))
+	default:
+		words = fmt.Sprintf("%s until %s is delivered.", words, kwh(p.EnergyWh))
+	}
+	if p.Limit.Holds() {
+		words += fmt.Sprintf(" %s holds it below %s.", capitalised(p.Limit.By), watt(math.Round(p.PowerW)))
+		if !p.OwnMaximum {
+			words += " It goes up as room returns."
+		}
+	}
+	return words, d
+}
+
+// capitalised is s opening a sentence.
+func capitalised(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+
 // span is a duration as a person says it: "45 min", "2 h", "1 h 30 min".
 func span(d time.Duration) string {
 	m := int(d.Round(time.Minute) / time.Minute)
@@ -462,6 +497,13 @@ func afterWords(a loop.After) string {
 	}
 	if a.Forced {
 		parts = append(parts, fmt.Sprintf("The forced run at %s goes on %s.", watt(a.ForcedW), a.ForcedEnds))
+		switch l := a.ForcedLimit; {
+		case !l.Holds():
+		case l.LevelW > 0:
+			parts = append(parts, fmt.Sprintf("It is limited to %s by %s.", watt(math.Round(l.LevelW)), l.By))
+		default:
+			parts = append(parts, fmt.Sprintf("It is not running. %s leaves no room for it.", capitalised(l.By)))
+		}
 		return strings.Join(parts, " ")
 	}
 	switch {

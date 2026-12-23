@@ -414,11 +414,15 @@ type RequestPreview struct {
 	NotYetKnown bool
 	NeedsGrid   bool
 	GridFrom    time.Time
-	// A forced run's power and end: Until is its stated end, zero for none, and
-	// EnergyWh the energy it stops at where that bounds it.
-	PowerW   float64
-	Until    time.Time
-	EnergyWh float64
+	// A forced run's power and end: PowerW is its power at the load's own step,
+	// Until its stated end, zero for none, and EnergyWh the energy it stops at
+	// where that bounds it. Limit is the limit that holds it below its power as
+	// the site reads now, and OwnMaximum says that is the load's own maximum.
+	PowerW     float64
+	Until      time.Time
+	EnergyWh   float64
+	Limit      core.ForcedLimit
+	OwnMaximum bool
 	// After is what the load does once a withdrawal has taken effect.
 	After After
 }
@@ -429,7 +433,9 @@ type After struct {
 	Stop, Forced, Target bool
 	ForcedW              float64
 	ForcedEnds           string
-	TargetText           string
+	// ForcedLimit is the limit that holds the remaining forced run now.
+	ForcedLimit core.ForcedLimit
+	TargetText  string
 	// Standing is the standing demand that governs, empty for none; Governed
 	// says the load has standing demands at all.
 	Standing string
@@ -490,7 +496,12 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 		if out.Entry == demand.OwnEntry {
 			p.After.Standing = ""
 		}
+		if p.After.Forced {
+			p.After.ForcedLimit = cfg.ForcedRunNow(requested(in, v1), l.states[name], now).Limit
+		}
 	case p.Kind == request.Forced:
+		run := cfg.ForcedRunNow(requested(in, v1), l.states[name], now)
+		p.PowerW, p.Limit, p.OwnMaximum = run.PowerW, run.Limit, run.OwnMaximum
 		if !v1.EndsAt.IsZero() {
 			p.Until = v1.EndsAt.In(zone)
 		}

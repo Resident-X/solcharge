@@ -482,6 +482,12 @@ func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, lv level
 		l.keepRequests()
 	}
 	l.noteHeld(name)
+	return requested(in, v), l.overrideOf(name, v, sess, cfg, lv)
+}
+
+// requested is the decision's inputs carrying what the view of the load's
+// one-off requests says.
+func requested(in core.Inputs, v request.View) core.Inputs {
 	in.Request = core.Request{}
 	switch v.Command {
 	case request.Stop:
@@ -490,7 +496,7 @@ func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, lv level
 		in.Request = core.Request{Kind: core.RequestForced, W: v.W, Ends: v.Ends}
 	}
 	in.OneOff = v.Target
-	return in, l.overrideOf(name, v, sess, cfg, lv)
+	return in
 }
 
 // overrideOf is the one-off target the requests' view holds, as the standing

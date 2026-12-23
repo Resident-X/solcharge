@@ -165,6 +165,47 @@ func (cfg Config) forcedLimit(k controller, ctl continuous.Config, in Inputs, b 
 	return ForcedLimit{By: low.by, LevelW: w, Scheduled: scheduled}, low.bind
 }
 
+// ForcedRun is what a forced run settles at with the site as it reads.
+type ForcedRun struct {
+	// PowerW is the requested power at the load's own step.
+	PowerW float64
+	// Limit is the limit that holds the run below it, its level zero where the
+	// run does not run; its zero value is none.
+	Limit ForcedLimit
+	// OwnMaximum says the load's own maximum gives the held level, so no
+	// returning room raises it.
+	OwnMaximum bool
+}
+
+// ForcedRunNow is the level the forced run in the inputs settles at with the
+// house and the other loads as they read, and the limit that holds it there
+// (OBL-USABILITY-001.C3, DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS): the lowest
+// of its power, the load's own maximum, the room under the site's hard limit
+// and the headroom under the lowest import cap. The cap is judged only on a
+// fresh site reading and, for a load in command, a fresh reading of its draw.
+// It commands nothing.
+func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
+	ctl := cfg.controlFor(prev, in.Observed.StepW)
+	k := cfg.controllerFor(ctl)
+	g := cfg.guaranteedDraw(in, now)
+	power := cfg.runPowerW(ctl, g)
+	most := k.requestLevel(g)
+	w := math.Min(power, most)
+	if r := cfg.roomRule(ctl, in, now); r.on {
+		w = math.Min(w, r.w)
+	}
+	var b Binding
+	capW, cmdW := lowestCap(cfg.ImportLimitW, in.PeakCapW), prev.Command.W()
+	if capW > 0 && cfg.Site.Grid.Fresh(in.Site.Grid, now) && (!(cmdW > 0) || cfg.Load.Draw.Fresh(in.LoadDraw, now)) {
+		grid := in.Site.Grid.Value
+		if fit := cfg.fitW(ctl, ctl.CapHeadroom(capW, grid, cmdW, in.LoadDraw.Value-grid)); fit+wattTolerance < power {
+			w, b = math.Min(w, fit), bindingOfRule(ruleCapReduction)
+		}
+	}
+	lim, _ := cfg.forcedLimit(k, ctl, in, b, w, now)
+	return ForcedRun{PowerW: power, Limit: lim, OwnMaximum: lim.Holds() && most <= w+wattTolerance}
+}
+
 // nameForcedLimit gives the decision the limit that holds its forced run, and
 // the words for it. Stale data, faults, a lost link, protections and an
 // unconfirmed fail-safe outrank them
