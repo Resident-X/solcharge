@@ -251,6 +251,8 @@ const nameInstead = "give the import an explicit alias, or state its name in pac
 
 const dotInstead = "import it without the dot"
 
+const startInstead = "do not start another program from the shipped program"
+
 const programInstead = "use only what the file's list already has, or change programLists in cmd/solcharge/offsite_names_test.go, where review checks what the newly permitted name can send and to where"
 
 func (f programFinding) String() string {
@@ -264,6 +266,8 @@ func (f programFinding) String() string {
 		instead = nameInstead
 	case whyDot: // no list permits one
 		instead = dotInstead
+	case whyStart: // no list permits it
+		instead = startInstead
 	}
 	return fmt.Sprintf("%s: found %s. Refused: %s. Instead: %s.", at, f.found, f.why, instead)
 }
@@ -458,11 +462,15 @@ func checkProgramFindings(t *testing.T, file string, got []programFinding, want 
 		if !strings.HasPrefix(msg, at+"found "+w.found) || !strings.Contains(msg, ". Refused: ") ||
 			!strings.Contains(msg, "Instead: use only what the file's list already has, or change programLists") &&
 				!strings.Contains(msg, "Instead: give the import an explicit alias") &&
-				!strings.HasSuffix(msg, "Instead: import it without the dot.") {
+				!strings.HasSuffix(msg, "Instead: import it without the dot.") &&
+				!strings.HasSuffix(msg, "Instead: do not start another program from the shipped program.") {
 			t.Errorf("finding %d is %q, want it to start %q and say what to do", i, msg, at+"found "+w.found)
 		}
 		if strings.HasPrefix(w.found, "a dot import") && !strings.HasSuffix(msg, "Instead: import it without the dot.") {
 			t.Errorf("finding %d is %q, want it to say to import without the dot", i, msg)
+		}
+		if w.found == "os.StartProcess" && !strings.HasSuffix(msg, "Instead: do not start another program from the shipped program.") {
+			t.Errorf("finding %d is %q, want it to say not to start another program", i, msg)
 		}
 	}
 }
