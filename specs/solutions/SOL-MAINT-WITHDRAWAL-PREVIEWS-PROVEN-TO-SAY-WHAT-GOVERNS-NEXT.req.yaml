@@ -1,0 +1,19 @@
+id: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT
+type: deliverable
+category: solution
+title: A withdrawal preview is proven to say what governs next
+status: active
+version: 1
+text: |
+  Nothing proves what a person is shown before confirming a withdrawal. The program answers a preview of clearing a target, cancelling a forced run or resuming with words saying what is withdrawn and what governs afterwards, but the walks assert only that the words are not empty or that the preview is accepted, so a program answering "ok" to each would pass every test. Found by a refute pass on the attestation of this behaviour, which was first recorded without the case. No misbehaviour is known.
+
+  Scope: the program or journey walks assert, for each of the three withdrawals that changes something, the words of the preview and that what they say governs afterwards is what the load then does. Out of scope: the withdrawal that would change nothing, which is already asserted, and the card, which shows the program's words as given.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
+    type: depends-on
