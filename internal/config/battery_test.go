@@ -251,7 +251,7 @@ func TestBatterySettingRefusalNamesEachUnsetDemand(t *testing.T) {
 	_, probs := batteryInstallation(t).CheckPolicy([]byte(doc("", "")))
 	all := strings.Join(probs, "\n")
 	for _, name := range []string{`"first minimum"`, `"second minimum"`} {
-		if !strings.Contains(all, name) || strings.Count(all, "from_battery") < 2 {
+		if !strings.Contains(all, name) || strings.Count(all, "use of the battery") < 2 {
 			t.Errorf("a policy change leaving both unset gave %q, want each demand named", probs)
 		}
 	}
@@ -293,10 +293,10 @@ func TestBatterySettingEntitlementStartsAboveZeroMinimumPower(t *testing.T) {
 	if _, probs := in.CheckPolicy([]byte(doc(""))); len(probs) > 0 {
 		t.Errorf("no minimum power, setting unset, was refused: %v", probs)
 	}
-	if _, probs := in.CheckPolicy([]byte(doc(fmt.Sprintf(`,"minimum_power_w":%g`, floor)))); len(probs) == 0 || !strings.Contains(probs[0], "from_battery") {
+	if _, probs := in.CheckPolicy([]byte(doc(fmt.Sprintf(`,"minimum_power_w":%g`, floor)))); len(probs) == 0 || !strings.Contains(probs[0], "use of the battery") {
 		t.Errorf("the lowest running power with the setting unset gave %v, want the setting named", probs)
 	}
-	if _, probs := in.CheckPolicy([]byte(doc(fmt.Sprintf(`,"minimum_power_w":%g,"from_battery":true`, below)))); len(probs) == 0 || strings.Contains(strings.Join(probs, ""), "from_battery") {
+	if _, probs := in.CheckPolicy([]byte(doc(fmt.Sprintf(`,"minimum_power_w":%g,"from_battery":true`, below)))); len(probs) == 0 || strings.Contains(strings.Join(probs, ""), "use of the battery") {
 		t.Errorf("one watt below the floor with the setting stated gave %v, want a range refusal alone", probs)
 	}
 }

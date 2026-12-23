@@ -154,6 +154,11 @@ func (l *link) unconfirmedWhy() string {
 	}
 }
 
+// clockUnmatched is whether the fail-safe is unconfirmed for the charger's
+// clock alone: it accepted its fail-safe, and its clock is not known to agree
+// with the system's. The caller holds the driver's mutex.
+func (l *link) clockUnmatched() bool { return l.armed && (l.skewed || !l.clockSet || !l.skewSeen) }
+
 // current reports whether l is still its driver's link. The caller holds the
 // driver's mutex.
 func (l *link) current() bool { return l.d.cur == l && !l.replaced }

@@ -186,12 +186,19 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 		holds := map[AlertKind]string{}
 		for _, c := range r.Conditions {
 			switch c.Kind {
-			case load.Unreadable, load.MissingValue:
-				holds[AlertUnreadable] = plain.Sentences(p.name+" cannot be read", plain.Sentence(c.Cause), "No command is sent to it until it can")
+			case load.Unreadable:
+				holds[AlertUnreadable] = plain.Sentences(p.name+" cannot be read", c.Words, "No command is sent to it until it can")
+			case load.MissingValue:
+				// A reading the load is controlled without never says it is not
+				// commanded, and yields to one it cannot be controlled without
+				// (REQ-DEVICE-PROFILE-001.C5).
+				if !slices.ContainsFunc(r.Conditions, func(c load.Condition) bool { return c.Kind == load.Unreadable }) {
+					holds[AlertUnreadable] = plain.Sentences(p.name+"'s "+c.Words, "It is still controlled")
+				}
 			case load.MissingCapability:
-				holds[AlertMissingCapability] = plain.Sentences(p.name+" lacks a capability its device type relies on", plain.Sentence(c.Cause), "No command is sent to it until its link is established again")
+				holds[AlertMissingCapability] = plain.Sentences(p.name+"'s "+c.Words, "No command is sent to it until it connects again")
 			case load.FailSafeUnconfirmed:
-				holds[AlertFailSafeUnconfirmed] = failSafeWords(p.name, c.Cause)
+				holds[AlertFailSafeUnconfirmed] = failSafeWords(p.name, c, now, l.o.Loads.Zone())
 			}
 		}
 		if p.d.Conditions.Fault {
@@ -229,8 +236,20 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 
 // Alert words are short sentences of one fact each, a time said as a person
 // says it, with no year or ISO date (OBL-USABILITY-001.C1).
-func failSafeWords(name, cause string) string {
-	return plain.Sentences(name+"'s device fail-safe is not confirmed armed", plain.Sentence(cause), "It is held at no more than its floor until it is")
+func failSafeWords(name string, c load.Condition, now time.Time, zone *time.Location) string {
+	var waiting string
+	if !c.Since.IsZero() {
+		since := c.Since
+		if zone != nil {
+			since, now = since.In(zone), now.In(zone)
+		}
+		waiting = "It has been waiting since " + since.Format("15:04")
+		if day := plain.Day(since, now); day != "today" {
+			waiting += " " + day
+		}
+	}
+	return plain.Sentences(name+" has not confirmed that it will fall back to a safe level if contact is lost",
+		waiting, c.Words, "It is held at its lowest running level or off until it does")
 }
 
 // keepsStoppingWords says that a load keeps stopping by itself, and, while it

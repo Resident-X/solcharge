@@ -70,6 +70,10 @@ fresh.
 | `solar_w` (Solar generation) | `<base>/site/solar_w` | Solar generation in watts. Present only when the installation configuration binds a solar measurement. |
 | `surplus_w` (Surplus) | `<base>/site/surplus_w` | The solar generation left after the house load, in watts: the loads' fresh draw less the grid reading, with a declared site battery's charging counted in and its discharge taken off. Only a load whose own draw is fresh counts. |
 
+The site device also announces `time_zone` (Time zone), diagnostic, on `<base>/site/time_zone`, retained: the
+site's time zone as the standard time zone database names it (such as `Europe/London`). The card shows and takes
+every time in it.
+
 Values are plain decimal text with one decimal place (`-3000.0`), retained.
 
 Each measurement's freshness topic:
@@ -233,6 +237,8 @@ The reasons a command is refused, each in the words it is answered in. Each reas
 | `Forced run power <power> is above the <load>'s <power> limit.` | above the standing policy's `forced_run_max_w` for the load, or, where it states none, the load's hard limit |
 | `Forced run power <power> is below the <load>'s lowest running power of <power>.` | below the load's lowest running power |
 | `Forced run power <power> is not above 0 W.` | a forced run's power of 0 or less |
+| `No power was given. Give the power the <load> is to run at.` | a forced run with no power |
+| `No target amount was given. Give the energy or the charge level the <load> is to reach.` | a target with neither an amount of energy nor a charge level |
 | `Stop requests are not allowed for <load>.` | the standing policy's `stops_allowed` is `false` for the load |
 | `Target <kWh> kWh is out of range. It must be above 0 and at most <kWh> kWh.` | above `standing_policy.max_target_kwh` (100 kWh where unset) |
 | `Forced run energy <kWh> kWh is out of range. It must be above 0 and at most <kWh> kWh.` | a forced run's energy bound, against the same most |
@@ -308,19 +314,20 @@ The site owner changes the whole standing policy while the system runs, from the
 
 A change is `{"id": "<any text of your own>", "policy": {...}}`. The policy document has the keys of the installation configuration's `standing_policy` section, written as JSON: `max_target_kwh`, `peak_import_cap_w` (watts, zero or more; left out, no cap), `demands` (each with `name`, `load`, `days`, `from`, `until`, and optionally `minimum_power_w`, `from_battery`, `target_kwh`, `deadline`), `forced_runs` (each with `name`, `load`, `days`, `from`, `until`, `power_w`, and optionally `bound`, `duration`, `energy_kwh`), `priority` (the one ordered list of every demand and forced run, highest first; `{"group": [...]}` puts the members in one share group, a member may carry a `weight` above 0, and `{"battery": {...}}` is the site battery's place and optional `threshold`) and `one_off_requests` (per load: `forced_runs_allowed`, `forced_run_max_w`, `stops_allowed`). A key left out is unset and constrains nothing.
 
-The policy is checked by the very checks the installation configuration's own `standing_policy` section is read with, and bounded by the installation's hard limits and loads; the installation configuration itself is never changed over MQTT. A policy with any problem is refused whole: nothing changes, the previous policy stays in force, and the answer names every problem, each by its place in the document and in words, for example:
+The policy is checked by the very checks the installation configuration's own `standing_policy` section is read with, and bounded by the installation's hard limits and loads; the installation configuration itself is never changed over MQTT. A policy with any problem is refused whole: nothing changes, the previous policy stays in force, and the answer names every problem. Each reason names the item it is in by its kind and its own name, or its position where it has none (`The demand "overnight" of car`, `The second forced run`, `Place 2 in the priority list`, `Member 1 of place 2 in the priority list`, `The one-off limits of car`, `The import cap`), then a plain name for the field, then what is wrong. For example:
 
 | Reason | When |
 | --- | --- |
-| `priority[<n>].group[<m>].weight: 0 is out of range: it must be above 0` | a weight that is not above 0 |
-| `priority[<n>]: "<demand>" of "<load>" is listed twice. List each once` / `"<demand>" of "<load>" is not listed: list every demand and forced run once, highest first` | a demand listed twice, or left out of the priority list |
-| `priority[<n>].group: a share group is a list of at least two members, each naming a load and a demand` | a share group of fewer than two |
-| `priority[<n>].weight: a weight is for a member of a share group: put the entry in a group, or remove the weight`, and `demands: load <load>: entry <n> ("<demand>"): weight <w>: a weight is for a member of a share group` | a weight on an entry outside a group |
-| `demands[<n>].load: "<load>" is not a load in this file. The loads are ...` | an unknown load |
-| `demands[<n>]: minimum power <W> W is outside the load's limits, <W> W to <W> W` | a power (or a target) beyond the load's hard limits |
-| `one_off_requests[<n>].forced_run_max_w: the forced-run limit <W> W for "<load>" is above the load's hard limit of <W> W; the most a one-off forced run of it may draw is <W> W` | a forced-run limit above the load's hard limit |
-| `demands[<n>].from_battery: missing: whether the demand "<demand>" may draw from the battery ...` | on a site with a battery, a demand entitled to grid draw that leaves `from_battery` unset (each such demand is named) |
-| `peak_import_cap_w: <n> is out of range: it must be at least 0` | a negative cap |
+| `Member <m> of place <n> in the priority list, share weight: 0 is out of range: it must be above 0` | a weight that is not above 0 |
+| `Place <n> in the priority list: "<demand>" of "<load>" is listed twice. List each once` / `The priority list: "<demand>" of "<load>" is not listed: list every demand and forced run once, highest first` | a demand listed twice, or left out of the priority list |
+| `Place <n> in the priority list, share group: a share group is a list of at least two members, each naming a load and a demand` | a share group of fewer than two |
+| `Place <n> in the priority list, share weight: a weight is for a member of a share group: put the entry in a group, or remove the weight`, and `The demands: "<demand>" of <load>: weight <w>: a weight is for a member of a share group` | a weight on an entry outside a group |
+| `The demand "<demand>" of <load>, load: "<load>" is not one of the site's loads. The loads are ...` | an unknown load |
+| `The demand "<demand>" of <load>: minimum power <W> W is outside the load's limits, <W> W to <W> W` | a power (or a target) beyond the load's hard limits |
+| `The one-off limits of <load>, most power for a forced run: the forced-run limit <W> W for "<load>" is above the load's hard limit of <W> W. The most a one-off forced run of it may draw is <W> W` | a forced-run limit above the load's hard limit |
+| `The demand "<demand>" of <load>, use of the battery: missing: whether the demand "<demand>" may draw from the battery ...` | on a site with a battery, a demand entitled to grid draw that leaves this unset (each such demand is named) |
+| `The import cap: <n> is out of range: it must be at least 0` | a negative cap |
+| `The policy could not be read. Send it as it is published.` | a policy that cannot be read at all |
 | `"policy" is missing. ...`, `"<field>" is not a field of a policy change. ...` | the command itself |
 | `the id "<id>" is reserved for the plain controls' answers ...`, `too many requests arrived at once ...`, `the request could not be handled within <answer time> of arriving ...` | as for a one-off request |
 
@@ -424,6 +431,7 @@ Each entity is announced, retained, as JSON on
 <prefix>/sensor/<node>_<load>/request_answer/config a load's latest request answer
 <prefix>/text/<node>_<load>/command/config          a load's request command
 <prefix>/sensor/<node>/policy/config                the standing policy in force
+<prefix>/sensor/<node>/time_zone/config             the site's time zone
 <prefix>/sensor/<node>/answers/config               the latest answers
 <prefix>/sensor/<node>/run_mode/config              a simulated run's mode
 <prefix>/switch/<node>_<load>/vehicle_connected/config   a simulated load's controls

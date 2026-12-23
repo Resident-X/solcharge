@@ -21,6 +21,7 @@ const SITE = {
   plan: "Standing policy and today's plan",
   answers: "Latest answers",
   mode: "Run mode",
+  zone: "Time zone",
 };
 // The site entities a site may not announce, by key: a site with no solar measurement has no "Solar generation",
 // and only a simulated run has a "Run mode". A missing one is left out of the card, never shown as missing.
@@ -68,6 +69,8 @@ const BUILDS = { kwh: "target", by: "target", minutes: "forced_run", energy: "fo
 // a release waits this long for one.
 const PRESS_ENDS = ["pointerup", "pointercancel", "contextmenu", "click"];
 const CLICK_MS = 500;
+// The duration a forced run's field shows until the person types in it.
+const FORCED_MINUTES = 60;
 
 class SolchargeCard extends HTMLElement {
   setConfig(config) {
@@ -288,6 +291,7 @@ class SolchargeCard extends HTMLElement {
     const active = (alerts && !GONE.has(alerts.state) && alerts.attributes.alerts) || [];
     const past = (history && !GONE.has(history.state) && history.attributes.alerts) || [];
     const demands = (plan && !GONE.has(plan.state) && plan.attributes.demands) || [];
+    const zone = this._zone();
     return `<div class="site">
       <div class="head"><span class="title">Home</span>${mode && !GONE.has(mode.state) ? `<span class="chip sim">Simulated</span>` : ""}</div>
       <div class="stats">
@@ -305,7 +309,7 @@ class SolchargeCard extends HTMLElement {
       ${this._admin() ? "" : `<div class="row muted">Only a Home Assistant administrator can change the standing policy.</div>`}
       ${this._actHtml("site", false)}
       ${past.length ? `<button class="link small" data-act="history">${this._history ? "Hide alert history" : `Alert history (${past.length})`}</button>` : ""}
-      ${this._history ? past.map((a) => `<div class="past"><span>${prose((a.load && !String(a.words).startsWith(a.load) ? a.load + ": " : "") + (a.words ?? ""))}</span><span class="muted">cleared ${esc(when(a.cleared))}</span></div>`).join("") : ""}
+      ${this._history ? past.map((a) => `<div class="past"><span>${prose((a.load && !String(a.words).startsWith(a.load) ? a.load + ": " : "") + (a.words ?? ""))}</span><span class="muted">cleared${when(a.cleared, zone) ? " " + esc(when(a.cleared, zone)) : ""}</span></div>`).join("") : ""}
     </div>`;
   }
 
@@ -320,7 +324,7 @@ class SolchargeCard extends HTMLElement {
     const pct = prog && !GONE.has(prog.state) ? Math.max(0, Math.min(100, Number(prog.state))) : null;
     const state = st && !GONE.has(st.state) ? st.state : shown(st);
     const lost = !st || GONE.has(st.state);
-    const line = pct !== null ? progressLine(v, pct) : null;
+    const line = pct !== null ? progressLine(v, pct, this._zone()) : null;
     return `<div class="load ${open ? "open" : ""}">
       <button class="lrow" data-act="toggle" data-load="${esc(l.slug)}" aria-expanded="${open}">
         <span class="lname">${esc(l.name)}</span>
@@ -368,7 +372,7 @@ class SolchargeCard extends HTMLElement {
           <span class="k">Forced run</span>
           <div class="ctrls">
           ${forcedHeld ? `<button class="pill" data-act="end-forced" data-load="${esc(l.slug)}">Cancel forced run</button>` : `
-            ${this._form[l.slug + ".end"] === "energy" ? endInput(l.slug, true, f("energy")) : endInput(l.slug, false, f("minutes", "60"))}
+            ${this._form[l.slug + ".end"] === "energy" ? endInput(l.slug, true, f("energy")) : endInput(l.slug, false, f("minutes", FORCED_MINUTES))}
             ${unitInput(l.slug + ".kw", f("kw", lim.maxW ? lim.maxW / 1000 : ""), "kW", 'min="0.1" step="0.1" inputmode="decimal"', "at")}
             <button class="pill" data-act="forced" data-load="${esc(l.slug)}">Start</button>`}
           </div>
@@ -393,6 +397,10 @@ class SolchargeCard extends HTMLElement {
     }
     if (a.step === "no-energy") {
       return `<div class="answer bad">A forced run for energy needs an amount above 0 kWh, so it was not sent.
+        <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button></div>`;
+    }
+    if (a.step === "no-zone") {
+      return `<div class="answer bad">The site's time zone is not available, so a ready-by time cannot be used. The target was not sent.
         <button class="pill quiet" data-act="cancel" data-place="${esc(place)}">OK</button></div>`;
     }
     const ans = this._entity(this._site(), SITE.answers);
@@ -436,6 +444,21 @@ class SolchargeCard extends HTMLElement {
     const typed = this._form[slugName + ".kw"];
     if (typed === undefined) return this._oneOff(slugName).maxW;
     return typed === "" ? undefined : Math.round(Number(typed) * 1000);
+  }
+
+  // _forcedMinutes is the duration the load's forced-run field stands for: the 60 minutes it shows while untouched,
+  // none once the person has cleared it, else what they typed.
+  _forcedMinutes(slugName) {
+    const typed = this._form[slugName + ".minutes"];
+    if (typed === undefined) return FORCED_MINUTES;
+    return typed === "" ? undefined : Number(typed);
+  }
+
+  // _zone is the site's time zone as the site announces it, in which the card shows and takes every time: "" while it
+  // is missing, unavailable or not a zone this browser knows.
+  _zone() {
+    const e = this._entity(this._site(), SITE.zone);
+    return has(e) && knownZone(e.state) ? e.state : "";
   }
 
   _openEditor() {
@@ -611,7 +634,14 @@ class SolchargeCard extends HTMLElement {
       }
       case "target": {
         const f = { command: "target", kwh: num("kwh") };
-        if (form("by")) f.by = nextAt(form("by"), new Date());
+        if (form("by")) {
+          const zone = this._zone();
+          if (!zone) {
+            this._acts[loadPlace(load)] = { step: "no-zone", kind: "load", slug: load, at: Date.now() };
+            break;
+          }
+          f.by = nextAt(form("by"), new Date(), zone);
+        }
         return this._send(load, "load", f, true);
       }
       case "clear-target":
@@ -625,7 +655,7 @@ class SolchargeCard extends HTMLElement {
           this._acts[loadPlace(load)] = { step: "no-energy", kind: "load", slug: load, at: Date.now() };
           break;
         }
-        const end = energy ? { energy_kwh: num("energy") } : { minutes: num("minutes") ?? 60 };
+        const end = energy ? { energy_kwh: num("energy") } : { minutes: this._forcedMinutes(load) };
         return this._send(load, "load", { command: "forced_run", ...end, power_w: this._forcedPower(load) }, true);
       }
       case "end-forced":
@@ -837,22 +867,61 @@ function outcomeFact(e) {
   const text = e.state === "met" ? "Met" : e.state === "stopped" ? "Stopped" + short : e.state === "missed" ? "Missed" + short : e.state;
   return `<div><span class="k">Last deadline</span><span class="${e.state === "missed" ? "bad" : ""}">${esc(text)}</span></div>`;
 }
-function when(t) {
-  const d = new Date(t);
-  if (isNaN(d)) return String(t ?? "");
-  const today = new Date().toDateString() === d.toDateString();
-  return d.toLocaleString([], today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
+// knownZone is whether the browser can tell the time of a time zone database name.
+function knownZone(zone) {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
 }
-// nextAt is the next time the clock shows hh:mm after now, as a command's deadline is written: the local
-// time with the browser's offset.
-function nextAt(hhmm, now) {
+// wallAt is what the zone's clock shows at the instant, as the instant that shows the same in UTC.
+function wallAt(t, zone) {
+  const p = {};
+  const f = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+  for (const x of f.formatToParts(t)) p[x.type] = Number(x.value);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+}
+// when is a time as the site's clock shows it, with the day where it is not today there: nothing with no site zone,
+// since a time in any other zone would read as the site's.
+function when(t, zone) {
+  const d = new Date(t);
+  if (!zone || isNaN(d)) return "";
+  const day = (x) => Math.floor(wallAt(x, zone) / 86400000);
+  const today = day(new Date()) === day(d);
+  return d.toLocaleString([], { timeZone: zone, ...(today ? {} : { weekday: "short" }), hour: "2-digit", minute: "2-digit" });
+}
+// timeAt is the instant the zone's clock shows the wall time (given as if in UTC): its last occurrence where the clock
+// shows it twice, and the first instant after the gap where the clock skips it, as the program reads a deadline
+// (DEC-WINDOW-EDGE-IN-CHANGED-HOUR).
+function timeAt(wall, zone) {
+  const offset = (t) => wallAt(t, zone) - t;
+  const tries = [wall - offset(wall - 86400000), wall - offset(wall + 86400000)];
+  const shows = tries.filter((t) => wallAt(t, zone) === wall);
+  if (shows.length) return Math.max(...shows);
+  let [before, after] = [Math.min(...tries), Math.max(...tries)];
+  const late = offset(after);
+  while (after - before > 60000) {
+    const mid = before + Math.floor((after - before) / 120000) * 60000;
+    if (offset(mid) === late) after = mid;
+    else before = mid;
+  }
+  return after;
+}
+// nextAt is the next time the site's clock shows hh:mm after now, as a command's deadline is written: the site's
+// time with the site's offset.
+function nextAt(hhmm, now, zone) {
   const [h, m] = hhmm.split(":").map(Number);
-  const d = new Date(now);
-  d.setHours(h, m, 0, 0);
-  if (d <= now) d.setDate(d.getDate() + 1);
+  const today = new Date(wallAt(now, zone));
+  const on = (days) => timeAt(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + days, h, m), zone);
+  let days = 0;
+  while (on(days) <= now.getTime()) days++;
+  const t = on(days);
+  const wall = wallAt(t, zone);
   const p = (n) => String(Math.floor(Math.abs(n))).padStart(2, "0");
-  const off = -d.getTimezoneOffset();
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(h)}:${p(m)}:00${off >= 0 ? "+" : "-"}${p(off / 60)}:${p(off % 60)}`;
+  const off = (wall - t) / 60000;
+  return `${new Date(wall).toISOString().slice(0, 19)}${off >= 0 ? "+" : "-"}${p(off / 60)}:${p(off % 60)}`;
 }
 function has(e) {
   return !!e && !GONE.has(e.state);
@@ -888,14 +957,14 @@ function planLink(plan, demands) {
 // progressLine is how far a load is toward its target, whether it will get there in time, and whether that needs
 // grid import now. While the finish is not yet known it says it is working out the finish time, neither late nor on
 // time, and is not shown as bad.
-function progressLine(v, pct) {
+function progressLine(v, pct, zone) {
   const dl = v(LOAD.deadline);
   const ex = v(LOAD.expectation);
   const exp = v(LOAD.expected);
   const od = v(LOAD.overdue);
   const gr = v(LOAD.grid);
-  let text = `${pct.toFixed(0)}% of ${val(v(LOAD.target), kwh)}` + (has(dl) ? ` by ${esc(when(dl.state))}` : "");
-  const about = has(exp) ? `done about ${esc(when(exp.state))}` : "";
+  let text = `${pct.toFixed(0)}% of ${val(v(LOAD.target), kwh)}` + (has(dl) && when(dl.state, zone) ? ` by ${esc(when(dl.state, zone))}` : "");
+  const about = has(exp) && when(exp.state, zone) ? `done about ${esc(when(exp.state, zone))}` : "";
   const grid = gr && gr.state === "on" ? "grid now" : "";
   const e = has(ex) ? ex.state : "";
   let how = [grid, about].filter(Boolean).join(", ");

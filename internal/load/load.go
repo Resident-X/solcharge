@@ -162,11 +162,21 @@ const (
 	MissingValue ConditionKind = "missing-value"
 )
 
-// Condition is one condition a driver reports of its load, with its cause in
-// plain words.
+// Condition is one condition a driver reports of its load. Cause is what the
+// installer's log and commissioning say of it, naming what finds the fault; an
+// alert is built from Words and Since alone, which are in the site's own terms
+// (OBL-USABILITY-001.C1).
 type Condition struct {
 	Kind  ConditionKind
 	Cause string
+	// Words is what the person is told beyond the kind, with no name or stop:
+	// what cannot be read (Unreadable), which of the load's readings is missing
+	// (MissingValue), what the load cannot do (MissingCapability), or why its
+	// fail-safe is unconfirmed, where a person can act on it
+	// (FailSafeUnconfirmed). Empty says nothing more.
+	Words string
+	// Since is when the wait for the fail-safe began (FailSafeUnconfirmed).
+	Since time.Time
 }
 
 // FailSafeConfirmed reports whether the load's device fail-safe is confirmed

@@ -2217,7 +2217,7 @@ func HeldForOneChange(cfg Config, d Decision, prev State, by string) Decision {
 	}
 	d.Binding = BindingOneChange
 	d.Limit = ForcedLimit{}
-	d.Reason = "Another load, " + by + ", is started or raised first this step."
+	d.Reason = "Another load, " + by + ", is started or raised first. This one waits its turn."
 	d.Resume = false
 	return d
 }

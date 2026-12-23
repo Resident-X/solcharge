@@ -193,16 +193,20 @@ func TestDriverConditionsRaiseAlertsAndNewWordsUpdateInPlace(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, v := alertRig(t, 5, load.Passes{"car": true}, nil)
 			r.start()
-			r.car.Set(func(rp *load.Report) { rp.Conditions = []load.Condition{{Kind: c.kind, Cause: "first cause"}} })
+			r.car.Set(func(rp *load.Report) {
+				rp.Conditions = []load.Condition{{Kind: c.kind, Cause: "first cause", Words: "First words"}}
+			})
 			r.tick(5 * time.Second)
 			first := carAlerts(t, v)
-			if len(first) != 1 || first[0].Kind != c.want || !strings.Contains(first[0].Words, "First cause.") {
+			if len(first) != 1 || first[0].Kind != c.want || !strings.Contains(first[0].Words, "First words.") || strings.Contains(first[0].Words, "cause") {
 				t.Fatalf("the alerts are %+v, want one %s alert naming its cause", first, c.want)
 			}
-			r.car.Set(func(rp *load.Report) { rp.Conditions = []load.Condition{{Kind: c.kind, Cause: "second cause"}} })
+			r.car.Set(func(rp *load.Report) {
+				rp.Conditions = []load.Condition{{Kind: c.kind, Cause: "second cause", Words: "Second words"}}
+			})
 			r.tick(5 * time.Second)
 			second := carAlerts(t, v)
-			if len(second) != 1 || !strings.Contains(second[0].Words, "Second cause.") || !second[0].Raised.Equal(first[0].Raised) {
+			if len(second) != 1 || !strings.Contains(second[0].Words, "Second words.") || !second[0].Raised.Equal(first[0].Raised) {
 				t.Fatalf("after the cause changed the alerts are %+v, want the same alert with the new words", second)
 			}
 			if len(r.loop.Alerts().History) != 0 {
@@ -466,7 +470,8 @@ func TestAStateFileThatCannotBeWrittenIsASiteAlert(t *testing.T) {
 	r.tick(3 * time.Minute)
 	waitFor(t, "the state file alert", func() bool {
 		as := r.loop.Alerts().Site
-		return len(as) == 1 && as[0].Kind == loop.AlertStateFile && strings.Contains(as[0].Words, "disk full")
+		return len(as) == 1 && as[0].Kind == loop.AlertStateFile &&
+			as[0].Words == "Energy totals cannot be saved. Those since the last save would be lost on a restart. The system's log gives the cause."
 	})
 	fail.Store(false)
 	r.tick(3 * time.Minute)
@@ -716,5 +721,59 @@ func TestALostThenRecoveredLoadIsJudgedFromItsFreshReport(t *testing.T) {
 	}
 	if h := r.loop.Alerts().History; len(h) != 1 || h[0].Kind != loop.AlertFault {
 		t.Fatalf("the history holds %+v, want the fault", h)
+	}
+}
+
+// REQ-DEVICE-PROFILE-001.C5, OBL-USABILITY-001.C1: a load missing a value it is
+// controlled without is said to be still controlled; one also missing a value it
+// needs reads as unreadable, whichever condition is reported first.
+func TestAMissingReportedOnlyValueNeverReadsAsUnreadable(t *testing.T) {
+	need := load.Condition{Kind: load.Unreadable, Words: "Its power reading is missing or makes no sense"}
+	spare := load.Condition{Kind: load.MissingValue, Words: "voltage reading is missing or makes no sense"}
+	const unreadable = "car cannot be read. Its power reading is missing or makes no sense. No command is sent to it until it can."
+	for _, c := range []struct {
+		name  string
+		conds []load.Condition
+		want  string
+	}{
+		{"reported-only alone", []load.Condition{spare}, "car's voltage reading is missing or makes no sense. It is still controlled."},
+		{"needed alone", []load.Condition{need}, unreadable},
+		{"both, needed first", []load.Condition{need, spare}, unreadable},
+		{"both, needed last", []load.Condition{spare, need}, unreadable},
+	} {
+		r, v := alertRig(t, 5, load.Passes{"car": true}, nil)
+		r.start()
+		r.car.Set(func(rp *load.Report) { rp.Conditions = c.conds })
+		r.tick(5 * time.Second)
+		if as := carAlerts(t, v); len(as) != 1 || as[0].Words != c.want {
+			t.Errorf("%s: the alerts are %+v, want %q", c.name, as, c.want)
+		}
+	}
+}
+
+// OBL-USABILITY-001.C1: the wait for a fail-safe is said from the time it began
+// on the site's clock, with its day when that is not today there.
+func TestAnUnconfirmedFailSafeAlertSaysSinceWhenInTheSitesTime(t *testing.T) {
+	const head = "car has not confirmed that it will fall back to a safe level if contact is lost. It has been waiting since "
+	const tail = " It is held at its lowest running level or off until it does."
+	// The rig's clock starts at 11:00 on 1 June in a zone an hour ahead of UTC.
+	for _, c := range []struct {
+		name  string
+		since time.Time
+		want  string
+	}{
+		{"today", time.Date(2026, 6, 1, 9, 5, 0, 0, time.UTC), "10:05."},
+		{"the first minute of today", time.Date(2026, 5, 31, 23, 0, 0, 0, time.UTC), "00:00."},
+		{"the last minute of yesterday", time.Date(2026, 5, 31, 22, 59, 0, 0, time.UTC), "23:59 yesterday."},
+	} {
+		r, v := alertRig(t, 5, load.Passes{"car": true}, nil)
+		r.start()
+		r.car.Set(func(rp *load.Report) {
+			rp.Conditions = []load.Condition{{Kind: load.FailSafeUnconfirmed, Since: c.since, Cause: "installing its fail-safe failed: raw"}}
+		})
+		r.tick(5 * time.Second)
+		if as := carAlerts(t, v); len(as) != 1 || as[0].Words != head+c.want+tail {
+			t.Errorf("%s: the alerts are %+v, want %q", c.name, as, head+c.want+tail)
+		}
 	}
 }

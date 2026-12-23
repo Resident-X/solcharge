@@ -388,7 +388,7 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 	var pub *ha.Publisher
 	host.get = func() *loop.Loop { return l }
 	intake := requestIntake(inst, clk, &lateLoop{get: host.get}, func() { pub.Refresh() }, stderr, host)
-	pub = ha.New(ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
+	pub = ha.New(ha.Options{Zone: st.Zone, Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: st.Solar.Topic != "", Log: stderr, Requests: intake, Policy: intake})
 	publisherMade(pub)
 	record, stopRecording := startRecording(inst, clk, false, stderr)
@@ -905,7 +905,7 @@ func newSimSite(inst *config.Installation, clk clock.Clock) (*simsite.Site, *sit
 // devices' controls.
 func simPublisher(inst *config.Installation, clk clock.Clock, stderr io.Writer, fl *fleet, keep func(), intake *ha.Intake) *ha.Publisher {
 	st, sim := inst.Site(), inst.Simulation()
-	o := ha.Options{Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
+	o := ha.Options{Zone: st.Zone, Clock: clk, Names: inst.HomeAutomation(), Interval: inst.Tuning().PublishInterval(),
 		Solar: site.Bounds{MaxAge: st.Solar.Freshness, Min: st.Solar.MinW, Max: st.Solar.MaxW}, HasSolar: sim.Live && st.Solar.Topic != "",
 		Log: stderr, Simulation: &ha.Simulation{Live: sim.Live}, Controls: append(simControls(fl, keep), satisfiedControls(fl, keep)...)}
 	if intake != nil {
@@ -1010,7 +1010,8 @@ func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, 
 	var raw json.RawMessage
 	if ok, err := f.Get(loop.PolicySection, &raw); !ok || err != nil {
 		if err != nil {
-			unfit = plain.Sentences("The standing policy kept in the state file cannot be read", "The cause is "+err.Error(), keptPolicyInForce, keptPolicyReplace)
+			say(stderr, "the standing policy kept in the state file cannot be read: %v\n", err)
+			unfit = plain.Sentences("The standing policy you last saved cannot be read", keptPolicyInForce, keptPolicyReplace)
 		}
 		return p, source, unfit
 	}

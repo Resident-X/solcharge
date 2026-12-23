@@ -224,7 +224,7 @@ func (d *Driver) Report() load.Report {
 	r := load.Report{Device: d.identityLocked(), Identity: d.reportedLocked(), LastReport: d.lastFrame, RunState: protect.Unknown}
 	l := d.cur
 	if l == nil {
-		r.Conditions = []load.Condition{{Kind: load.Unreadable, Cause: "the charger is not connected"}}
+		r.Conditions = []load.Condition{{Kind: load.Unreadable, Cause: "the charger is not connected", Words: "Its charger is not connected"}}
 		return r
 	}
 	r.Link = l.at
@@ -243,7 +243,8 @@ func (d *Driver) Report() load.Report {
 	r.Fault = l.status == "Faulted" || l.fault0 || l.errorCode != "" && l.errorCode != "NoError"
 	r.Refused = l.refused
 	if l.missing != "" {
-		r.Conditions = append(r.Conditions, load.Condition{Kind: load.MissingCapability, Cause: l.missing})
+		r.Conditions = append(r.Conditions, load.Condition{Kind: load.MissingCapability, Cause: l.missing,
+			Words: "charger cannot have its power set, so it cannot be controlled"})
 	}
 	if !l.readable() {
 		var what []string
@@ -253,17 +254,29 @@ func (d *Driver) Report() load.Report {
 		if !l.drawSeen {
 			what = append(what, "its own draw")
 		}
+		unread := make([]string, len(what))
+		for i, w := range what {
+			unread[i] = personReading[w]
+		}
 		r.Conditions = append(r.Conditions, load.Condition{Kind: load.Unreadable,
-			Cause: "no reading of " + strings.Join(what, " or ") + " has arrived on its current connection"})
+			Cause: "no reading of " + strings.Join(what, " or ") + " has arrived on its current connection",
+			Words: "Its charger has not yet sent " + strings.Join(unread, " or ")})
 	}
 	// REQ-LINK-ESTABLISHMENT-001.C2: reported once the configured time to
 	// confirm it has passed on this link without confirmation.
 	if !l.confirmed() && now.Sub(l.at) >= d.confirmTime {
-		r.Conditions = append(r.Conditions, load.Condition{Kind: load.FailSafeUnconfirmed,
-			Cause: fmt.Sprintf("%s after its connection at %s: %s", d.confirmTime, l.at.Format(time.RFC3339), l.unconfirmedWhy())})
+		c := load.Condition{Kind: load.FailSafeUnconfirmed, Since: l.at,
+			Cause: fmt.Sprintf("%s after its connection at %s: %s", d.confirmTime, l.at.Format(time.RFC3339), l.unconfirmedWhy())}
+		if l.clockUnmatched() {
+			c.Words = "Its clock does not match the system's"
+		}
+		r.Conditions = append(r.Conditions, c)
 	}
 	return r
 }
+
+// personReading says what a charger has not sent in a person's words.
+var personReading = map[string]string{"its state": "its state", "its own draw": "its power reading"}
 
 // satisfiedLocked is whether the vehicle is suspended by itself: the charger
 // reports it suspended on this link, its fresh draw is at or below the

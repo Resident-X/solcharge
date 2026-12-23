@@ -21,6 +21,10 @@ type Problem struct {
 	Line, Column int
 	Path         string
 	Message      string
+	// Owner is the problem as an owner changing the standing policy is told
+	// it, where Message names a configuration key; empty where Message serves
+	// (OBL-USABILITY-001.C1).
+	Owner string
 }
 
 // String is the problem as one line of the report: its place in the file and
@@ -62,6 +66,12 @@ func (r *reader) add(n *yaml.Node, path, format string, a ...any) {
 		p.Line, p.Column = n.Line, n.Column
 	}
 	r.problems = append(r.problems, p)
+}
+
+// owner gives the problem just added its words for an owner changing the
+// standing policy, whose document has no keys they need to know.
+func (r *reader) owner(format string, a ...any) {
+	r.problems[len(r.problems)-1].Owner = fmt.Sprintf(format, a...)
 }
 
 // clean reports whether no problem was found at any of the given paths or
@@ -120,6 +130,7 @@ func (r *reader) section(n, parent *yaml.Node, path string, known []string) *sec
 	s.at = n
 	if n.Kind != yaml.MappingNode {
 		r.add(n, path, "must be a set of named items (key: value lines), not %s", describe(n))
+		r.owner("must be a group of named values, not %s", describe(n))
 		return s
 	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
@@ -128,8 +139,10 @@ func (r *reader) section(n, parent *yaml.Node, path string, known []string) *sec
 		switch {
 		case !slices.Contains(known, name):
 			r.add(k, join(path, name), "unknown item. The items allowed here are %s", strings.Join(known, ", "))
+			r.owner("%q is not something that can be set here", name)
 		case s.keys[name] != nil:
 			r.add(k, join(path, name), "repeated. It is already set at line %d", s.keys[name].Line)
+			r.owner("is given more than once")
 		default:
 			s.keys[name], s.vals[name] = k, v
 		}

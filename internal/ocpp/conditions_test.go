@@ -79,6 +79,13 @@ func TestMissingCapabilityReportedUntilNewLink(t *testing.T) {
 	if !has(rep, load.MissingCapability) || rep.FailSafeConfirmed() {
 		t.Fatalf("without smart charging: %+v", rep)
 	}
+	// OBL-USABILITY-001.C1: the person is told what the charger cannot do,
+	// never the protocol's error or setting key.
+	for _, c := range rep.Conditions {
+		if c.Kind == load.MissingCapability && c.Words != "charger cannot have its power set, so it cannot be controlled" {
+			t.Errorf("the person is told %q", c.Words)
+		}
+	}
 	if err := r.d.Send(r.pass(amps(16), core.BindingLatest)); err == nil {
 		t.Error("a command to a charger lacking a capability was accepted for sending")
 	}
