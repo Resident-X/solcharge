@@ -152,6 +152,10 @@ func TestOneOffDeadlineIsCarriedByTheHighestPriorityActiveDemand(t *testing.T) {
 		!strings.Contains(d.Reason, "the target is reached") {
 		t.Errorf("the reason %q does not say it is urgent and what ends it", d.Reason)
 	}
+	// OBL-USABILITY-001.C1: the ending is said once in the decision's reason.
+	if n := strings.Count(d.Reason, "is reached"); n != 1 {
+		t.Errorf("the reason %q says \"is reached\" %d times, want once", d.Reason, n)
+	}
 	plainWords(t, "the urgent decision's reason", d.Reason)
 	if _, ok := p.dbook.Pending["low"]; ok || p.dbook.Pending["high"] == nil {
 		t.Errorf("the occurrences %v, want the deadline carried by the higher-priority demand only", p.dbook.Pending)
@@ -200,6 +204,10 @@ func TestOneOffTargetWithNoStandingDemandIsServedByItsDeadline(t *testing.T) {
 		if !strings.Contains(p.l.D.Reason, w) {
 			t.Errorf("the reason %q does not say %q", p.l.D.Reason, w)
 		}
+	}
+	// OBL-USABILITY-001.C1: alone too, the ending is said once.
+	if n := strings.Count(p.l.D.Reason, "is reached"); n != 1 {
+		t.Errorf("the reason %q says \"is reached\" %d times, want once", p.l.D.Reason, n)
 	}
 	// With no deadline it stays surplus only: no surplus, no draw, ever.
 	q := newDPlan(t, 0, offDay("mondays", 1))
