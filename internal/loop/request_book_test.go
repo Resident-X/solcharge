@@ -406,7 +406,7 @@ func TestRequestsInForceSurviveARestartToTheirOriginalEnd(t *testing.T) {
 			}
 			if c.inForce && end.Sub(c.at) > time.Minute { // the load follows it a few ticks after a restart
 				r2.advance(20 * time.Second)
-				if got := r2.last(); got.in.Request.W != 3000 || got.cmd.W() <= 0 || !strings.Contains(d.in.Request.Ends, end.Format("15:04")) {
+				if got := r2.last(); got.in.Request.W != 3000 || got.cmd.W() <= 0 || !strings.Contains(d.in.Request.Ends, end.In(siteZone(t)).Format("15:04")) {
 					t.Errorf("the restored run is %+v, command %v W, want 3000 W to its original end %v", got.in.Request, got.cmd.W(), end)
 				}
 			}

@@ -49,7 +49,7 @@ func (p *dplan) tick() core.Decision {
 	if ended {
 		p.deliveredWh = 0
 	}
-	book, v := p.book.At(now, sess, ended, p.cfg.Load.Conversion())
+	book, v := p.book.At(now, p.cfg.Zone, sess, ended, p.cfg.Load.Conversion())
 	p.sess, p.book, p.view = sess, book, v
 	ov := demand.Override{}
 	if v.Target.Set() {

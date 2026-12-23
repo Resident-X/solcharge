@@ -67,14 +67,30 @@ func newPairOn(t *testing.T, base, demands, forced, priority string) *pair {
 // newPairFor is newPair on an installation already read, of loads car and van.
 func newPairFor(t *testing.T, inst *config.Installation) *pair {
 	t.Helper()
+	return newPairAt(t, t0, inst)
+}
+
+// newPairIn is newPairOn, with no forced runs, on a clock started at start.
+func newPairIn(t *testing.T, start time.Time, base, demands, priority string) *pair {
+	t.Helper()
+	inst, rep := config.Parse([]byte(base+"standing_policy:\n  demands:\n"+demands+"  priority:\n"+priority), device.Compiled())
+	if len(rep) > 0 {
+		t.Fatal(rep.Error())
+	}
+	return newPairAt(t, start, inst)
+}
+
+// newPairAt is newPairFor on a clock started at start.
+func newPairAt(t *testing.T, start time.Time, inst *config.Installation) *pair {
+	t.Helper()
 	if n := len(inst.Loads()); n != 2 {
 		t.Fatalf("the installation describes %d loads, want 2", n)
 	}
-	c := simsite.NewVirtual(t0)
+	c := simsite.NewVirtual(start)
 	s := simsite.New(c)
 	s.SetBatteryThreshold(inst.Policy().Battery.Threshold())
 	p := &pair{clock: c, site: s, rec: map[string]*recorder{}}
-	p.car, p.van = loadtest.Following(c.Now, t0.Add(-time.Hour)), loadtest.Following(c.Now, t0.Add(-time.Hour))
+	p.car, p.van = loadtest.Following(c.Now, start.Add(-time.Hour)), loadtest.Following(c.Now, start.Add(-time.Hour))
 	s.Register(p.car)
 	s.Register(p.van)
 	loads, err := load.New(inst, c, s, map[string]load.Driver{"car": p.car, "van": p.van})
