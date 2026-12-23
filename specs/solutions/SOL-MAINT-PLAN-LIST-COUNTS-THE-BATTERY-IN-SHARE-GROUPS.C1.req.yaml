@@ -1,0 +1,12 @@
+id: SOL-MAINT-PLAN-LIST-COUNTS-THE-BATTERY-IN-SHARE-GROUPS.C1
+type: criterion
+title: The plan list and the policy preview give a share group the same percents
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Where a site battery shares a rank with demands, the card's plan of today and its policy preview show each member of the group the same percent, the battery counted and named at its place. Near-miss: a group without a battery reads as before. Out of scope: the decisions and the shares themselves.
+links:
+  - target: SOL-MAINT-PLAN-LIST-COUNTS-THE-BATTERY-IN-SHARE-GROUPS
+    type: criterion-of
