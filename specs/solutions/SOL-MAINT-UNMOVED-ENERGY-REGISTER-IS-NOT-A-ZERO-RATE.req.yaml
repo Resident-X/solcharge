@@ -58,5 +58,5 @@ links:
     type: targets
 brief_confirmation:
   confirmer: claude-sonnet-5-6 (independent brief reviewer)
-  fingerprint: 504aaf5398ebe30d522375a1a88f911dcb30a19a9a736e4e995932462b587b85
+  fingerprint: f7b16dbbde5b1435ed6b23dd344a77b4cee54e7df4775873cd1f8e7edd324559
   gating_profile: ""
