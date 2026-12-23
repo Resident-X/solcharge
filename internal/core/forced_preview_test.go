@@ -14,12 +14,15 @@ import (
 
 // OBL-USABILITY-001.C3, DEF-STALE-MEASUREMENT: an import limit is judged, and
 // named, only on a fresh site reading, and for a load in command only with a
-// fresh reading of its draw; a load that is off needs no draw.
+// fresh reading of its draw; a load that is off needs no draw. A reading exactly
+// at its freshness bound is stale.
 func TestAForcedRunIsSaidUnderAnImportLimitOnlyOnReadingsItCanJudge(t *testing.T) {
 	cfg := coretest.Cfg
 	cfg.ImportLimitW = 8000
 	now := coretest.T0
 	stale := now.Add(-61 * time.Second)
+	siteBound := now.Add(-cfg.Site.Grid.MaxAge)
+	drawBound := now.Add(-cfg.Load.Draw.MaxAge)
 	off := core.State{}
 	running := core.State{Command: core.Level(2000)}
 	for _, c := range []struct {
@@ -34,6 +37,9 @@ func TestAForcedRunIsSaidUnderAnImportLimitOnlyOnReadingsItCanJudge(t *testing.T
 		{"running, fresh", running, now, now, 2000},
 		{"running, stale draw", running, now, stale, 3000},
 		{"running, stale site", running, stale, now, 3000},
+		{"off, site at the bound", off, siteBound, now, 3000},
+		{"running, site at the bound", running, siteBound, now, 3000},
+		{"running, draw at the bound", running, now, drawBound, 3000},
 	} {
 		in := forced(now, c.prev, 3000, 0)
 		in.SiteRoom = core.Room{}

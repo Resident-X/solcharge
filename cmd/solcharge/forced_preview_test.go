@@ -80,7 +80,9 @@ func (l *limited) previewThenDraw(powerW, runW, wantW float64, by string, ownMax
 // site's hard limit and the site's import limit, a forced run's preview states
 // what the load then draws, with room for it (boundary), one watt short
 // (near-miss) and with room short of the floor, for a load off after a run, on
-// its first run since its link came up and already running.
+// its first run since its link came up and already running (with room short of
+// the floor, that last one is
+// [TestARunningLoadWithNoRoomForItsFloorIsPreviewedAsNotRunning]).
 func TestAForcedRunPreviewStatesWhatTheLoadThenDraws(t *testing.T) {
 	slowLimited(t)
 	for _, limit := range []string{siteHard, siteImport} {
@@ -113,7 +115,8 @@ func TestAForcedRunPreviewStatesWhatTheLoadThenDraws(t *testing.T) {
 						l.drawsAfter(time.Minute)
 						if from == "running" {
 							// Already running, at the floor or, where the room
-							// is short of it, at a run that is off.
+							// is short of it, at a run that is off (the load
+							// still drawing there is the test below).
 							l.ask("charger", floorW)
 							want := floorW
 							if k.room < floorW {
@@ -130,6 +133,35 @@ func TestAForcedRunPreviewStatesWhatTheLoadThenDraws(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// OBL-USABILITY-001.C3, DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS: a load still
+// drawing its floor when the room falls short of it is previewed as not
+// running, and then draws nothing. An import cap reaches this state until the
+// reduction takes effect. The site's hard limit does not on this walk: its room
+// falls only as the other load starts, and that load is not started beside the
+// running charger.
+func TestARunningLoadWithNoRoomForItsFloorIsPreviewedAsNotRunning(t *testing.T) {
+	slowLimited(t)
+	for _, limit := range []string{siteImport, peakCap} {
+		t.Run(limit, func(t *testing.T) {
+			l := roomWalk(t, limit, floorW-1, heaterA, 230)
+			l.run(func() {
+				l.start()
+				l.plenty()
+				l.ask("charger", floorW)
+				if ch, why := l.charger(); !within(ch, floorW, 1) {
+					t.Fatalf("with plenty of room the lower run draws %.0f W (%q)", ch, why)
+				}
+				l.room(floorW - 1)
+				// Long enough for the site to be read again, short of the cut.
+				if ch, _ := l.drawsAfter(5 * time.Second); !within(ch, floorW, 1) {
+					t.Fatalf("at the preview the charger draws %.0f W, want it still running", ch)
+				}
+				l.previewThenDraw(askW, runPowerW, 0, limit, false)
+			})
+		})
 	}
 }
 
