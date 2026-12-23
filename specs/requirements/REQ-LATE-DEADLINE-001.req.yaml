@@ -6,7 +6,7 @@ status: active
 priority: must
 version: 2
 text: |
-  The system shall serve a deadline demand as urgent from its latest start until its target is reached or its window or session ends, including after its deadline has passed, except that before the deadline, urgency raised only because the load's energy register was overdue to move ends when the register shows the load on track.
+  The system shall serve a deadline demand as urgent from its latest start until its target is reached or its window or session ends, including after its deadline has passed, except that before the deadline, urgency raised only because the load's energy register was overdue to move ends when the first or second counted movement of the register shows the load on track.
 links:
   - target: OBL-OBJECTIVE-001.C4
     type: derives-from
