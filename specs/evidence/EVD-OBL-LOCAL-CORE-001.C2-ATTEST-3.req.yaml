@@ -1,0 +1,34 @@
+id: EVD-OBL-LOCAL-CORE-001.C2-ATTEST-3
+type: evidence
+title: Attestation of OBL-LOCAL-CORE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-23T04:13:37Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-LOCAL-CORE-001.C2","synthesised_at":"2026-12-23T04:13:37.122328Z","entries":[{"input_id":"SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE","kind":"solution","state":"satisfied","status":"active","artifact_version":"b24e19d760335b98fa51130d4e5801ff16a89278"},{"input_id":"SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"9d03d8ec84d523a525590560ed2cad5969a7c682"},{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-LOCAL-CORE-001.C2.
+
+  Final-state intent: every feature that sends site data off site is off by default, is enabled by the owner, and sends only the data that feature needs.
+
+  Enforcement: gate - the program gate (each file of the shipped program may use only its listed names from the packages that open connections, run programs, call the system or come from outside the standard library, and each dialling name only as often as listed), the dial guard, and the card's off-site check, all in the fast suite on every pull request.
+
+  Enforcement: review-control - what no gate holds, as DEC-OFFSITE-GATES-REFUSE-UNLISTED lists it: the address handed to a listed dial or listen; run-time parts of card markup; members reached by a computed name, an unrefused string or an alias; and any change to a gate's lists, including whether a feature it permits is off by default, enabled by the owner and sends only what it needs.
+
+  Intent fit: no feature of the program or the card sends site data off site, so each clause holds today; a new way of sending that the gates cover fails the build until a list is changed, which review judges against these three conditions.
+
+  Composition: SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS (EVD-SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS-C1-TEST), SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE, SOL-RUN-RELEASE-END-TO-END and TSK-RUNNING-SYSTEM.
+
+  Acknowledged scope boundary: deliberate disguise and what home automation itself sends are outside the gates. No off-site feature exists yet, so no test of a default-off, owner-enabled, data-minimal feature exists; the first such feature owes those cases. The live loopback socket test runs on Linux only. This supersedes the earlier attestation's claim that the gates fail on any new outbound dial: they fail on the ways they cover.
+
+  Decision: attest.
+links:
+  - target: OBL-LOCAL-CORE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
