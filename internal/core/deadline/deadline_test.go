@@ -386,3 +386,31 @@ func TestBookSurvivesARestart(t *testing.T) {
 		t.Errorf("with no record the same demand is urgent: %+v", p)
 	}
 }
+
+// A target or deadline changed within an occurrence keeps its open overdue
+// mark and first look (REQ-LATE-DEADLINE-001.C3).
+func TestAChangedTargetOrDeadlineKeepsTheOverdueMarkAndFirstLook(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change func(*deadline.Demand)
+	}{
+		{"target", func(d *deadline.Demand) { d.TargetWh += 1000 }},
+		{"deadline", func(d *deadline.Demand) { d.Deadline = d.Deadline.Add(time.Hour) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			looked := t0.Add(-time.Minute)
+			b := deadline.Book{Pending: map[string]*deadline.Occurrence{"by evening": {Start: t0, LastAt: t0,
+				Deadline: demandOf(0)[0].Deadline, TargetWh: demandOf(0)[0].TargetWh,
+				Urgent: true, UrgentAt: t0.Add(-time.Hour), LatestStart: t0, ByOverdue: true, LookedAt: looked}}}
+			ds := demandOf(0)
+			c.change(&ds[0])
+			p := b.Step(cfg, oneRun, facts(t0), ds)["by evening"]
+			if !p.ByOverdue || !p.LookedAt.Equal(looked) {
+				t.Errorf("overdue mark %v, first look %v; want both kept", p.ByOverdue, p.LookedAt)
+			}
+			if o := b.Pending["by evening"]; !o.ByOverdue || !o.LookedAt.Equal(looked) {
+				t.Errorf("kept mark %v, first look %v; want both", o.ByOverdue, o.LookedAt)
+			}
+		})
+	}
+}

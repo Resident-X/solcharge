@@ -806,3 +806,78 @@ func TestRepeatedHeldRunsNeverLowerTheLearnedRate(t *testing.T) {
 		}
 	}
 }
+
+// REQ-LATE-DEADLINE-001.C3: after two looks show the load behind there is no
+// third: on-track movements leave the urgency held, after a restart too.
+func TestThereIsNoThirdLook(t *testing.T) {
+	b := overdueBook(t)
+	now := t0
+	for range 2 {
+		now = now.Add(time.Minute)
+		if p := planAt(t, &b, movedLearner(now, 300), facts(now), 0); !p.Urgent {
+			t.Fatalf("premise: held by a slow movement: %+v", p)
+		}
+	}
+	data, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept deadline.Book
+	if err := json.Unmarshal(data, &kept); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		now = now.Add(time.Minute)
+		p := planAt(t, &kept, movedLearner(now, 4600), facts(now), 0)
+		if !p.Urgent || p.ByOverdue || p.Dropped || p.LookFailed || !p.UrgentAt.Equal(t0) {
+			t.Errorf("a movement after the second look was judged: %+v", p)
+		}
+	}
+}
+
+// REQ-LATE-DEADLINE-001.C3: urgency the measured pace raises is raised
+// otherwise than by the overdue register, even with the register overdue as
+// well, so a movement on track leaves it held.
+func TestUrgencyRaisedByThePaceIsHeld(t *testing.T) {
+	// 9200 Wh at a measured 2300 W is four hours.
+	now := deadlineAt.Add(-4*time.Hour - cfg.Margin)
+	l := stuckLearner()
+	l.RunFor, l.MovedWh, l.MovedFor = time.Hour, 2300, time.Hour
+	var b deadline.Book
+	if p := planAt(t, &b, l, facts(now), 0); !p.Urgent || p.ByOverdue {
+		t.Fatalf("plan %+v, want urgent by the pace and not marked", p)
+	}
+	now = now.Add(time.Minute)
+	if p := planAt(t, &b, movedLearner(now, 4600), facts(now), 0); !p.Urgent || p.Dropped {
+		t.Errorf("a movement on track dropped urgency the pace raised: %+v", p)
+	}
+}
+
+// REQ-LATE-DEADLINE-001.C3: a latest start exactly equal to now raises the
+// urgency, marked where only the overdue register puts it there; a second
+// before it nothing is raised.
+func TestUrgencyIsRaisedAtTheLatestStartItself(t *testing.T) {
+	// A 300 Wh step over 600 Wh unmoved halves 4600 W, so 9200 Wh is four hours.
+	overdue := stuckLearner()
+	overdue.UnmovedWh = 600
+	healthy := stuckLearner()
+	healthy.UnmovedWh = 0
+	for _, c := range []struct {
+		name   string
+		l      deadline.Learner
+		needs  time.Duration
+		marked bool
+	}{
+		{"overdue register", overdue, 4 * time.Hour, true},
+		{"expected rate", healthy, 2 * time.Hour, false},
+	} {
+		latest := deadlineAt.Add(-c.needs - cfg.Margin)
+		for _, at := range []time.Duration{-time.Second, 0} {
+			var b deadline.Book
+			p := planAt(t, &b, c.l, facts(latest.Add(at)), 0)
+			if urgent := at == 0; p.Urgent != urgent || p.ByOverdue != (urgent && c.marked) || !p.LatestStart.Equal(latest) {
+				t.Errorf("%s, %v from the latest start: %+v", c.name, at, p)
+			}
+		}
+	}
+}
