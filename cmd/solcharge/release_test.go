@@ -344,6 +344,9 @@ func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.D
 	return err
 }
 
+// errNoLink is that the rig has no open link to send a marker on.
+var errNoLink = errors.New("the program has no broker link open")
+
 // mark publishes a reader's marker on the newest link the program has not
 // closed, so it is behind everything the program published there. It goes to
 // the underlying link, so it enters none of the rig's records of what the
@@ -364,7 +367,7 @@ func (r *relRig) mark(topic string, payload []byte, wait time.Duration) error {
 		case none <- struct{}{}:
 		default:
 		}
-		return errors.New("the program has no broker link open")
+		return errNoLink
 	}
 	return link.closer.Publish(topic, payload, false, wait)
 }

@@ -19,9 +19,10 @@ import (
 )
 
 // latest is the newest payload on each topic of some filters, as a reader of
-// the broker sees it; it never holds a message back. It is read only through
-// [latest.read], which first waits until this reader has received everything
-// the program had published (PER-MAINTAINER-001.C2).
+// the broker sees it; it never holds a message back. It is made only once it
+// holds what the broker had retained, and is read only through [latest.read],
+// which first waits until this reader has received everything the program had
+// published (PER-MAINTAINER-001.C2).
 type latest struct {
 	t    testing.TB
 	r    *relRig
@@ -32,6 +33,8 @@ type latest struct {
 	bound time.Duration
 	mu    sync.Mutex
 	m     map[string]string
+	// live are the topics that have had a live delivery.
+	live map[string]bool
 	// marks are the markers this reader has received.
 	marks map[string]bool
 }
@@ -57,7 +60,7 @@ func watchTopics(t *testing.T, r *relRig, filters ...string) *latest {
 // watchTopicsAs is watchTopics as the client of that id.
 func watchTopicsAs(t *testing.T, r *relRig, clientID string, filters ...string) *latest {
 	t.Helper()
-	l := &latest{t: t, r: r, name: clientID, bound: readerCatchUp, m: map[string]string{}, marks: map[string]bool{}}
+	l := &latest{t: t, r: r, name: clientID, bound: readerCatchUp, m: map[string]string{}, live: map[string]bool{}, marks: map[string]bool{}}
 	c := mqtt.NewClient(mqtt.NewClientOptions().AddBroker(r.b.URL).SetClientID(clientID).SetCleanSession(true))
 	if tok := c.Connect(); !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatal("the watcher cannot connect")
@@ -77,10 +80,33 @@ func watchTopicsAs(t *testing.T, r *relRig, clientID string, filters ...string) 
 			l.marks[string(m.Payload())] = true
 			return
 		}
+		// The subscription is live before the broker queues what it retained,
+		// so a value published in between arrives ahead of the older retained
+		// one, which must not replace it (PER-MAINTAINER-001.C2). A live
+		// message has the retain flag cleared.
+		if !m.Retained() {
+			l.live[m.Topic()] = true
+		} else if l.live[m.Topic()] {
+			return
+		}
 		l.m[m.Topic()] = string(m.Payload())
 	})
 	if !tok.WaitTimeout(5*time.Second) || tok.Error() != nil {
 		t.Fatalf("the watcher cannot subscribe to %v: %v", filters, tok.Error())
+	}
+	// The broker acknowledges a subscription before it queues the retained
+	// messages, and handles one client's packets in turn: a marker on the
+	// reader's own connection is queued behind them (PER-MAINTAINER-001.C2).
+	mark := fmt.Sprintf("%s-%d", clientID, markers.Add(1))
+	end := time.Now().Add(l.bound)
+	if tok := c.Publish(markerTopic, 1, false, mark); !tok.WaitTimeout(l.bound) || tok.Error() != nil {
+		t.Fatalf("the reader %q has not received what was retained: its marker was not acknowledged: %v", clientID, tok.Error())
+	}
+	for !l.marked(mark) {
+		if !time.Now().Before(end) {
+			t.Fatalf("the reader %q has not received what was retained within %s: its marker %q did not arrive", clientID, l.bound, mark)
+		}
+		time.Sleep(time.Millisecond)
 	}
 	return l
 }
@@ -112,7 +138,10 @@ func (l *latest) read(bound time.Duration, topics ...string) ([]string, error) {
 			break
 		}
 		if !time.Now().Before(end) {
-			return nil, gaveUp("the marker was not sent: " + err.Error())
+			if errors.Is(err, errNoLink) {
+				return nil, gaveUp("the marker was not sent: " + err.Error())
+			}
+			return nil, gaveUp("the marker was not acknowledged: " + err.Error())
 		}
 		time.Sleep(time.Millisecond)
 	}

@@ -154,6 +154,41 @@ func TestAReadSendsItsMarkerOnTheNewestOpenLink(t *testing.T) {
 	}
 }
 
+// PER-MAINTAINER-001.C2: a reader that joins while the program is publishing
+// is made holding everything retained, and a value published while the broker
+// is still sending it the retained ones is not replaced by the older copy.
+func TestALateReaderHoldsWhatWasRetainedAndNothingOlder(t *testing.T) {
+	r, l, _ := forcedRig(t)
+	r.links.all = append(r.links.all, l)
+	const prefix = "solcharge/reader/"
+	topics := []string{prefix + "a", prefix + "b", prefix + "c", prefix + "d", prefix + "e"}
+	retain := func(topic, payload string) {
+		if err := l.Publish(topic, []byte(payload), true, 5*time.Second); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, topic := range topics {
+		retain(topic, "old")
+	}
+	// With one retained message queued for the reader, at least one of a and b
+	// is still to be queued behind its new value. The broker fans a message out
+	// before it takes the publisher's next, so the third publish returns with
+	// the first two queued; the pause lets a reader that does not wait be read.
+	r.b.OnceRetainedSent(t, "late-reader", func() {
+		retain(topics[0], "new")
+		retain(topics[1], "new")
+		retain(topics[1], "new")
+		time.Sleep(200 * time.Millisecond)
+	})
+
+	v := watchTopicsAs(t, r, "late-reader", prefix+"+")
+	for i, want := range []string{"new", "new", "old", "old", "old"} {
+		if got := holding(v, topics[i]); got != want {
+			t.Errorf("the new reader holds %q on %s, want %q", got, topics[i], want)
+		}
+	}
+}
+
 // failureSeen takes the place of a test so a case can see a read fail it.
 type failureSeen struct {
 	testing.TB
@@ -190,7 +225,7 @@ func TestAReaderThatNeverCatchesUpSaysWhichAndWhy(t *testing.T) {
 		programPublishes(t, l, readerToday, "874.6")
 		_, err := v.read(bound, readerToday)
 		hold.Release()
-		says(t, err, "the marker was not sent")
+		says(t, err, "the marker was not acknowledged")
 	})
 	t.Run("no link open", func(t *testing.T) {
 		r, _, _, v := readerRig(t)
