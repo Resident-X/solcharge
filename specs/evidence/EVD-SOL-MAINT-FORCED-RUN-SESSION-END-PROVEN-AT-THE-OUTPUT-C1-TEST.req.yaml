@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-FORCED-RUN-SESSION-END-PROVEN-AT-THE-OUTPUT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-FORCED-RUN-SESSION-END-PROVEN-AT-THE-OUTPUT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T09:51:54.264055Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_forced_session_end_test.go::TestAForcedRunSurvivesAnAbsenceShorterThanTheConfiguredAbsenceAndEndsAtIt
+  artifact_version: 2f4ff89764a1bdb2713d13e5e7f022af628da6ef
+attested_by: crun-80c61b347269a688
+links:
+  - target: SOL-MAINT-FORCED-RUN-SESSION-END-PROVEN-AT-THE-OUTPUT.C1
+    type: satisfies
