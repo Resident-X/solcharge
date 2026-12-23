@@ -277,7 +277,6 @@ func TestTodaysPlanSummarySaysWhenNoDemandIsLeftToJudge(t *testing.T) {
 			}
 			verdictPolicy(t, c, k.doc)
 			w.r.advance(10 * time.Second)
-			edgeFence(t, c)
 			raw, _ := c.is("solcharge/site/plan", func(s string) bool { return strings.Contains(s, `"summary":"`+k.summary+`"`) })
 			if !strings.Contains(raw, `"summary":"`+k.summary+`"`) {
 				t.Errorf("%s: the plan entity is %s, want summary %q", k.name, raw, k.summary)

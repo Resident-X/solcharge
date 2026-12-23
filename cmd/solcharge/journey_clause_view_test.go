@@ -12,28 +12,15 @@ import (
 
 // The clause walks read each load at a decision as the card shows it. The rig
 // settles once the program has published a decision; the broker's delivery to
-// the card's own client is not part of that, so a read first sends a marker
-// through the broker to the card and waits for it, and everything published
-// before it has then arrived.
+// the card's own client is not part of that, and every read of the card's view
+// waits for it ([latest.read]).
 
-// viewSyncs counts the markers sent, so each is new.
-var viewSyncs int
-
-// caughtUp waits until the card's view holds everything the program published
-// before now.
+// caughtUp settles the rig and waits until the card's view holds everything the
+// program published before now.
 func (c *card) caughtUp() {
 	c.w.t.Helper()
 	c.w.r.settle()
-	viewSyncs++
-	mark := strconv.Itoa(viewSyncs)
-	const topic = "solcharge/site/walk-marker"
-	c.w.r.b.Publish(c.w.t, topic, []byte(mark), false)
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		if c.view.get(topic) == mark {
-			return
-		}
-	}
-	c.w.t.Fatalf("the card never saw the marker %s", mark)
+	c.view.caughtUp()
 }
 
 // interim is the reason a decision gives while it waits for every load's own

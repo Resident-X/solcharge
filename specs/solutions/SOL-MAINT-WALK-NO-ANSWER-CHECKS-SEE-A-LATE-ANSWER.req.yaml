@@ -1,0 +1,21 @@
+id: SOL-MAINT-WALK-NO-ANSWER-CHECKS-SEE-A-LATE-ANSWER
+type: deliverable
+category: solution
+title: A walk that expects no answer sees a late one
+status: active
+version: 1
+text: |
+  Some walk checks in cmd/solcharge that expect a command to be ignored sleep a fixed time and then count the answers: the ignored-commands check of the policy walk and the redelivered-id and unreadable-payload checks of the request walk. Nothing orders that look after an answer still on its way (the rig's settling does not count the control command worker, and the answer log's delivery is not counted), so an answer published after the sleep passes unseen.
+
+  Scope: those checks. Each decides that no answer came only once an answer to the ignored command could no longer be outstanding, shown by an event and not by elapsed time. Out of scope: program behaviour.
+rationale: |
+  A check that passes because it looked too early hides a defect on a slow run. Separate from the walk reader's delivery wait, which cannot fix it: the answer may not have been published yet when that wait ends.
+
+  Rejected: a longer sleep, which only moves the point at which a late answer passes.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

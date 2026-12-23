@@ -1,0 +1,12 @@
+id: SOL-MAINT-WALK-SIMULATE-READS-SEE-WHAT-WAS-PUBLISHED.C1
+type: criterion
+title: A late delivery does not make a simulate-command walk read early
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every read a simulate-command walk in cmd/solcharge makes of its reader returns only once that reader has received what the program had published. Positive: a published value delivered at once is read. Near-miss: a value whose delivery is held past the current fixed sleep is still the one read. Boundary: a reader that never receives it fails the walk and says so. No sleep, longer wait, retry or weakened assertion decides that the reader has caught up. Out of scope: program behaviour.
+links:
+  - target: SOL-MAINT-WALK-SIMULATE-READS-SEE-WHAT-WAS-PUBLISHED
+    type: criterion-of
