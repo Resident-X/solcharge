@@ -1,0 +1,21 @@
+id: SOL-MAINT-WALK-SIMULATE-READS-SEE-WHAT-WAS-PUBLISHED
+type: deliverable
+category: solution
+title: A simulate-command walk reads what the program had published
+status: active
+version: 1
+text: |-
+  The walks that run the simulate command read the home-automation view through their own reader (unreachableWalk in cmd/solcharge), which sleeps a fixed 150 ms and then takes whatever has arrived, with no wait for delivery. A message the program has published but that has not arrived by then is missed: a check that a load is still shown available, or was never shown otherwise, can then pass on an older value, and a single read expecting a change can fail.
+
+  Scope: that reader and its reads. Each read returns only once the reader has received what the program had published, shown by an event and not by elapsed time, and the reader still keeps every availability, state and alert-count payload in order. Out of scope: program behaviour, the release-rig walk reader and the checks that expect no answer.
+rationale: |-
+  A check that passes because it looked too early hides a defect on a slow run. Separate from the no-answer checks, which wait for an answer that may not have been published yet; here the message is published and only its delivery is unawaited.
+
+  Rejected: a longer sleep, which only moves the point at which a late message is missed.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
