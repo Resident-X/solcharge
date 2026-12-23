@@ -1,0 +1,24 @@
+id: SOL-MAINT-REMAINING-MESSAGES-SAID-IN-SITE-TERMS
+type: deliverable
+category: solution
+title: The messages that still need the system's own vocabulary are said in the site's terms
+status: active
+version: 1
+text: |
+  Some messages still need knowledge of how the system works, against the rule that everything shown to a person is said in the site's own terms. Each was confirmed in the code:
+
+  - A device-profile load's alert (unreadable, missing value, unconfirmed fail-safe) names the profile's role, the message topic and the raw value received.
+  - The state-file alert quotes the program's raw error.
+  - The unconfirmed fail-safe cause of a charger gives a machine-format timestamp, and the alert around it speaks of the load's "floor".
+  - A load held for the one change a step allows says another load is started or raised "this step".
+  - A refused standing-policy change names each item by its configuration field path.
+  - The card writes times in the viewing browser's time zone, not the site's, and takes an entered deadline time in the browser's zone too.
+
+  The need: a person reading any of these understands what is wrong, which of their loads or policy items it concerns and, in the site's time, when, without knowing how the system is built or decides. What an installer needs to find a fault stays available to them.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
