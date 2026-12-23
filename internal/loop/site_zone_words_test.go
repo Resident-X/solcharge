@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/request"
 	coresite "github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
@@ -255,6 +257,23 @@ func TestALoadHeldByAProtectionIsNamedWithItsEndInSiteTime(t *testing.T) {
 	}
 }
 
+// atClock is a load's step that records each decision time differing from what
+// the clock itself reads as the decision is taken, when virtual time stands
+// still.
+type atClock struct {
+	loop.Step
+	clock clock.Clock
+	off   *[]string
+}
+
+func (s atClock) Decide(cfg core.Config, in core.Inputs, prev core.State, now time.Time) (core.Decision, core.State) {
+	// Exact equality: the instant, the zone and the monotonic reading.
+	if own := s.clock.Now(); now != own {
+		*s.off = append(*s.off, fmt.Sprintf("%v, the clock's own %v", now, own))
+	}
+	return s.Step.Decide(cfg, in, prev, now)
+}
+
 // REQ-FRESHNESS-001.C3: the time each decision and each one-off request is made
 // at is the clock's own value, in its zone and with its monotonic reading, so
 // no elapsed or freshness judgement comes to rest on the wall clock; the reason
@@ -272,7 +291,10 @@ func TestTheDecisionsTimeIsTheClocksOwnValue(t *testing.T) {
 	zone := zoneNamed(t, name)
 	var mu sync.Mutex
 	why := ""
+	var off []string
 	r := newRigAt(t, start, strings.Replace(fixture, "Europe/London", name, 1)+carPolicy, load.Passes{"car": true}, nil, func(o *loop.Options) {
+		steps, c := o.Steps, o.Clock
+		o.Steps = func(n string) loop.Step { return atClock{steps(n), c, &off} }
 		o.Observe = func(o loop.Observation) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -298,11 +320,8 @@ func TestTheDecisionsTimeIsTheClocksOwnValue(t *testing.T) {
 	if len(ds) < 60 {
 		t.Fatalf("%d decisions, want one for each reading", len(ds))
 	}
-	for _, d := range ds {
-		// Exact equality: the instant, the zone and the monotonic reading.
-		if want := start.Add(d.at.Sub(start)); d.at != want {
-			t.Fatalf("a decision was made at %v, want the clock's own %v", d.at, want)
-		}
+	if len(off) > 0 {
+		t.Errorf("%d decisions were not made at the clock's own value, the first at %s", len(off), off[0])
 	}
 	mu.Lock()
 	defer mu.Unlock()
