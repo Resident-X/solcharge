@@ -598,27 +598,28 @@ func TestASpanThatExpectedNothingIsNotCounted(t *testing.T) {
 }
 
 // DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a load is held back where it
-// is commanded a whole step or more below its expected rate, or the most it can
-// be commanded where lower. Such a span still judges urgency and teaches no pace
-// or sample. A command less than one step short is not held back, whatever was
-// sent once rounded down, and only float error is allowed for.
+// is commanded below its expected rate and also a whole step or more below the
+// most it can be commanded. Such a span still judges urgency and teaches no
+// pace or sample. A command that reaches the rate, or is less than a step short
+// of the most, is not held back, whatever was sent once rounded down, and only
+// float error is allowed for.
 func TestOnlyASpanNotHeldBackTeaches(t *testing.T) {
-	const stepW = 230.0
 	for _, c := range []struct {
 		name                       string
 		learned, cmdW, sentW, most float64
 		teaches                    bool
 	}{
-		{"just below the rate", 0, 3599, 3599, 7200, true},
+		{"a watt below the rate", 0, 3599, 3599, 7200, false},
 		{"at the rate", 0, 3600, 3600, 7200, true},
 		{"above it", 0, 3601, 3601, 7200, true},
-		{"a watt less than a step short", 0, 3371, 3371, 7200, true},
-		{"exactly a step short", 0, 3370, 3370, 7200, false},
-		{"a step short within float error", 0, 3600*(1+1e-12) - stepW, 3370, 7200, false},
-		{"a step short beyond float error", 0, 3600*(1+2e-9) - stepW, 3370, 7200, true},
-		{"rounded down a step when sent", 0, 3599, 3400, 7200, true},
-		{"a learned rate above the most, a step below the most", 4000, 3450, 3450, 3680, false},
-		{"a learned rate above the most, less than a step below it", 4000, 3451, 3451, 3680, true},
+		{"below the rate within float error", 0, 3600 * (1 - 1e-12), 3599, 7200, true},
+		{"below the rate beyond float error", 0, 3600 * (1 - 2e-9), 3599, 7200, false},
+		{"the rate reached, sent rounded down a step", 0, 3600, 3400, 7200, true},
+		{"less than a step short of the most", 4000, 3451, 3451, 3680, true},
+		{"a step short of the most", 4000, 3450, 3450, 3680, false},
+		{"more than a step short of the most", 4000, 3449, 3449, 3680, false},
+		{"a step short of the most within float error", 4000, 3450, 3450, 3680 * (1 - 1e-12), false},
+		{"a step short of the most beyond float error", 4000, 3450, 3450, 3680 * (1 - 2e-9), true},
 		{"a rate below the most, commanded the rate", 3000, 3000, 3000, 3680, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -777,6 +778,37 @@ func TestTheSlowerOfThePaceAndTheOverdueRateStands(t *testing.T) {
 			StepWh: 300, OverWh: 300, OverExpectedWh: 300, UnmovedWh: 600}
 		if got := l.Effective(ccfg); math.Abs(got-want) > 1e-6 {
 			t.Errorf("pace %v: rate %v, want %v", pace, got, want)
+		}
+	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a held load never teaches a
+// lower rate. A load drawing 95% of its command, each run held at the highest
+// whole step not above the learned rate, keeps the rate its first, full run
+// taught.
+func TestRepeatedHeldRunsNeverLowerTheLearnedRate(t *testing.T) {
+	const stepW, mostW, share = 230.0, 16 * 230.0, 0.95
+	m := newMeter(0, 0)
+	run := func(cmdW float64) float64 {
+		m.cmdW, m.sentW, m.mostW = cmdW, cmdW, mostW
+		m.drawW, m.trueW = share*cmdW, share*cmdW
+		m.run(30 * time.Minute)
+		m.stop()
+		r, _ := m.l.Rate(ccfg)
+		return r
+	}
+	var full float64
+	for range ccfg.Runs {
+		full = run(mostW)
+	}
+	if len(m.l.Samples) != ccfg.Runs || !(full < 3600) {
+		t.Fatalf("premise: the full runs taught a rate under the default: %v %v", full, m.l.Samples)
+	}
+	rate := full
+	for i := range 24 {
+		rate = run(math.Floor(rate/stepW) * stepW)
+		if rate < full {
+			t.Fatalf("after %d held runs the rate fell from %v W to %v W", i+1, full, rate)
 		}
 	}
 }

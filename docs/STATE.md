@@ -94,8 +94,8 @@ of `samples`.
 
 The run in progress is `in_run` and `run_for`, the time it has counted not held
 back and drawing what it was sent. It is held back when sent nothing, or commanded
-a whole step or more below its expected rate, or the most it can be commanded to
-where that is lower. A rate is measured only from one movement of
+below its expected rate and also a whole step or more below the most it can be
+commanded to. A rate is measured only from one movement of
 the energy register to a later one: `moved_wh` and `moved_for` are what the run's
 pace has measured that way, `sample_wh` and `sample_for` what its sample has, and
 `over_wh` and `over_expected_wh` the energy measured and expected over every

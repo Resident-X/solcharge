@@ -232,11 +232,13 @@ func (l *Learner) Observe(cfg Config, now time.Time, reg Register, drawW float64
 // count takes the interval of dt ending at now. It accrues what the load was
 // sent, never above its expected rate, unless it drew below that level, which
 // spoils the span: the configured tolerance is the measured draw's alone. The
-// load was held back where it was sent nothing, or commanded a whole step or
-// more below its expected rate, or the most it can be commanded where that is
-// lower; only other time counts towards a run. The command answers whether the
-// system left a whole step unused, the level sent what the register could show. The interval a run starts in accrues nothing: no reading of the
-// run is before it.
+// load was held back where it was sent nothing, or commanded below its expected
+// rate and also a whole step or more below the most it can be commanded; only
+// other time counts towards a run. The step is allowed for against the most
+// alone: allowed against the rate, each held run would teach a lower one. The
+// command answers whether the system left a whole step unused, the level sent
+// what the register could show. The interval a run starts in accrues nothing:
+// no reading of the run is before it.
 func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float64, sent Sent, wasRunning bool) {
 	expected, _ := l.Rate(cfg)
 	level := math.Max(0, math.Min(sent.W, expected))
@@ -246,7 +248,7 @@ func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float
 		iv.Discarded = true
 	default:
 		iv.Wh = level * dt.Hours()
-		if sent.W <= 0 || sent.CmdW+sent.StepW <= math.Min(expected, sent.MostW)*(1+1e-9) {
+		if sent.W <= 0 || sent.CmdW < expected*(1-1e-9) && sent.CmdW+sent.StepW <= sent.MostW*(1+1e-9) {
 			iv.Below = true
 		} else {
 			l.RunFor += dt

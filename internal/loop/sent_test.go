@@ -67,3 +67,34 @@ func TestTheMostCommandableIsTheSendingDecisions(t *testing.T) {
 		}
 	}
 }
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: the step a command is judged
+// by is the sending decision's, the coarser of the one configured then and the
+// one observed by then, what that decision saw included. The held state given
+// to each decision is the one the sending decision left.
+func TestTheStepIsTheSendingDecisions(t *testing.T) {
+	at := func(stepW float64) core.Config {
+		var c core.Config
+		c.Control.StepW = stepW
+		return c
+	}
+	type decision struct{ cfg, observed, want float64 }
+	for name, seq := range map[string][]decision{
+		"observed coarser than configured, from the decision that first saw it": {{230, 0, 230}, {230, 500, 500}},
+		"observed a watt coarser":                   {{230, 0, 230}, {230, 231, 231}},
+		"observed as configured":                    {{230, 0, 230}, {230, 230, 230}},
+		"observed finer than configured":            {{230, 0, 230}, {230, 100, 230}},
+		"the configured step falls between two":     {{230, 0, 230}, {115, 0, 230}, {115, 0, 115}},
+		"the configured step rises between two":     {{115, 0, 115}, {230, 0, 115}, {230, 0, 230}},
+		"the first decision has only its own step":  {{230, 0, 230}},
+		"the first decision, a coarser one is held": {{230, 500, 500}},
+	} {
+		l := &Loop{links: map[string]time.Time{}, most: map[string]commandable{}}
+		for i, d := range seq {
+			got := l.sentTo("car", at(d.cfg), core.Inputs{}, core.State{StepW: d.observed}, 0).StepW
+			if got != d.want {
+				t.Errorf("%s: decision %d judged by a step of %v W, want %v", name, i, got, d.want)
+			}
+		}
+	}
+}

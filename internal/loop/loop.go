@@ -1088,7 +1088,7 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 // compared too, since a commissioning check's commands take a new link into the
 // held state before this judges it. The caller holds mu.
 func (l *Loop) sentTo(name string, cfg core.Config, in core.Inputs, prev core.State, sentW float64) deadline.Sent {
-	now := commandable{most: cfg.CeilingW(), step: max(cfg.StepW(), prev.StepW)}
+	now := commandable{most: cfg.CeilingW(), step: cfg.StepW()}
 	then, seen := l.most[name]
 	if !seen {
 		then = now
@@ -1098,7 +1098,9 @@ func (l *Loop) sentTo(name string, cfg core.Config, in core.Inputs, prev core.St
 	if !in.Link.IsZero() {
 		l.links[name] = in.Link
 	}
-	sent := deadline.Sent{W: sentW, CmdW: prev.Command.W(), MostW: then.most, StepW: then.step}
+	// The held state carries the coarsest step observed up to the sending
+	// decision, what that decision saw included.
+	sent := deadline.Sent{W: sentW, CmdW: prev.Command.W(), MostW: then.most, StepW: max(then.step, prev.StepW)}
 	if relinked || !prev.LostSince.IsZero() {
 		sent.W = 0
 	}
@@ -1106,7 +1108,7 @@ func (l *Loop) sentTo(name string, cfg core.Config, in core.Inputs, prev core.St
 }
 
 // commandable is what a load could be commanded at a decision: the most, and
-// the coarser of its configured step and the one it was observed to apply.
+// its configured step.
 type commandable struct{ most, step float64 }
 
 // observe hands what the decision saw to the observer, which only enqueues.
