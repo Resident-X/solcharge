@@ -252,6 +252,14 @@ func TestAForcedRunIsOffOnlyWhenItsFloorDoesNotFit(t *testing.T) {
 					if _, h := l.drawsAfter(3 * time.Minute); !within(h, k.wantW, 1) {
 						t.Errorf("with %.0f W of room the on/off run draws %.0f W, want %.0f W", k.room, h, k.wantW)
 					}
+					l.c.caughtUp()
+					why := l.c.view.get("solcharge/load/heater/reason")
+					if k.wantW == 0 && !strings.HasPrefix(why, offWords(limit)+" It holds ") {
+						t.Errorf("the off run's reason is %q, want %q and until when it holds", why, offWords(limit))
+					}
+					if k.wantW > 0 && !strings.HasPrefix(why, "A one-off request sets the load.") {
+						t.Errorf("with room exactly its on draw the reason is %q, want no limit named", why)
+					}
 				})
 			})
 		}
@@ -316,6 +324,17 @@ func TestAForcedRunSaysWhatLimitsItAndFollowsTheRoomBack(t *testing.T) {
 					}
 					if strings.Contains(why, "has not reported") {
 						t.Errorf("the reason %q says the load has not reported", why)
+					}
+					// Under an import cap room returns partway: the run is raised
+					// to the higher step that fits, still limited, up to one watt
+					// short of its power.
+					if limit != siteHard && room < floorW {
+						for _, k := range []struct{ room, wantW float64 }{{2500, 2415}, {runPowerW - 1, runPowerW - 115}} {
+							l.room(k.room)
+							if ch, why := l.charger(); !within(ch, k.wantW, 1) || !strings.HasPrefix(why, limitedWords(k.wantW, limit)+" It holds ") {
+								t.Errorf("as room returns to %.0f W the run draws %.0f W, %q, want %.0f W", k.room, ch, why, k.wantW)
+							}
+						}
 					}
 					// The room returns.
 					if limit == siteHard {
@@ -561,6 +580,7 @@ func TestTodaysPlanSaysALimitedScheduledForcedRunAsTheReasonDoes(t *testing.T) {
 			{"off", "", floorW - 1, 0},
 			{"limited, bounded by energy", `,"bound":"energy","energy_kwh":2`, 2500, 2415},
 			{"off, bounded by energy", `,"bound":"energy","energy_kwh":2`, floorW - 1, 0},
+			{"off, bounded by duration", `,"bound":"duration","duration":"1h"`, floorW - 1, 0},
 		} {
 			t.Run(limit+"/"+k.what, func(t *testing.T) {
 				l := roomWalk(t, limit, k.room, heaterA, 230, cautious, cautious+"    cautious_rate_w: 3000\n")
@@ -598,6 +618,8 @@ func TestTodaysPlanSaysALimitedScheduledForcedRunAsTheReasonDoes(t *testing.T) {
 					}
 					var ends string
 					switch {
+					case k.level == 0 && strings.Contains(k.bound, "duration"):
+						ends = "It is due to end when it has run for 1 h or at " + hhmm(end) + "."
 					case k.level == 0 && k.bound != "":
 						ends = "It is due to end when 2 kWh is drawn or at " + hhmm(end) + "."
 					case k.level == 0:

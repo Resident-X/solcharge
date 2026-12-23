@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -116,6 +117,7 @@ func TestWhatOutranksAForcedRunsLimit(t *testing.T) {
 		{"fault", coretest.Cfg, 1000, func(in *core.Inputs) { in.Fault = true }, core.BindingFault},
 		{"protection", minOn, 1000, nil, core.BindingProtection},
 		{"unconfirmed fail-safe", coretest.Cfg, 1000, func(in *core.Inputs) { in.FailSafeConfirmed = false }, core.BindingFailSafe},
+		{"unconfirmed fail-safe, room at the floor", coretest.Cfg, 1400, func(in *core.Inputs) { in.FailSafeConfirmed = false }, core.BindingFailSafe},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := &runTick{check: safetycheck.New(t), cfg: c.cfg, now: coretest.T0}
@@ -126,6 +128,15 @@ func TestWhatOutranksAForcedRunsLimit(t *testing.T) {
 			d := r.settle(3000, c.room)
 			if d.Binding != c.binding || d.Limit.Holds() {
 				t.Errorf("%g W, %s, %q, limit %+v, want %s and no limit", d.Command.W(), d.Binding, d.Reason, d.Limit, c.binding)
+			}
+			if c.binding == core.BindingFailSafe {
+				w, words := 0.0, "It is off."
+				if c.room >= 1400 {
+					w, words = 1400, "It is held at its lowest running level."
+				}
+				if d.Command.W() != w || !strings.HasPrefix(d.Reason, "The load's fail-safe is not confirmed. "+words) {
+					t.Errorf("room %g W: %g W, %q, want %g W, %q", c.room, d.Command.W(), d.Reason, w, words)
+				}
 			}
 		})
 	}

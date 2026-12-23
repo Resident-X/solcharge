@@ -219,10 +219,14 @@ func runWords(t loop.TodayDemand, now time.Time) string {
 // heldRunWords says what a scheduled forced run in force does while a limit
 // holds it below its power: the status's own sentence, then when it ends, by
 // the energy and the window's end where an energy bound's end cannot be
-// reckoned, as when it is off (REQ-LIMITED-FORCED-RUN-002.C1).
+// reckoned, as when it is off (REQ-LIMITED-FORCED-RUN-002.C1). A duration
+// bound counts only time the load draws, so an off run's end moves and is
+// said by the bound and the window's end.
 func heldRunWords(t loop.TodayDemand, limit string, now time.Time) string {
 	end, off := at(t.End, now), !(t.Limit.LevelW > 0)
 	switch {
+	case off && t.Entry.Bound == demand.BoundDuration:
+		return fmt.Sprintf("%s It is due to end when it has run for %s or at %s.", t.Limit.Words(), limit, end)
 	case !t.StopUnknown && !t.StopExpected.IsZero():
 		end = at(t.StopExpected, now)
 	case t.StopUnknown && off:

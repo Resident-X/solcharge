@@ -58,6 +58,10 @@ func (l ForcedLimit) Words() string {
 	return "The forced run is limited to " + plain.Power(math.Round(l.LevelW)) + " by " + l.By + "."
 }
 
+// failSafeOffWords is the unconfirmed fail-safe's reason where the site's hard
+// limit leaves no room for the load's floor.
+const failSafeOffWords = "The load's fail-safe is not confirmed. It is off."
+
 // wattTolerance forgives the rounding error of a level worked out in watts.
 const wattTolerance = 1e-6
 
@@ -181,6 +185,10 @@ func (t *tick) nameForcedLimit(d *Decision) {
 		if d.Binding == bindingOfRule(ruleForcedRoom) {
 			d.Binding = outranking
 			d.Reason = reason(d.Binding, d.Hold, t.now)
+			// No room for the floor: the load is off, not held at it.
+			if d.Binding == BindingFailSafe && !(d.Command.W() > 0) {
+				d.Reason = strings.Replace(d.Reason, reasons[BindingFailSafe], failSafeOffWords, 1)
+			}
 		}
 		return
 	}
