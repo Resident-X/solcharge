@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T11:13:10.826631Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/limited_forced_run_test.go::TestAForcedRunSaysWhatLimitsItAndFollowsTheRoomBack,TestAForcedRunIsNotRaisedOnStaleData
+    - internal/core/limited_forced_run_test.go::TestAForcedRunFollowsTheRoomTheSiteLimitLeaves,TestSurplusReservesNoMoreThanTheRoomLetsAForcedRunTake
+    - internal/loop/limited_runs_test.go::TestTwoForcedRunsStartingTogetherSettleAtWhatFits
+  artifact_version: 0821d372565a8bd4ef421b699e1eb11082b68c4c
+attested_by: crun-2e9cd2fc7a1b0528
+links:
+  - target: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C3
+    type: satisfies

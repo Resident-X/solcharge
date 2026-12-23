@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY-C4-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T11:13:10.998152Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/limited_forced_run_test.go::TestAForcedRunSaysWhatLimitsItAndFollowsTheRoomBack,TestAForcedRunHeldByTheLoadsOwnMaximumNamesWhatSetsIt,TestAScheduledForcedRunAboveTheLoadsMaximumNamesWhatSetsIt,TestAForcedRunNamesTheLimitThatGivesTheLowestLevel,TestTodaysPlanSaysALimitedScheduledForcedRunAsTheReasonDoes,TestAForcedRunIsOffOnlyWhenItsFloorDoesNotFit
+    - internal/core/limited_forced_run_test.go::TestWhatOutranksAForcedRunsLimit,TestTheLoadsMaximumIsNamedForWhatSetsIt
+    - internal/config/maxsetby_test.go::TestTheLoadsMaximumSaysWhichLimitSetsIt
+    - cmd/solcharge/journey_clause_reason_test.go::TestEachLoadShowsItsStateDrawAndReasonInWords
+  artifact_version: 0821d372565a8bd4ef421b699e1eb11082b68c4c
+attested_by: crun-2e9cd2fc7a1b0528
+links:
+  - target: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY.C4
+    type: satisfies
