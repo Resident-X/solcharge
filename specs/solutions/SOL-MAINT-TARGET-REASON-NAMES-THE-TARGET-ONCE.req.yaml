@@ -1,0 +1,17 @@
+id: SOL-MAINT-TARGET-REASON-NAMES-THE-TARGET-ONCE
+type: deliverable
+category: solution
+title: A target's reason names the target's ending once
+status: active
+version: 1
+text: |
+  The urgent and deadline-passed reasons of a one-off target say its ending twice, for example that it holds until its target is reached or the target is reached or the session ends, because the request's own ending words already include the target being reached and the deadline reason adds it again.
+
+  Work: the deadline reason does not repeat an ending the request's words already give. Scope: the urgent and deadline-passed reasons. Out of scope: other reason wording.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
