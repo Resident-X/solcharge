@@ -4,21 +4,30 @@ package ha_test
 // every script in the card directory, never running it, and finds what would
 // let the card reach a host other than its own.
 //
-// The check is a list: it refuses what its rules name, and a way of loading or
-// sending that none of them names is not covered. Known and left uncovered,
-// because their names are ordinary words: assigning an object's data, a form's
-// action or an element's background in code, and a cache's add and addAll. An
-// event handler set with setAttribute("onclick", …) passes too, and an SVG image
-// given to an object's data can itself load from elsewhere.
+// The check is a list: it refuses the plain names and shapes it lists, wherever
+// code uses them, and infers nothing about what code would do
+// (DEC-OFFSITE-GATES-REFUSE-UNLISTED): location.href is refused because
+// location and href are. What loads, sends, navigates, submits, styles or sets
+// markup from a value is refused by name; open after a dot or called;
+// innerHTML unless assigned one template literal; an http-equiv attribute in
+// markup. History entries and home automation's service calls pass.
 //
-// It infers nothing about what code would load, so the names of what loads are
-// refused wherever code uses them: location.href is refused because href is.
-// Navigating the page away otherwise (window.open, location.assign, an anchor's
-// fixed same-host href or # fragment in markup) loads nothing into the card and
-// passes.
+// What it cannot hold is held by review. A reviewer of a change checks:
+//
+//   - the address handed to a listed dial or listen, including an option that
+//     adds one, is one the configuration names or is loopback;
+//   - a run-time part inside the card's markup, or in text given to a style
+//     element built in code, is escaped, is markup the card itself wrote, or is
+//     a number;
+//   - a member reached by a computed name, by a string the check does not
+//     refuse, such as window["open"], or under another name (an alias), does
+//     not load, send or navigate;
+//   - a change to a gate's lists or shapes: what the newly permitted name can
+//     send, and to where.
 //
 // It guards against an unnoticed change, not against disguise: escaped
-// characters and names assembled from parts pass it.
+// characters and names assembled from parts pass it, and what home automation
+// itself sends is outside it.
 //
 // Its reader refuses what it would have to guess, so some valid script fails: a
 // slash not directly in parentheses that could be a division or a regular
@@ -49,13 +58,14 @@ const (
 	unreadableSource
 	unreadableScript
 	noCard
+	setMarkup
 )
 
 // cardAdvice is why each kind of finding is refused and what to do instead.
 var cardAdvice = map[cardKind]struct{ why, instead string }{
 	refusedName: {
-		"the card may not use what can open a connection, load a resource or run code the check cannot read",
-		`go through Home Assistant (this._hass.callService, callWS or callApi), or leave it out; a regular expression that only matches the word goes directly in parentheses`,
+		"the card may not use what can open a connection, load a resource or run code the check cannot read, or navigate, submit, style or set markup from a value",
+		`go through Home Assistant (this._hass.callService, callWS or callApi), write it in the card's own markup or styles, use another name, or leave it out; a regular expression that only matches the word goes directly in parentheses`,
 	},
 	refusedNameString: {
 		`a string that is exactly this name can use it indirectly, as window["fetch"] does`,
@@ -63,11 +73,11 @@ var cardAdvice = map[cardKind]struct{ why, instead string }{
 	},
 	loadingName: {
 		"what this names is what the card loads from, and no value that code gives it is judged",
-		"write the address in the card's markup or styles, navigate with location.assign, or word a string differently; a regular expression that only matches the word goes directly in parentheses",
+		"write the address in the card's markup or styles, or word a string differently; a regular expression that only matches the word goes directly in parentheses",
 	},
 	refusedAttribute: {
-		"an event handler or srcdoc attribute holds code or markup that the check does not read",
-		"attach the listener in code with addEventListener, and write the content in the card's own markup",
+		"an event handler, srcdoc or http-equiv attribute holds code or markup, or instructs the page, which the check does not read",
+		"attach the listener in code with addEventListener, write the content in the card's own markup, or leave the attribute out",
 	},
 	otherHost: {
 		`"//" can name another host, protocol-relative addresses included, and no host is allowed`,
@@ -75,7 +85,7 @@ var cardAdvice = map[cardKind]struct{ why, instead string }{
 	},
 	unfixedAddress: {
 		"the card can load from an address here, and the literal text does not fix the host as the card's own; a link or data attribute loads nothing on some elements, but the check does not tell elements apart",
-		"write a same-host path, a # fragment or an image or font data: address, with any run-time part after a later slash, or navigate from code with location.assign",
+		"write a same-host path, a # fragment or an image or font data: address, with any run-time part after a later slash",
 	},
 	unreadableSource: {
 		"the check cannot read the script correctly past this point, so it cannot say what the script reaches",
@@ -88,6 +98,10 @@ var cardAdvice = map[cardKind]struct{ why, instead string }{
 	noCard: {
 		"the shipped card was not checked",
 		"restore the card, or point the check at where it moved",
+	},
+	setMarkup: {
+		"markup set from a value the check does not read can load, send or run anything",
+		"assign one template literal ended by a semicolon, with each run-time part escaped, or set text with textContent",
 	},
 }
 
@@ -113,6 +127,12 @@ var cardRefused = map[string]bool{
 	"import": true, "importScripts": true, "Worker": true, "SharedWorker": true, "Image": true, "Audio": true,
 	"FontFace": true, "Notification": true, "webkitRTCPeerConnection": true, "addModule": true,
 	"eval": true, "Function": true,
+	"location": true, "navigation": true, "submit": true, "requestSubmit": true, "action": true,
+	"data": true, "caches": true, "style": true, "background": true, "backgroundImage": true, "cssText": true,
+	"attributeStyleMap": true, "CSSStyleSheet": true, "adoptedStyleSheets": true, "insertRule": true, "replaceSync": true,
+	"setAttribute": true, "setAttributeNS": true, "httpEquiv": true, "outerHTML": true, "insertAdjacentHTML": true,
+	"setHTML": true, "setHTMLUnsafe": true, "parseFromString": true, "createContextualFragment": true,
+	"write": true, "writeln": true, "parseHTML": true, "parseHTMLUnsafe": true, "execCommand": true, "addRule": true,
 }
 
 // cardLoading is the names, in lower case, of what takes an address or markup to
@@ -178,15 +198,42 @@ func (j *cardJudge) names() {
 			j.add(m[0], refusedName, "a use of "+name+" in code")
 		case cardLoading[strings.ToLower(name)]:
 			j.add(m[0], loadingName, "a use of "+name+" in code")
+		case name == "open" && (strings.HasSuffix(strings.TrimRight(j.code[:m[0]], cardSpace), ".") ||
+			calls(j.code[m[1]:])):
+			j.add(m[0], refusedName, "a use of "+name+" in code")
+		case name == "innerHTML" && !j.assignsTemplate(m[1]):
+			j.add(m[0], setMarkup, "a use of innerHTML other than assigning one template literal")
 		}
 	}
+}
+
+// calls reports that code goes on to call what precedes it, optionally or not.
+func calls(rest string) bool {
+	rest = strings.TrimLeft(rest, cardSpace)
+	if after, ok := strings.CutPrefix(rest, "?."); ok {
+		rest = strings.TrimLeft(after, cardSpace)
+	}
+	return strings.HasPrefix(rest, "(")
+}
+
+// assignsTemplate reports that the code at i assigns one template literal, ended
+// by a semicolon.
+func (j *cardJudge) assignsTemplate(i int) bool {
+	rest, ok := strings.CutPrefix(strings.TrimLeft(j.code[i:], cardSpace), "=")
+	if !ok {
+		return false
+	}
+	at := len(j.code) - len(strings.TrimLeft(rest, cardSpace))
+	return slices.ContainsFunc(j.read.literals, func(l jsQuoted) bool {
+		return l.at == at && j.src[at] == '`' && strings.HasPrefix(strings.TrimLeft(j.code[l.end:], cardSpace), ";")
+	})
 }
 
 // literal judges one literal's text: as a name, for another host, and for what
 // its markup and styles load or run.
 func (j *cardJudge) literal(l jsQuoted) {
 	switch {
-	case cardRefused[l.text]:
+	case cardRefused[l.text] || l.text == "innerHTML":
 		j.add(l.at, refusedNameString, `the string "`+l.text+`"`)
 	case cardLoading[strings.ToLower(l.text)]:
 		j.add(l.at, loadingName, `the string "`+l.text+`"`)
@@ -332,13 +379,13 @@ func maskBase64(text string) string {
 }
 
 // markupAttributes is the values of the loading attributes in the text, and its
-// event-handler and srcdoc attributes. It keeps no markup state: a name and '='
+// event-handler, srcdoc and http-equiv attributes. It keeps no markup state: a name and '='
 // are judged wherever they stand, outside a base64 run, so no comment, quote,
 // tag or text before them hides them (DEC-CARD-CHECK-NEVER-GUESSES-A-SLASH).
 func markupAttributes(s string) (loads, refused []cardAddress) {
 	for _, m := range cardAttribute.FindAllStringSubmatchIndex(maskBase64(s), -1) {
 		switch name := strings.ToLower(s[m[2]:m[3]]); {
-		case name == "srcdoc" || len(name) > 2 && strings.HasPrefix(name, "on"):
+		case name == "srcdoc" || name == "http-equiv" || len(name) > 2 && strings.HasPrefix(name, "on"):
 			refused = append(refused, cardAddress{name: name, at: m[0]})
 		case markupLoads(name):
 			value, _ := quotedOrBare(s, m[1], cardSpace+">")
@@ -537,6 +584,7 @@ var cardAdviceWant = map[cardKind][]string{
 	refusedNameString: {"use it indirectly", "word the string differently"},
 	loadingName:       {"no value that code gives it is judged", "write the address in the card's markup or styles", "goes directly in parentheses"},
 	refusedAttribute:  {"holds code or markup", "attach the listener in code"},
+	setMarkup:         {"markup set from a value", "assign one template literal ended by a semicolon"},
 	otherHost:         {"can name another host", "use a same-host path"},
 	unfixedAddress:    {"does not fix the host as the card's own", "write a same-host path"},
 	unreadableSource:  {"cannot read the script correctly", "terminate what is left open", "a regular expression directly in parentheses"},
@@ -587,7 +635,11 @@ func TestCardOffSiteRefusedNames(t *testing.T) {
 	var cases []cardCase
 	for _, name := range strings.Fields("fetch Request XMLHttpRequest WebSocket WebSocketStream EventSource WebTransport " +
 		"RTCPeerConnection sendBeacon fetchLater import importScripts Worker SharedWorker Image Audio FontFace Notification " +
-		"webkitRTCPeerConnection addModule eval Function") {
+		"webkitRTCPeerConnection addModule eval Function " +
+		"location navigation submit requestSubmit action data caches style background backgroundImage cssText " +
+		"attributeStyleMap CSSStyleSheet adoptedStyleSheets insertRule replaceSync setAttribute setAttributeNS httpEquiv " +
+		"outerHTML insertAdjacentHTML setHTML setHTMLUnsafe parseFromString createContextualFragment write writeln " +
+		"parseHTML parseHTMLUnsafe execCommand addRule") {
 		cases = append(cases,
 			cardCase{name + " in code", "const a = 1;\nx = window." + name + ";", []cardWant{{2, refusedName, "a use of " + name}}},
 			cardCase{name + " as a string", "const a = 1;\nwindow[\"" + name + "\"](u);", []cardWant{{2, refusedNameString, `"` + name + `"`}}},
@@ -602,7 +654,10 @@ func TestCardOffSiteRefusedNames(t *testing.T) {
 		cardCase{"a name in a regular expression", `f(/fetch|eval/g);`, nil},
 		cardCase{"a name in a regular expression outside parentheses", `const r = /fetch/;`, []cardWant{{1, refusedName, "fetch"}}},
 		cardCase{"a cache's add and addAll", `c.add(u); c.addAll(list);`, nil},
-		cardCase{"an event handler set as an attribute", `e.setAttribute("onclick", h); e.onerror = f;`, nil},
+		cardCase{"an event handler set as an attribute", `e.setAttribute("onclick", h); e.onerror = f;`,
+			[]cardWant{{1, refusedName, "a use of setAttribute"}}},
+		cardCase{"adding to a cache by address", `caches.open(n).then((c) => c.add(u));`,
+			[]cardWant{{1, refusedName, "a use of caches"}, {1, refusedName, "a use of open"}}},
 	)
 	runCardCases(t, cases)
 }
@@ -621,14 +676,17 @@ func TestCardOffSiteOtherHosts(t *testing.T) {
 		{"an address on a template's later line", "x = `<p>\n</p>\n<i>//example.org</i>`;", host(3)},
 		{"an address in a style block", "const STYLE = `<style>\n  a { background: url(//example.org/a.png); }\n</style>`;",
 			[]cardWant{{2, otherHost, `"//"`}, {2, unfixedAddress, "//example.org/a.png"}}},
-		{"an outside address navigated to", `window.open("https://example.org");`, host(1)},
+		{"an outside address navigated to", `window.open("https://example.org");`,
+			[]cardWant{{1, refusedName, "a use of open"}, {1, otherHost, `"//"`}}},
 		{"a protocol-relative image", `x = '<img src="//example.org/a.png">';`, both},
 		{"service calls", `this._hass.callService("text", "set_value", {entity_id: id, value: v}); this._hass.callWS({type: "x"}); this._hass.callApi("GET", "states");`, nil},
-		{"navigating without an address", `window.open(u, "_blank"); location.assign(u);`, nil},
+		{"navigating without an address", `window.open(u, "_blank"); location.assign(u);`,
+			[]cardWant{{1, refusedName, "a use of open"}, {1, refusedName, "a use of location"}}},
 		{"an inline style and SVG", "x = `<div style=\"width: ${w}%\"><svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0/0\"/></svg></div>`;", nil},
 		{"the namespace unquoted", `x = "<svg xmlns=http://www.w3.org/2000/svg>";`, nil},
 		{"the namespace to createElementNS", `document.createElementNS("http://www.w3.org/2000/svg", "path");`, nil},
-		{"the namespace set as xmlns", `e.setAttribute("xmlns", "http://www.w3.org/2000/svg");`, nil},
+		{"the namespace set as xmlns", `e.setAttribute("xmlns", "http://www.w3.org/2000/svg");`,
+			[]cardWant{{1, refusedName, "a use of setAttribute"}}},
 		{"the namespace as a src", `i.src = "http://www.w3.org/2000/svg";`,
 			[]cardWant{{1, loadingName, "src"}, {1, otherHost, `"//"`}}},
 		{"the namespace in a src attribute", `x = '<img src="http://www.w3.org/2000/svg">';`,
@@ -740,7 +798,8 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 		cardCase{"an attribute after a run-time element", markup(`<p></p><${t} src="${u}">`), bad("src address")},
 		cardCase{"markup split by concatenation", `x = '<img src="' + u + '">';`, bad("src address")},
 		cardCase{"an action split by concatenation", `x = ' action="' + u;`, bad("action address")},
-		cardCase{"url( split by concatenation", `s.background = "url(" + u + ")";`, bad("url( address")},
+		cardCase{"url( split by concatenation", `s.background = "url(" + u + ")";`,
+			[]cardWant{{1, refusedName, "a use of background"}, {1, unfixedAddress, "url( address"}}},
 		cardCase{"url( of an empty value", `const s = "blob url() and curl(x:y)";`, nil},
 		cardCase{"url( of a fragment", markup(`<path fill="url(#a)"/>`), nil},
 		cardCase{"image-set( opening at run time", markup(`a { b: image-set(${s} 1x) }`), bad("image-set( address")},
@@ -796,23 +855,25 @@ func TestCardOffSiteLoadingPositions(t *testing.T) {
 func TestCardOffSiteLoadingNamesInCode(t *testing.T) {
 	code := func(name string) []cardWant { return []cardWant{{1, loadingName, "a use of " + name}} }
 	str := func(name string) []cardWant { return []cardWant{{1, loadingName, `the string "` + name + `"`}} }
+	set := func(method, name string) []cardWant {
+		return append([]cardWant{{1, refusedName, "a use of " + method}}, str(name)...)
+	}
 	var cases []cardCase
 	for _, name := range strings.Fields("src srcset imageSrcset poster ping formAction srcdoc href SRC SrcSet Href formaction") {
 		cases = append(cases,
 			cardCase{name + " written", "i." + name + " = \"/local/a\";", code(name)},
 			cardCase{name + " read", "const s = i." + name + ";", code(name)},
-			cardCase{name + " as a string", `e.setAttribute("` + name + `", u);`, str(name)},
+			cardCase{name + " as a string", `e.setAttribute("` + name + `", u);`, set("setAttribute", name)},
 		)
 	}
 	for _, name := range []string{"xlink:href", "XLink:HREF"} {
-		cases = append(cases, cardCase{name + " as a string", `e.setAttributeNS(ns, "` + name + `", u);`, str(name)})
+		cases = append(cases, cardCase{name + " as a string", `e.setAttributeNS(ns, "` + name + `", u);`, set("setAttributeNS", name)})
 	}
 	for _, c := range []struct{ src, name string }{
 		{`Object.assign(i, {src});`, "src"},
 		{`[i.src] = [u];`, "src"},
 		{`({a: i.href} = o);`, "href"},
 		{`i.attributes.src.value = u;`, "src"},
-		{`location.href = "/x";`, "href"},
 		{`a.href.baseVal = u;`, "href"},
 		{`i.src ||= u;`, "src"},
 	} {
@@ -822,19 +883,69 @@ func TestCardOffSiteLoadingNamesInCode(t *testing.T) {
 		{`Object.assign(i, {"src": u});`, "src"},
 		{`Object.assign(i, {["src"]: u});`, "src"},
 		{`Reflect.set(i, "src", u);`, "src"},
-		{"e.setAttribute(`srcdoc`, u);", "srcdoc"},
 	} {
 		cases = append(cases, cardCase{c.src, c.src, str(c.name)})
 	}
+	cases = append(cases,
+		cardCase{"e.setAttribute(`srcdoc`, u);", "e.setAttribute(`srcdoc`, u);", set("setAttribute", "srcdoc")},
+		cardCase{`location.href = "/x";`, `location.href = "/x";`,
+			[]cardWant{{1, refusedName, "a use of location"}, {1, loadingName, "a use of href"}}},
+	)
 	cases = append(cases,
 		cardCase{"in a template's expression", "x = `<p>${i.src}</p>`;", code("src")},
 		cardCase{"longer names", `i.srcs = hrefs + _href + $src + pinged + i.source; f("src ", " href", "xlink:href2", "data-src", "a ping");`, nil},
 		cardCase{"names in a comment and a regular expression", "// i.src = u\nf(/href/);", nil},
 		cardCase{"a name in a regular expression outside parentheses", `const r = /href/;`, code("href")},
-		cardCase{"a form's action and an object's data in code", `f.action = u; o.data = u;`, nil},
-		cardCase{"navigating by a method", `location.assign(u); history.pushState(null, "", u);`, nil},
+		cardCase{"a form's action and an object's data in code", `f.action = u; o.data = u;`,
+			[]cardWant{{1, refusedName, "a use of action"}, {1, refusedName, "a use of data"}}},
+		cardCase{"navigating by the location's method", `location.assign(u); history.pushState(null, "", u);`,
+			[]cardWant{{1, refusedName, "a use of location"}}},
 	)
 	runCardCases(t, cases)
+}
+
+// OBL-LOCAL-CORE-001.C2: the ordinary ways of sending from the card are
+// refused: submitting, navigating, loading from a value set in code and setting
+// markup from one. open is refused after a dot or called, innerHTML passes
+// only assigned one template literal, and an http-equiv attribute is refused;
+// history entries, service calls, a variable named open and longer names pass.
+func TestCardOffSiteSendingShapes(t *testing.T) {
+	open := []cardWant{{1, refusedName, "a use of open"}}
+	markup := []cardWant{{1, setMarkup, "innerHTML"}}
+	meta := []cardWant{{1, refusedAttribute, "the http-equiv attribute"}}
+	runCardCases(t, []cardCase{
+		{"a form submitted", `f.action = u; f.submit();`, []cardWant{{1, refusedName, "action"}, {1, refusedName, "submit"}}},
+		{"a background image from configuration", `e.style.backgroundImage = v;`,
+			[]cardWant{{1, refusedName, "style"}, {1, refusedName, "backgroundImage"}}},
+		{"open after a dot, not called", `const o = window.open; o(u);`, open},
+		{"open after an optional dot", `window?.open;`, open},
+		{"open after a dot on another line", "window.\n  open;", []cardWant{{2, refusedName, "a use of open"}}},
+		{"open before a parenthesis, no dot", `open(u);`, open},
+		{"open before a spaced parenthesis", `open (u);`, open},
+		{"open before a parenthesis past a comment", `open /* x */ (u);`, open},
+		{"open called optionally", `open?.(u);`, open},
+		{"open called optionally, spaced", "open /* x */ ?.\n (u);", []cardWant{{1, refusedName, "a use of open"}}},
+		{"open before an optional member, not a call", `open?.x; open?.[0]; x = open ?.5 : 1;`, nil},
+		{"a variable named open", "const open = a; x = `<b aria-expanded=\"${open}\">${open ? 1 : 2}</b>`; f(open, \"open\"); s({ mode: \"open\" });", nil},
+		{"longer names than open", `this._open(u); reopen(u); a.opened; opens(u);`, nil},
+		{"longer names than the refused ones", `relocation; locations; dataset.x; el.dataset; _data; datas; styles; backgroundColor; actions; submitted; writes(u); overwrite(u); Data; Location; STYLE; innerHTMLs;`, nil},
+		{"history entries", `history.pushState(null, "", u); history.replaceState(null, "", u);`, nil},
+		{"markup from one template", "r.innerHTML = `<b>${esc(a)}</b>`;", nil},
+		{"markup from one template over lines", "r.innerHTML\n  =\n  `<b>\n</b>` /* c */\n  ;", nil},
+		{"markup from a value", `e.innerHTML = c.h;`, markup},
+		{"markup from a string", `e.innerHTML = "<b></b>";`, markup},
+		{"markup from a template and more", "e.innerHTML = `<b>` + h;", markup},
+		{"markup from a tagged template", "e.innerHTML = h`<b></b>`;", markup},
+		{"markup from one of two templates", "e.innerHTML = a ? `x` : `y`;", markup},
+		{"markup from a template with no semicolon", "e.innerHTML = `<b></b>`\n}", markup},
+		{"markup added to", "e.innerHTML += `<b></b>`;", markup},
+		{"markup compared", "if (e.innerHTML === `x`) f();", markup},
+		{"markup read", `const h = e.innerHTML;`, markup},
+		{"markup named by a string", `e["innerHTML"] = h;`, []cardWant{{1, refusedNameString, `"innerHTML"`}}},
+		{"a refresh in markup", `x = '<meta http-equiv="refresh" content="0">';`, meta},
+		{"a refresh in markup in capitals", `x = '<meta HTTP-EQUIV = refresh>';`, meta},
+		{"a longer attribute than http-equiv", `x = '<p data-http-equiv="x">http-equiv</p>';`, nil},
+	})
 }
 
 // OBL-LOCAL-CORE-001.C2: the check reads the script correctly or fails it, so
