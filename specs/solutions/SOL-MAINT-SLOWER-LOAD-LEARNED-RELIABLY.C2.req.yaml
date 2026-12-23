@@ -1,0 +1,13 @@
+id: SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY.C2
+type: criterion
+title: Slow progress on a load offered its most moves its latest start within the run
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A load offered its most that draws below what it was sent by more than the discard tolerance moves its latest start earlier as its register shows the slow progress, within the run; a load drawing as sent, or below by no more than the tolerance, does not move it for that reason; a load not drawing does not either.
+  Out of scope: how urgency is judged from an overdue register, and what rate is learned from the run.
+links:
+  - target: SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY
+    type: criterion-of
