@@ -274,7 +274,12 @@ const (
 type cutOff struct {
 	message string   // the panic's line, empty when there was none
 	running []string // the list's lines, as printed
-	last    string   // a panic found in the line before, for the header to confirm
+	// A line that reads as the panic's is the runner's only when what the
+	// runner prints next follows it: the list's header, or a blank line and
+	// the goroutines. A test can write such a line itself.
+	found   string // the panic's text in a line, not yet followed
+	atStart bool   // it began its line
+	blank   bool   // a blank line has followed it
 	inList  bool
 }
 
@@ -287,20 +292,29 @@ func (c *cutOff) read(line string) {
 		}
 		c.inList = false
 	}
-	if line == runningHeader && c.last != "" {
-		if c.message == "" {
-			c.message = c.last
-		}
+	switch {
+	case c.found == "":
+	case line == runningHeader && !c.blank:
+		c.confirm()
 		c.inList = true
+	case line == "" && c.atStart && !c.blank:
+		c.blank = true
+		return
+	case c.blank && strings.HasPrefix(line, "goroutine "):
+		c.confirm()
 	}
-	c.last = ""
+	c.found, c.blank = "", false
 	// A test's unfinished line of output can run into the panic's: that one
 	// is the runner's only when the list's header follows it.
 	if i := strings.Index(line, timeoutPanic); i >= 0 {
-		c.last = line[i:]
-		if i == 0 && c.message == "" {
-			c.message = line
-		}
+		c.found, c.atStart = line[i:], i == 0
+	}
+}
+
+// confirm takes the panic found as the runner's, keeping the first.
+func (c *cutOff) confirm() {
+	if c.message == "" {
+		c.message = c.found
 	}
 }
 

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +35,10 @@ func inOwnProcess(t *testing.T) bool {
 		left := time.Until(d)
 		limit = left - min(left/2, cutOffMargin)
 	}
-	out, err := runOwnProcess(t.Name(), limit)
+	out, err := runOwnProcess(flag.CommandLine, t.Name(), limit)
 	switch ownVerdict(t.Name(), out, err) {
 	case "PASS":
+		t.Log(out) // what the test logged, shown under -v
 	case "SKIP":
 		t.Skip(out)
 	default:
@@ -50,9 +53,31 @@ func inOwnProcess(t *testing.T) bool {
 	return true
 }
 
-// runOwnProcess runs the one named test in a new process of this test binary.
-func runOwnProcess(name string, limit time.Duration) (string, error) {
-	cmd := exec.Command(os.Args[0], "-test.run=^"+name+"$", "-test.v", "-test.count=1", "-test.timeout="+limit.String())
+// notForwarded are the flags a test's own process does not take from this one:
+// those it is run with instead, and those naming a file this process writes,
+// which the two would overwrite.
+var notForwarded = []string{
+	"test.run", "test.v", "test.count", "test.timeout",
+	"test.testlogfile", "test.coverprofile", "test.gocoverdir", "test.cpuprofile",
+	"test.memprofile", "test.blockprofile", "test.mutexprofile", "test.trace",
+}
+
+// forwardedArgs is every other flag this test binary was given, as arguments.
+func forwardedArgs(set *flag.FlagSet) []string {
+	var args []string
+	set.Visit(func(f *flag.Flag) {
+		if !slices.Contains(notForwarded, f.Name) {
+			args = append(args, "-"+f.Name+"="+f.Value.String())
+		}
+	})
+	return args
+}
+
+// runOwnProcess runs the one named test in a new process of this test binary,
+// with the flags set holds.
+func runOwnProcess(set *flag.FlagSet, name string, limit time.Duration) (string, error) {
+	args := append(forwardedArgs(set), "-test.run=^"+name+"$", "-test.v", "-test.count=1", "-test.timeout="+limit.String())
+	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), ownProcessEnv+"="+name)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -71,18 +96,26 @@ func ownVerdict(name, out string, err error) string {
 }
 
 // passedOnCutOff is the runner's timeout panic and list of running tests from
-// the process's output, empty when it was not cut off.
+// the process's output, empty when it was not cut off. The panic's line alone
+// is not one: the runner follows it with that list, or with a blank line and
+// the goroutines. The line passed on says whose limit ran out.
 func passedOnCutOff(out string) string {
-	i := strings.Index("\n"+out, "\npanic: test timed out after ")
-	if i < 0 {
-		return ""
+	lines := strings.Split(out, "\n")
+	for i, l := range lines {
+		if !strings.HasPrefix(l, "panic: test timed out after ") {
+			continue
+		}
+		n := i + 1
+		for n < len(lines) && (lines[n] == "\trunning tests:" || strings.HasPrefix(lines[n], "\t\t")) {
+			n++
+		}
+		if n == i+1 && (n+1 >= len(lines) || lines[n] != "" || !strings.HasPrefix(lines[n+1], "goroutine ")) {
+			continue
+		}
+		head := l + " (the time left to this test's own process, not the configured limit)"
+		return "\n" + strings.Join(append([]string{head}, lines[i+1:n]...), "\n") + "\n\n"
 	}
-	lines := strings.Split(out[i:], "\n")
-	n := 1
-	for n < len(lines) && (lines[n] == "\trunning tests:" || strings.HasPrefix(lines[n], "\t\t")) {
-		n++
-	}
-	return "\n" + strings.Join(lines[:n], "\n") + "\n\n"
+	return ""
 }
 
 // ownProbeEnv tells TestOwnProcessProbe how to end.
@@ -97,10 +130,48 @@ func TestOwnProcessProbe(t *testing.T) {
 		t.Fatal("probe failed")
 	case "skip":
 		t.Skip("probe skipped")
+	case "quoted":
+		fmt.Println("panic: test timed out after 1s")
+		t.Fatal("probe failed")
 	case "hang":
 		t.Run("sub", func(*testing.T) { time.Sleep(time.Hour) })
 	default:
 		t.Skip("a probe of another test's")
+	}
+}
+
+// TestOwnProcessEndToEndProbe goes through inOwnProcess itself, and is run only
+// by the check tool's test of what go test reports of it.
+func TestOwnProcessEndToEndProbe(t *testing.T) {
+	probe := os.Getenv(ownProbeEnv)
+	if probe != "own-hang" && probe != "own-flags" {
+		t.Skip("run only by the check tool's test")
+	}
+	if inOwnProcess(t) {
+		return
+	}
+	if probe == "own-hang" {
+		t.Run("sub", func(*testing.T) { time.Sleep(time.Hour) })
+		return
+	}
+	t.Logf("in its own process: %t, update-synthetic-day=%t", os.Getenv(ownProcessEnv) == t.Name(), *updateSyntheticDay)
+}
+
+// PER-MAINTAINER-001.C5: a test's own process takes every flag this binary was
+// given, but those it is run with instead and those naming a file this process
+// writes.
+func TestATestsOwnProcessTakesTheFlagsGiven(t *testing.T) {
+	set := flag.NewFlagSet("", flag.ContinueOnError)
+	for _, name := range append([]string{"update-synthetic-day", "test.failfast", "test.unset"}, notForwarded...) {
+		set.String(name, "", "")
+		if name != "test.unset" {
+			if err := set.Set(name, "v"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got, want := forwardedArgs(set), []string{"-test.failfast=v", "-update-synthetic-day=v"}; !slices.Equal(got, want) {
+		t.Errorf("forwarded %q, want %q", got, want)
 	}
 }
 
@@ -113,6 +184,7 @@ func TestATestsOwnProcessIsReportedAsItEnded(t *testing.T) {
 		{"pass", "TestOwnProcessProbe", "PASS"},
 		{"fail", "TestOwnProcessProbe", "FAIL"},
 		{"skip", "TestOwnProcessProbe", "SKIP"},
+		{"quoted", "TestOwnProcessProbe", "FAIL"},
 		{"pass", "TestNoSuchProbe", "FAIL"},
 		{"hang", "TestOwnProcessProbe", "FAIL"},
 	} {
@@ -121,7 +193,7 @@ func TestATestsOwnProcessIsReportedAsItEnded(t *testing.T) {
 		if c.probe == "hang" {
 			limit = time.Second
 		}
-		out, err := runOwnProcess(c.name, limit)
+		out, err := runOwnProcess(flag.NewFlagSet("", flag.ContinueOnError), c.name, limit)
 		if got := ownVerdict(c.name, out, err); got != c.want {
 			t.Errorf("%s %s: %s, want %s\n%s", c.probe, c.name, got, c.want, out)
 		}
@@ -132,7 +204,7 @@ func TestATestsOwnProcessIsReportedAsItEnded(t *testing.T) {
 			}
 			continue
 		}
-		for _, want := range []string{"\npanic: test timed out after 1s\n\trunning tests:\n", "\t\tTestOwnProcessProbe/sub ("} {
+		for _, want := range []string{"\npanic: test timed out after 1s (the time left to this test's own process, not the configured limit)\n\trunning tests:\n", "\t\tTestOwnProcessProbe/sub ("} {
 			if !strings.Contains(report, want) {
 				t.Errorf("the hang passed on %q, want it to hold %q", report, want)
 			}

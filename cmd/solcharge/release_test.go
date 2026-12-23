@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	mqtt "github.com/eclipse/paho.mqtt.golang"
+
 	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/broker/brokertest"
 	"github.com/Resident-X/solcharge/internal/clock"
@@ -305,7 +307,10 @@ func (l *relLink) Publish(topic string, payload []byte, retain bool, wait time.D
 // the rig's count of messages sent one behind the count received for good
 // (PER-MAINTAINER-001.C2).
 func (l *relLink) handedOver(err error) bool {
-	return err == nil || !errors.Is(err, broker.ErrNotConnected) && !l.r.cut.Load()
+	// The client library refuses with its own error where the connection drops
+	// after the link has checked it.
+	refused := errors.Is(err, broker.ErrNotConnected) || errors.Is(err, mqtt.ErrNotConnected)
+	return err == nil || !refused && !l.r.cut.Load()
 }
 
 func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.Duration) error {

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	mqtt "github.com/eclipse/paho.mqtt.golang"
+
 	"github.com/Resident-X/solcharge/internal/broker"
 )
 
@@ -121,6 +123,15 @@ func TestARefusedPublishIsNotCounted(t *testing.T) {
 	}
 	if n := r.unquiet(); len(n) != 0 || r.bridge.cmdOut.Load() != 0 {
 		t.Errorf("a refused publish was counted: %d sent, %v", r.bridge.cmdOut.Load(), n)
+	}
+	// The connection dropping after the link's own check gives the client
+	// library's refusal.
+	l.closer = forcedPublish{err: mqtt.ErrNotConnected}
+	for _, topic := range []string{deviceTopic(t, r), "solcharge/forced/view"} {
+		_ = l.Publish(topic, []byte("dropped"), false, time.Second)
+	}
+	if n := r.unquiet(); len(n) != 0 || r.bridge.cmdOut.Load() != 0 {
+		t.Errorf("the library's refusal was counted: %d sent, %v", r.bridge.cmdOut.Load(), n)
 	}
 	// While the rig has cut the path, a publish that fails reached nothing.
 	r.cut.Store(true)
