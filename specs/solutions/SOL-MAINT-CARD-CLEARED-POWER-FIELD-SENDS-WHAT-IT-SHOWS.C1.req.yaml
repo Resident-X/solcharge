@@ -1,0 +1,13 @@
+id: SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS.C1
+type: criterion
+title: The forced-run power sent is the power the field shows
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The power a forced run is sent with is the power the field shows: a cleared field sends no power it does not show. When that power changes, including by a changed standing-policy limit after the field was cleared, a pending forced-run preview is withdrawn.
+  Out of scope: the card's other fields and the program's judging of the request.
+links:
+  - target: SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS
+    type: criterion-of
