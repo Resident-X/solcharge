@@ -3,11 +3,27 @@ type: deliverable
 category: solution
 title: A forced run's energy end is proven at the loop's output
 status: active
-version: 1
+version: 2
 text: |
-  Restores the proof that a forced run for an amount of energy returns the load to its demands when that energy is delivered. The existing test records only the kind of request handed to the decision; none judges the command and reason that come out either side of the amount. The behaviour is not claimed wrong.
+  Restores the proof that a forced run for an amount of energy returns the load to its demands when that energy is delivered. The fast tests record only the kind of request handed to the decision. The release walk judges power and reason, but in real time and only to within seconds, so nothing pins the amount itself. The behaviour is not claimed wrong.
 
-  Scope: tests only. Readings and the request in, the load's command and reason out, in virtual time. Out of scope: changing behaviour.
+  Scope: tests only. Readings and the request in, the load's command and reason out, in virtual time. Out of scope: changing behaviour, the other ways a forced run ends, scheduled runs and restarts.
+
+  Placement: extend the requirement scenario harness, which already gives commands after the gate, draw, reasons, bindings and accounted energy. Add one verb for a forced run of an amount of energy beside the timed forced-run verb in internal/reqscenario/adapter.go, through the loop's request path; one line for it in the vocabulary list of internal/reqscenario/harness.go; and the scenario in a new file internal/reqscenario/req_forced_energy_end_test.go. Only the adapter touches the core or the loop.
+
+  Rejected: extending the loop package's energy-run test (its recorder holds no reason and it reads the decision's inputs); 1 Wh cases in the release walk (real time cannot land on an exact amount); the harness's decision-input forced run (it never reaches the request book, so it has no energy end).
+
+  Settled:
+  - Delivered is the load's total in the energy record since the run was accepted. A decision judges the total as of the previous decision, so a case judges the decision after the one at which the accounted energy shows the amount. The harness keeps accounted energy only where state persists.
+  - Exact landing: run once with an unreachable amount, take the energy at decision k-1 as the bound, then rerun with bound + 100 (positive), bound + 1 (near-miss) and bound (boundary), judging decision k.
+  - Back on demands: the command is the demands' level and the reason is no longer the request's. With ample surplus that level differs from the run's power and is the clearest proof. With none, the command at the boundary decision is at most the floor and the load is off within 3 minutes; off is not required at the boundary itself. Avoid a surplus near the run's power as an equality check.
+  - Requested power is a whole command step, so it is commanded exactly.
+  - Reason: before the end it contains "A one-off request sets the load", at the end it does not. No full sentence, ending words or following binding is pinned.
+  - Test comments cite the forced-run journey criterion and the forced run definition, not the request lifetime requirement, which covers only session end and stated time.
+  - The test is fast.
+  - The predecessor agrees: its boost ends once delivered reaches the target.
+  - Proof: go test -count=1 -timeout 60s -v -run <TestName> ./internal/reqscenario shows a PASS line per case; a SKIP is not a pass.
+  - Mutation check on the energy threshold in the request book: moving it by one decision's energy early must fail the near-miss and late must fail the boundary; also try > for >=. A shift of exactly 1 Wh is unreliable through floating-point rounding.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +31,13 @@ links:
     type: justified-by
   - target: JRN-OVERRIDE-001.C1
     type: targets
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: DEC-LOAD-ENERGY-FOLLOWS-DEVICE-METER
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
