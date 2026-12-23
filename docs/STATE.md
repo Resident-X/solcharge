@@ -88,10 +88,28 @@ starts every occurrence from zero.
 `sections.time-to-target.<load>` is what is known of the load's rate towards its
 targets, written with the energy section: `samples` is the rate, in watts of
 energy delivered, of each of its latest completed runs (at most
-`deadline_runs`), oldest first; `in_run`, `run_wh` and `run_for` are the run in
-progress; `last_at`, `last_wh` and `have_wh` are the last reading it was brought
-up to date by. Until the load has completed `deadline_runs` runs the rate it is
-predicted at is its `cautious_rate_w`; after them it is the mean of `samples`.
+`deadline_runs`), oldest first. Until the load has completed `deadline_runs` runs
+the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
+of `samples`.
+
+The run in progress is `in_run` and `run_for`, the time it has counted drawing at
+the expected rate. A rate is measured only from one movement of the energy
+register to a later one: `moved_wh` and `moved_for` are what the run has measured
+that way, and its sample. `span_for` is the time since the register last moved (or
+the run began), `anchored` whether that span began at a movement, `discarded`
+whether it can no longer be measured, and `unmoved_for` the span as of the latest
+new reading that showed no movement. `step_wh` is the largest single increase of
+the register seen while observing a run. `counted_wh`, `counted_for` and
+`counted_at` are the latest span measured whole. `last_at` is the last decision it
+was brought up to date at; `last_wh`, `have_wh`, `reg_at` and `run_read` are the
+last fresh register reading, when it was received and whether it was taken in the
+run in progress.
+
+The register is overdue once the expected rate, over `unmoved_for`, gives more
+than `step_wh`. The load is then predicted at no more than `moved_wh` plus
+`step_wh` over `moved_for` plus `unmoved_for`. A register that stops arriving, or
+whose readings are stale, is never overdue on that account, and with no step seen
+it never is.
 A restart gives the same prediction. A missing or unreadable record starts the
 load from the cautious rate.
 
@@ -110,7 +128,11 @@ demand's `name`, the occurrence's `start` and `deadline`, `met`, `stopped` and `
 and its `cause` (the binding constraint that held the load below the draw it
 needed for longest, one of those listed above) with `cause_words`, `urgent_at`,
 `ended_at`, `ended_by` and the whole outcome in plain `words`. A demand that is
-urgent stays urgent after a restart. A missing or unreadable record starts
+urgent stays urgent after a restart. An occurrence made urgent only by an overdue
+register carries `by_overdue` until the next whole span is measured: it then stops
+being urgent if its latest start is still ahead and its deadline has not passed
+(once, after which `urgency_dropped` is set), and otherwise stays urgent. Urgency
+saved without `by_overdue` holds. A missing or unreadable record starts
 every occurrence afresh.
 
 ## Fields

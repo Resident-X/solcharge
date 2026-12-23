@@ -1047,7 +1047,8 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	if book == nil {
 		return nil
 	}
-	lr.Observe(cfg.Deadline, now, r.Energy.Value, energyReadable(r.Energy), r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
+	reg := deadline.Register{Wh: r.Energy.Value, At: r.Energy.Received, Fresh: core.EnergyUsable(r.Energy, now, cfg.Load.Draw.MaxAge)}
+	lr.Observe(cfg.Deadline, now, reg, r.Draw.Value, drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
 	achievable := cfg.AchievableW(in)
 	// A load commanded the most it can draw is held there by its limit: the
 	// import cap where that is what bounds it, and its full draw otherwise,

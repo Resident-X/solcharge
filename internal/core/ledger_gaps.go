@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/calendar"
+	"github.com/Resident-X/solcharge/internal/core/site"
 )
 
 // DefaultUnaccounted is the length of [Ledger.Unaccounted] when none is
@@ -144,12 +145,18 @@ func Restore(saved Ledger, maxUnaccounted, maxSessions int, sessionLoads []strin
 // usableEnergy is whether the load's cumulative reading is a fresh, finite,
 // non-negative reading by the load's own freshness bound.
 func (l LedgerLoad) usableEnergy(now time.Time) bool {
-	r := l.Energy
+	return EnergyUsable(l.Energy, now, l.Cfg.Load.Draw.MaxAge)
+}
+
+// EnergyUsable is whether a cumulative energy reading is a finite,
+// non-negative one, not replayed and younger than maxAge: a reading at its
+// bound is stale (DEF-STALE-MEASUREMENT).
+func EnergyUsable(r site.Reading, now time.Time, maxAge time.Duration) bool {
 	if r.Received.IsZero() || r.Replayed || math.IsNaN(r.Value) || math.IsInf(r.Value, 0) || r.Value < 0 {
 		return false
 	}
 	age := now.Sub(r.Received)
-	return age >= 0 && age < l.Cfg.Load.Draw.MaxAge
+	return age >= 0 && age < maxAge
 }
 
 // settleMeters takes each load's device meter into the totals after the

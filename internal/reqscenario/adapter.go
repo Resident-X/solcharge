@@ -545,7 +545,8 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	r.sim.SetSolar(func(time.Time) float64 { return math.Float64frombits(r.solar.Load()) })
 	r.car = loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 		MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, DipAfter: s.Load.DipAfter, DipFor: s.Load.DipFor, Unavailable: s.Unplugged,
-		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield})
+		AlternativeW: s.Load.AlternativeW, ActualOnW: s.Load.ActualOnW, EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield,
+		RegisterStepWh: s.Load.RegisterStepWh})
 	r.sim.Register(r.car)
 	r.progressTrusted.Store(s.ProgressUnit != "")
 	if s.SecondLoad {
@@ -1695,6 +1696,18 @@ func (r *Rig) Alerts() []Alert {
 // available, as a new device transaction does: the register counts again from
 // zero.
 func (r *Rig) RestartRegister() { r.car.RestartRegister(r.clk.Now()) }
+
+// StickRegister keeps the load's energy readings at the value shown now.
+func (r *Rig) StickRegister(stuck bool) { r.car.StickRegister(stuck) }
+
+// QuietRegister stops the load's energy readings arriving.
+func (r *Rig) QuietRegister(quiet bool) { r.car.QuietRegister(quiet) }
+
+// AgeRegister makes each energy reading arrive said to be age old.
+func (r *Rig) AgeRegister(age time.Duration) { r.car.AgeRegister(age) }
+
+// SetYield changes the share of its draw the load's register counts.
+func (r *Rig) SetYield(y float64) { r.car.SetYield(y) }
 
 // commissionedCoverage is the real commissioning record of the load: a passed
 // check of the load as configured, its device identified, and either reaching

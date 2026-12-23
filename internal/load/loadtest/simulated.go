@@ -1,6 +1,7 @@
 package loadtest
 
 import (
+	"math"
 	"sync"
 	"time"
 
@@ -41,6 +42,10 @@ type Behaviour struct {
 	// counts as delivered, so a load that delivers less than its draw predicts
 	// can be shown; zero is one (the register counts the whole draw).
 	Yield float64
+	// RegisterStepWh makes the energy register a report carries move only in
+	// whole steps of this many watt-hours, as a coarse meter does; zero is a
+	// register that moves continuously.
+	RegisterStepWh float64
 }
 
 // cmdAt is the level the load follows from a moment on.
@@ -100,6 +105,14 @@ type body struct {
 	// energyWh is the energy the load has drawn up to energyAt.
 	energyWh float64
 	energyAt time.Time
+	// stuckWh, when stuck, is the value the register goes on reporting;
+	// quietAt, when set, is when the register was last reported, and regAge
+	// how long before the report each reading is said to have arrived.
+	stuck   bool
+	stuckWh float64
+	quietAt time.Time
+	quietWh float64
+	regAge  time.Duration
 }
 
 // Delivery is one command the load received, and when.
@@ -208,7 +221,13 @@ func (m *Simulated) Report() load.Report {
 	rep.Identity = m.identity
 	if m.b.EnergyMeter {
 		m.advanceEnergy(t)
-		rep.Energy = site.Reading{Value: m.energyWh, Received: t}
+		rep.Energy = site.Reading{Value: m.registerNow(), Received: t.Add(-m.regAge)}
+		if m.stuck {
+			rep.Energy.Value = m.stuckWh
+		}
+		if !m.quietAt.IsZero() {
+			rep.Energy = site.Reading{Value: m.quietWh, Received: m.quietAt}
+		}
 	}
 	if m.progressOn {
 		at := t
@@ -261,8 +280,11 @@ func (m *Simulated) ArmFailSafe() {
 
 // yield is the share of the draw the energy register counts.
 func (m *body) yield() float64 {
-	if m.b.Yield > 0 {
+	switch {
+	case m.b.Yield > 0:
 		return m.b.Yield
+	case m.b.Yield < 0:
+		return 0
 	}
 	return 1
 }
@@ -285,6 +307,54 @@ func (m *Simulated) RestartRegister(t time.Time) {
 	defer m.mu.Unlock()
 	m.advanceEnergy(t)
 	m.energyWh = 0
+}
+
+// registerNow is the value the register shows, in its steps.
+func (m *body) registerNow() float64 {
+	if s := m.b.RegisterStepWh; s > 0 {
+		return math.Floor(m.energyWh/s) * s
+	}
+	return m.energyWh
+}
+
+// StickRegister makes the energy register go on arriving with the value it
+// shows now, whatever is drawn; false lets it show all the energy again.
+func (m *Simulated) StickRegister(stuck bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.advanceEnergy(m.now())
+	m.stuck, m.stuckWh = stuck, m.registerNow()
+}
+
+// QuietRegister stops the energy register arriving: the last reading is kept
+// as received now, so it ages; false lets it arrive again.
+func (m *Simulated) QuietRegister(quiet bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.quietAt = time.Time{}
+	if quiet {
+		m.advanceEnergy(m.now())
+		m.quietAt, m.quietWh = m.now(), m.registerNow()
+	}
+}
+
+// AgeRegister makes each energy reading arrive said to be age old.
+func (m *Simulated) AgeRegister(age time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.regAge = age
+}
+
+// SetYield changes the share of the draw the energy register counts from now,
+// zero counting none of it.
+func (m *Simulated) SetYield(y float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.advanceEnergy(m.now())
+	if y <= 0 {
+		y = -1
+	}
+	m.b.Yield = y
 }
 
 // advanceEnergy integrates the true draw up to t in steps of a second, each

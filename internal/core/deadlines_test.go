@@ -60,7 +60,7 @@ func (p *dplan) tick() core.Decision {
 	// its plans, an urgent demand's guaranteed draw being the most the load
 	// can draw.
 	in := &p.l.In
-	p.lr.Observe(p.cfg.Deadline, now, p.regWh, true, p.l.Drawing(), true, p.l.Drawing() > 0, time.Minute)
+	p.lr.Observe(p.cfg.Deadline, now, deadline.Register{Wh: p.regWh, At: now, Fresh: true}, p.l.Drawing(), true, p.l.Drawing() > 0, time.Minute)
 	p.trk.Observe(time.UTC, p.entries, now, p.regWh, true, p.l.Drawing() > 0, time.Minute)
 	f := deadline.Facts{Now: now, AchievableW: p.cfg.AchievableW(*in), DrawW: p.l.Drawing(), DrawFresh: true,
 		Binding: string(p.l.D.Binding), Zone: time.UTC, MaxGap: time.Minute,

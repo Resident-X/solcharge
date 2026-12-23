@@ -78,7 +78,7 @@ func previewRun(t *testing.T, hostile bool) map[string]string {
 // something in the run, so the comparison is not of empty records.
 func TestPreviewsLeaveEveryRecordAsTheSameRunWithNoneHasIt(t *testing.T) {
 	plain, hostile := previewRun(t, false), previewRun(t, true)
-	if !strings.Contains(plain[loop.LearnedRateSection], `"in_run": true`) || !strings.Contains(plain[loop.LearnedRateSection], `"run_wh"`) {
+	if !strings.Contains(plain[loop.LearnedRateSection], `"in_run": true`) || !strings.Contains(plain[loop.LearnedRateSection], `"moved_wh"`) {
 		t.Fatalf("the run had the learner counting a run, so there is something to compare: %v", plain[loop.LearnedRateSection])
 	}
 	for _, k := range []string{loop.LearnedRateSection, loop.DeadlinesSection, loop.RequestsSection, loop.WindowsSection, loop.EnergySection} {

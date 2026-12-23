@@ -36,7 +36,7 @@ func (s *sim) observe(drawW, deliveredW float64, ran bool) {
 	if ran {
 		s.wh += deliveredW * step.Hours()
 	}
-	s.l.Observe(cfg, s.now, s.wh, true, drawW, true, ran, 2*step)
+	s.l.Observe(cfg, s.now, deadline.Register{Wh: s.wh, At: s.now, Fresh: true}, drawW, true, ran, 2*step)
 }
 
 // runFor is one run: the load runs for d, then stops for a minute.
@@ -202,11 +202,11 @@ func TestSlowProgressMovesTheLatestStartEarlier(t *testing.T) {
 	base := planAt(t, &b, oneRun, f, 0)
 	slow := oneRun
 	slow.Samples = []float64{4600, 4600, 4600}
+	s := &sim{l: &slow, now: f.Now}
 	for range 100 { // a run delivering half what was predicted while drawing at it
-		s := &sim{l: &slow, now: f.Now}
 		s.observe(4600, 2300, true)
-		f.Now = s.now
 	}
+	f.Now = s.now
 	got := planAt(t, &b, slow, f, 0)
 	if !got.LatestStart.Before(base.LatestStart) {
 		t.Errorf("slow progress left the latest start at %v, was %v", got.LatestStart, base.LatestStart)
