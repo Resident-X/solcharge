@@ -3,15 +3,29 @@ type: deliverable
 category: solution
 title: A test's broker shutdown cannot hang
 status: active
-version: 1
+version: 2
 text: |
-  A repeated test run can hang while a test's broker shuts down, and then runs to the package time limit. The broker library the tests run inside them (the latest release) takes one read lock twice while listing a listener's clients, so a client disconnecting at that moment deadlocks the shutdown. Seen twice in repeated runs of internal/loop, with a goroutine blocked taking the write lock; that this lock order is the cause is likely from reading the library, not proven. The test broker serves tests only. A hang of this kind may explain a package timeout on a loaded runner, which is not established.
+  A repeated test run can hang while a test's broker shuts down, and then runs to the package time limit. The broker library the tests run inside them (the latest release) takes one read lock twice while listing a listener's clients, so a client being removed at that moment deadlocks the shutdown. Seen twice in repeated runs of internal/loop, with a goroutine blocked taking the write lock. That this lock order causes a hang is confirmed: the shutdown was reproduced hanging with clients leaving, blocked in the removal. Two other cases also hang it: a connection that has not completed its connect, and more sessions established than the helper's session record holds with none read. The test broker serves tests only. A hang of this kind may explain a package timeout on a loaded runner, which is not established.
 
-  Scope: the test broker helper and the tests' cleanup order. Confirm the cause first, then make a test's broker shutdown unable to hang, without a longer time limit or a retry. Out of scope: the program's broker link.
+  Placement: the test broker helper, with no call-site edits and no new module. A package-private listener, implementing the library's public listener interface, replaces the library's TCP listener. It tracks each connection it accepts and closes any that arrives after closing began; closing it stops accepting, closes every tracked connection and waits for their handlers, and it never calls the closer the library passes in, which is what lists the clients. The session hook gives up its send once shutdown begins.
+
+  Rejected: reordering test cleanups (in the cleanups read, clients already disconnect before the broker closes, and a client's disconnect returns while the broker is still removing it); disconnecting clients before closing (removals are still in flight when clients are listed); closing the library's listeners with our own closer (still hangs on a connection that has not completed its connect); forking or patching the library (upkeep for a test-only need); abandoning the close after a wait (hides the hang and leaks goroutines).
+
+  Out of scope: the program's broker link.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
   - target: PER-MAINTAINER-001.C2
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS
+    type: justified-by
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
