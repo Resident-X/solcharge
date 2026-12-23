@@ -1,0 +1,12 @@
+id: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF.C3
+type: criterion
+title: A late acknowledgement leaves the release rig settled
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  In the release and bridge rigs, a publish whose broker acknowledgement is late but whose message is delivered leaves the rig settled, with the count sent matching the count received and the rig's record of what was published holding the message. Near-miss: a message handed to the broker that never arrives still leaves the rig reporting unsettled, and a publish refused before anything is sent is not counted. No longer settle deadline, retry or sleep is added. Proven by tests that force each of the three cases. Out of scope: the other faults of the rigs.
+links:
+  - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
+    type: criterion-of

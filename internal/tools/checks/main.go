@@ -44,7 +44,8 @@
 //
 // full runs the same compile checks (the test binaries' build pass included) and static-analysis gate, and every test, slow ones included, with
 // the cache's results never reused (-count=1), so anything the cache would
-// hide is caught there.
+// hide is caught there. It runs side by side, each under -test-timeout: the
+// parts of the program package and everything else (parts.go).
 //
 // repo-settings applies the public repository's declared settings, once the
 // owner confirms by naming the repository and the required check's latest
@@ -376,12 +377,22 @@ func fullTestArgs(limit time.Duration) []string {
 // results.
 func goTest(ctx context.Context, w io.Writer, module string, args []string) (Results, error) {
 	sayf(w, "== go %s\n", strings.Join(args, " "))
+	res, err := runTests(ctx, w, module, testRun{args: args})
+	if err == nil {
+		ranCount(w, "", res)
+	}
+	return res, err
+}
+
+// runTests runs one go test -json invocation, its standard error written to
+// stderr, and reads its results.
+func runTests(ctx context.Context, stderr io.Writer, module string, r testRun) (Results, error) {
 	var stdout bytes.Buffer
-	runErr := runGroup(ctx, nil, &stdout, w, "go", args...)
+	runErr := runGroup(ctx, nil, &stdout, stderr, "go", r.args...)
 	if ctx.Err() != nil {
 		return Results{}, &stoppedError{label: "go test", interrupted: true}
 	}
-	res, err := ParseResults(&stdout, module)
+	res, err := parsePart(&stdout, module, r.label)
 	if err != nil {
 		return res, err
 	}
@@ -390,10 +401,17 @@ func goTest(ctx context.Context, w io.Writer, module string, args []string) (Res
 		return res, runErr
 	}
 	if runErr != nil && len(res.Failed) == 0 {
-		res.Failed = append(res.Failed, "(go test failed)")
+		res.Failed = append(res.Failed, runFailure(r.label))
 	}
-	sayf(w, "%d packages tested, %d from the test cache\n", res.Packages, res.Cached)
 	return res, nil
+}
+
+// ranCount says how many packages a run tested.
+func ranCount(w io.Writer, label string, res Results) {
+	if label != "" {
+		label = splitPackage + label + ": "
+	}
+	sayf(w, "%s%d packages tested, %d from the test cache\n", label, res.Packages, res.Cached)
 }
 
 // stoppedFailure is the failure name of a command's error: the stop's own text
@@ -471,7 +489,7 @@ func timeReport(w io.Writer, res Results, took time.Duration, t Targets) {
 	}
 }
 
-// slowestNamed is how many of the slowest tests every round names.
+// slowestNamed is how many of the slowest tests every round and full run name.
 const slowestNamed = 5
 
 func full(w io.Writer, b limited, limit time.Duration) int {
@@ -484,13 +502,22 @@ func full(w io.Writer, b limited, limit time.Duration) int {
 	if b.ctx.Err() != nil {
 		return finish(w, "Full run", failed)
 	}
-	res, err := goTest(b.ctx, w, module, fullTestArgs(limit))
-	if err != nil {
-		sayln(w, err)
-		return finish(w, "Full run", append(failed, stoppedFailure("go test", err)))
-	}
+	res, broken := fullTests(w, b, module, limit)
 	report(w, res)
-	return finish(w, "Full run", append(failed, res.Failed...))
+	packageTimes(w, res, limit)
+	return finish(w, "Full run", append(append(failed, broken...), res.Failed...))
+}
+
+// packageTimes prints each test package's elapsed time, and each part's, beside the full run's
+// hard time limit, and the run's slowest tests. It only reports: its lines
+// never carry the failure marker (DEC-BUILD-TIME-REPORTED-NOT-JUDGED).
+func packageTimes(w io.Writer, res Results, limit time.Duration) {
+	for _, p := range res.PackageTimes {
+		sayf(w, "time: package %s took %s (hard limit %s)\n", p.Name, p.Took, limit)
+	}
+	if s := res.Slowest(slowestNamed); len(s) > 0 {
+		sayf(w, "time: slowest: %s\n", strings.Join(s, ", "))
+	}
 }
 
 // ranReport names each package that ran rather than took its results from

@@ -158,7 +158,7 @@ func TestChecksEndToEnd(t *testing.T) {
 	hang := []string{"round", "-build-target", "60s", "-suite-target", "30s", "-test-target", "1s", "-test-timeout", "2s", "-check-timeout", "5m"}
 	began := time.Now()
 	out, code = checks(t, bin, dir, nil, hang...)
-	if code == 0 || !strings.Contains(out, marker+p+" b.TestHang") || !strings.Contains(out, "test timed out after 2s") || strings.Contains(out, "warning: b.TestHang") {
+	if code == 0 || !strings.Contains(out, marker+p+" b.TestHang (cut off at the time limit)") || !strings.Contains(out, "test timed out after 2s") || strings.Contains(out, "warning: b.TestHang") {
 		t.Fatalf("hanging test: exit %d\n%s", code, out)
 	}
 	if took := time.Since(began); took > time.Minute {
@@ -168,11 +168,23 @@ func TestChecksEndToEnd(t *testing.T) {
 	// limit too, naming it as a failure.
 	began = time.Now()
 	out, code = checks(t, bin, dir, nil, "full", "-test-timeout", "2s", "-check-timeout", "5m")
-	if code == 0 || !strings.Contains(out, marker+p+" b.TestHang") || !strings.Contains(out, "test timed out after 2s") {
+	if code == 0 || !strings.Contains(out, marker+p+" b.TestHang (cut off at the time limit)") || !strings.Contains(out, "test timed out after 2s") {
 		t.Fatalf("full run hanging test: exit %d\n%s", code, out)
 	}
 	if took := time.Since(began); took > time.Minute {
 		t.Errorf("a full run hang at a 2s limit took %s", took)
+	}
+	// PER-MAINTAINER-001.C5: a hung subtest, to which the runner attaches its
+	// panic, still gets the runner's message and list, and the failure line
+	// says it was cut off and names the subtests that were running.
+	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestHang(t *testing.T) {\n\tt.Log(\"own line\")\n\tt.Run(\"outer\", func(t *testing.T) { t.Run(\"inner\", func(t *testing.T) { time.Sleep(time.Hour) }) })\n}\n"})
+	for _, args := range [][]string{hang, {"full", "-test-timeout", "2s", "-check-timeout", "5m"}} {
+		out, code = checks(t, bin, dir, nil, args...)
+		line := marker + p + " b.TestHang (cut off at the time limit while running TestHang/outer, TestHang/outer/inner)"
+		at := strings.Index(out, "--- FAIL b.TestHang (cut off")
+		if code == 0 || !strings.Contains(out, line) || at < 0 || !strings.HasPrefix(out[at:], "--- FAIL b.TestHang (cut off at the time limit while running TestHang/outer, TestHang/outer/inner)\npanic: test timed out after 2s\n\trunning tests:\n\t\tTestHang ") {
+			t.Fatalf("%q with a hung subtest: exit %d\n%s", args[0], code, out)
+		}
 	}
 	fixture(t, dir, map[string]string{"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {}\n"})
 
@@ -183,6 +195,13 @@ func TestChecksEndToEnd(t *testing.T) {
 	for _, want := range []string{marker + p + " a.TestSlowA", marker + p + " c.TestSlowC", marker + p + " c.TestC"} {
 		if code == 0 || !strings.Contains(out, want) {
 			t.Errorf("full run: exit %d, want %q\n%s", code, want, out)
+		}
+	}
+	// Each test package's time is printed beside the limit, with the slowest
+	// tests, on this failing run.
+	for _, want := range []string{"time: package a took ", "time: package b took ", "time: package c took ", " (hard limit 10m0s)", "time: slowest: "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("full run: missing %q\n%s", want, out)
 		}
 	}
 	if got := FailuresInLog(out); len(got) != 3 {

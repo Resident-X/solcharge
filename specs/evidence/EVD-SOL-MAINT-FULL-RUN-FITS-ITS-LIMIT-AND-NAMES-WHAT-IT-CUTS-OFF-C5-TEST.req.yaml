@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF-C5-TEST
+type: evidence
+title: test evidence for SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T06:28:31.951066Z"
+artifact:
+  kind: external
+  references:
+    - internal/tools/checks/parts_test.go::TestFullRunPartsRunEveryTestOnce,TestEachPartsTestExists,TestPackageFailuresOfTwoPartsAreBothKept
+    - internal/tools/checks/parts_e2e_test.go::TestTheFullRunReportsEachPartApart,TestAnInterruptStopsEveryRunSideBySide
+  artifact_version: aa109d9c164fda0a7fd092180e769b689eb98b29
+attested_by: crun-2875997cc412a1a0
+links:
+  - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF.C5
+    type: satisfies

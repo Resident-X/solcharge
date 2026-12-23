@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -17,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	mqtt "github.com/eclipse/paho.mqtt.golang"
 
 	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/broker/brokertest"
@@ -291,10 +294,23 @@ func (l *relLink) Close() {
 // simulated device so the rig waits for it to arrive.
 func (l *relLink) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
 	err := l.publish(topic, payload, retain, wait)
-	if err == nil && l.r.observe != nil {
+	if l.handedOver(err) && l.r.observe != nil {
 		l.r.observe(topic, payload, retain)
 	}
 	return err
+}
+
+// handedOver reports whether a publish handed its message to the broker: every
+// outcome but a refusal before anything is sent, or a failure while the rig has
+// cut the path, which then carries nothing. A late acknowledgement is one of
+// them, since the message may still be delivered; taking it back would leave
+// the rig's count of messages sent one behind the count received for good
+// (PER-MAINTAINER-001.C2).
+func (l *relLink) handedOver(err error) bool {
+	// The client library refuses with its own error where the connection drops
+	// after the link has checked it.
+	refused := errors.Is(err, broker.ErrNotConnected) || errors.Is(err, mqtt.ErrNotConnected)
+	return err == nil || !refused && !l.r.cut.Load()
 }
 
 func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.Duration) error {
@@ -308,16 +324,18 @@ func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.D
 	b := l.r.bridge
 	if b == nil || !b.toDevice[topic] {
 		err := l.closer.Publish(topic, payload, retain, wait)
-		if err == nil {
+		if l.handedOver(err) {
 			l.r.links.mu.Lock()
 			l.r.links.out = append(l.r.links.out, relOut{topic, string(payload), retain})
 			l.r.links.mu.Unlock()
 		}
 		return err
 	}
+	// Counted before it is sent, so no moment shows the two counts level with
+	// the message still to arrive.
 	b.cmdOut.Add(1)
 	err := l.closer.Publish(topic, payload, retain, wait)
-	if err != nil {
+	if !l.handedOver(err) {
 		b.cmdOut.Add(-1)
 	}
 	return err
@@ -1048,14 +1066,14 @@ func (r *relRig) replay(inst *config.Installation, ev []relEvent, sec commission
 			if !rep.at.Equal(e.at) {
 				r.t.Fatalf("a command at %s was sent on a decision read at %s", e.at, rep.at)
 			}
-			before := len(m.Sent())
+			before := m.SentCount()
 			lp.Measured()
-			sent := m.Sent()
-			if len(sent) != before+1 {
-				r.t.Fatalf("the replay passed %d commands for the decision at %s, want 1", len(sent)-before, e.at)
+			sent := m.SentSince(before)
+			if len(sent) != 1 {
+				r.t.Fatalf("the replay passed %d commands for the decision at %s, want 1", len(sent), e.at)
 			}
 			out = append(out, replayed{at: e.at, rep: rep.rep, grid: src.Grid(), issued: step.last,
-				sent: e.p, shadow: sent[before]})
+				sent: e.p, shadow: sent[0]})
 		}
 	}
 	return out

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -98,6 +99,241 @@ func TestAHungTestIsNamedAsAFailure(t *testing.T) {
 		`{"Action":"fail","Package":"example.com/m/internal/c","Elapsed":0.2}`), mod)
 	if want := []string{"internal/c (package failed)"}; !slices.Equal(res.Failed, want) {
 		t.Errorf("failed %v, want %v", res.Failed, want)
+	}
+}
+
+// event is one `go test -json` line of package a, for a test (empty for the
+// package's own).
+func ev(action, test, output string) string {
+	b, _ := json.Marshal(event{Action: action, Package: "example.com/m/internal/a", Test: test, Output: output, Elapsed: 2})
+	return string(b)
+}
+
+// printed is output events for a test, one for each line.
+func printed(test string, lines ...string) []string {
+	var out []string
+	for _, l := range lines {
+		out = append(out, ev("output", test, l+"\n"))
+	}
+	return out
+}
+
+// timedOut is the runner's timeout panic as it prints it, the running tests
+// named.
+func timedOut(running ...string) []string {
+	out := []string{"panic: test timed out after 2s"}
+	if len(running) > 0 {
+		out = append(out, "\trunning tests:")
+		for _, r := range running {
+			out = append(out, "\t\t"+r+" (2s)")
+		}
+	}
+	return append(out, "", "goroutine 5 [running]:")
+}
+
+func stream(parts ...[]string) *strings.Reader {
+	var all []string
+	for _, p := range parts {
+		all = append(all, p...)
+	}
+	return jsonl(all...)
+}
+
+// PER-MAINTAINER-001.C5, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: a run cut off at
+// the hard time limit says so and names what was running, whichever test or
+// subtest the runner attached its panic to, the message and list ahead of the
+// unfinished test's own output; a paused test is not named; a package cut off
+// with no unfinished test says cut off itself. Near-miss: an ordinary failure,
+// and a package killed without the runner's panic, are reported as before.
+func TestACutOffRunNamesWhatWasRunning(t *testing.T) {
+	const at = " (cut off at the time limit"
+	header := "panic: test timed out after 2s\n\trunning tests:\n"
+	run := func(tests ...string) []string {
+		var out []string
+		for _, x := range tests {
+			out = append(out, ev("run", x, ""))
+		}
+		return out
+	}
+	end := []string{ev("fail", "", "")}
+	cases := []struct {
+		name   string
+		in     *strings.Reader
+		failed []string
+		// output is each failure's, in the order of failed: what it starts
+		// with and what else it holds.
+		starts []string
+		holds  []string
+	}{
+		{"attached to the top-level test", stream(run("TestHang"),
+			printed("TestHang", "own line"), printed("TestHang", timedOut("TestHang")...), end),
+			[]string{"internal/a.TestHang" + at + ")"},
+			[]string{header + "\t\tTestHang (2s)\n"}, []string{"own line"}},
+		{"attached to a subtest", stream(run("TestHang", "TestHang/s", "TestHang/s/deep_one"),
+			printed("TestHang", "own line"), printed("TestHang/s/deep_one", timedOut("TestHang", "TestHang/s", "TestHang/s/deep_one")...), end),
+			[]string{"internal/a.TestHang" + at + " while running TestHang/s, TestHang/s/deep_one)"},
+			[]string{header + "\t\tTestHang (2s)\n\t\tTestHang/s (2s)\n\t\tTestHang/s/deep_one (2s)\n"}, []string{"own line"}},
+		{"with paused tests, one of them unfinished", stream(run("TestPaused", "TestHang", "TestHang/a", "TestHang/b"),
+			[]string{ev("pause", "TestPaused", ""), ev("pause", "TestHang/b", "")},
+			printed("TestHang/a", timedOut("TestHang/a")...), end),
+			[]string{"internal/a.TestHang" + at + " while running TestHang/a)"},
+			[]string{header + "\t\tTestHang/a (2s)\n"}, []string{""}},
+		{"two running at once, the panic run into a test's unfinished line", stream(run("TestOne", "TestTwo"),
+			printed("TestTwo", "partial"+timedOut("TestOne", "TestTwo")[0]),
+			printed("TestTwo", timedOut("TestOne", "TestTwo")[1:]...), end),
+			[]string{"internal/a.TestOne" + at + ")", "internal/a.TestTwo" + at + ")"},
+			[]string{header, header}, []string{"", "partial"}},
+		{"the panic's lines written by a test before the runner's own", stream(run("TestHang"),
+			printed("TestHang", timedOut("TestHang", "TestHang/quoted")...), printed("TestHang", timedOut("TestHang", "TestHang/s")...), end),
+			[]string{"internal/a.TestHang" + at + " while running TestHang/s)"},
+			[]string{header + "\t\tTestHang (2s)\n\t\tTestHang/s (2s)\n"}, []string{""}},
+		{"with no test in the runner's list, as a hung example has", stream(run("ExampleHang"),
+			printed("ExampleHang", "own line"), printed("ExampleHang", timedOut()...), end),
+			[]string{"internal/a.ExampleHang" + at + ")"},
+			[]string{"panic: test timed out after 2s\n"}, []string{"own line"}},
+		{"after the last test", stream(run("TestFine"), []string{ev("pass", "TestFine", "")},
+			printed("TestFine", timedOut()...), end),
+			[]string{"internal/a (package failed, cut off at the time limit)"},
+			[]string{"panic: test timed out after 2s\n"}, []string{""}},
+		{"with only a test that is not running unfinished", stream(run("TestPaused"),
+			printed("", timedOut("FuzzSeed")...), end),
+			[]string{"internal/a (package failed, cut off at the time limit)"},
+			[]string{header}, []string{"goroutine 5"}},
+		{"killed without the panic", stream(run("TestHang", "TestHang/s"),
+			printed("TestHang", "own line"), printed("", "SIGQUIT: quit"), end),
+			[]string{"internal/a.TestHang"}, []string{"own line\n"}, []string{""}},
+		{"a failing test writing the panic's line alone", stream(run("TestBroken"),
+			printed("TestBroken", timedOut()[0], "wrong", "", timedOut()[0], "", "wrong"), []string{ev("fail", "TestBroken", "")}, end),
+			[]string{"internal/a.TestBroken"}, []string{"panic: test timed out after 2s\nwrong\n"}, []string{""}},
+		{"an ordinary failure", stream(run("TestBroken"),
+			printed("TestBroken", "wrong"), []string{ev("fail", "TestBroken", "")}, end),
+			[]string{"internal/a.TestBroken"}, []string{"wrong\n"}, []string{""}},
+		{"a failing test quoting a timeout, indented", stream(run("TestBroken"),
+			printed("TestBroken", "        "+timedOut()[0], "        \trunning tests:", "        \t\tTestBroken (2s)"),
+			[]string{ev("fail", "TestBroken", "")}, end),
+			[]string{"internal/a.TestBroken"}, []string{"        panic:"}, []string{""}},
+	}
+	for _, c := range cases {
+		res, err := ParseResults(c.in, mod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(res.Failed, c.failed) {
+			t.Errorf("%s: failed %q, want %q", c.name, res.Failed, c.failed)
+			continue
+		}
+		for i, f := range res.Failed {
+			if o := res.Output[f]; !strings.HasPrefix(o, c.starts[i]) || !strings.Contains(o, c.holds[i]) {
+				t.Errorf("%s: %s output %q, want it to start %q and hold %q", c.name, f, o, c.starts[i], c.holds[i])
+			}
+		}
+		// The daily result reads the same words off the marker line.
+		var w bytes.Buffer
+		for _, l := range FailureLines("linux/amd64", res.Failed) {
+			w.WriteString(l + "\n")
+		}
+		if got := FailuresInLog(w.String()); len(got) != len(c.failed) || got[0] != "linux/amd64 "+c.failed[0] {
+			t.Errorf("%s: the daily result reads %q", c.name, got)
+		}
+	}
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, PER-MAINTAINER-001.C5: a top-level
+// test's time counts the subtests it ran side by side, at any depth through
+// such subtests, whether their results come before or after its own; a subtest
+// run in turn is in its parent's time already and is not counted again. The
+// event shapes are those `go test -json` writes.
+func TestATestsTimeCountsItsSubtestsRunSideBySide(t *testing.T) {
+	line := func(action, test string, secs float64) string {
+		b, err := json.Marshal(event{Action: action, Package: mod + "/internal/a", Test: test, Elapsed: secs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	run := func(test string) string { return line("run", test, 0) }
+	paused := func(test string) []string { return []string{run(test), line("pause", test, 0), line("cont", test, 0)} }
+	pass := func(test string, secs float64) string { return line("pass", test, secs) }
+	cases := []struct {
+		name string
+		in   [][]string
+		want time.Duration
+	}{
+		{"a paused child", [][]string{{run("TestA")}, paused("TestA/p"), {pass("TestA/p", 2), pass("TestA", 0)}}, 2 * time.Second},
+		{"paused children beside the test's own time", [][]string{{run("TestA")}, paused("TestA/p"), paused("TestA/q"),
+			{line("fail", "TestA/p", 2), line("skip", "TestA/q", 1), pass("TestA", 3)}}, 6 * time.Second},
+		{"a child run in turn", [][]string{{run("TestA"), run("TestA/s"), pass("TestA/s", 2), pass("TestA", 2)}}, 2 * time.Second},
+		{"paused under paused", [][]string{{run("TestA")}, paused("TestA/p"), paused("TestA/p/q"),
+			{pass("TestA/p/q", 4), pass("TestA/p", 1), pass("TestA", 0)}}, 5 * time.Second},
+		{"run in turn under paused", [][]string{{run("TestA")}, paused("TestA/p"),
+			{run("TestA/p/s"), pass("TestA/p/s", 1), pass("TestA/p", 1), pass("TestA", 0)}}, time.Second},
+		{"paused under run in turn, already in the test's own time", [][]string{{run("TestA"), run("TestA/s")}, paused("TestA/s/p"),
+			{pass("TestA/s/p", 2), pass("TestA/s", 0), pass("TestA", 2)}}, 2 * time.Second},
+		{"a result after its parent's", [][]string{{run("TestA")}, paused("TestA/p"), paused("TestA/p/q"),
+			{pass("TestA", 0), pass("TestA/p", 1), pass("TestA/p/q", 4)}}, 5 * time.Second},
+		{"a paused child with a slash in its name", [][]string{{run("TestA")}, paused("TestA/in/out"),
+			{pass("TestA/in/out", 2), pass("TestA", 0)}}, 2 * time.Second},
+		{"a paused top-level test", [][]string{paused("TestA"), {pass("TestA", 2)}}, 2 * time.Second},
+	}
+	for _, c := range cases {
+		// A package that reports its end and one whose run stops before it.
+		for _, end := range [][]string{{pass("", 9)}, nil} {
+			res, err := ParseResults(stream(append(c.in, end)...), mod)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []TestTime{{Name: "internal/a.TestA", Took: c.want}}
+			if !slices.Equal(res.Times, want) || res.Suite != c.want {
+				t.Errorf("%s: times %v, suite %s, want %s", c.name, res.Times, res.Suite, c.want)
+			}
+		}
+	}
+}
+
+// DEC-BUILD-TIME-REPORTED-NOT-JUDGED, DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY,
+// PER-MAINTAINER-001.C5: the full run prints each test package's elapsed time
+// beside the hard time limit and names its slowest tests, over passing and
+// failing runner output; a package with no test files prints no time, and no
+// line carries the failure marker, however long a package took.
+func TestTheFullRunPrintsPackageTimes(t *testing.T) {
+	pass := []string{
+		`{"Action":"run","Package":"example.com/m/internal/a","Test":"TestA"}`,
+		`{"Action":"pass","Package":"example.com/m/internal/a","Test":"TestA","Elapsed":61}`,
+		`{"Action":"pass","Package":"example.com/m/internal/a","Elapsed":62.5}`,
+		`{"Action":"output","Package":"example.com/m/internal/none","Output":"?   \texample.com/m/internal/none\t[no test files]\n"}`,
+		`{"Action":"skip","Package":"example.com/m/internal/none","Elapsed":0}`,
+		`{"Action":"pass","Package":"example.com/m","Elapsed":0.5}`,
+	}
+	failing := []string{
+		`{"Action":"run","Package":"example.com/m/internal/b","Test":"TestB"}`,
+		`{"Action":"fail","Package":"example.com/m/internal/b","Test":"TestB","Elapsed":2}`,
+		`{"Action":"fail","Package":"example.com/m/internal/b","Elapsed":1201}`,
+	}
+	for _, c := range []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{"passing", pass, []string{
+			"time: package internal/a took 1m2.5s (hard limit 20m0s)",
+			"time: package . took 500ms (hard limit 20m0s)",
+			"time: slowest: internal/a.TestA 1m1s"}},
+		{"failing", failing, []string{
+			"time: package internal/b took 20m1s (hard limit 20m0s)",
+			"time: slowest: internal/b.TestB 2s"}},
+	} {
+		res, err := ParseResults(jsonl(c.in...), mod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w bytes.Buffer
+		packageTimes(&w, res, 20*time.Minute)
+		if got := lines(w.String()); !slices.Equal(got, c.want) {
+			t.Errorf("%s: printed %q, want %q", c.name, got, c.want)
+		}
+		if strings.Contains(w.String(), marker) {
+			t.Errorf("%s: a time carried the failure marker", c.name)
+		}
 	}
 }
 

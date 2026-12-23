@@ -1,12 +1,12 @@
 id: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF.C1
 type: criterion
-title: The full run fits and reports a timeout legibly
+title: A run cut off by the time limit says so and names what was running
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |
-  The slow tests finish within the configured limit with headroom on hosted linux/amd64, and a run cut off by the limit reports the timeout message and the subtests still running. Near-miss: an ordinary test failure is reported as before. Out of scope: dropping any check from the full run. Proven by a test of the report on timeout output and by a hosted full run.
+text: |-
+  When the hard time limit cuts a test package off, the report gives the runner's timeout message and its list of running tests, whichever test or subtest the runner attached them to, ahead of the unfinished test's own output. The failure line that the run summary and the daily result read says the test was cut off and names the subtests that were running. A test only paused, waiting to run beside others, is not reported as cut off. The one form covered is the runner's own timeout panic; a package killed without it keeps today's report. Near-miss: an ordinary test failure is reported as before. Proven by tests of the report over timeout output with the panic attached to a top-level test, with it attached to a subtest, and with paused tests present, and by the end-to-end hang case with a hung subtest. Out of scope: any other change to how results are reported.
 links:
   - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
     type: criterion-of

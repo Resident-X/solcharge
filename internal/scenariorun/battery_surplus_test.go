@@ -85,6 +85,9 @@ func slow(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: whole days in virtual time; runs in the daily full run and on demand")
 	}
+	// Each day has its own virtual clock and site, so these run beside each
+	// other and beside the other whole-day tests.
+	t.Parallel()
 }
 
 // followingIDs are scenarios of the classes whose battery follows the meter,

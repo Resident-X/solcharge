@@ -1,0 +1,24 @@
+id: EVD-SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF.C4-DEMONSTRATION
+type: evidence
+title: 'Hosted full run of the delivered branch: every package and part within three quarters of the limit'
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-23T06:24:20Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/51262436723
+  artifact_version: a3a8101f35cb78a5ce7130f4b8b457856073b988
+text: |
+  Hosted full run of the delivered branch (daily full verification workflow, run 51262436723, commit a3a8101f, 2026-12-23): passed on linux/amd64 and darwin/arm64. No later commit changes code or tests.
+
+  On linux/amd64 every package and part finished within 15m of the unchanged 20m per-binary limit. Program package parts: release-walk 8m16s, accounting-day 3m42s, long-days 5m59s, rest 10m42s. Longest other packages: internal/bench 6m29s, internal/reqscenario 5m33s, internal/scenariorun 5m3s.
+
+  Nothing left out: `go test -list . ./...` names 2438 tests on main (07e89bd5) and 2451 on the branch. None on main is missing; the 13 others are new tests. The branch changes no seed, scenario class or existing skip, and no workflow file; its Taskfile change is comments. Its change to the full run's steps is that the program package's tests run as named parts side by side.
+
+  Limit of this proof: the runner was of middling speed. On the slowest hosted runner seen (commit dcc2cd0d, before the long-days part) the rest part took 17m49s; scaled to that speed the rest part would now take about 14 to 16 minutes, inside the 20m limit but not certain to be within 15m.
+links:
+  - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF.C4
+    type: satisfies
