@@ -25,7 +25,7 @@ type meter struct {
 	now          time.Time
 	wh, phaseWh  float64
 	drawW, trueW float64
-	sentW        float64
+	sentW, mostW float64
 	// age is how long before the decision each reading was received.
 	age   time.Duration
 	stuck bool
@@ -33,7 +33,7 @@ type meter struct {
 }
 
 func newMeter(trueW, phaseWh float64) *meter {
-	return &meter{now: t0, drawW: 3600, trueW: trueW, phaseWh: phaseWh, sentW: 3600}
+	return &meter{now: t0, drawW: 3600, trueW: trueW, phaseWh: phaseWh, sentW: 3600, mostW: 7200}
 }
 
 func (m *meter) value() float64 {
@@ -53,7 +53,7 @@ func (m *meter) tick() {
 // read is the decision at m.now with the reading given, or the latest taken.
 func (m *meter) read(reg deadline.Register) {
 	reg.MaxAge = time.Minute
-	m.l.Observe(ccfg, m.now, reg, m.drawW, m.sentW, true, true, 2*step)
+	m.l.Observe(ccfg, m.now, reg, m.drawW, deadline.Sent{W: m.sentW, MostW: m.mostW}, true, true, 2*step)
 }
 
 func (m *meter) run(d time.Duration) {
@@ -65,7 +65,7 @@ func (m *meter) run(d time.Duration) {
 // stop ends the run.
 func (m *meter) stop() {
 	m.now = m.now.Add(step)
-	m.l.Observe(ccfg, m.now, deadline.Register{Wh: m.value(), At: m.now, Fresh: true}, 0, 0, true, false, 2*step)
+	m.l.Observe(ccfg, m.now, deadline.Register{Wh: m.value(), At: m.now, Fresh: true}, 0, deadline.Sent{}, true, false, 2*step)
 }
 
 // toStep runs until the register moves.
@@ -107,7 +107,7 @@ func TestTheRegisterIsOverdueOnlyAfterTheExpectedStep(t *testing.T) {
 		{"not fresh", deadline.Register{Wh: m.shown, At: m.now.Add(step)}},
 	} {
 		l := m.l
-		l.Observe(ccfg, m.now.Add(step), c.reg, 3600, 3600, true, true, 2*step)
+		l.Observe(ccfg, m.now.Add(step), c.reg, 3600, deadline.Sent{W: 3600, MostW: 7200}, true, true, 2*step)
 		if got := l.Effective(ccfg); got != 3600 {
 			t.Errorf("%s: the rate is %v, want the expected 3600 W", c.name, got)
 		}
@@ -179,7 +179,7 @@ func TestSamplesAreMeasuredBetweenRegisterMovements(t *testing.T) {
 		t.Errorf("samples %v and %v, want none", never.l.Samples, short.l.Samples)
 	}
 	enough := newMeter(36000, 0)
-	enough.drawW = 36000
+	enough.drawW, enough.sentW, enough.mostW = 36000, 36000, 36000
 	enough.run(ccfg.MinRun + step)
 	enough.stop()
 	if len(enough.l.Samples) != 1 {
@@ -401,6 +401,54 @@ func TestOverdueUrgencyIsJudgedOnAMeasuredMovement(t *testing.T) {
 			t.Errorf("%+v, want the look still open", p)
 		}
 	})
+	// With no margin and a watt-hour to go, under a second at the rate: the
+	// latest start is ahead at the decision before the deadline, and not at it.
+	t.Run("boundary: the deadline", func(t *testing.T) {
+		bare := cfg
+		bare.Margin = 0
+		for _, c := range []struct {
+			name  string
+			at    time.Duration
+			drops bool
+		}{{"a decision before", -step, true}, {"at it", 0, false}, {"a decision after", step, false}} {
+			b := overdueBook(t)
+			now := deadlineAt.Add(c.at)
+			p := deadline.PlanDemand(bare, movedLearner(now, 4600), facts(now), deadlineAt, 1, b.Pending["by evening"].Standing(), nil).Plan
+			if p.Urgent == c.drops || p.Dropped != c.drops || p.LookFailed || p.ByOverdue == c.drops {
+				t.Errorf("%s: %+v, want dropped %v", c.name, p, c.drops)
+			}
+		}
+	})
+	t.Run("boundary: only a movement counted after the raise is looked at", func(t *testing.T) {
+		for _, c := range []struct {
+			name  string
+			at    time.Duration
+			drops bool
+		}{{"before the raise", -step, false}, {"at the raise", 0, false}, {"after it", step, true}} {
+			b := overdueBook(t)
+			p := planAt(t, &b, movedLearner(t0.Add(c.at), 4600), facts(t0.Add(time.Minute)), 0)
+			if p.Urgent == c.drops || p.LookFailed {
+				t.Errorf("%s: %+v", c.name, p)
+			}
+		}
+	})
+	t.Run("boundary: a movement above the expected energy counts at the expected rate", func(t *testing.T) {
+		b := overdueBook(t)
+		f := facts(deadlineAt.Add(-90 * time.Minute)) // 9200 Wh is two hours at 4600 W
+		f.AchievableW = 9200
+		if p := planAt(t, &b, movedLearner(f.Now, 9200), f, 0); !p.Urgent || !p.LookFailed {
+			t.Errorf("%+v, want held", p)
+		}
+	})
+	t.Run("boundary: a raise at the latest start the shown rate gives is not marked", func(t *testing.T) {
+		shown := deadlineAt.Add(-2*time.Hour - cfg.Margin)
+		for at, marked := range map[time.Duration]bool{-time.Second: true, 0: false, time.Second: false} {
+			var b deadline.Book
+			if p := planAt(t, &b, stuckLearner(), facts(shown.Add(at)), 0); !p.Urgent || p.ByOverdue != marked {
+				t.Errorf("%v from it: %+v, want marked %v", at, p, marked)
+			}
+		}
+	})
 	t.Run("measured slow progress is not marked", func(t *testing.T) {
 		var b deadline.Book
 		l := deadline.Learner{Samples: []float64{4600, 4600, 4600}, InRun: true, RunFor: time.Hour, MovedWh: 300, MovedFor: time.Hour}
@@ -543,5 +591,166 @@ func TestASpanThatExpectedNothingIsNotCounted(t *testing.T) {
 	m.toStep()
 	if !m.l.CountedAt.Equal(counted) {
 		t.Errorf("counted: %+v", m.l)
+	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a span sent less than the
+// load's own rate, or than the most it can be commanded to where that is lower,
+// still judges urgency and teaches no pace or sample, with no tolerance on what
+// was sent: only float error.
+func TestOnlyASpanSentTheLoadsOwnRateTeaches(t *testing.T) {
+	for _, c := range []struct {
+		name                  string
+		learned, sentW, mostW float64
+		teaches               bool
+	}{
+		{"just below the rate", 0, 3599, 7200, false},
+		{"float error below it", 0, 3600 * (1 - 1e-12), 7200, true},
+		{"at the rate", 0, 3600, 7200, true},
+		{"above it", 0, 3601, 7200, true},
+		{"a learned rate above the most, just below the most", 4000, 3679, 3680, false},
+		{"a learned rate above the most, at the most", 4000, 3680, 3680, true},
+		{"a rate below the most, sent the rate", 3000, 3000, 3680, true},
+		{"at the float error bound", 0, floatBound(3600), 7200, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMeter(c.sentW, 0)
+			if c.learned > 0 {
+				m.l.Samples = []float64{c.learned, c.learned, c.learned}
+			}
+			m.sentW, m.mostW, m.drawW = c.sentW, c.mostW, c.sentW
+			m.run(20 * time.Minute)
+			if !(m.l.OverExpectedWh > 0) {
+				t.Fatalf("premise: spans counted for urgency: %+v", m.l)
+			}
+			if teaches := m.l.MovedFor > 0 && m.l.SampleFor > 0 && m.l.RunFor > 0; teaches != c.teaches {
+				t.Errorf("teaches %v, want %v: %+v", teaches, c.teaches, m.l)
+			}
+		})
+	}
+}
+
+// REQ-LATEST-START-001.C4: the configured tolerance is the measured draw's. A
+// draw below the level accrued at by no more than it still counts; beyond it the
+// span is discarded.
+func TestTheDrawToleranceBoundary(t *testing.T) {
+	sent, tol := 3600.0, ccfg.Tolerance
+	for name, c := range map[string]struct {
+		drawW   float64
+		counted bool
+	}{
+		"just inside": {sent*(1-tol) + 1, true},
+		"at it":       {sent * (1 - tol), true},
+		"just beyond": {sent*(1-tol) - 1, false},
+	} {
+		m := newMeter(3600, 0)
+		m.drawW = c.drawW
+		m.run(20 * time.Minute)
+		if counted := !m.l.CountedAt.IsZero(); counted != c.counted {
+			t.Errorf("%s: counted %v, want %v: %+v", name, counted, c.counted, m.l)
+		}
+	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: decisions no further apart
+// than the bound keep the run, further apart end it; a second decision at the
+// same instant counts nothing, a low draw included.
+func TestTheDecisionGapBoundary(t *testing.T) {
+	for gap, kept := range map[time.Duration]bool{2*step - time.Second: true, 2 * step: true, 2*step + time.Second: false} {
+		m := newMeter(3600, 0)
+		m.run(time.Minute)
+		m.now = m.now.Add(gap)
+		m.read(deadline.Register{})
+		if got := m.l.SpanFor > 0; got != kept {
+			t.Errorf("decisions %v apart: run kept %v, want %v", gap, got, kept)
+		}
+	}
+	m := newMeter(3600, 0)
+	m.run(time.Minute)
+	m.drawW = 0.5
+	m.read(deadline.Register{})
+	if m.l.Discarded {
+		t.Errorf("a decision at the same instant discarded the span: %+v", m.l)
+	}
+}
+
+// REQ-LATEST-START-001.C4: a reading received at the very end of an interval
+// takes nothing of it into the next span, one received inside it does.
+func TestAReadingsReceiptSplitsTheSpan(t *testing.T) {
+	for age, spoiled := range map[time.Duration]bool{0: false, time.Second: true} {
+		m := newMeter(3600, 0)
+		m.run(5 * time.Second)
+		m.toStep()
+		m.drawW = 1000 // the interval of the next movement's decision is spoiled
+		m.wh += 300
+		m.age = age
+		m.tick()
+		if m.l.Discarded != spoiled {
+			t.Errorf("received %v before the decision: next span discarded %v, want %v", age, m.l.Discarded, spoiled)
+		}
+	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: the step is the largest
+// increase seen, so a smaller one does not lower it.
+func TestTheStepIsTheLargestIncrease(t *testing.T) {
+	for _, c := range []struct{ next, want float64 }{{200, 300}, {300, 300}, {400, 400}} {
+		l := deadline.Learner{InRun: true, RunRead: true, HaveWh: true, StepWh: 300, LastAt: t0, RegAt: t0}
+		l.Observe(ccfg, t0.Add(step), deadline.Register{Wh: c.next, At: t0.Add(step), Fresh: true, MaxAge: time.Minute},
+			3600, deadline.Sent{W: 3600, MostW: 7200}, true, true, 2*step)
+		if l.StepWh != c.want {
+			t.Errorf("after an increase of %v the step is %v, want %v", c.next, l.StepWh, c.want)
+		}
+	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a run's pace slows the load,
+// and its sample is saved, from the configured minimum run on.
+func TestTheMinimumRunBoundary(t *testing.T) {
+	for short, counts := range map[time.Duration]bool{step: false, 0: true, -step: true} {
+		l := deadline.Learner{InRun: true, RunFor: ccfg.MinRun - short, MovedWh: 100, MovedFor: time.Hour,
+			SampleWh: 100, SampleFor: time.Hour, LastAt: t0}
+		if slow := l.Effective(ccfg) < 3600; slow != counts {
+			t.Errorf("%v short of the minimum: paced %v, want %v", short, slow, counts)
+		}
+		l.Observe(ccfg, t0.Add(step), deadline.Register{}, 0, deadline.Sent{}, true, false, 2*step)
+		if saved := len(l.Samples) == 1; saved != counts {
+			t.Errorf("%v short of the minimum: saved %v, want %v", short, saved, counts)
+		}
+	}
+}
+
+// floatBound is w less the float error allowed, worked out at run time.
+func floatBound(w float64) float64 {
+	e := 1e-9
+	return w * (1 - e)
+}
+
+// REQ-LATEST-START-001.C4: a reading taken before the run, seen again during
+// it, is not the run's first: the next newly received one is, so nothing before
+// that one counts.
+func TestAReadingSeenAgainIsNotTheRunsFirst(t *testing.T) {
+	m := newMeter(3600, 0)
+	m.l.StepWh, m.l.HaveWh, m.l.RegAt = 1, true, t0
+	for range 8 {
+		m.now = m.now.Add(step)
+		m.read(deadline.Register{Wh: 0, At: t0, Fresh: true})
+	}
+	m.now = m.now.Add(step)
+	m.read(deadline.Register{Wh: 0, At: m.now, Fresh: true})
+	if m.l.UnmovedWh != 0 {
+		t.Errorf("%+v, want no evidence from the run's first reading", m.l)
+	}
+}
+
+// REQ-LATEST-START-001.C2, .C4: a pace measured below the rate an overdue
+// register allows is the one predicted at, and one above it is not.
+func TestTheSlowerOfThePaceAndTheOverdueRateStands(t *testing.T) {
+	for pace, want := range map[float64]float64{2000: 2000, 3500: 3600 * 600.0 / 900} {
+		l := deadline.Learner{InRun: true, RunFor: time.Hour, MovedWh: pace, MovedFor: time.Hour,
+			StepWh: 300, OverWh: 300, OverExpectedWh: 300, UnmovedWh: 600}
+		if got := l.Effective(ccfg); math.Abs(got-want) > 1e-6 {
+			t.Errorf("pace %v: rate %v, want %v", pace, got, want)
+		}
 	}
 }

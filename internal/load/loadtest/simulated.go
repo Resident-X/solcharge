@@ -112,6 +112,7 @@ type body struct {
 	stuckWh float64
 	quietAt time.Time
 	quietWh float64
+	garbled bool
 	regAge  time.Duration
 }
 
@@ -225,6 +226,9 @@ func (m *Simulated) Report() load.Report {
 		if m.stuck {
 			rep.Energy.Value = m.stuckWh
 		}
+		if m.garbled {
+			rep.Energy.Value = math.NaN()
+		}
 		if !m.quietAt.IsZero() {
 			rep.Energy = site.Reading{Value: m.quietWh, Received: m.quietAt}
 		}
@@ -336,6 +340,13 @@ func (m *Simulated) QuietRegister(quiet bool) {
 		m.advanceEnergy(m.now())
 		m.quietAt, m.quietWh = m.now(), m.registerNow()
 	}
+}
+
+// GarbleRegister makes each energy reading arrive as no number.
+func (m *Simulated) GarbleRegister(garbled bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.garbled = garbled
 }
 
 // AgeRegister makes each energy reading arrive said to be age old.

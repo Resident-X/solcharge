@@ -122,6 +122,11 @@ func TestAnUnmovedRegisterIsSlowOnlyOnceItShouldHaveMoved(t *testing.T) {
 		r.Run(4 * expectedMove)
 		onPrediction(t, r, moved.At, r.Progress().At)
 	})
+	t.Run("near-miss: an unreadable register never makes the load slow", func(t *testing.T) {
+		r, moved := stuckAfter(t, func(r *rs.Rig) { r.GarbleRegister(true) })
+		r.Run(4 * expectedMove)
+		onPrediction(t, r, moved.At, r.Progress().At)
+	})
 	t.Run("boundary: readings as old as the freshness bound are no evidence, a step younger are", func(t *testing.T) {
 		for _, c := range []struct {
 			name  string
@@ -481,4 +486,122 @@ func TestTheRegisterIsOverdueOnWhatWasSentToTheLoad(t *testing.T) {
 			t.Errorf("judged slow %v after the movement with a relink, %v without", with, without)
 		}
 	})
+}
+
+// REQ-LATEST-START-001.C4: a draw below what the load was sent by more than the
+// configured tolerance says nothing of the register, so a stuck one is never
+// judged slow; within the tolerance it is.
+func TestADrawBelowWhatWasSentBeyondTheToleranceAccruesNothing(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		share float64 // of the draw at the tolerance
+		slow  bool
+	}{{"just inside the tolerance", 1.01, true}, {"just beyond it", 0.99, false}} {
+		r := coarseRig(t, 14400, "19:00", false)
+		r.Run(decisionEvery)
+		toMovement(t, r, 3)
+		r.CapLoad(3600 * (1 - r.Params().DeadlineTolerance) * c.share)
+		r.StickRegister(true)
+		r.Run(3 * expectedMove)
+		p := r.Progress()
+		if slow := p.LatestStart.Before(predictedStart(r, p).Add(-time.Second)); slow != c.slow {
+			t.Errorf("%s: slow %v, want %v (latest start %v, predicted %v)", c.name, slow, c.slow, p.LatestStart.Sub(r.Epoch()), predictedStart(r, p).Sub(r.Epoch()))
+		}
+	}
+}
+
+// REQ-LATEST-START-001.C4: what the register should have shown is what the gate
+// sent, not what the decision asked for. A device no commissioning pass covers
+// has every raise refused, so it holds the command in force while the decisions
+// ask for more, and is overdue only when that command's energy exceeds the step.
+func TestARaiseTheGateRefusesIsNotExpected(t *testing.T) {
+	const followW = 1840.0
+	r := latestStartSetup{hours: 4, deadline: "19:00"}.rig(t, 1+1e-9, rs.Setup{CautiousRateW: coarseRateW, LoadHardLimitA: "16",
+		Commissioned: "reached", Load: rs.LoadModel{RegisterStepWh: coarseStepWh}})
+	r.SetSurplus(followW)
+	r.Run(decisionEvery)
+	moved := toMovement(t, r, 3)
+	held := r.LevelW()
+	r.ReplaceDevice("another device")
+	r.SetSurplus(coarseSurplus)
+	r.StickRegister(true)
+	got := firstSlow(t, r, moved.At, nil)
+	if w := r.LevelW(); w != held || !(held < 3600) {
+		t.Fatalf("premise: the raise is refused: held %v W then %v W", held, w)
+	}
+	if due := stepTime(held); got < due || got > due+2*decisionEvery {
+		t.Errorf("judged slow %v after the movement, want just after %v", got, due)
+	}
+}
+
+// REQ-LATE-DEADLINE-001.C3: the urgency an overdue register raised can still
+// drop on a movement one decision before the deadline, and is held on one at the
+// deadline or after it.
+func TestOverdueUrgencyDropsUpToTheDeadline(t *testing.T) {
+	// The demand is a watt-hour more than the register shows at its eighth step,
+	// and the register is let move at a chosen decision near the deadline.
+	const targetWh = 2401.0
+	deadlineIn := 50 * time.Minute // 12:50
+	for _, c := range []struct {
+		name  string
+		at    time.Duration // of the movement, from the deadline
+		drops bool
+	}{{"a decision before", -decisionEvery, true}, {"at the deadline", 0, false}, {"a decision after", decisionEvery, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			r := rs.New(t, rs.Setup{CautiousRateW: coarseRateW, LoadHardLimitA: "16",
+				Load:            rs.LoadModel{EnergyMeter: true, Yield: coarseYield, RegisterStepWh: coarseStepWh},
+				Tuning:          map[string]string{"deadline_margin": "0s"},
+				StandingDemands: []rs.Window{{Days: allDaysList, From: "12:00", Until: "20:00", TargetKWh: targetWh / 1000, Deadline: "12:50"}}})
+			r.SetSurplus(coarseSurplus)
+			r.Run(decisionEvery)
+			toMovement(t, r, 2)
+			r.StickRegister(true)
+			// The register stops counting just past the step it is to show.
+			for r.RegisterWh() < 8*coarseStepWh {
+				r.Run(decisionEvery)
+			}
+			r.SetYield(0)
+			by := r.Progress().Deadline
+			if by.Sub(r.Epoch()) != deadlineIn {
+				t.Fatalf("premise: the deadline is %v", by.Sub(r.Epoch()))
+			}
+			runTo(r, decisionEvery, by.Add(c.at-decisionEvery))
+			if p := r.Progress(); !p.Urgent {
+				t.Fatalf("premise: urgent until the movement: %+v", p)
+			}
+			r.StickRegister(false)
+			r.Run(decisionEvery)
+			p := r.Progress()
+			if p.DeliveredWh != 8*coarseStepWh || !p.At.Equal(by.Add(c.at)) {
+				t.Fatalf("premise: the movement is seen at %v: %+v", c.at, p)
+			}
+			if p.Urgent == c.drops {
+				t.Errorf("urgent %v, want %v", p.Urgent, !c.drops)
+			}
+		})
+	}
+}
+
+// REQ-LATEST-START-001.C4: a draw of zero ends the run, and the overdue
+// register with it: once the load draws again it is back on its expected rate.
+func TestADrawOfZeroEndsTheOverdueRun(t *testing.T) {
+	r := coarseRig(t, 14400, "19:00", false)
+	r.Run(decisionEvery)
+	moved := toMovement(t, r, 3)
+	r.StickRegister(true)
+	firstSlow(t, r, moved.At, nil)
+	r.Satisfy(true)
+	r.Run(time.Minute)
+	r.Satisfy(false)
+	from := r.Progress().At
+	for r.Progress().At.Sub(from) < time.Minute || r.DrawW() == 0 {
+		if r.Progress().At.Sub(from) > 30*time.Minute {
+			t.Fatal("never drew again")
+		}
+		r.Run(decisionEvery)
+	}
+	r.Run(time.Minute)
+	if p := r.Progress(); p.Urgent || p.LatestStart.Before(predictedStart(r, p).Add(-time.Second)) {
+		t.Errorf("drawing again it is still slow: latest start %v, predicted %v", p.LatestStart.Sub(r.Epoch()), predictedStart(r, p).Sub(r.Epoch()))
+	}
 }

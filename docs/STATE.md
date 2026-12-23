@@ -92,16 +92,17 @@ energy delivered, of each of its latest completed runs (at most
 the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
 of `samples`.
 
-The run in progress is `in_run` and `run_for`, the time it has counted commanded
-and drawing at the expected rate. A rate is measured only from one movement of
+The run in progress is `in_run` and `run_for`, the time it has counted sent its
+own rate and drawing as sent. Its own rate is the expected rate, or the most the
+load can be commanded to where that is lower. A rate is measured only from one movement of
 the energy register to a later one: `moved_wh` and `moved_for` are what the run's
 pace has measured that way, `sample_wh` and `sample_for` what its sample has, and
 `over_wh` and `over_expected_wh` the energy measured and expected over every
-counted span, those commanded below the expected rate included. `span_for` and
+counted span, those sent less than its own rate included. `span_for` and
 `span_wh` are the time and the energy expected since the register last moved (or
 since the run's first reading), `anchored` whether that span began at a movement,
 `discarded` whether it can no longer be measured, `below` whether some of it was
-below the expected rate, and `recent` the intervals (`end`, `for`, `wh`,
+sent less than its own rate, and `recent` the intervals (`end`, `for`, `wh`,
 `discarded`, `below`) a later reading's receipt may fall inside. `unmoved_wh` is
 the energy expected up to the receipt of the latest new reading that showed no
 movement. `step_wh` is the largest single increase of the register seen while

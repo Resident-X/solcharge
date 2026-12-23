@@ -234,6 +234,9 @@ type Loop struct {
 	learners map[string]*deadline.Learner
 	// links is each load's link as the learner last saw it.
 	links map[string]time.Time
+	// most is the most each load could be commanded to at its last decision,
+	// at the voltage that decision's command was reckoned at.
+	most  map[string]float64
 	books map[string]*deadline.Book
 	// deadlined is the loads whose learned rate and deadline occurrences are
 	// kept in the state file: those with a standing target demand and those
@@ -289,7 +292,7 @@ func New(o Options) *Loop {
 	l.alerts.max = o.MaxAlerts
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
 	l.learners, l.books, l.deadlined = map[string]*deadline.Learner{}, map[string]*deadline.Book{}, map[string]bool{}
-	l.links = map[string]time.Time{}
+	l.links, l.most = map[string]time.Time{}, map[string]float64{}
 	l.progress = map[string]Progress{}
 	l.stretches = map[string]*deadline.Stretch{}
 	l.today = map[string][]TodayDemand{}
@@ -1052,7 +1055,7 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	}
 	reg := deadline.Register{Wh: r.Energy.Value, At: r.Energy.Received, MaxAge: cfg.Load.Draw.MaxAge,
 		Fresh: core.EnergyUsable(r.Energy, now, cfg.Load.Draw.MaxAge)}
-	lr.Observe(cfg.Deadline, now, reg, r.Draw.Value, l.sentTo(name, in, prev), drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
+	lr.Observe(cfg.Deadline, now, reg, r.Draw.Value, l.sentTo(name, cfg, in, prev), drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
 	achievable := cfg.AchievableW(in)
 	// A load commanded the most it can draw is held there by its limit: the
 	// import cap where that is what bounds it, and its full draw otherwise,
@@ -1077,21 +1080,27 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	return plans
 }
 
-// sentTo is the level in watts that was sent to the load for the time since the
-// last decision: the command in force, and nothing while its link was lost or is
+// sentTo is what was sent to the load for the time since the last decision, and
+// the most it could then be commanded to. The level is the command in force, and
+// nothing while its link was lost or is
 // being established again, when the device's fail-safe commands it
 // (DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE). The link last seen here is
 // compared too, since a commissioning check's commands take a new link into the
 // held state before this judges it. The caller holds mu.
-func (l *Loop) sentTo(name string, in core.Inputs, prev core.State) float64 {
+func (l *Loop) sentTo(name string, cfg core.Config, in core.Inputs, prev core.State) deadline.Sent {
+	most, seen := l.most[name]
+	if !seen {
+		most = cfg.CeilingW()
+	}
+	l.most[name] = cfg.CeilingW()
 	relinked := core.Relinked(prev.Link, in.Link) || core.Relinked(l.links[name], in.Link)
 	if !in.Link.IsZero() {
 		l.links[name] = in.Link
 	}
 	if relinked || !prev.LostSince.IsZero() {
-		return 0
+		return deadline.Sent{MostW: most}
 	}
-	return prev.Command.W()
+	return deadline.Sent{W: prev.Command.W(), MostW: most}
 }
 
 // observe hands what the decision saw to the observer, which only enqueues.

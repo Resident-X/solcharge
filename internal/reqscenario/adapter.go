@@ -1703,6 +1703,16 @@ func (r *Rig) StickRegister(stuck bool) { r.car.StickRegister(stuck) }
 // QuietRegister stops the load's energy readings arriving.
 func (r *Rig) QuietRegister(quiet bool) { r.car.QuietRegister(quiet) }
 
+// GarbleRegister makes the load's energy readings arrive unreadable.
+func (r *Rig) GarbleRegister(garbled bool) { r.car.GarbleRegister(garbled) }
+
+// CapLoad holds the load's draw at no more than w, whatever it is commanded.
+func (r *Rig) CapLoad(w float64) { r.car.Cap(w) }
+
+// ReplaceDevice makes the load report another device identity, so a
+// commissioning pass of the old one no longer covers it.
+func (r *Rig) ReplaceDevice(identity string) { r.car.SetIdentity(identity) }
+
 // AgeRegister makes each energy reading arrive said to be age old.
 func (r *Rig) AgeRegister(age time.Duration) { r.car.AgeRegister(age) }
 
@@ -1716,10 +1726,10 @@ func (r *Rig) SetYield(y float64) { r.car.SetYield(y) }
 func (r *Rig) commissionedCoverage() *commission.Coverage {
 	const identity = "scenario device"
 	r.car.SetIdentity(identity)
-	rec := commission.Record{Passed: true, DeviceType: scenarioType, Identity: identity, CheckedAt: r.clk.Now()}
+	rec := commission.Record{Passed: true, Identity: identity, CheckedAt: r.clk.Now()}
 	for _, l := range r.inst.Loads() {
 		if l.Name == carName {
-			rec.Entry = commission.EntryOf(l)
+			rec.Entry, rec.DeviceType = commission.EntryOf(l), l.Declaration.Type
 		}
 	}
 	switch r.setup.Commissioned {

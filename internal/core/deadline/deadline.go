@@ -58,11 +58,11 @@ type Learner struct {
 	// completed runs that counted, oldest first.
 	Samples []float64 `json:"samples,omitempty"`
 	// InRun is whether a run is in progress and RunFor the time it has counted
-	// commanded and drawing at the expected rate.
+	// sent its own rate and drawing as sent.
 	InRun  bool          `json:"in_run,omitempty"`
 	RunFor time.Duration `json:"run_for,omitempty"`
 	// MovedWh and MovedFor are the energy and time of the run's pace: its spans
-	// from one register movement to a later one at the expected rate.
+	// from one register movement to a later one at its own rate.
 	// SampleWh and SampleFor are the same for the run's learned sample, which a
 	// failed first look does not restart.
 	MovedWh   float64       `json:"moved_wh,omitempty"`
@@ -77,7 +77,7 @@ type Learner struct {
 	// SpanFor and SpanWh are the time and expected energy since the register
 	// last moved, or since the run's first reading. Anchored is whether that
 	// span began at a movement, Discarded whether it can no longer be measured
-	// and Below whether some of it was below the expected rate.
+	// and Below whether some of it was sent less than the load's own rate.
 	SpanFor   time.Duration `json:"span_for,omitempty"`
 	SpanWh    float64       `json:"span_wh,omitempty"`
 	Anchored  bool          `json:"anchored,omitempty"`
@@ -111,7 +111,7 @@ type Learner struct {
 
 // Interval is one stretch between decisions of the span in progress: its end
 // and length, the energy expected over it, and whether it spoils the span's
-// measurement or was below the expected rate.
+// measurement or was below the load's own rate.
 type Interval struct {
 	End       time.Time     `json:"end"`
 	For       time.Duration `json:"for"`
@@ -179,6 +179,13 @@ func (l Learner) shown(cfg Config) float64 {
 	return r
 }
 
+// Sent is what was sent to the load for the time since the last decision: the
+// level in watts, and the most the load could then be commanded to, in watts
+// reckoned as that command was.
+type Sent struct {
+	W, MostW float64
+}
+
 // Effective is the rate the next prediction uses: the load's rate, or slower
 // where the register shows the run in progress is, so progress slower than
 // predicted moves the latest start earlier (REQ-LATEST-START-001.C2, .C4).
@@ -191,11 +198,11 @@ func (l Learner) Effective(cfg Config) float64 {
 }
 
 // Observe brings the learner up to date at now, on the load's cumulative
-// energy register, its measured draw in watts (drawFresh false when stale), the
-// level in watts that was sent to it for the time since the last decision, and
+// energy register, its measured draw in watts (drawFresh false when stale), what
+// was sent to it for the time since the last decision, and
 // whether it ran. A gap longer than maxGap ends the run, so time the system was
 // not deciding is never counted as the load's.
-func (l *Learner) Observe(cfg Config, now time.Time, reg Register, drawW, sentW float64, drawFresh, ran bool, maxGap time.Duration) {
+func (l *Learner) Observe(cfg Config, now time.Time, reg Register, drawW float64, sent Sent, drawFresh, ran bool, maxGap time.Duration) {
 	var dt time.Duration
 	gap := false
 	if !l.LastAt.IsZero() {
@@ -212,7 +219,7 @@ func (l *Learner) Observe(cfg Config, now time.Time, reg Register, drawW, sentW 
 		wasRunning := l.InRun
 		l.InRun = true
 		if dt > 0 {
-			l.count(cfg, now, dt, drawW, sentW, wasRunning)
+			l.count(cfg, now, dt, drawW, sent, wasRunning)
 		}
 	}
 	l.register(now, reg)
@@ -222,23 +229,24 @@ func (l *Learner) Observe(cfg Config, now time.Time, reg Register, drawW, sentW 
 
 // count takes the interval of dt ending at now. It accrues what the load was
 // sent, never above its expected rate, unless it drew below that level, which
-// spoils the span. Only time commanded and drawn at the expected rate counts
-// towards a run. The interval a run starts in accrues nothing: no reading of the
+// spoils the span: the configured tolerance is the measured draw's alone. A span
+// sent less than the expected rate, or than the most the load can be commanded
+// to where that is lower, is below its own rate; only other time counts towards
+// a run. The interval a run starts in accrues nothing: no reading of the
 // run is before it.
-func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW, sentW float64, wasRunning bool) {
+func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float64, sent Sent, wasRunning bool) {
 	expected, _ := l.Rate(cfg)
-	level := math.Max(0, math.Min(sentW, expected))
-	full := expected * (1 - cfg.Tolerance)
+	level := math.Max(0, math.Min(sent.W, expected))
 	iv := Interval{End: now, For: dt}
 	switch {
 	case drawW < level*(1-cfg.Tolerance):
 		iv.Discarded = true
 	default:
 		iv.Wh = level * dt.Hours()
-		if level >= full && drawW >= full {
-			l.RunFor += dt
-		} else {
+		if sent.W < math.Min(expected, sent.MostW)*(1-1e-9) {
 			iv.Below = true
+		} else {
+			l.RunFor += dt
 		}
 	}
 	if !wasRunning {

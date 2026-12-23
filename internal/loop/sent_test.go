@@ -13,7 +13,7 @@ import (
 // Near-miss: the same link, and the decision after, count the command in force.
 func TestNothingIsSentAcrossALostOrNewLink(t *testing.T) {
 	at := time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
-	l := &Loop{links: map[string]time.Time{}}
+	l := &Loop{links: map[string]time.Time{}, most: map[string]float64{}}
 	held := func(link, lost time.Time) core.State {
 		return core.State{Command: core.Level(1400), Link: link, LostSince: lost}
 	}
@@ -29,9 +29,41 @@ func TestNothingIsSentAcrossALostOrNewLink(t *testing.T) {
 		{"a new link taken into the held state", later, held(later, time.Time{}), 0},
 		{"the decision after", later, held(later, time.Time{}), 1400},
 		{"a new link not yet taken in", later.Add(time.Minute), held(later, time.Time{}), 0},
+		{"no link", time.Time{}, held(later, time.Time{}), 1400},
+		// The held state took the newer link before this judged it, so only
+		// the link last seen here shows it, across the decision with none.
+		{"a new link after none", later.Add(2 * time.Minute), held(later.Add(2*time.Minute), time.Time{}), 0},
 	} {
-		if got := l.sentTo("car", core.Inputs{Link: c.link}, c.prev); got != c.want {
+		if got := l.sentTo("car", core.Config{}, core.Inputs{Link: c.link}, c.prev).W; got != c.want {
 			t.Errorf("%s: sent %v W, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a link the held state knew
+// and the loop has not seen, as after a restart, is still seen to be new.
+func TestANewLinkAgainstTheHeldStateSendsNothing(t *testing.T) {
+	l := &Loop{links: map[string]time.Time{}, most: map[string]float64{}}
+	at := time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
+	prev := core.State{Command: core.Level(1400), Link: at}
+	if got := l.sentTo("car", core.Config{}, core.Inputs{Link: at.Add(time.Minute)}, prev).W; got != 0 {
+		t.Errorf("sent %v W, want nothing", got)
+	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: the most the load could be
+// commanded to is the one in force when the command was sent, not the one the
+// measured voltage gives at the decision that judges it.
+func TestTheMostCommandableIsTheSendingDecisions(t *testing.T) {
+	l := &Loop{links: map[string]time.Time{}, most: map[string]float64{}}
+	at := func(maxW float64) core.Config {
+		var c core.Config
+		c.Control.MaxW = maxW
+		return c
+	}
+	for i, c := range []struct{ now, want float64 }{{3680, 3680}, {3700, 3680}, {3660, 3700}} {
+		if got := l.sentTo("car", at(c.now), core.Inputs{}, core.State{}).MostW; got != c.want {
+			t.Errorf("decision %d: the most was %v W, want %v", i, got, c.want)
 		}
 	}
 }
