@@ -3,11 +3,28 @@ type: deliverable
 category: solution
 title: A forced-run preview states the power the load will draw
 status: active
-version: 2
+version: 3
 text: |
-  A forced-run preview repeats the requested power. Where a limit holds the run below that power, or the load's steps put it elsewhere, the preview states a power the load then does not draw.
+  A forced-run preview repeats the requested power. Where a limit holds the run below that power, or the load's steps put it elsewhere, the preview states a power the load then does not draw. A withdrawal preview that leaves a forced run in force likewise says it goes on at its set power while it is limited or off.
 
-  Work: the preview says the power the run will settle at with the site as it reads now, at the load's own step and within the limits that apply, and when a limit holds it lower or off, which limit. An expected power of zero is stated, not left out. Scope: the forced-run preview's power and limit; no end is derived from the power, so the stated end or energy is unchanged. Out of scope: how limits are applied.
+  Work: a forced-run preview says the level the run will settle at with the site as it reads now, at the load's own step and within the limits that apply, and when a limit holds it lower or off, which limit. A withdrawal preview says the same of the forced run that remains.
+
+  Rules:
+  - The moment is the site as it reads now, with the house and the other loads as they read. Other loads may give way to a forced run, so it can rise above the stated level; the words say it goes up as room returns.
+  - The limits counted are the site's hard limit, the site's import limit, the policy's peak-import cap and the load's own maximum. They are named as the status names them, with the same tie order; the load's own maximum is named for what sets it. Levels are in whole watts.
+  - Words, not limited: as today, at the load's own step. Lower, for example: "Runs at 2.415 kW for 45 min, until 11:40. The site's import limit holds it below 3.105 kW. It goes up as room returns." The last sentence is left out for the load's own maximum.
+  - Words, off: "Does not run now. The site's import limit leaves no room for it. It starts if room returns before 11:40." A run bounded by energy alone: "It starts when room returns."
+  - Detail: the outcome is "runs" or "does not run"; the expected power is always present for a forced run, zero included; the holding limit is given only when limited; the end and energy are unchanged, as no end is derived from the power.
+  - A withdrawal preview keeps its "goes on" sentence and adds "It is limited to 2.415 kW by the site's import limit." when limited, or "It is not running. The site's import limit leaves no room for it." when off.
+  - Outside the promise that the preview matches the draw: stale data, a fault, a lost or unplugged load, a device protection, no commissioning pass and an unconfirmed fail-safe. The preview states the level under the limits it can still judge, and names no import limit on a stale grid reading. A load that takes less than it is offered is also outside it: the preview states what it is offered.
+  - A request for the same run already in force keeps "No change."
+
+  Placement: extend the core seam with one read-only method on the core configuration that gives a forced run's settled level and the limit holding it. It takes the lowest of the requested power at the load's step, the load's own maximum, the room under the site's hard limit (already in the inputs) and the import limits' headroom (the core's one headroom rule), and names the limit by the existing naming rule. It uses the load's control configuration, which honours a coarser step observed on the load; the existing cap-level method does not. The loop's preview calls it with the candidate request in the inputs, and the mapping from a request view to the decision's inputs is shared, not copied. No command changes.
+  Rejected: a query on the command gate (the snapshot already carries the room); dry-running one decision (a first run starts at the floor, so it gives the wrong level); simulating until settled (a second copy of the allocator); working it out in the home-automation layer (a second copy of the rule).
+
+  Code: internal/core/forcedlimit.go (the method); internal/loop/todayplan.go (preview); internal/loop/loop.go (the shared mapping); internal/ha/plan.go (words and detail); docs/MQTT.md (the forced-run and withdrawal preview rows). The card shows the preview's words as published and needs no change. The program expectations of "Runs at 3 kW" in internal/loop/policy_plan_program_test.go may change with this.
+
+  Scope: the forced-run preview's level and limit, and the remaining forced run in a withdrawal preview. Out of scope: how limits are applied, and previews of a policy change, which state requested power.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -18,4 +35,16 @@ links:
   - target: SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY
     type: depends-on
   - target: DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
     type: justified-by

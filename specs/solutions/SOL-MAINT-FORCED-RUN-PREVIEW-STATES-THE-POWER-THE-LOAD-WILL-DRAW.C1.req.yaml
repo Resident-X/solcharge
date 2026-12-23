@@ -2,11 +2,11 @@ id: SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW.C1
 type: criterion
 title: The previewed forced-run power is what the load then draws
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  Through the running program, a forced-run preview's words and expected power match what the load draws once the same request is sent and the run has settled: with room for it, the requested power at the load's own step and no limit named; with room one watt short, the lower power it settles at and the limit that holds it; with room short of the floor, that it does not run, an expected power of zero and the limit. Each is proven for a load that is off after having run, one on its first run since its link came up, and one already running. Out of scope: how limits are applied, device protections, stale data, and other previews.
+  Through the running program, while the house and the other loads stay as they read, a forced-run preview's words and expected power match what the load draws once the same request is sent and the run has settled: with room for it, the requested power at the load's own step and no limit named; with room one watt short, the lower power it settles at and the limit that holds it, with outcome "runs"; with room short of the floor, outcome "does not run", an expected power of zero, present in the detail, and the limit. The three rooms are each proven for a load that is off after having run, one on its first run since its link came up and one already running, under both the site's hard limit and the site's import limit; the policy's peak-import cap and the load's own maximum are each proven once. The words name the limit as the status does, in whole watts; a limited run says it goes up as room returns, except under the load's own maximum; a run that does not fit says it does not run now and starts if room returns before its end, or when room returns for energy alone. The stated end or energy is unchanged. A request for the same run already in force says "No change." Out of scope: how limits are applied, device protections, stale data, faults, a lost or unplugged load, no commissioning pass, an unconfirmed fail-safe, a load that takes less than offered, and previews of a policy change.
 links:
   - target: SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW
     type: criterion-of
