@@ -334,7 +334,7 @@ func (k Kind) Words() string { return kindWords[k] }
 // The conversion turns a level target into energy; a level that cannot be
 // converted is no target; Set refuses one, so none is held unless the
 // conversion changed after intake.
-func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View) {
+func (b Book) At(now time.Time, zone *time.Location, s Session, ended bool, c Conversion) (Book, View) {
 	var v View
 	var keep []Request
 	for _, r := range b.reqs {
@@ -356,7 +356,7 @@ func (b Book) At(now time.Time, s Session, ended bool, c Conversion) (Book, View
 			continue
 		}
 		keep = append(keep, r)
-		ends := endsWords(r, s, now)
+		ends := endsWords(r, s, now, zone)
 		switch r.Kind {
 		case Stop, Forced:
 			v.Command, v.W, v.Ends, v.EndsAt = r.Kind, r.W, ends, r.Until
@@ -390,8 +390,10 @@ func targetOf(r Request, c Conversion) (wh float64, text string, err error) {
 // stopTime is a stated end in plain words: minutes never seconds, today or
 // tomorrow or a dated day, and the year only for an end a year or more away, as a person says it; an end
 // across the turn of the year within that reads without one
-// (OBL-USABILITY-001.C1).
-func stopTime(t, now time.Time) string {
+// (OBL-USABILITY-001.C1). It is said in the site's zone, its day by the site's
+// date; lapses are judged on the unaltered times (REQ-ONE-OFF-LIFETIME-001.C1).
+func stopTime(t, now time.Time, zone *time.Location) string {
+	now = plain.In(now, zone)
 	t = t.In(now.Location())
 	out := t.Format("15:04") + " " + plain.Day(t, now)
 	if !t.Before(now.AddDate(1, 0, 0)) {
@@ -404,12 +406,12 @@ func stopTime(t, now time.Time) string {
 // not given (DEC-STOP-WITHOUT-END-HOLDS-UNTIL-WITHDRAWN,
 // REQ-HA-LOAD-PROGRESS-001.C5): its stated end, and on a load with sessions
 // its session's end, and always its withdrawal.
-func stopEndsWords(r Request, s Session, now time.Time) string {
+func stopEndsWords(r Request, s Session, now time.Time, zone *time.Location) string {
 	switch {
 	case !r.Until.IsZero() && !s.Start.IsZero():
-		return "until " + stopTime(r.Until, now) + ", or sooner if its session ends or it is withdrawn"
+		return "until " + stopTime(r.Until, now, zone) + ", or sooner if its session ends or it is withdrawn"
 	case !r.Until.IsZero():
-		return "until " + stopTime(r.Until, now) + ", or sooner if it is withdrawn"
+		return "until " + stopTime(r.Until, now, zone) + ", or sooner if it is withdrawn"
 	case !s.Start.IsZero():
 		return "until its session ends or it is withdrawn"
 	}
@@ -419,13 +421,13 @@ func stopEndsWords(r Request, s Session, now time.Time) string {
 // endsWords says in plain words what ends the request: its own ends, short,
 // leaving out the withdrawal and the later request that end every request
 // (OBL-USABILITY-001.C1).
-func endsWords(r Request, s Session, now time.Time) string {
+func endsWords(r Request, s Session, now time.Time, zone *time.Location) string {
 	if r.Kind == Stop {
-		return stopEndsWords(r, s, now)
+		return stopEndsWords(r, s, now, zone)
 	}
 	var parts []string
 	if !r.Until.IsZero() {
-		parts = append(parts, stopTime(r.Until, now))
+		parts = append(parts, stopTime(r.Until, now, zone))
 	}
 	if r.Kind == Forced && r.EnergyWh > 0 {
 		parts = append(parts, plain.Energy(r.EnergyWh)+" is delivered")

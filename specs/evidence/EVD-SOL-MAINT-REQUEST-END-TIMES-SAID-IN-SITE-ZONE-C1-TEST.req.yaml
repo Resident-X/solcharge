@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T10:01:02.558713Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/site_zone_words_test.go::TestAStopsAndATargetsEndAreSaidInSiteTimeOnAHostInAnotherZone,TestAForcedRunsEndIsSaidInSiteTimeOnAHostInAnotherZone,TestAProtectionsEndIsSaidInSiteTimeOnAHostInAnotherZone,TestARestartTimeIsSaidInSiteTimeOnAHostInAnotherZone,TestALoadHeldByAProtectionIsNamedWithItsEndInSiteTime
+    - internal/loop/withdrawal_preview_program_test.go::TestWithdrawingATargetSaysOnlyThatTheForcedRunGoesOn
+    - internal/core/start_held_zone_test.go::TestAStartHoldsEndIsSaidInTheConfiguredZone
+  artifact_version: ec783caf958f47104f2b6cec9e98c40aee5c0801
+attested_by: crun-ca0cca2869d3e538
+links:
+  - target: SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE.C1
+    type: satisfies

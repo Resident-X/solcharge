@@ -66,7 +66,7 @@ func (p *plan) tick() core.Decision {
 	if ended {
 		p.deliveredWh = 0
 	}
-	book, v := p.book.At(now, sess, ended, p.cfg.Load.Conversion())
+	book, v := p.book.At(now, p.cfg.Zone, sess, ended, p.cfg.Load.Conversion())
 	p.sess, p.book, p.view = sess, book, v
 	ov := demand.Override{}
 	if v.Target.Set() {
@@ -622,7 +622,7 @@ func TestRequestWithNoSessionOpenIsRefused(t *testing.T) {
 				t.Fatal("a request with no session open was admitted")
 			}
 			plainWords(t, "the refusal", err.Error())
-			if _, v := nb.At(coretest.At(10*time.Second), request.Session{}, false, cfg.Load.Conversion()); v.Command != request.None || v.Target.Set() || len(v.Lapsed) != 0 {
+			if _, v := nb.At(coretest.At(10*time.Second), cfg.Zone, request.Session{}, false, cfg.Load.Conversion()); v.Command != request.None || v.Target.Set() || len(v.Lapsed) != 0 {
 				t.Errorf("a refused request left %+v in the book", v)
 			}
 		})
@@ -643,7 +643,7 @@ func TestRequestWithNoSessionOpenIsRefused(t *testing.T) {
 		if !reflect.DeepEqual(nb, held) {
 			t.Errorf("the refused request changed the book")
 		}
-		if _, v := nb.At(p.next(), p.sess, false, cfg.Load.Conversion()); v.Command != request.Forced {
+		if _, v := nb.At(p.next(), cfg.Zone, p.sess, false, cfg.Load.Conversion()); v.Command != request.Forced {
 			t.Errorf("the earlier forced run is not in force: %+v", v)
 		}
 	})

@@ -473,7 +473,7 @@ func (l *Loop) sessionAt(name string, cfg core.Config, in core.Inputs, now time.
 // standing demands are resolved with. The caller holds mu.
 func (l *Loop) requestsAt(name string, in core.Inputs, cfg core.Config, lv levelReading, now time.Time) (core.Inputs, demand.Override) {
 	sess, ended := l.sessionAt(name, cfg, in, now)
-	book, v := l.reqs[name].At(now, sess, ended, cfg.Load.Conversion())
+	book, v := l.reqs[name].At(now, l.o.Loads.Zone(), sess, ended, cfg.Load.Conversion())
 	if len(v.Lapsed) > 0 {
 		l.reqs[name] = book
 		for _, lp := range v.Lapsed {
@@ -879,7 +879,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 // OBL-SAFETY-001.C6).
 func (l *Loop) heldBy(p pending, now time.Time) string {
 	if h := l.lastD[p.name].Hold; h != nil && h.Ends.After(now) {
-		return core.HoldWords(*h, now)
+		return core.HoldWords(*h, p.cfg.Zone)
 	}
 	return p.cfg.StartHeldWords(p.prev, now)
 }

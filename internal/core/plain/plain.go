@@ -62,6 +62,16 @@ func Sentences(parts ...string) string {
 	return strings.Join(out, " ")
 }
 
+// In is t as it is said in zone, the site's local time: for words only, never
+// a time that is judged or kept, since converting drops the monotonic reading.
+// With no zone, t is said in its own.
+func In(t time.Time, zone *time.Location) time.Time {
+	if zone == nil {
+		return t
+	}
+	return t.In(zone)
+}
+
 // Day is the day of t as a person says it beside a time, against now in
 // now's zone: "today", "tomorrow", "yesterday" or "on Sun 20 Dec", never a
 // year or an ISO date (OBL-USABILITY-001.C1).

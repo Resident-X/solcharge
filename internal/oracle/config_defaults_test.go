@@ -131,6 +131,9 @@ loads:
 	// The tariff is the site's own figure, set in the file with no default:
 	// it is no tuning value to compare.
 	got.Site.ImportValue, got.Site.ExportValue = 0, 0
+	// The zone is the site's own too (REQ-LOCAL-TIME-001): it only words the
+	// times said to people, and the predecessor has no default for it.
+	got.Zone, want.Zone = nil, nil
 	// The deadline tuning (margin, runs, minimum run, tolerance, default rate,
 	// records kept) is new in the rebuild: the predecessor plans no latest
 	// start (REQ-LATEST-START-001), so it has no default to match, and the

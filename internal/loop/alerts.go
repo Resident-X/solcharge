@@ -201,7 +201,7 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 			holds[AlertNotResponding] = plain.Stop(p.name + " should be drawing but is not responding to its commands")
 		}
 		if p.d.Conditions.KeepsStopping {
-			holds[AlertKeepsStopping] = keepsStoppingWords(p.name, p.d, now, l.o.Loads.Zone())
+			holds[AlertKeepsStopping] = keepsStoppingWords(p.name, p.d, l.o.Loads.Zone())
 		}
 		if l.uncomm[p.name] {
 			holds[AlertUncommissioned] = plain.Sentences(p.name+" is not commissioned", "It is not started or raised until it is", fmt.Sprintf("Run solcharge commission %s %s to commission it", l.o.ConfigFile, p.name))
@@ -235,15 +235,12 @@ func failSafeWords(name, cause string) string {
 
 // keepsStoppingWords says that a load keeps stopping by itself, and, while it
 // awaits its restart, when it will be restarted (REQ-SELF-STOPPED-LOAD-001.C3).
-func keepsStoppingWords(name string, d core.Decision, now time.Time, zone *time.Location) string {
+func keepsStoppingWords(name string, d core.Decision, zone *time.Location) string {
 	words := plain.Stop(name + " keeps stopping by itself")
 	if !d.StoppedByItself {
 		return words
 	}
-	if zone != nil {
-		now = now.In(zone)
-	}
-	return plain.Sentences(words, core.RestartWords(d, now))
+	return plain.Sentences(words, core.RestartWords(d, zone))
 }
 
 // deadlineAlert says that a load will miss its deadline, or once the deadline
