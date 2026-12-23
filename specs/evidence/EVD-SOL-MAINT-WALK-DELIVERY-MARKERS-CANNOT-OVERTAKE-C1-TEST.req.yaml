@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T09:06:56.536958Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/release_reader_test.go::TestAReadWaitsForTheProgramsHeldMessage,TestTwoTopicsAreReadAfterOneWait,TestAReadSendsItsMarkerOnTheNewestOpenLink,TestAReaderThatNeverCatchesUpSaysWhichAndWhy,TestALateReaderHoldsWhatWasRetainedAndNothingOlder
+  artifact_version: 96f224fd9b01dc180389746ecff2822a6553aea5
+attested_by: crun-8a5778b0158ab907
+links:
+  - target: SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE.C1
+    type: satisfies

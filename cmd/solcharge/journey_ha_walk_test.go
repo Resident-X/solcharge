@@ -54,7 +54,7 @@ func newCard(w *policyWalk) *card {
 func watchTopics2(w *policyWalk, filters ...string) *latest {
 	w.t.Helper()
 	cardViews++
-	return watchTopicsAs(w.t, w.r.b, fmt.Sprintf("card-view-%d", cardViews), filters...)
+	return watchTopicsAs(w.t, w.r, fmt.Sprintf("card-view-%d", cardViews), filters...)
 }
 
 // answerTo is the newest answer to id once the entity holds one not seen
@@ -133,8 +133,17 @@ func (c *card) is(topic string, ok func(string) bool) (string, bool) {
 	return got, false
 }
 
-func (c *card) number(topic string) float64 {
-	f, err := strconv.ParseFloat(c.view.get(topic), 64)
+func (c *card) number(topic string) float64 { return number(c.view.get(topic)) }
+
+// numbers is [card.number] of two topics, taken together after one wait.
+func (c *card) numbers(a, b string) (float64, float64) {
+	x, y := c.view.pair(a, b)
+	return number(x), number(y)
+}
+
+// number is the payload as a number, or -1 where it is none.
+func number(payload string) float64 {
+	f, err := strconv.ParseFloat(payload, 64)
 	if err != nil {
 		return -1
 	}
@@ -549,7 +558,7 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		// --- The owner reviews the energy: today and in total, by class.
 		for _, l := range []string{"charger", "heater"} {
 			for _, class := range []string{"solar", "intended_import", "other_import"} {
-				today, total := c.number("solcharge/load/"+l+"/"+class+"_today_wh"), c.number("solcharge/load/"+l+"/"+class+"_total_wh")
+				today, total := c.numbers("solcharge/load/"+l+"/"+class+"_today_wh", "solcharge/load/"+l+"/"+class+"_total_wh")
 				if today < 0 || total < today {
 					fail("%s's %s energy is %.1f Wh today and %.1f Wh in total", l, class, today, total)
 				}
@@ -558,8 +567,8 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		if c.number("solcharge/load/charger/solar_total_wh") <= 0 || c.number("solcharge/load/charger/intended_import_total_wh") <= 0 {
 			fail("the charger's totals show no solar (%v) or no intended import (%v)", c.number("solcharge/load/charger/solar_total_wh"), c.number("solcharge/load/charger/intended_import_total_wh"))
 		}
-		if c.number("solcharge/site/missed_surplus_today_wh") < 0 || c.number("solcharge/site/missed_surplus_total_wh") < c.number("solcharge/site/missed_surplus_today_wh") {
-			fail("the missed surplus is %v Wh today and %v Wh in total", c.view.get("solcharge/site/missed_surplus_today_wh"), c.view.get("solcharge/site/missed_surplus_total_wh"))
+		if today, total := c.numbers("solcharge/site/missed_surplus_today_wh", "solcharge/site/missed_surplus_total_wh"); today < 0 || total < today {
+			fail("the missed surplus is %v Wh today and %v Wh in total", today, total)
 		}
 		// The missed surplus is announced and read by the home-automation system's
 		// device page, not the card; it is the only proof of the owner's view of

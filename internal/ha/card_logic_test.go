@@ -1615,6 +1615,110 @@ check("a new power limit", () => {
 		"a time typed in part beside another request", "a new power limit")...)
 }
 
+// OBL-USABILITY-001.C3: a forced run is sent with the power its field shows,
+// for a duration and for an amount of energy alike: the standing policy's limit
+// while untouched, a typed power as typed, above the limit too, and no power
+// once the field is cleared, with or without typing first, or holds a value
+// typed in part, which the browser reports as empty; the field stays blank and
+// a new limit fills nothing in. A pending preview is withdrawn when the power
+// shown changes, by an edit or by a new limit while untouched; a new limit
+// leaves the preview of a typed or cleared field.
+func TestCardForcedRunSendsThePowerItsFieldShows(t *testing.T) {
+	runCardPage(t, `
+const limit = (w) => { world.states["sensor.p"] = { ...world.states["sensor.p"], attributes: { policy: { ...world.states["sensor.p"].attributes.policy, one_off_requests: [{ load: "car", forced_run_max_w: w }] } } }; update(); };
+const power = () => field("car.kw").value;
+// refuse is the program's reply to a request with no power.
+const refuse = () => answer(last().id, { accepted: false, preview: undefined, words: undefined, reasons: ["No power."] });
+// ends are the two ways a forced run is bounded, each with what the request then carries.
+const ends = {
+  duration: [() => {}, "minutes", 60],
+  energy: [() => { choose(field("car.end"), "energy"); type(field("car.energy"), "3"); leave(); }, "energy_kwh", 3],
+};
+const edits = {
+  "typed then cleared": () => { enter(field("car.kw"), "3"); type(field("car.kw"), ""); },
+  "cleared without typing": () => enter(field("car.kw"), ""),
+  "typed in part": () => { const el = field("car.kw"); click(el); el.validity.badInput = true; type(el, ""); },
+};
+// begin opens a fresh card with the run bounded that way; asked checks what Start then sends.
+function begin(end) { start(); ends[end][0](); }
+function asked(end, w, what) {
+  click(btn("forced"));
+  const c = last(), [, key, v] = ends[end];
+  want(c.command === "forced_run" && c.preview === true && c[key] === v && c.power_w === w && ("power_w" in c) === (w !== undefined), end + ", " + what + ": Start sent " + JSON.stringify(c));
+}
+for (const end of Object.keys(ends)) {
+  check(end + ": untouched", () => {
+    begin(end);
+    want(power() === "7", "the field shows " + JSON.stringify(power()));
+    asked(end, 7000, "untouched");
+    accept();
+    click(btn("confirm"));
+    want(last().power_w === 7000 && !("preview" in last()), "Confirm sent " + JSON.stringify(last()));
+  });
+  check(end + ": typed", () => {
+    for (const [v, w] of [["2.2", 2200], ["9", 9000]]) {
+      begin(end);
+      enter(field("car.kw"), v);
+      asked(end, w, "typed " + v);
+      accept();
+      limit(5000);
+      want(confirmable() && power() === v, "a new limit withdrew the preview of " + v + " kW, or changed the field to " + JSON.stringify(power()));
+      click(btn("confirm"));
+      want(last().power_w === w, "Confirm sent " + JSON.stringify(last()));
+    }
+  });
+  for (const [name, edit] of Object.entries(edits)) check(end + ": " + name, () => {
+    begin(end);
+    edit();
+    want(power() === "", "the field shows " + JSON.stringify(power()));
+    asked(end, undefined, name);
+    want(power() === "", "after Start the field shows " + JSON.stringify(power()));
+    refuse();
+    want(!confirmable() && page.shown.includes("No power."), "the refusal offers Confirm or is not shown");
+    limit(6000);
+    want(power() === "" && page.shown.includes("No power."), "a new limit filled the field with " + JSON.stringify(power()) + " or withdrew the preview");
+    asked(end, undefined, name + ", after a new limit");
+    limit(5000);
+    accept();
+    want(confirmable() && power() === "", "a new limit withdrew the preview awaiting its reply");
+  });
+  check(end + ": a limit changed under a cleared field still in focus", () => {
+    begin(end);
+    enter(field("car.kw"), "");
+    limit(6000);
+    asked(end, undefined, "cleared");
+    want(power() === "", "the field shows " + JSON.stringify(power()));
+  });
+  check(end + ": clearing withdraws the preview", () => {
+    for (const first of [undefined, "3"]) {
+      begin(end);
+      if (first) enter(field("car.kw"), first);
+      click(btn("forced"));
+      accept();
+      enter(field("car.kw"), "");
+      want(!confirmable() && q('[data-answer="load:car"]').shown.trim() === "", "the preview of " + (first || "the limit") + " stayed");
+    }
+  });
+  check(end + ": a new limit under an untouched field", () => {
+    for (const [from, to, shown] of [[7000, 6000, "6"], [7000, undefined, ""], [undefined, 6000, "6"]]) {
+      begin(end);
+      limit(from);
+      asked(end, from, "limit " + from);
+      accept();
+      update();
+      want(confirmable(), "the same limit " + from + " withdrew the preview");
+      limit(to);
+      want(!confirmable() && power() === shown, "limit " + from + " to " + to + ": the preview stayed, or the field shows " + JSON.stringify(power()));
+      asked(end, to, "limit " + from + " to " + to);
+    }
+  });
+}
+`, "duration: untouched", "duration: typed", "duration: typed then cleared", "duration: cleared without typing", "duration: typed in part",
+		"duration: a limit changed under a cleared field still in focus", "duration: clearing withdraws the preview", "duration: a new limit under an untouched field",
+		"energy: untouched", "energy: typed", "energy: typed then cleared", "energy: cleared without typing", "energy: typed in part",
+		"energy: a limit changed under a cleared field still in focus", "energy: clearing withdraws the preview", "energy: a new limit under an untouched field")
+}
+
 // cardLoad is a load as the publisher announces it: the identifier its device
 // carries after the node's, and the device's name.
 type cardLoad struct {

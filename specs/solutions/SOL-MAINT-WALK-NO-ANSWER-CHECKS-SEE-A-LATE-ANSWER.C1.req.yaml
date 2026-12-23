@@ -1,0 +1,12 @@
+id: SOL-MAINT-WALK-NO-ANSWER-CHECKS-SEE-A-LATE-ANSWER.C1
+type: criterion
+title: A late answer fails a check that expects none
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every walk check in cmd/solcharge that expects a command to draw no answer fails when an answer to it is published late. Positive: an ignored command passes. Near-miss: an answer held back until after the current fixed sleep fails the check. Boundary: an answer published immediately also fails it. No sleep, longer wait, retry or weakened assertion decides that no answer came. Out of scope: program behaviour.
+links:
+  - target: SOL-MAINT-WALK-NO-ANSWER-CHECKS-SEE-A-LATE-ANSWER
+    type: criterion-of

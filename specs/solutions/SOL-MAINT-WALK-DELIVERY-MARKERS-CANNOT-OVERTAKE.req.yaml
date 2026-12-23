@@ -1,13 +1,23 @@
 id: SOL-MAINT-WALK-DELIVERY-MARKERS-CANNOT-OVERTAKE
 type: deliverable
 category: solution
-title: The walk tests' delivery marker cannot arrive early
+title: The walk tests read only what their reader has received
 status: active
-version: 2
+version: 4
 text: |
-  Some walk tests in cmd/solcharge wait for the reader to have received what the program published by sending a marker from the broker's own inline client. The broker acknowledges a publisher before fanning its message out, and the marker comes from another client, so it can overtake the last message of a publishing round; the read that follows can then be early. Reasoned from the broker library, and since seen once, on the hosted macOS full run 51255862714: the home-automation journey walk read a load's energy today as above its total, the two being published one after the other, which is the read this overtaking gives.
+  Some walk tests in cmd/solcharge wait for the reader to have received what the program published by sending a marker from the broker's own inline client. The broker acknowledges a publisher before fanning its message out, and the marker comes from another client, so it can overtake the last message of a publishing round; the read that follows can then be early. Confirmed: with fan-out held after the acknowledgement, the inline marker arrives first every time. The hosted failure in run 51255862714 is the wider form: a load's energy today read above its total because the read had no marker before it and fell between the two deliveries.
 
-  Scope: the walk harness's marker barriers. Confirm that a marker can overtake, then make the barriers strict. Out of scope: program behaviour.
+  Scope: the walk reader in cmd/solcharge, which holds the newest value on each topic. It has one way to read what it holds, which first waits for a marker sent on the program's own broker link, each reader for its own delivery; both existing barriers use it. Two topics read together take one wait, then both values under one lock. The read does not settle the rig: it covers what has been published, and settling stays where it is now.
+
+  The marker is not retained and enters none of the rig's records. It goes to a topic outside solcharge/ and homeassistant/, with a payload unique to the call, which each reader subscribes to explicitly. It goes on the newest link the program has not closed; while none is live the read waits, within its bound. A reader that never catches up fails the test and says which reader it is and what it did not receive.
+
+  Not covered: the answer log, whose waits are for an answer just sent, and the two device-reading watchers, which already count deliveries. Out of scope: program behaviour, and the released-binary walk, which has its own observer.
+rationale: |
+  Placement: extend the existing walk reader on the release rig; one strict delivery wait replaces both barriers, and their comments go with them (the plan walk's claims the reader sends its own marker; it does not). Files, under cmd/solcharge unless stated: the reader and its constructors (policy_entry_test.go, journey_ha_walk_test.go); the two existing barriers and their call (journey_clause_view_test.go, journey_plan_edges_test.go, journey_plan_verdicts_test.go); a helper that sends the marker on the live link (release_test.go); the fast proof in a new test file; the broker-side hold in its own new file, internal/broker/brokertest/hold.go.
+
+  A marker on the program's link is handled by the broker only after that link's earlier messages have been fanned out.
+
+  Rejected: making only the two existing markers strict, which leaves the hosted failure in place; adding a wait before each unfenced read, a list to get wrong; counting deliveries at the broker, a second mechanism where a proven one exists; sleeping, or waiting until two reads agree, which depends on timing.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -15,3 +25,17 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-RELEASE-WALK-RUNS-THE-RELEASED-BINARY-IN-REAL-TIME
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: a1f9fba171f9741a4440a62d7013b90e1784b9d4300f374ebcb4ded407f0b5b2
+  gating_profile: ""

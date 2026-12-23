@@ -16,7 +16,6 @@ import (
 
 	mqtt "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/hooks/auth"
-	"github.com/mochi-mqtt/server/v2/listeners"
 	"github.com/mochi-mqtt/server/v2/packets"
 )
 
@@ -32,13 +31,24 @@ type Broker struct {
 type established struct {
 	mqtt.HookBase
 	to chan<- string
+	// closing is closed as shutdown begins.
+	closing <-chan struct{}
 }
 
 func (h *established) ID() string { return "established" }
 
 func (h *established) Provides(b byte) bool { return b == mqtt.OnSessionEstablished }
 
-func (h *established) OnSessionEstablished(cl *mqtt.Client, _ packets.Packet) { h.to <- cl.ID }
+// OnSessionEstablished records the session. With the record full and unread it
+// waits for room, until shutdown begins: the broker's shutdown waits for this
+// client's handler, so it must not wait here for a reader
+// (PER-MAINTAINER-001.C2).
+func (h *established) OnSessionEstablished(cl *mqtt.Client, _ packets.Packet) {
+	select {
+	case h.to <- cl.ID:
+	case <-h.closing:
+	}
+}
 
 // Start runs a broker on a free local port until the test ends.
 func Start(tb testing.TB) *Broker { return StartAt(tb, "127.0.0.1:0") }
@@ -58,6 +68,15 @@ func FreeAddress(tb testing.TB) string {
 // StartAt runs a broker at addr until the test ends.
 func StartAt(tb testing.TB, addr string) *Broker {
 	tb.Helper()
+	b := start(tb, addr)
+	tb.Cleanup(func() { _ = b.s.Close() })
+	return b
+}
+
+// start runs a broker at addr that the caller shuts down, once: the library
+// panics on a second Close.
+func start(tb testing.TB, addr string) *Broker {
+	tb.Helper()
 	if !testing.Testing() {
 		panic("brokertest: for tests only")
 	}
@@ -65,18 +84,17 @@ func StartAt(tb testing.TB, addr string) *Broker {
 	if err := s.AddHook(new(auth.AllowHook), nil); err != nil {
 		tb.Fatal(err)
 	}
+	l := newListener(addr)
 	sessions := make(chan string, 64)
-	if err := s.AddHook(&established{to: sessions}, nil); err != nil {
+	if err := s.AddHook(&established{to: sessions, closing: l.closing}, nil); err != nil {
 		tb.Fatal(err)
 	}
-	l := listeners.NewTCP(listeners.Config{ID: "test", Address: addr})
 	if err := s.AddListener(l); err != nil {
 		tb.Fatal(err)
 	}
 	if err := s.Serve(); err != nil {
 		tb.Fatal(err)
 	}
-	tb.Cleanup(func() { _ = s.Close() })
 	return &Broker{s: s, URL: "tcp://" + l.Address(), sessions: sessions}
 }
 
