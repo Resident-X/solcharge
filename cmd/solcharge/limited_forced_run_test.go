@@ -287,15 +287,16 @@ func offWords(by string) string {
 // REQ-LIMITED-FORCED-RUN-002.C1, .C2, JRN-OVERRIDE-001.C8, REQ-LIMITED-FORCED-RUN-001.C2:
 // under each limit, on the load's first run since its link came up: with room
 // exactly the run's power the reason names no limit (boundary), one watt short
-// it says the run is limited, to what and by which limit, and with room under
-// the floor that it does not run and why, never that it has not reported
-// (positive). Each keeps the sentence saying until when the run holds. As room
+// it says the run is limited, to what and by which limit, with room exactly the
+// floor that it is limited to the floor, not that it does not run (boundary),
+// and one watt under the floor that it does not run and why, never that it has
+// not reported (near-miss). Each keeps the sentence saying until when the run holds. As room
 // returns, the run is raised or started to its power with no further request
 // and the limit is no longer named.
 func TestAForcedRunSaysWhatLimitsItAndFollowsTheRoomBack(t *testing.T) {
 	slowLimited(t)
 	for _, limit := range roomLimits {
-		for _, room := range []float64{runPowerW, runPowerW - 1, floorW - 1} {
+		for _, room := range []float64{runPowerW, runPowerW - 1, floorW, floorW - 1} {
 			t.Run(fmt.Sprintf("%s/%g W", limit, room), func(t *testing.T) {
 				l := roomWalk(t, limit, room, heaterA, 230)
 				l.run(func() {
@@ -311,6 +312,8 @@ func TestAForcedRunSaysWhatLimitsItAndFollowsTheRoomBack(t *testing.T) {
 					switch {
 					case room < floorW:
 						want = offWords(limit)
+					case room == floorW:
+						want = limitedWords(floorW, limit)
 					case room < runPowerW:
 						want = limitedWords(runPowerW-115, limit)
 					}
