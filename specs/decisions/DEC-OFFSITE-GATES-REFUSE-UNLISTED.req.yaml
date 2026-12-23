@@ -1,0 +1,44 @@
+id: DEC-OFFSITE-GATES-REFUSE-UNLISTED
+type: decision
+category: tactical
+title: The off-site gates refuse by plain name against a closed list, and what no gate holds is held by review
+status: active
+version: 1
+text: |
+  The gates behind the claim that no site data leaves the site refuse a plain name or shape against a closed list, and infer nothing about what code would do. In the program, each file may use only its listed names from the packages that open connections, run programs, call the system or come from outside the standard library (the configuration format's parser excepted), and a file that dials uses each dialling name only as many times as listed. In the card, a fixed set of names and shapes is refused in code, wherever it appears.
+
+  What the program's gate judges is every package reached by following the program's own imports, under every build constraint and whatever its directory is called, and where a package or a name comes from is what the toolchain and the module file state. A gate never decides either from the shape of a path or a name: each such guess so far left a way past it.
+
+  What no gate can hold is held by review. A reviewer of a change checks:
+
+  1. The address handed to a listed dial or listen, including an option that adds one, is one the configuration names or is loopback.
+  2. A run-time part inside the card's markup, or in text given to a style element built in code, is escaped, is markup the card itself wrote, or is a number.
+  3. A member reached by a computed name, by a string the gate does not refuse, or under another name (an alias), does not load, send or navigate.
+  4. A change to a gate's lists or shapes: what the newly permitted name can send, and to where. Where it permits a feature that sends site data off site, that the feature is off by default, is enabled by the owner, and sends only what it needs.
+
+  Deliberate disguise (a name assembled from parts, escaped characters, a linker directive, assembly) and what home automation itself sends are covered by neither.
+rationale: |
+  ## Context
+  The gates were deny-lists of the sends someone had thought of. Ordinary code passed them: a system-log dial, a datagram from a listening socket, running a program, a raw system call, a request added to a file already allowed to dial, and in the card a form submission, a navigation or a background image set from configuration.
+
+  ## Trade-offs
+  Some harmless code is refused: a new use of a networking name, or a card variable with a refused name, fails until it is renamed or listed. The failure says what to do, and listing a name is the moment a reviewer looks at it. In return the rule is small and holds no list of dangerous contexts to keep complete for the program.
+
+  ## Reversibility
+  The gates are tests; changing them touches no product code and no released artefact.
+
+  ## Consequences
+  The claim is stated no wider than the gates and the review-held list. A way found around a gate is answered by refusing more names or shapes, not by inferring more.
+options_considered:
+  - option: Refuse by plain name or shape against a closed list, and name what review holds
+    reason_rejected: ""
+  - option: A longer deny-list of sending calls
+    reason_rejected: it is what missed these sends, and it cannot judge a file that is allowed to dial
+  - option: Judge what the code would do with its values
+    reason_rejected: a reader that infers meaning is never complete
+  - option: Run the program and the card with the network blocked
+    reason_rejected: it sees only the paths exercised
+chosen: Refuse by plain name or shape against a closed list, and name what review holds
+links:
+  - target: SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS.C1
+    type: addresses

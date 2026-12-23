@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: The off-site gates catch the ordinary sends they miss
 status: active
-version: 1
+version: 2
 text: |
   The claim that no site data leaves the site rests on two gates that each catch less than the claim says, so ordinary code, not disguised, can add a send with every check passing.
 
@@ -12,6 +12,12 @@ text: |
   Probed on the card check: submitting a form whose action was set at run time, navigating the page to an address carrying state, assigning an object's data or a background image from configuration, and setting markup from configuration all pass. The card check states some of these as uncovered.
 
   The work closes each gap with a gate that fails the build, or records the ones no gate can hold as review-held with what review must check, and states the off-site claim no wider than that. An earlier attestation of the opt-in obligation says the gates fail on any new outbound dial, which these probes contradict.
+
+  Approach: extend the two existing judges and the existing socket listing; no product code changes. The program's gate extends the dial guard with a per-file list beside its present judge, over the packages the shipped program imports. A longer deny-list alone was rejected: it is what missed these sends, and it cannot judge a file that is allowed to dial. A network-blocked run was rejected: it sees only the paths exercised. A new check command was rejected: the fast suite already runs on every pull request. The card's gate extends the existing card check and reuses its reader unchanged. The new card names are matched by exact case, because the card names its stylesheet constant in capitals.
+
+  Existing expectations that change on purpose: the card check's cases that pass an object's data and a form's action set in code, an event handler set as an attribute, navigating by the location's method and by opening a window, now fail; its cases that set an attribute gain a finding; its advice to navigate with the location's method and its header's list of what is left uncovered are rewritten; adding to a cache by address is now refused through the cache store's name. The dial guard's claim is reworded to what the gates and the review-held list hold.
+
+  The opt-in obligation is attested again once this is delivered, naming the gates and the review-held items.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -21,3 +27,9 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+  - target: DEC-OFFSITE-GATES-REFUSE-UNLISTED
+    type: justified-by
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: 894e5e8076a2eed1a1d9a0ce3437f416503049a2e67f0e378637541e2d2387bb
+  gating_profile: ""
