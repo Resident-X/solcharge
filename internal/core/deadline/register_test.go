@@ -748,12 +748,6 @@ func TestTheMinimumRunBoundary(t *testing.T) {
 	}
 }
 
-// floatBound is w less the float error allowed, worked out at run time.
-func floatBound(w float64) float64 {
-	e := 1e-9
-	return w * (1 - e)
-}
-
 // REQ-LATEST-START-001.C4: a reading taken before the run, seen again during
 // it, is not the run's first: the next newly received one is, so nothing before
 // that one counts.
