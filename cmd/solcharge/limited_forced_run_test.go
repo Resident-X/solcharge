@@ -580,6 +580,7 @@ func TestTodaysPlanSaysALimitedScheduledForcedRunAsTheReasonDoes(t *testing.T) {
 			{"off", "", floorW - 1, 0},
 			{"limited, bounded by energy", `,"bound":"energy","energy_kwh":2`, 2500, 2415},
 			{"off, bounded by energy", `,"bound":"energy","energy_kwh":2`, floorW - 1, 0},
+			{"limited, bounded by duration", `,"bound":"duration","duration":"1h"`, 2500, 2415},
 			{"off, bounded by duration", `,"bound":"duration","duration":"1h"`, floorW - 1, 0},
 		} {
 			t.Run(limit+"/"+k.what, func(t *testing.T) {
@@ -624,6 +625,18 @@ func TestTodaysPlanSaysALimitedScheduledForcedRunAsTheReasonDoes(t *testing.T) {
 						ends = "It is due to end when 2 kWh is drawn or at " + hhmm(end) + "."
 					case k.level == 0:
 						ends = "It is due to end at " + hhmm(end) + "."
+					case strings.Contains(k.bound, "duration"):
+						// It draws from when it opened, so its hour is up
+						// before the window ends.
+						m, ok := strings.CutPrefix(words, want+" It runs until ")
+						at, err := time.Parse("15:04", strings.TrimSuffix(m, "."))
+						if !ok || err != nil {
+							t.Fatalf("the plan reads %q, want %q and when it runs until", words, want)
+						}
+						stop := time.Date(end.Year(), end.Month(), end.Day(), at.Hour(), at.Minute(), 0, 0, end.Location())
+						if after := stop.Sub(open); after < 59*time.Minute || after > 63*time.Minute {
+							t.Errorf("the plan reads the run until %s, %v after it opened, want about 1 h", m, after)
+						}
 					case k.bound != "":
 						// 2 kWh at 2415 W is 49 min 41 s; at the cautious
 						// 3000 W it would be 40 min. The stop is reckoned from
