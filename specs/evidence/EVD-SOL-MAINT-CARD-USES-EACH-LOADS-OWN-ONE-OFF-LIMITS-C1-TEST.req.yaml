@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CARD-USES-EACH-LOADS-OWN-ONE-OFF-LIMITS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CARD-USES-EACH-LOADS-OWN-ONE-OFF-LIMITS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T07:55:55.534219Z"
+artifact:
+  kind: external
+  reference: internal/ha/card_logic_test.go::TestCardReadsEachLoadsOwnOneOffLimits
+  artifact_version: ced915f9dac78b8b0977f2980cb11d42e03af9a9
+attested_by: crun-2a9900949dc786c4
+links:
+  - target: SOL-MAINT-CARD-USES-EACH-LOADS-OWN-ONE-OFF-LIMITS.C1
+    type: satisfies

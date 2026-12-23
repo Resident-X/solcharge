@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T08:11:00.886791Z"
+artifact:
+  kind: external
+  reference: internal/commission/baseline_test.go::TestBaselineThatNeverSteadiesEndsNotReady
+  artifact_version: 0289907c504cec177e8494bc13a2d7a14b89d5c7
+attested_by: crun-5c3903bcda72b712
+links:
+  - target: SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE.C1
+    type: satisfies

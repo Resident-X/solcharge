@@ -2,11 +2,15 @@ id: SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE.C1
 type: criterion
 title: No baseline is taken from a load that never steadies
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  The test ends not ready with no baseline ever taken, shown from the simulated charger's records: no two consecutive reports agree, and it receives no command after the check begins. Near-miss: a drive under which a step is commanded fails the test. Out of scope: program behaviour. Proven by the test, run so that it is not skipped as slow.
+  The test ends not ready with no baseline ever taken, shown from the simulated charger's records: no two consecutive reports agree, and it receives no command after the check begins. Reports agree when they differ by no more than the configured step, exactly one step included; every consecutive pair is judged, starting from the last report before the check. A command is a new command profile sent to the charger, the ending included. The test fails if the check never waited, or if no report arrived before it or during it. The check still ends naming that the reported draw did not settle, with the load at no more than its floor.
+
+  Near-miss: a drive under which a step is commanded fails the test. It is shown once, not kept as a test: the flip on every poll is temporarily restored, the failing output is recorded showing both the agreeing pair and the command (neither check stops the test before the other reports), and the test is then restored.
+
+  Proven by a commissioning run against the simulated charger, read from its records, with the test run so that it is not skipped as slow; no elapsed real time is asserted. Out of scope: program behaviour.
 links:
   - target: SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE
     type: criterion-of

@@ -14,6 +14,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Resident-X/solcharge/internal/broker/brokertest"
+	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/loop"
 )
 
 // cardVisible is the text the card can show a person: its string literals and
@@ -1609,6 +1613,170 @@ check("a new power limit", () => {
 });
 `, append(names, "previewed again", "a time typed in part", "a time typed in part, its key released elsewhere",
 		"a time typed in part beside another request", "a new power limit")...)
+}
+
+// cardLoad is a load as the publisher announces it: the identifier its device
+// carries after the node's, and the device's name.
+type cardLoad struct {
+	Name      string `json:"name"`
+	Slug      string `json:"slug"`
+	Announced string `json:"announced"`
+}
+
+// cardAnnounced is what the publisher announces for a simulated or live site
+// with these loads, in this order, and these one-off limits: each load's
+// device, the standing policy entity's attributes and whether the site has a
+// run mode.
+func cardAnnounced(t *testing.T, sim bool, names []string, oneOff map[string]config.OneOffLimits) string {
+	t.Helper()
+	r := newAnswerRigPolicy(t, brokertest.Start(t), sim, true, config.Policy{OneOff: oneOff})
+	var views []loop.LoadView
+	for _, n := range names {
+		views = append(views, up(n))
+	}
+	r.observe(views...)
+	r.w.expect(t, answersState, "none")
+	devices := func() map[string]string {
+		out := map[string]string{}
+		for _, m := range r.w.seen() {
+			var body struct {
+				Device struct {
+					Identifiers []string `json:"identifiers"`
+					Name        string   `json:"name"`
+				} `json:"device"`
+			}
+			if strings.HasSuffix(m.topic, "/config") && json.Unmarshal([]byte(m.payload), &body) == nil && len(body.Device.Identifiers) > 0 {
+				if slug, ok := strings.CutPrefix(body.Device.Identifiers[0], "solcharge_"); ok {
+					out[body.Device.Name] = slug
+				}
+			}
+		}
+		return out
+	}
+	eventually(t, "the loads and the standing policy are announced", func() bool {
+		return len(devices()) == len(names) && r.w.get("solcharge/site/policy") != "" &&
+			(!sim || r.w.get("homeassistant/sensor/solcharge/run_mode/config") != "")
+	})
+	seen := devices()
+	var loads []cardLoad
+	for _, n := range names {
+		announced := n
+		if sim {
+			announced += " (simulated)"
+		}
+		if seen[announced] == "" {
+			t.Fatalf("no device is announced as %q: %v", announced, seen)
+		}
+		loads = append(loads, cardLoad{Name: n, Slug: seen[announced], Announced: announced})
+	}
+	b, err := json.Marshal(map[string]any{
+		"loads":  loads,
+		"policy": json.RawMessage(r.w.get("solcharge/site/policy")),
+		"mode":   r.w.get("homeassistant/sensor/solcharge/run_mode/config") != "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// JRN-OVERRIDE-001.C1, JRN-OVERRIDE-001.C4, OBL-USABILITY-001.C3: each load's
+// forced-run field, Start, Stop and pending preview follow that load's own
+// one-off limits, by the name it is configured with, on a simulated site and a
+// live one. The load's device may carry a hyphen, a collision number in its
+// identifier, a person's rename (here another load's name) or a configured name
+// ending " (simulated)". Near-miss: a load whose name differs only in
+// punctuation and has no limit of its own shows a blank field and sends no
+// power, and keeps its own Start and Stop.
+func TestCardReadsEachLoadsOwnOneOffLimits(t *testing.T) {
+	// "car 1" and "car/1" share an identifier, so "car/1" is numbered.
+	names := []string{"car 1", "car-1", "car/1", "hot-water", "boiler", "fan (simulated)", "fan", "pool-pump", "pool pump"}
+	limit := func(w float64) config.OneOffLimits { return config.OneOffLimits{MaxForcedRunW: w} }
+	oneOff := map[string]config.OneOffLimits{
+		"car-1": limit(7000), "car/1": limit(2000), "hot-water": limit(3000), "boiler": limit(2500),
+		"fan (simulated)": limit(1500), "fan": limit(4000),
+		"pool-pump": {ForcedRunsSet: true, StopsSet: true},
+	}
+	for _, sim := range []bool{false, true} {
+		t.Run(fmt.Sprintf("simulated=%v", sim), func(t *testing.T) {
+			runCardPage(t, `
+const announcedSite = `+cardAnnounced(t, sim, names, oneOff)+`;
+const id = (name) => announcedSite.loads.find((l) => l.name === name).slug;
+let policy;
+function scene() {
+  calls = [];
+  policy = JSON.parse(JSON.stringify(announcedSite.policy));
+  world = { user: { is_admin: true }, devices: { s: { id: "s", identifiers: [["mqtt", "solcharge"]], name: "solcharge" } }, entities: {}, states: {} };
+  const add = (eid, d, name, state, attributes) => {
+    world.entities[eid] = { entity_id: eid, device_id: d, name };
+    world.states[eid] = { entity_id: eid, state, attributes };
+  };
+  add("sensor.p", "s", "Standing policy", "configuration", policy);
+  add("sensor.a", "s", "Latest answers", "0", { answers: [] });
+  if (announcedSite.mode) add("sensor.m", "s", "Run mode", "simulated", {});
+  for (const l of announcedSite.loads) {
+    world.devices[l.slug] = { id: l.slug, identifiers: [["mqtt", "solcharge_" + l.slug]], name: l.announced, via_device_id: "s",
+      name_by_user: l.name === "boiler" ? "car-1" : null };
+    add("text." + l.slug, l.slug, "Request command", "unknown", { max: 255 });
+  }
+  card = new SolchargeCard();
+  card.setConfig({});
+  update();
+}
+function open(name) { if (card._open !== id(name)) click(q('button[data-load="' + id(name) + '"]')); }
+function power(name) { return field(id(name) + ".kw").value; }
+function start_(name) {
+  open(name);
+  click(btn("forced"));
+  want(calls[calls.length - 1][2].entity_id === "text." + id(name), name + ": Start was sent to " + calls[calls.length - 1][2].entity_id);
+  return last();
+}
+function limit(name, w) {
+  const doc = JSON.parse(JSON.stringify(world.states["sensor.p"].attributes.policy));
+  doc.one_off_requests.find((o) => o.load === name).forced_run_max_w = w;
+  world.states["sensor.p"] = { ...world.states["sensor.p"], attributes: { policy: doc } };
+  update();
+}
+check("an untouched field sends the power it shows", () => {
+  scene();
+  for (const [name, w] of [["car-1", 7000], ["car/1", 2000], ["hot-water", 3000], ["boiler", 2500], ["fan (simulated)", 1500], ["fan", 4000], ["car 1", undefined], ["pool pump", undefined]]) {
+    open(name);
+    want(power(name) === (w === undefined ? "" : String(w / 1000)), name + ": the field shows " + JSON.stringify(power(name)));
+    const c = start_(name);
+    want(c.command === "forced_run" && c.power_w === w && ("power_w" in c) === (w !== undefined), name + ": Start sent " + JSON.stringify(c));
+  }
+});
+check("a typed power is sent as typed", () => {
+  scene();
+  open("hot-water");
+  enter(field(id("hot-water") + ".kw"), "2.2");
+  const c = start_("hot-water");
+  want(c.power_w === 2200, "Start sent " + JSON.stringify(c));
+});
+check("Start and Stop follow the load's own flags", () => {
+  scene();
+  open("pool-pump");
+  want(!offers("forced") && !offers("stop"), "pool-pump, which allows neither, offers " + (offers("forced") ? "Start " : "") + (offers("stop") ? "Stop" : ""));
+  open("pool pump");
+  want(offers("forced") && offers("stop"), "pool pump lacks Start or Stop");
+});
+check("a changed limit withdraws its own load's preview only", () => {
+  scene();
+  start_("hot-water");
+  accept();
+  limit("car-1", 6000);
+  want(confirmable() && power("hot-water") === "3", "another load's limit withdrew the preview");
+  limit("hot-water", 3500);
+  want(!confirmable() && power("hot-water") === "3.5", "the load's own new limit left the earlier preview to confirm");
+  scene();
+  start_("car 1");
+  accept();
+  limit("car-1", 6000);
+  want(confirmable() && power("car 1") === "", "another load's limit withdrew the preview of a load with none");
+});
+`, "an untouched field sends the power it shows", "a typed power is sent as typed", "Start and Stop follow the load's own flags", "a changed limit withdraws its own load's preview only")
+		})
+	}
 }
 
 // OBL-USABILITY-001.C3: every edit in the standing-policy editor (an order, a

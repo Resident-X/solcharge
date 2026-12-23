@@ -35,9 +35,15 @@ func newAnswerRig(t *testing.T, b *brokertest.Broker, sim bool) *requestRig {
 // one that does not.
 func newAnswerRigSolar(t *testing.T, b *brokertest.Broker, sim, hasSolar bool) *requestRig {
 	t.Helper()
+	return newAnswerRigPolicy(t, b, sim, hasSolar, config.Policy{})
+}
+
+// newAnswerRigPolicy is newAnswerRigSolar starting on the standing policy given.
+func newAnswerRigPolicy(t *testing.T, b *brokertest.Broker, sim, hasSolar bool, start config.Policy) *requestRig {
+	t.Helper()
 	clk := simsite.NewVirtual(t0)
 	r := &requestRig{b: b, clk: clk, w: watch(t, b), loop: newBookLoop(clk, "car", "heater")}
-	po := &ha.PolicyOptions{Start: config.Policy{}, Source: ha.SourceFile,
+	po := &ha.PolicyOptions{Start: start, Source: ha.SourceFile,
 		Check: func(doc []byte) (config.Policy, []string) {
 			if strings.Contains(string(doc), `"bad"`) {
 				return config.Policy{}, []string{"bad: this is a problem"}
