@@ -1,0 +1,12 @@
+id: SOL-MAINT-TARGET-REASON-NAMES-THE-TARGET-ONCE.C1
+type: criterion
+title: Urgent and deadline-passed reasons state each ending once
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The urgent reason and the deadline-passed reason of a one-off target, with and without a session, each contain the words "is reached" exactly once and still name the session's end where there is a session. Out of scope: other reason wording.
+links:
+  - target: SOL-MAINT-TARGET-REASON-NAMES-THE-TARGET-ONCE
+    type: criterion-of

@@ -1,0 +1,17 @@
+id: SOL-MAINT-CARD-POLICY-PREVIEW-SHOWS-WHAT-CHANGES
+type: deliverable
+category: solution
+title: The card shows what a policy change is expected to do before Confirm
+status: active
+version: 1
+text: |
+  Before confirming a policy change on the card, a person sees only a count of the demands expected to miss today, or that none is judged. The candidate day's plan is answered alongside but not shown, so changes to priorities, shares or power that keep the same count read identically.
+
+  Work: the person is shown what the candidate policy is expected to do today, demand by demand, before Confirm. Scope: the policy-change preview on the card and the words it rests on. Out of scope: request previews.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

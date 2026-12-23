@@ -1,0 +1,17 @@
+id: EVD-OBL-USABILITY-001.C3-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of OBL-USABILITY-001.C3 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-23T08:37:58Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: 'refute pass, checked against the code: the forced-run preview repeats the requested power; the card shows only a policy preview''s words; a cleared forced-run power field sends the policy''s limit'
+text: |-
+  Withdraws the attestation EVD-OBL-USABILITY-001.C3-ATTEST, which overstated what is proven. A forced-run preview repeats the requested power even where a limit holds the load lower (SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW). The card's policy preview shows only its summary line of expected misses, not what each demand is expected to do (SOL-MAINT-CARD-POLICY-PREVIEW-SHOWS-WHAT-CHANGES). A cleared forced-run power field shows blank and still sends the standing policy's limit, and a changed limit leaves that preview pending (SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS). Re-attest once those three have closed.
+links:
+  - target: OBL-USABILITY-001.C3
+    type: satisfies

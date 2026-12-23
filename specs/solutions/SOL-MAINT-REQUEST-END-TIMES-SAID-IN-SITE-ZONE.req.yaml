@@ -1,0 +1,17 @@
+id: SOL-MAINT-REQUEST-END-TIMES-SAID-IN-SITE-ZONE
+type: deliverable
+category: solution
+title: Request end times are said in the site's time zone
+status: active
+version: 1
+text: |
+  The words for when a stop, a forced run or a target ends, and when a protection hold ends, are formatted in the zone of the host's clock rather than the site's configured zone. On a host set to another zone the same instant reads as the wrong hour, in reasons, answers and previews.
+
+  Work: every end time said to a person is formatted in the configured zone. Scope: stop, forced-run and target end words and protection-hold end words. Out of scope: how windows and daily totals are reckoned.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C1
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

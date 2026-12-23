@@ -1,13 +1,25 @@
 id: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT
 type: deliverable
 category: solution
-title: A withdrawal preview is proven to say what governs next
+title: A withdrawal preview says truthfully what governs next, and is proven to
 status: active
-version: 1
+version: 3
 text: |
-  Nothing proves what a person is shown before confirming a withdrawal. The program answers a preview of clearing a target, cancelling a forced run or resuming with words saying what is withdrawn and what governs afterwards, but the walks assert only that the words are not empty or that the preview is accepted, so a program answering "ok" to each would pass every test. Found by a refute pass on the attestation of this behaviour, which was first recorded without the case. No misbehaviour is known.
+  Before confirming a withdrawal (clearing a target, cancelling a forced run or resuming), a person is shown words saying what is withdrawn and what governs afterwards. Some of those words are false, and nothing proves any of them: the walks assert only that the words are not empty or that the preview is accepted. The preview is false when a remaining one-off target will be served with no standing demand covering (it says the load is off), when a remaining forced run goes on (it also says what standing demands would do), when every covering standing demand has reached its target or bound (it says none covers), and when a lower-ranked demand is urgent (it names the higher-ranked one). This fixes the words and proves them.
 
-  Scope: the program or journey walks assert, for each of the three withdrawals that changes something, the words of the preview and that what they say governs afterwards is what the load then does. Out of scope: the withdrawal that would change nothing, which is already asserted, and the card, which shows the program's words as given.
+  The rule: the preview says what the next decision would do. A stop is held alone, and only a target and a forced run are held together, so withdrawing a stop leaves no request, withdrawing a forced run at most a target, and withdrawing a target at most a forced run.
+  - A forced run remains: say it goes on, with no sentence about standing demands.
+  - A standing demand governs: name the one the decision would serve, urgency included; a remaining one-off target is still said to stay in force.
+  - Otherwise, a remaining one-off target served as the load's own demand: say it stays in force, never "The load is off."
+  - A remaining one-off target already reached: say it has been reached, then "The load is off."
+  - No request remains and the standing demands covering now are all reached: "Every standing demand in its window has reached its target or bound. The load is off."
+  - No request remains and no standing demand covers now, or the load has none: today's two sentences, unchanged.
+
+  Placement: extend the existing seams. The preview takes what governs from the same served-demand judgement the decision takes, with the deadline plans worked out read-only as the target preview already works them out, and carries on its after-state whether a one-off target is served or reached and whether covering demands are all reached; the words are chosen from that. As in the decision, a finished deadline record plans nothing: after a reached one-off deadline target is withdrawn, the demand is not treated as still urgent. A preview still changes nothing. The preview answer's description in the MQTT contract is brought into line.
+
+  Rejected: tests only (known false words stay in place); a separate rule for what governs where the words are written (a second statement of the served-demand rule); the preview running the decision's own planning step (it steps the deadline records, and a preview changes nothing).
+
+  Scope: the three withdrawals that change something. Out of scope: the withdrawal that would change nothing, which is already asserted, and the card, which shows the program's words as given.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -17,3 +29,21 @@ links:
     type: justified-by
   - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
     type: depends-on
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST
+    type: justified-by
+  - target: DEC-FORCED-RUN-KEEPS-THE-DEMAND-NAME
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: 32830c3ee17841a745c55c5b633c276e9a551767710a6c566bd0c4bde5430f0b
+  gating_profile: ""

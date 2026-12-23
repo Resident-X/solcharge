@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-23T08:29:02.226568Z"
+artifact:
+  kind: external
+  reference: internal/loop/withdrawal_preview_program_test.go::TestWithdrawingARunSaysWhetherTheRemainingTargetIsServedOrReached,TestWithdrawingARunSaysTheRemainingTargetBesideTheDemandThatGoverns,TestWithdrawingATargetSaysOnlyThatTheForcedRunGoesOn,TestWithdrawingARunSaysCoveringDemandsAreAllReached,TestWithdrawingAStopNamesAnUrgentLowerRankedDemandFromItsLatestStart,TestWithdrawingAReachedDeadlineTargetDoesNotMakeItsFinishedDemandUrgent
+  artifact_version: 0a91bf404650051e55c2cb60247b8d982ec30060
+attested_by: crun-9455252eaf684137
+links:
+  - target: SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT.C2
+    type: satisfies
