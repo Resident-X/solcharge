@@ -1,13 +1,23 @@
 id: SOL-MAINT-CARD-EDIT-DROPS-THE-PENDING-PREVIEW
 type: deliverable
 category: solution
-title: An edit after a policy preview withdraws its Confirm
+title: An edit after a preview withdraws its Confirm
 status: active
-version: 1
+version: 2
 text: |
-  In the card's standing-policy editor, moving a demand or changing a share group after the change has been previewed leaves the preview and its Confirm on screen, and Confirm sends the order that was previewed, not the one now shown. A person can therefore confirm a change that differs from what is in front of them. Found by reading the card and reproduced by driving it.
+  In the card, a preview and its Confirm stay on screen when the person then changes what was previewed, and Confirm sends the command that was previewed, not the one now shown. In the standing-policy editor this happens on moving a demand, changing share group membership or typing a share figure. On the load request forms it happens on changing a field the previewed request was built from: previewing a 5 kWh session target, typing 12 and pressing Confirm sends 5. A person can therefore confirm a change that differs from what is in front of them. Found by reading the card and reproduced by driving it.
 
-  Scope: the card drops a pending policy preview as soon as the editor's content changes (order, share group membership and share figures), so only a new preview can be confirmed. The card's tests also pin what they do not today, each of which could be broken with every test still passing: no Confirm before the answer to this preview, on another request's answer or on a refusal, and a confirmed command equal to the previewed one apart from its identifier and preview mark. Out of scope: what the program answers to a preview.
+  Scope: the card withdraws a pending preview as soon as what it was built from is edited, so only a new preview can be confirmed.
+
+  - What withdraws: every edit action in the policy editor (moving a demand up or down, joining or leaving a share group, typing or clearing a share figure), and on a load form a change to a field the previewed command is built from (target: amount and by-time; forced run: minutes, energy, power and end). No content is compared, so moving a demand down and back again still needs a new preview. An edit to a field the pending preview does not use leaves it: typing a target amount leaves a pending stop preview.
+  - Which actions: only those still at the preview step, whether unanswered, accepted or refused. A confirmed command keeps its answer until dismissed. A late answer to a withdrawn preview is ignored.
+  - After a withdrawal the policy editor offers Cancel and Save again, so the edited policy can be previewed. The load forms keep their own buttons.
+  - While typing, Confirm goes at the first keystroke and the focused field is not redrawn: the preview block is replaced in place.
+  - Placement: extend the card's existing pending-action state (one per place on the card) with one method that withdraws a place's pending preview, called from each edit path. Rejected: comparing content when Confirm is pressed (leaves a dead Confirm on screen); sending the current content on Confirm (it was never previewed); disabling the editor during a preview (adds steps and blocks correcting a refusal); a second dialog state (duplicates the pending action).
+
+  The card's tests also pin what they do not today, each of which could be broken with every test still passing: no Confirm before the answer to this preview, on another request's answer or on a refusal, and a confirmed command equal to the previewed one apart from its identifier and preview mark. The card already behaves so, and for these the work is tests only. The tests drive edits through the card's own input and change listeners and answers through the state the card is given by home automation, use request identifiers that differ between requests, and compare the whole decoded command. They run on macOS and are skipped on Linux, so their proof is the pass lines of a macOS run.
+
+  Out of scope: what the program answers to a preview.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -17,3 +27,7 @@ links:
     type: justified-by
   - target: SOL-HA-POLICY-TODAY-AND-PREVIEW
     type: depends-on
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
