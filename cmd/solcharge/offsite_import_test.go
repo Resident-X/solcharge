@@ -72,6 +72,15 @@ func offSiteViolations(graph map[string][]string, offSite []string) []string {
 	return out
 }
 
+// moduleDir is the directory of one of the module's own packages, "." for the
+// one at its root, or false for any other import path.
+func moduleDir(importPath string) (string, bool) {
+	if importPath+"/" == offSiteModule {
+		return ".", true
+	}
+	return strings.CutPrefix(importPath, offSiteModule)
+}
+
 // importGraph reads the module's non-test packages under internal and the
 // commands, and the packages each imports within the module.
 func importGraph(t *testing.T) map[string][]string {
@@ -105,7 +114,7 @@ func importGraphUnder(t *testing.T, root string) map[string][]string {
 		}
 		for _, im := range f.Imports {
 			ip, _ := strconv.Unquote(im.Path.Value)
-			if r, ok := strings.CutPrefix(ip, offSiteModule); ok && !slices.Contains(graph[pkg], r) {
+			if r, ok := moduleDir(ip); ok && !slices.Contains(graph[pkg], r) {
 				graph[pkg] = append(graph[pkg], r)
 			}
 		}
@@ -126,7 +135,7 @@ func importGraphUnder(t *testing.T, root string) map[string][]string {
 func TestOffSitePackagesReachTheCoreOnlyThroughTheBoundedEntry(t *testing.T) {
 	var offSite []string
 	for rel := range dialingFiles(t, "../..") {
-		if pkg := path.Dir(rel); strings.HasPrefix(pkg, "internal/") && !slices.Contains(offSite, pkg) {
+		if pkg := path.Dir(rel); (pkg == "." || strings.HasPrefix(pkg, "internal/")) && !slices.Contains(offSite, pkg) {
 			offSite = append(offSite, pkg)
 		}
 	}

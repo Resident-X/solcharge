@@ -8,7 +8,7 @@ package ha_test
 // code uses them, and infers nothing about what code would do
 // (DEC-OFFSITE-GATES-REFUSE-UNLISTED): location.href is refused because
 // location and href are. What loads, sends, navigates, submits, styles or sets
-// markup from a value is refused by name; open after a dot or before "(";
+// markup from a value is refused by name; open after a dot or called;
 // innerHTML unless assigned one template literal; an http-equiv attribute in
 // markup. History entries and home automation's service calls pass.
 //
@@ -131,7 +131,7 @@ var cardRefused = map[string]bool{
 	"attributeStyleMap": true, "CSSStyleSheet": true, "adoptedStyleSheets": true, "insertRule": true, "replaceSync": true,
 	"setAttribute": true, "setAttributeNS": true, "httpEquiv": true, "outerHTML": true, "insertAdjacentHTML": true,
 	"setHTML": true, "setHTMLUnsafe": true, "parseFromString": true, "createContextualFragment": true,
-	"write": true, "writeln": true,
+	"write": true, "writeln": true, "parseHTML": true, "parseHTMLUnsafe": true, "execCommand": true, "addRule": true,
 }
 
 // cardLoading is the names, in lower case, of what takes an address or markup to
@@ -198,12 +198,21 @@ func (j *cardJudge) names() {
 		case cardLoading[strings.ToLower(name)]:
 			j.add(m[0], loadingName, "a use of "+name+" in code")
 		case name == "open" && (strings.HasSuffix(strings.TrimRight(j.code[:m[0]], cardSpace), ".") ||
-			strings.HasPrefix(strings.TrimLeft(j.code[m[1]:], cardSpace), "(")):
+			calls(j.code[m[1]:])):
 			j.add(m[0], refusedName, "a use of "+name+" in code")
 		case name == "innerHTML" && !j.assignsTemplate(m[1]):
 			j.add(m[0], setMarkup, "a use of innerHTML other than assigning one template literal")
 		}
 	}
+}
+
+// calls reports that code goes on to call what precedes it, optionally or not.
+func calls(rest string) bool {
+	rest = strings.TrimLeft(rest, cardSpace)
+	if after, ok := strings.CutPrefix(rest, "?."); ok {
+		rest = strings.TrimLeft(after, cardSpace)
+	}
+	return strings.HasPrefix(rest, "(")
 }
 
 // assignsTemplate reports that the code at i assigns one template literal, ended
@@ -628,7 +637,8 @@ func TestCardOffSiteRefusedNames(t *testing.T) {
 		"webkitRTCPeerConnection addModule eval Function " +
 		"location navigation submit requestSubmit action data caches style background backgroundImage cssText " +
 		"attributeStyleMap CSSStyleSheet adoptedStyleSheets insertRule replaceSync setAttribute setAttributeNS httpEquiv " +
-		"outerHTML insertAdjacentHTML setHTML setHTMLUnsafe parseFromString createContextualFragment write writeln") {
+		"outerHTML insertAdjacentHTML setHTML setHTMLUnsafe parseFromString createContextualFragment write writeln " +
+		"parseHTML parseHTMLUnsafe execCommand addRule") {
 		cases = append(cases,
 			cardCase{name + " in code", "const a = 1;\nx = window." + name + ";", []cardWant{{2, refusedName, "a use of " + name}}},
 			cardCase{name + " as a string", "const a = 1;\nwindow[\"" + name + "\"](u);", []cardWant{{2, refusedNameString, `"` + name + `"`}}},
@@ -895,7 +905,7 @@ func TestCardOffSiteLoadingNamesInCode(t *testing.T) {
 
 // OBL-LOCAL-CORE-001.C2: the ordinary ways of sending from the card are
 // refused: submitting, navigating, loading from a value set in code and setting
-// markup from one. open is refused after a dot or before "(", innerHTML passes
+// markup from one. open is refused after a dot or called, innerHTML passes
 // only assigned one template literal, and an http-equiv attribute is refused;
 // history entries, service calls, a variable named open and longer names pass.
 func TestCardOffSiteSendingShapes(t *testing.T) {
@@ -912,6 +922,9 @@ func TestCardOffSiteSendingShapes(t *testing.T) {
 		{"open before a parenthesis, no dot", `open(u);`, open},
 		{"open before a spaced parenthesis", `open (u);`, open},
 		{"open before a parenthesis past a comment", `open /* x */ (u);`, open},
+		{"open called optionally", `open?.(u);`, open},
+		{"open called optionally, spaced", "open /* x */ ?.\n (u);", []cardWant{{1, refusedName, "a use of open"}}},
+		{"open before an optional member, not a call", `open?.x; open?.[0]; x = open ?.5 : 1;`, nil},
 		{"a variable named open", "const open = a; x = `<b aria-expanded=\"${open}\">${open ? 1 : 2}</b>`; f(open, \"open\"); s({ mode: \"open\" });", nil},
 		{"longer names than open", `this._open(u); reopen(u); a.opened; opens(u);`, nil},
 		{"longer names than the refused ones", `relocation; locations; dataset.x; el.dataset; _data; datas; styles; backgroundColor; actions; submitted; writes(u); overwrite(u); Data; Location; STYLE; innerHTMLs;`, nil},

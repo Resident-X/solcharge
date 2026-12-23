@@ -291,11 +291,20 @@ func outboundCall(src []byte) (dialCall, error) {
 	imported := map[string]string{} // local name -> import path
 	for _, im := range f.Imports {
 		p, _ := strconv.Unquote(im.Path.Value)
-		local := path.Base(p)
+		local, known := "", true
 		if im.Name != nil {
 			local = im.Name.Name
+		} else {
+			local, known = packageName(p)
 		}
-		if _, listed := dialSelectors[p]; listed && local == "." {
+		_, listed := dialSelectors[p]
+		if !known {
+			if listed {
+				return dialCall{"unaliased import of " + p + ", whose package name is not stated", fset.Position(im.Pos()).Line}, nil
+			}
+			continue
+		}
+		if listed && local == "." {
 			return dialCall{"dot import of " + p, fset.Position(im.Pos()).Line}, nil
 		}
 		imported[local] = p
@@ -331,7 +340,7 @@ func TestTheDialGuardCatchesEachOutboundCall(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s with %s: %v", expr, imports, err)
 		}
-		if want := 5; got.name != "" && got.line != want && !strings.HasPrefix(got.name, "dot import") {
+		if want := 5; got.name != "" && got.line != want && !strings.Contains(got.name, "import of") {
 			t.Errorf("%s with %s: found on line %d, want %d", expr, imports, got.line, want)
 		}
 		return got.name
@@ -360,16 +369,18 @@ func TestTheDialGuardCatchesEachOutboundCall(t *testing.T) {
 		}
 	}
 	for pkg, names := range outbound {
-		own := path.Base(pkg)
-		if own == "paho.mqtt.golang" {
-			own = "mqtt" // the one package here whose name is not the last part of its path
+		own, known := packageName(pkg)
+		if !known {
+			own = path.Base(pkg)
 		}
 		for _, name := range names {
 			for imports, local := range map[string]string{strconv.Quote(pkg): own, "aliased " + strconv.Quote(pkg): "aliased"} {
 				// The judge gives the import path and name, or the part of the
 				// call the text pattern matched.
 				call := local + "." + name
-				if got := judge(imports, call); got != pkg+"."+name && (got == "" || !strings.Contains(call, got)) {
+				got := judge(imports, call)
+				unstated := !known && local == own && strings.HasPrefix(got, "unaliased import of "+pkg)
+				if got != pkg+"."+name && !unstated && (got == "" || !strings.Contains(call, got)) {
 					t.Errorf("%s with import %s: the guard found %q", call, imports, got)
 				}
 			}
@@ -377,6 +388,9 @@ func TestTheDialGuardCatchesEachOutboundCall(t *testing.T) {
 		if got := judge(". "+strconv.Quote(pkg), names[0]); got != "dot import of "+pkg {
 			t.Errorf("a dot import of %s: the guard found %q", pkg, got)
 		}
+	}
+	if got := judge(`"github.com/gorilla/websocket"`, "websocket.Upgrader{}"); !strings.HasPrefix(got, "unaliased import of github.com/gorilla/websocket") {
+		t.Errorf("a guarded package whose name is not stated: the guard found %q", got)
 	}
 	// A dial through a value, whose package the source does not show.
 	for _, call := range []string{"d.DialContext", "d.DialTimeout"} {

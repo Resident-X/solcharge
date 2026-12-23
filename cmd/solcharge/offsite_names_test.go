@@ -101,7 +101,8 @@ func standardOrExempt(p string) bool {
 
 // listed reports a package a file uses only the listed names of.
 func listed(p string) bool {
-	return !standardOrExempt(p) && !strings.HasPrefix(p, offSiteModule)
+	_, own := moduleDir(p)
+	return !own && !standardOrExempt(p)
 }
 
 // dialMethod reports a dialling name met as a method on a value, or as a name of
@@ -114,15 +115,51 @@ func dialMethod(name string) bool {
 
 var versionElement = regexp.MustCompile(`^v[0-9]+$`)
 
-// packageName is the name an import without an alias is used by.
-func packageName(p string) string {
-	if p == pahoPath {
-		return "mqtt"
+// packageNames states the name each package outside the standard library is
+// used by when imported without an alias. A name is never worked out from such
+// a path: an import of a listed package that is neither here nor aliased is
+// refused.
+var packageNames = map[string]string{pahoPath: "mqtt", websocketPath: "websocket"}
+
+// packageName is the name an import of p without an alias is used by, or false
+// where it is not stated. The standard library's is its path's last element,
+// before any version.
+func packageName(p string) (string, bool) {
+	if name, ok := packageNames[p]; ok {
+		return name, true
+	}
+	if first, _, _ := strings.Cut(p, "/"); strings.Contains(first, ".") {
+		return "", false
 	}
 	if versionElement.MatchString(path.Base(p)) {
 		p = path.Dir(p)
 	}
-	return path.Base(p)
+	return path.Base(p), true
+}
+
+// namedOtherwise is every name the file has anywhere but on either side of a
+// selector's dot: what it declares, and any value of that name. A selector on
+// an import's name is certainly on the package only where the name is not one
+// of these.
+func namedOtherwise(f *ast.File) map[string]bool {
+	named := map[string]bool{}
+	inSelector := map[ast.Expr]bool{}
+	for _, d := range f.Decls {
+		ast.Inspect(d, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ImportSpec:
+				return false
+			case *ast.SelectorExpr:
+				inSelector[n.X], inSelector[n.Sel] = true, true
+			case *ast.Ident:
+				if !inSelector[n] {
+					named[n.Name] = true
+				}
+			}
+			return true
+		})
+	}
+	return named
 }
 
 // programFinding is one thing the gate refuses. Its line is 0 for too few uses
@@ -135,14 +172,16 @@ type programFinding struct {
 }
 
 const (
-	whyName  = "the file's list does not have it, and what its package offers can open a connection, run a program or call the system"
-	whyDot   = "a dot import leaves its names with nothing to match them by"
-	whyBlank = "the file's list does not permit the blank import, which runs the package's start-up code"
-	whyStart = "it runs another program, which can send anything anywhere"
-	whyMore  = "each further use of a dialling name is a further way to send"
-	whyFewer = "the list permits a use the file no longer makes"
-	whyRead  = "no use of the package was found under the name expected, so its uses cannot be judged"
+	whyName    = "the file's list does not have it, and what its package offers can open a connection, run a program or call the system"
+	whyDot     = "a dot import leaves its names with nothing to match them by"
+	whyBlank   = "the file's list does not permit the blank import, which runs the package's start-up code"
+	whyStart   = "it runs another program, which can send anything anywhere"
+	whyMore    = "each further use of a dialling name is a further way to send"
+	whyFewer   = "the list permits a use the file no longer makes"
+	whyUnnamed = "the name its package is used by is not stated, so its uses cannot be judged"
 )
+
+const nameInstead = "give the import an explicit alias, or state its name in packageNames in cmd/solcharge/offsite_names_test.go"
 
 const programInstead = "use only what the file's list already has, or change programLists in cmd/solcharge/offsite_names_test.go, where review checks what the newly permitted name can send and to where"
 
@@ -151,7 +190,11 @@ func (f programFinding) String() string {
 	if f.line > 0 {
 		at = fmt.Sprintf("%s:%d", f.file, f.line)
 	}
-	return fmt.Sprintf("%s: found %s. Refused: %s. Instead: %s.", at, f.found, f.why, programInstead)
+	instead := programInstead
+	if f.why == whyUnnamed {
+		instead = nameInstead
+	}
+	return fmt.Sprintf("%s: found %s. Refused: %s. Instead: %s.", at, f.found, f.why, instead)
 }
 
 // judgeProgramFile is what the gate refuses in one file's source against its
@@ -167,16 +210,20 @@ func judgeProgramFile(file string, src []byte, list fileList) ([]programFinding,
 		out = append(out, programFinding{file, fset.Position(at).Line, found, why})
 	}
 	imports := map[string]string{} // local name -> import path
-	used := map[string]bool{}      // local names of listed packages met in a selector
 	osDotted := false
-	var plain []*ast.ImportSpec // imports of listed packages used by name
 	for _, im := range f.Imports {
 		p, _ := strconv.Unquote(im.Path.Value)
-		local := packageName(p)
+		local, known := "", true
 		if im.Name != nil {
 			local = im.Name.Name
+		} else {
+			local, known = packageName(p)
 		}
 		switch {
+		case !known:
+			if listed(p) {
+				add(im.Pos(), whyUnnamed, "an import of "+p)
+			}
 		case local == ".":
 			osDotted = osDotted || p == "os"
 			if listed(p) {
@@ -188,11 +235,9 @@ func judgeProgramFile(file string, src []byte, list fileList) ([]programFinding,
 			}
 		default:
 			imports[local] = p
-			if listed(p) {
-				plain = append(plain, im)
-			}
 		}
 	}
+	named := namedOtherwise(f)
 	uses := map[string][]token.Pos{} // dialling name -> where
 	ast.Inspect(f, func(n ast.Node) bool {
 		if id, ok := n.(*ast.Ident); ok && osDotted && id.Name == "StartProcess" {
@@ -203,12 +248,10 @@ func judgeProgramFile(file string, src []byte, list fileList) ([]programFinding,
 			return true
 		}
 		name, at := sel.Sel.Name, sel.Sel.Pos()
-		p := ""
+		p, certain := "", false // whether sel.X is certainly the package p
 		if x, ok := sel.X.(*ast.Ident); ok {
 			p = imports[x.Name]
-			if p != "" && listed(p) {
-				used[x.Name] = true
-			}
+			certain = p != "" && !named[x.Name]
 		}
 		switch {
 		case p == "os" && name == "StartProcess":
@@ -216,25 +259,15 @@ func judgeProgramFile(file string, src []byte, list fileList) ([]programFinding,
 		case p != "" && listed(p):
 			if !slices.Contains(list.names[p], name) {
 				add(at, whyName, p+"."+name)
-			} else if dials(p, name) {
+			} else if dials(p, name) || !certain && dialMethod(name) {
 				uses[name] = append(uses[name], at)
 			}
-		case p != "" && standardOrExempt(p):
+		case certain && standardOrExempt(p):
 		case dialMethod(name):
 			uses[name] = append(uses[name], at)
 		}
 		return true
 	})
-	for _, im := range plain {
-		p, _ := strconv.Unquote(im.Path.Value)
-		local := packageName(p)
-		if im.Name != nil {
-			local = im.Name.Name
-		}
-		if !used[local] {
-			add(im.Pos(), whyRead, "an import of "+p)
-		}
-	}
 	names := slices.Collect(maps.Keys(uses))
 	for name := range list.dials {
 		if uses[name] == nil {
@@ -301,7 +334,7 @@ func programFindings(t *testing.T, root string, lists map[string]fileList) []pro
 			if err != nil {
 				t.Fatal(err)
 			}
-			rel := pkg + "/" + filepath.Base(file)
+			rel := path.Join(pkg, filepath.Base(file))
 			judged[rel] = true
 			judge(rel, src)
 		}
@@ -328,7 +361,7 @@ func TestTheShippedProgramUsesOnlyItsListedNames(t *testing.T) {
 	}
 	built := 0
 	for _, pkg := range strings.Fields(string(out)) {
-		if dir, ok := strings.CutPrefix(pkg, offSiteModule); ok {
+		if dir, ok := moduleDir(pkg); ok {
 			built++
 			if !slices.Contains(judged, dir) {
 				t.Errorf("the program is built from %s, which the gate does not judge", dir)
@@ -337,6 +370,12 @@ func TestTheShippedProgramUsesOnlyItsListedNames(t *testing.T) {
 	}
 	if built < 20 {
 		t.Fatalf("the toolchain lists only %d packages of the module", built)
+	}
+	for p, want := range packageNames {
+		got, err := exec.Command("go", "list", "-f", "{{.Name}}", p).Output()
+		if err != nil || strings.TrimSpace(string(got)) != want {
+			t.Errorf("packageNames states %s for %s, but the toolchain says %q (%v)", want, p, got, err)
+		}
 	}
 	without := maps.Clone(programLists)
 	delete(without, "cmd/solcharge/main.go")
@@ -365,7 +404,8 @@ func checkProgramFindings(t *testing.T, file string, got []programFinding, want 
 		}
 		msg := got[i].String()
 		if !strings.HasPrefix(msg, at+"found "+w.found) || !strings.Contains(msg, ". Refused: ") ||
-			!strings.Contains(msg, "Instead: use only what the file's list already has, or change programLists") {
+			!strings.Contains(msg, "Instead: use only what the file's list already has, or change programLists") &&
+				!strings.Contains(msg, "Instead: give the import an explicit alias") {
 			t.Errorf("finding %d is %q, want it to start %q and say what to do", i, msg, at+"found "+w.found)
 		}
 	}
@@ -416,7 +456,14 @@ func TestTheProgramGateRefusesWhatAFileDoesNotList(t *testing.T) {
 		{pahoPath, "mqtt", "NewClient"},
 		{"example.org/x/send/v2", "send", "Now"},
 	} {
-		t.Run("unlisted "+c.pkg+"."+c.name, one(strconv.Quote(c.pkg), c.local+"."+c.name, programWant{5, c.pkg + "." + c.name}))
+		unaliased := []programWant{{5, c.pkg + "." + c.name}}
+		if _, known := packageName(c.pkg); !known {
+			unaliased = []programWant{{3, "an import of " + c.pkg}}
+			if dialMethod(c.name) {
+				unaliased = append(unaliased, programWant{5, "1 uses of the dialling name " + c.name})
+			}
+		}
+		t.Run("unlisted "+c.pkg+"."+c.name, one(strconv.Quote(c.pkg), c.local+"."+c.name, unaliased...))
 		t.Run("aliased "+c.pkg+"."+c.name, one("z "+strconv.Quote(c.pkg), "z."+c.name, programWant{5, c.pkg + "." + c.name}))
 	}
 	for _, p := range []string{"net", "net/http", "crypto/tls", "os/exec", "syscall", "unsafe", "example.org/x/send"} {
@@ -435,6 +482,35 @@ func TestTheProgramGateRefusesWhatAFileDoesNotList(t *testing.T) {
 		checkProgramFindings(t, "p.go", judge(t, "package p\n\nimport \"example.org/x/go-thing\"\n\nvar x = thing.Do\n", list),
 			[]programWant{{3, "an import of example.org/x/go-thing"}, {0, "0 uses of the dialling name DialContext where the list states 1"},
 				{0, "0 uses of the dialling name DialTimeout where the list states 1"}, {0, "0 uses of the dialling name Dialer where the list states 1"}})
+	})
+	t.Run("an unstated name is not guessed from the path", func(t *testing.T) {
+		src := "package p\n\nimport \"example.org/x/go-thing\"\n\nvar thing, x = 1, gothing.Do\n"
+		l := fileList{names: map[string][]string{"example.org/x/go-thing": {"Do"}}}
+		checkProgramFindings(t, "p.go", judge(t, src, l), []programWant{{3, "an import of example.org/x/go-thing"}})
+	})
+	for _, c := range []struct{ name, src string }{
+		{"a variable", "var url dialer\nvar x = url.Dial\n"},
+		{"a parameter", "func f(url dialer) { url.Dial() }\n"},
+		{"a result", "func f() (url dialer) { url.Dial(); return }\n"},
+		{"a receiver", "func (url dialer) f() { url.Dial() }\n"},
+		{"a short declaration", "func f() { url := d(); url.Dial() }\n"},
+		{"a range variable", "func f() { for _, url := range ds { url.Dial() } }\n"},
+		{"a constant in another function", "func g() { const url = 1 }\nfunc f() { url.Dial() }\n"},
+	} {
+		t.Run("a dial on "+c.name+" with an import's name", func(t *testing.T) {
+			got := judge(t, "package p\n\nimport \"net/url\"\n\n"+c.src, fileList{})
+			if len(got) != 1 || !strings.HasPrefix(got[0].found, "1 uses of the dialling name Dial ") {
+				t.Errorf("want the one dial counted, got %v", got)
+			}
+		})
+	}
+	t.Run("the name on what is certainly the package", one(`"net/url"`, "url.Dial"))
+	t.Run("a selected name like the import's does not hide the package", one(`"net/url"`, "[]any{a.url, url.Dial}"))
+	t.Run("a listed name on a value with a listed import's name is counted", func(t *testing.T) {
+		src := "package p\n\nimport \"example.org/x/send\"\n"
+		src = strings.Replace(src, "import ", "import send ", 1) + "\nfunc f(send dialer) { send.DialUp() }\n"
+		l := fileList{names: map[string][]string{"example.org/x/send": {"DialUp"}}}
+		checkProgramFindings(t, "p.go", judge(t, src, l), []programWant{{5, "1 uses of the dialling name DialUp "}})
 	})
 	t.Run("os.StartProcess", one(`"os"`, "os.StartProcess", programWant{5, "os.StartProcess"}))
 	t.Run("os.StartProcess aliased", one(`o "os"`, "o.StartProcess", programWant{5, "os.StartProcess"}))
@@ -513,6 +589,8 @@ func TestTheProgramGateJudgesEveryFileTheProgramImports(t *testing.T) {
 		"internal/a/a_windows.go":      "//go:build windows\n\npackage a\n\nimport _ " + mod("internal/b") + "\n",
 		"internal/b/b.go":              "package b\n\n" + run,
 		"internal/unimported/other.go": "package unimported\n\n" + run,
+		"root.go":                      "package solcharge\n\n" + run,
+		"internal/a/root.go":           "package a\n\nimport _ " + strconv.Quote(strings.TrimSuffix(offSiteModule, "/")) + "\n",
 	} {
 		file := filepath.Join(root, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
@@ -527,7 +605,7 @@ func TestTheProgramGateJudgesEveryFileTheProgramImports(t *testing.T) {
 	for _, f := range got {
 		at = append(at, fmt.Sprintf("%s:%d", f.file, f.line))
 	}
-	want := []string{"cmd/solcharge/send.go:5", "internal/b/b.go:5", "internal/gone/gone.go:0"}
+	want := []string{"root.go:5", "cmd/solcharge/send.go:5", "internal/b/b.go:5", "internal/gone/gone.go:0"}
 	if !slices.Equal(at, want) {
 		t.Errorf("the gate refused %v, want %v: %v", at, want, got)
 	}
