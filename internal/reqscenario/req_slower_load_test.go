@@ -47,10 +47,11 @@ type slowSite struct {
 	arrange func(*rs.Rig)
 }
 
-// The sites on which the allocator limits an under-drawing load's share to the
-// headroom level, so it is named on the tie with the load's own cap: a second
-// load with no demand, taking the spare, and a battery below its threshold holding a place above
-// the load's demand, taking its charging first.
+// Sites where the allocator runs as well as the load's own control: beside a
+// second load with no demand, and behind a battery below its threshold holding
+// a place above the load's demand. They show a slow load is still learned there;
+// the tie between the allocator's share and the headroom level is proven at the
+// core (internal/core/byheadroom_test.go), not by these runs.
 var sharedSites = []slowSite{
 	{"beside a second load", func(c *rs.Setup) { c.SecondLoad = true }, func(*rs.Rig) {}},
 	{"behind a battery", func(c *rs.Setup) { c.Battery, c.BatteryThresholdPct = true, batteryThresholdPct }, func(r *rs.Rig) {
@@ -232,7 +233,7 @@ func TestRunsOfferedLessNeverWalkTheLearnedRateDown(t *testing.T) {
 }
 
 // REQ-TIME-TO-TARGET-001.C2: a slow load is learned where the allocator also
-// runs and names the headroom level as the load's share, the load slowing in
+// runs, the load slowing in
 // stages so that its offer follows its draw down.
 //   - Near-miss: before the configured number of runs it is still the cautious
 //     prediction.
