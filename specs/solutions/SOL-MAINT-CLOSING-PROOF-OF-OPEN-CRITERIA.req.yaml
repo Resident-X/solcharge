@@ -7,7 +7,7 @@ version: 1
 text: |
   Proof for requirement criteria that are built but not proven through the outside of their behaviour. Tests, one mechanical gate extension, one import gate and comment-only citations; no behaviour change. A new test that fails has found a defect: fix it where the fix is small and inside the criterion it proves, otherwise leave that requirement criterion unattested and say which case fails.
 
-  Decision boundary, in virtual time (internal/reqscenario and the whole loop in internal/loop): window entitlement resetting at the next occurrence over two days of a daily demand; a window ending while another demand of the same load stays live; the daily total on the clocks-back day; a stop and a target on an always-available load across a restart; a floor-hold spell ending just short of, and at, the import amount; late-deadline urgency unshown by two counted movements, or raised at the latest start, staying; surplus just under the floor before a load becomes available; a one-off target beside a standing window that ends or starts at the request.
+  Decision boundary, in virtual time (internal/reqscenario and the whole loop in internal/loop): window entitlement resetting at the next occurrence over two days of a daily demand and of a daily energy-bounded scheduled forced run; a window ending while another demand of the same load stays live; the daily total on the clocks-back day; a stop and a target on an always-available load across a restart; a floor-hold spell ending just short of, and at, the import amount; late-deadline urgency unshown by two counted movements, or raised at the latest start, staying; surplus just under the floor before a load becomes available; a one-off target beside a standing window that ends or starts at the request.
 
   Commissioning and program runs: a check of an on/off load stopped inside its minimum off time; a control-mode run with a kept pass after the load's device type changed; a configured simulated vehicle's battery size and taper start changing what the running program's vehicle does; the overdue indication in the home-automation view after a household stop.
 
@@ -17,7 +17,7 @@ text: |
 
   Left open and not part of this work: the replay of solar, battery and voltage readings (the benchmark uses grid and load draw only, so their timing shows nowhere outside), and the failure-removes-only-what-it-adds clause of the off-site obligation, which has no off-site feature to fail.
 
-  Also left open: a commissioning check stops an on/off load without waiting out its minimum on time, so the check's clause on device protections is not met. Mending it lengthens the check and changes what it leaves running, which is the owner's choice.
+  Also left open: a commissioning check stops an on/off load without waiting out its minimum on time, so the check's clause on device protections is not met. Mending it lengthens the check and changes what it leaves running, which is the owner's choice. The same holds for the configured limit on stops.
 rationale: |-
   One proof build for the closing run, so it is reviewed and gated once.
 links:
