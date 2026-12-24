@@ -30,7 +30,6 @@ each unpacked file. Below, verify the published `SHA256SUMS` (beside the archive
 ```
 gh release download vX.Y.Z --repo Resident-X/solcharge
 sha256sum -c SHA256SUMS
-tar -xzf solcharge-vX.Y.Z-linux-amd64.tar.gz
 commit=$(gh api repos/Resident-X/solcharge/commits/vX.Y.Z --jq .sha)
 gh attestation verify solcharge-vX.Y.Z-linux-amd64.tar.gz --repo Resident-X/solcharge \
   --signer-workflow Resident-X/solcharge/.github/workflows/release-build.yml \
@@ -38,6 +37,7 @@ gh attestation verify solcharge-vX.Y.Z-linux-amd64.tar.gz --repo Resident-X/solc
 gh attestation verify SHA256SUMS --repo Resident-X/solcharge \
   --signer-workflow Resident-X/solcharge/.github/workflows/release-build.yml \
   --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners
+tar -xzf solcharge-vX.Y.Z-linux-amd64.tar.gz
 gh attestation verify release/solcharge --repo Resident-X/solcharge \
   --signer-workflow Resident-X/solcharge/.github/workflows/release-build.yml \
   --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners

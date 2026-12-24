@@ -1,8 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -83,41 +83,25 @@ func allUses(v any) []string {
 	return out
 }
 
+// dependabotProblems holds dependabot.yml to its reviewed copy: an ignore or
+// allow list, a limit or a changed target can each switch updates off, so no
+// entry is judged by rule.
 func dependabotProblems(data []byte) []string {
-	var d struct {
-		Version int `yaml:"version"`
-		Updates []struct {
-			Ecosystem string `yaml:"package-ecosystem"`
-			Directory string `yaml:"directory"`
-			Schedule  struct {
-				Interval string `yaml:"interval"`
-			} `yaml:"schedule"`
-			Limit  *int `yaml:"open-pull-requests-limit"`
-			Ignore []struct {
-				Name string `yaml:"dependency-name"`
-			} `yaml:"ignore"`
-		} `yaml:"updates"`
+	golden, err := os.ReadFile("testdata/dependabot.yml.golden")
+	if err != nil {
+		return []string{err.Error()}
 	}
-	if err := yaml.Unmarshal(data, &d); err != nil {
+	var got, want any
+	if err := yaml.Unmarshal(data, &got); err != nil {
 		return []string{"dependabot.yml: " + err.Error()}
 	}
-	covered := map[string]bool{}
-	for _, u := range d.Updates {
-		off := u.Limit != nil && *u.Limit == 0
-		for _, i := range u.Ignore {
-			off = off || i.Name == "*"
-		}
-		if u.Directory == "/" && u.Schedule.Interval != "" && !off {
-			covered[u.Ecosystem] = true
-		}
+	if err := yaml.Unmarshal(golden, &want); err != nil {
+		return []string{"dependabot.yml.golden: " + err.Error()}
 	}
-	var problems []string
-	for _, e := range []string{"github-actions", "gomod"} {
-		if d.Version != 2 || !covered[e] {
-			problems = append(problems, fmt.Sprintf("dependabot.yml does not cover %s", e))
-		}
+	if !reflect.DeepEqual(got, want) {
+		return []string{"dependabot.yml differs from testdata/dependabot.yml.golden"}
 	}
-	return problems
+	return nil
 }
 
 // DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER: every action is named at a full
@@ -199,13 +183,16 @@ func TestEveryActionIsLockedAndKeptCurrent(t *testing.T) {
 		}
 	}
 	for name, d := range map[string][]byte{
-		"no actions updates":  edit(dependabot, "package-ecosystem: github-actions", "package-ecosystem: npm"),
-		"no module updates":   edit(dependabot, "package-ecosystem: gomod", "package-ecosystem: npm"),
-		"another directory":   edit(dependabot, "directory: /\n", "directory: /sub\n"),
-		"no schedule":         edit(dependabot, "      interval: weekly\n", ""),
-		"updates turned off":  edit(dependabot, "    directory: /\n", "    directory: /\n    open-pull-requests-limit: 0\n"),
-		"everything ignored":  edit(dependabot, "    directory: /\n", "    directory: /\n    ignore:\n      - dependency-name: \"*\"\n"),
-		"no file to speak of": nil,
+		"no actions updates":   edit(dependabot, "package-ecosystem: github-actions", "package-ecosystem: npm"),
+		"no module updates":    edit(dependabot, "package-ecosystem: gomod", "package-ecosystem: npm"),
+		"another directory":    edit(dependabot, "directory: /\n", "directory: /sub\n"),
+		"no schedule":          edit(dependabot, "      interval: weekly\n", ""),
+		"updates turned off":   edit(dependabot, "    directory: /\n", "    directory: /\n    open-pull-requests-limit: 0\n"),
+		"everything ignored":   edit(dependabot, "    directory: /\n", "    directory: /\n    ignore:\n      - dependency-name: \"*\"\n"),
+		"actions ignored":      edit(dependabot, "    directory: /\n", "    directory: /\n    ignore:\n      - dependency-name: \"actions/*\"\n"),
+		"all names ignored":    edit(dependabot, "    directory: /\n", "    directory: /\n    ignore:\n      - dependency-name: \"**\"\n"),
+		"only nothing allowed": edit(dependabot, "    directory: /\n", "    directory: /\n    allow:\n      - dependency-name: \"example/none\"\n"),
+		"no file to speak of":  nil,
 	} {
 		if len(actionProblems(files, lock, d)) == 0 {
 			t.Errorf("%s: accepted", name)
