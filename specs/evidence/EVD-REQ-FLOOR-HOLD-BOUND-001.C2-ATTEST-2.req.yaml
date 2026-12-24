@@ -1,0 +1,29 @@
+id: EVD-REQ-FLOOR-HOLD-BOUND-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-FLOOR-HOLD-BOUND-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:55Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-FLOOR-HOLD-BOUND-001.C2","synthesised_at":"2026-12-24T05:24:55.058407Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-FLOOR-HOLD-BOUND-001.C2.
+
+  Final-state intent: The load is stopped, within its device protections, once the spell reaches the configured time, whatever the import.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 5a622e8d, slow ones on the daily run's platforms where this host cannot run them):
+  Spell >= time, whatever import: TestTheTimeBoundStopsTheLoad positive (50 W, 1 W; large import is C1) / near-miss (3 intervals short) / boundary (exact stop time). On/off via TestOnOffFloorHoldBounds.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-FLOOR-HOLD-BOUND-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

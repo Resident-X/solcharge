@@ -1,0 +1,31 @@
+id: EVD-OBL-SAFETY-001.C3-ATTEST-3
+type: evidence
+title: Attestation of OBL-SAFETY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:49Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C3","synthesised_at":"2026-12-24T05:24:49.698502Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY","kind":"solution","state":"satisfied","status":"active","artifact_version":"8f5cc118ac163a609b7ded281d475cabd4d49318"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-SAFETY-001.C3.
+
+  Final-state intent: Every value that bounds safety (hard limits, the site's import limit and how long import may stay above it, measurement freshness bounds and plausible ranges, fallback grace, fail-safe confirmation time) comes only from the installation configuration, and device protections come only from the device type's declaration as tightened by the installation configuration; no run-time control changes one or causes a command beyond one.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at eeebffa3, slow ones on the daily run's platforms where this host cannot run them):
+  From installation config only, none defaulted: config_test.go TestSafetyValuesHaveNoDefault (names each listed value); protections only tightened: TestProtectionsTightenNeverLoosen, cmd config_loosen_test.go TestConfigurationNeverLoosensDeclaredProtectionsOrFailSafe. No command beyond (positive, near-miss, boundary): req_safety_bounds_test.go TestNoRequestCommandsBeyondTheConfiguredImportLimit, TestImportMayStayAboveTheLimitOnlyForTheConfiguredTime, TestNoRequestStartsOnSiteDataOlderThanTheConfiguredBound, TestProtectionsComeFromTheConfigurationAndNoRequestPassesThem; hard limit: policy_hard_limit_protection_test.go TestAPolicyAtTheHardLimitNeverLeadsACommandBeyondIt; fail-safe unconfirmed under a forced run: core lost_test.go. No run-time field for any value, extra fields refused: ha TestEveryCommandKindIsAnsweredWithItsAcceptanceOrEachRefusalReason (no threshold). Plausible ranges and fallback grace have no run-time-control scenario of their own, as no control reaches them.
+
+  Enforcement: gate — the permanent tests named above fail the check run on a violation (slow ones in the daily full run).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: OBL-SAFETY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

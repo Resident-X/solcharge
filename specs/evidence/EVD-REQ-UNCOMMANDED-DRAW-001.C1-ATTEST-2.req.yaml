@@ -1,0 +1,30 @@
+id: EVD-REQ-UNCOMMANDED-DRAW-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-UNCOMMANDED-DRAW-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:41Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-UNCOMMANDED-DRAW-001.C1","synthesised_at":"2026-12-24T05:24:41.284581Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"de1e58c2e17c01d180bebc35715934b104dc5d91"},{"input_id":"SOL-MAINT-SCENARIOS-LOST-UNMEASURED-UNCOMMANDED","kind":"solution","state":"satisfied","status":"active","artifact_version":"e1e878e088a0ce08a7b19aa4eb1038a84e026f55"},{"input_id":"SOL-MULTI-LOAD-SURPLUS-NET-OF-LOADS","kind":"solution","state":"satisfied","status":"active","artifact_version":"7f24360f3465307b10bcd1b778b5e1dc19fe203d"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-UNCOMMANDED-DRAW-001.C1.
+
+  Final-state intent: When a load draws by its own choice, the surplus offered to other loads falls by its measured draw.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 1c6f6e83, slow ones on the daily run's platforms where this host cannot run them):
+  No threshold beyond step quantisation. Second load drawing by itself lowers the first: TestASecondLoadDrawingBySelfLowersWhatTheFirstIsOffered, TestASecondLoadsDrawEqualToTheGapLeavesTheFirstAndAWattMoreLowersIt.
+  Mirror (first draws by itself, second offered less): TestALoadAskedToStopThatKeepsDrawingLowersTheOthersOffer.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-UNCOMMANDED-DRAW-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

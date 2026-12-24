@@ -1,0 +1,31 @@
+id: EVD-OBL-SAFETY-001.C4-ATTEST
+type: evidence
+title: Attestation of OBL-SAFETY-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:50Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C4","synthesised_at":"2026-12-24T05:24:50.127795Z","entries":[{"input_id":"SOL-CORE-LOST-LOADS-AND-FULL-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8ea35b476d314227ad87371c60e3448a24901c4"},{"input_id":"SOL-HA-ALERTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"485d336a3181ef9f4ed541c995b035b7598d8e2f"},{"input_id":"SOL-HA-JOURNEY-WALK","kind":"solution","state":"satisfied","status":"active","artifact_version":"evidence/ha-journey-walk/README.md"},{"input_id":"SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"39ffa839a252ce7b0f191308f98c491dcdff0a34"},{"input_id":"SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"f9f918ece48d25b45ac0c11853ad92428ad624b6"},{"input_id":"SOL-MAINT-HONEST-STOPPED-LOAD-IS-RETRIED-AND-ALERTED","kind":"solution","state":"satisfied","status":"active","artifact_version":"f1106c9550f260518d6e767696172ec47aa1e92c"},{"input_id":"SOL-MAINT-JOURNEY-WALK-OUTAGE-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"3a9322f05603ae8c62e8ea7a5873302a57415e57"},{"input_id":"SOL-MAINT-ON-OFF-AND-CONFIGURED-INTERVAL-RETRY-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1afbbdd34575a972409fbceb110ff68bac145d9b"},{"input_id":"SOL-MAINT-ON-OFF-RETRY-COUNT-RESTARTS-LIKE-CONTINUOUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"452e85a0d1ef87bf107030807291811756c469b8"},{"input_id":"SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"944f1e354f3271db166c27c6328e657ee5ae0d4c"},{"input_id":"SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a9b8af3ff7ce74c50ea11eac6111c8e5f2825f3c"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7d1a6409e73031a25261fb0c0c838359262568b"},{"input_id":"SOL-MAINT-SATISFIED-LOAD-SEEN-AS-IDLE","kind":"solution","state":"satisfied","status":"active","artifact_version":"05713e5948a193f1eea23bef42e7c79781964bc8"},{"input_id":"SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE","kind":"solution","state":"satisfied","status":"active","artifact_version":"8b5fd4dc6ecfa3f92d431501775e0b872a124c6f"},{"input_id":"SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"0feec5080bb9499eac90cfff1c7048ff8612841d"},{"input_id":"SOL-MAINT-STOPPED-LOAD-ALERT-AND-RESUME-CONDITION-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"911c5b846ca8f6fbd8ac9e8f98a96449b0e4687b"},{"input_id":"SOL-MAINT-SUSPENDED-VEHICLE-SEEN-AS-IDLE","kind":"solution","state":"satisfied","status":"active","artifact_version":"d8529e4910916db403e6fb88b57f22d15a881353"},{"input_id":"SOL-MAINT-UNPAIRED-HOLD-KEEPS-THE-RESPONSE-BOUND","kind":"solution","state":"satisfied","status":"active","artifact_version":"9fc317ec8d1bc87ff8a1a3f2d7630276c63574af"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"SOL-RUN-CONTROL-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"ee0d0899e47a2d89feb2811cd245d2d28962d888"},{"input_id":"SOL-TRIAL-HOME-AUTOMATION-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"bdc36db4fed084b95065f737bfce155b9c72a3e2"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-SAFETY-001.C4.
+
+  Final-state intent: The system keeps a load away from its device fail-safe only while its decisions for that load are current; if deciding stalls, the system stops refreshing control so the device fail-safe engages.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at eeebffa3, slow ones on the daily run's platforms where this host cannot run them):
+  Stall stops refresh and the device fail-safe engages (positive, 1 s short, exact lapse): program_runs_test.go TestAStallInDecidingLetsTheSimulatedChargersFailSafeEngage. "Current" bound (exact vs +1 ns): loop stall_test.go TestSlowDecisionOfExactlyTheBoundIsNotAStall, TestGapBetweenDecisionsOfExactlyTheBoundIsNotAStall, TestLateSendInsideThePassIsDropped; cmd TestARunOfTheProgramReportsAStallOfMoreThanTheConfiguredBound.
+
+  Enforcement: gate — the permanent tests named above fail the check run on a violation (slow ones in the daily full run).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: OBL-SAFETY-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

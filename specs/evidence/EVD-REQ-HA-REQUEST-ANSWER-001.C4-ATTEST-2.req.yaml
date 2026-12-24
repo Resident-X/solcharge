@@ -1,0 +1,29 @@
+id: EVD-REQ-HA-REQUEST-ANSWER-001.C4-ATTEST-2
+type: evidence
+title: Attestation of REQ-HA-REQUEST-ANSWER-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:32Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-REQUEST-ANSWER-001.C4","synthesised_at":"2026-12-24T05:25:32.289713Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART","kind":"solution","state":"satisfied","status":"active","artifact_version":"c04c886d0b0456a41f689b120c447e1bceb3c7b8"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-HA-REQUEST-ANSWER-001.C4.
+
+  Final-state intent: Whoever sent a request or a policy change reads its answer in the home-automation system with the access they used to send it, without access to the underlying message broker.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 99cbe767, slow ones on the daily run's platforms where this host cannot run them):
+  No threshold. Requests and policy changes are sent and read back from the latest-answers entity through the whole program (journey_ha_walk:TestHomeAutomationJourneysAreWalkedThroughTheContract). The entity is announced and lists accepted, refused, preview and policy answers (answers_test:TestLatestAnswersAreAnnouncedOnTheSiteDeviceWithTheirIDs). A non-admin sends through the text entity, and an admin sends policy by publish (card_logic_test:TestCardSendsEachCommandByTheActionItsSenderMayUse, intake_view_test:TestEachLoadAnnouncesItsRequestCommandWhileRequestsAreTaken).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-HA-REQUEST-ANSWER-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

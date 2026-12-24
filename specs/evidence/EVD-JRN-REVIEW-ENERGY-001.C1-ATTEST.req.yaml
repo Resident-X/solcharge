@@ -1,0 +1,29 @@
+id: EVD-JRN-REVIEW-ENERGY-001.C1-ATTEST
+type: evidence
+title: Attestation of JRN-REVIEW-ENERGY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:38Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-REVIEW-ENERGY-001.C1","synthesised_at":"2026-12-24T05:25:38.587752Z","entries":[{"input_id":"SOL-HA-JOURNEY-WALK","kind":"solution","state":"satisfied","status":"active","artifact_version":"evidence/ha-journey-walk/README.md"},{"input_id":"SOL-HA-LOAD-STATE-AND-REASON","kind":"solution","state":"satisfied","status":"active","artifact_version":"f5bfaf93086522fcf1609e0e84067ab003ffd3f9"},{"input_id":"SOL-MAINT-ALLOCATOR-REASONS-READ-AS-PLAIN-SENTENCES","kind":"solution","state":"satisfied","status":"active","artifact_version":"5f45713176d5a7c1870b7bf7b4ad89a88e76f5cc"},{"input_id":"SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"c4f07effac5a8887eb8985b5e306d95cea6e9a56"},{"input_id":"SOL-MAINT-JOURNEY-WALK-MAXIMUM-AND-PROTECTION-REASON-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"567bfecd16ba2bab42528e1162cc95bf3987ab24"},{"input_id":"SOL-MAINT-LOAD-REASON-NAMES-MAXIMUM-AND-PROTECTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"c394fa45d42309baaba2d5eec60c4f8367c3a935"},{"input_id":"SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT","kind":"solution","state":"satisfied","status":"active","artifact_version":"fe4ae072cfd3d6b8ebd81c94249be80fcbb3cca3"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-REVIEW-ENERGY-001.C1.
+
+  Final-state intent: For each controlled load the home-automation view shows its state, draw and the binding constraint behind the current choice, in words a household member can read.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 19508187, slow ones on the daily run's platforms where this host cannot run them):
+  No numeric threshold. State, draw (matched to the device) and reason for both charger and heater: TestEachLoadShowsItsStateDrawAndReasonInWords; full draw with positive/near-miss/boundary: TestChargerAtItsMaximumReadsFullDrawInTheWalk; protection hold: TestHeaterHeldByItsProtectionReadsItUntilItEnds; idle/satisfied: TestWalkLoadStateAndReasonAreAnnouncedAndFollowTheLoad; release walk walkOwnerReviews.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,29 @@
+id: EVD-JRN-UNATTENDED-DAY-001.C3-ATTEST-2
+type: evidence
+title: Attestation of JRN-UNATTENDED-DAY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:41Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-UNATTENDED-DAY-001.C3","synthesised_at":"2026-12-24T05:25:41.369199Z","entries":[{"input_id":"SOL-HA-ALERTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"485d336a3181ef9f4ed541c995b035b7598d8e2f"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"3fd46a44e1c43e97ddaa836019d400402aee99aa"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"},{"input_id":"SOL-MAINT-SCENARIOS-ONE-OFF-OUTCOME-THROUGH-THE-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"0a0f11319b62367bdd7ec7ab6bec07aa0473a294"},{"input_id":"SOL-MAINT-SCENARIOS-STOPPED-OUTCOME-THROUGH-THE-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"7e17103ce77a426a3c10d7cb5325a7ac8988cea6"},{"input_id":"SOL-MAINT-STOPPED-SESSION-IS-RECORDED-AS-STOPPED-AND-ALERTS-READ-TRUE","kind":"solution","state":"satisfied","status":"active","artifact_version":"633f8a02dd5cb305ab38778d408c27b3f1a2a477"},{"input_id":"SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE","kind":"solution","state":"satisfied","status":"active","artifact_version":"78529808c6b53d5fda313dd70279b62be88d4b71"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"ddee724fabcac880fae31827d46e6e44b06d6c7e"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-UNATTENDED-DAY-001.C3.
+
+  Final-state intent: When the system determines a deadline cannot be met within the load's limits, the site owner is told before the deadline passes.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 19508187, slow ones on the daily run's platforms where this host cannot run them):
+  Told before the deadline: reqscenario TestADeadlineALimitMakesUnmeetableIsReportedBeforeItPasses (load limit, site limit, import cap; far/just-suffices/one-step-short); TestACapThatMakesADeadlineUnreachableRaisesTheWillMissAlertBeforeTheDeadline (published alert); release walk walkShortDay (positive) and walkMeetableDeadline (near-miss).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

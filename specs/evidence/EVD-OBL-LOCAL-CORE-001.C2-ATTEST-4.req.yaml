@@ -1,0 +1,31 @@
+id: EVD-OBL-LOCAL-CORE-001.C2-ATTEST-4
+type: evidence
+title: Attestation of OBL-LOCAL-CORE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:13Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-LOCAL-CORE-001.C2","synthesised_at":"2026-12-24T05:25:13.118591Z","entries":[{"input_id":"SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE","kind":"solution","state":"satisfied","status":"active","artifact_version":"b24e19d760335b98fa51130d4e5801ff16a89278"},{"input_id":"SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"9d03d8ec84d523a525590560ed2cad5969a7c682"},{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-LOCAL-CORE-001.C2.
+
+  Final-state intent: Every feature that sends site data off site is off by default, is enabled by the owner, and sends only the data that feature needs.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 3eae5e73, slow ones on the daily run's platforms where this host cannot run them):
+  Gates fail on any new way of sending from the program or card: cmd/solcharge:TestTheShippedProgramUsesOnlyItsListedNames, TestTheProgramGateRefusesWhatAFileDoesNotList, TestNoCodeOfTheArtefactDialsAPeerTheConfigurationDoesNotName, internal/ha:TestShippedCardReachesNothingOffSite, TestCardOffSiteSendingShapes. No feature sends site data off site today. "Off by default, owner-enabled, only what it needs" for a future one is review-control (DEC-OFFSITE-GATES-REFUSE-UNLISTED item 4) and holds now.
+
+  Enforcement: gate — the permanent tests named above fail the check run on a violation (slow ones in the daily full run). Enforcement: review-control for a future off-site feature being off by default, owner-enabled and sending only what it needs; review must keep checking that.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: OBL-LOCAL-CORE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

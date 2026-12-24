@@ -1,0 +1,29 @@
+id: EVD-JRN-SESSION-TARGET-001.C5-ATTEST-2
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:34Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C5","synthesised_at":"2026-12-24T05:25:34.385112Z","entries":[{"input_id":"SOL-HA-JOURNEY-WALK","kind":"solution","state":"satisfied","status":"active","artifact_version":"evidence/ha-journey-walk/README.md"},{"input_id":"SOL-HA-LOAD-PROGRESS-ONE-OFF","kind":"solution","state":"satisfied","status":"active","artifact_version":"3736ba0edc41ce2dad01e9e95d87cbcb6977f874"},{"input_id":"SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"c4f07effac5a8887eb8985b5e306d95cea6e9a56"},{"input_id":"SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT","kind":"solution","state":"satisfied","status":"active","artifact_version":"fe4ae072cfd3d6b8ebd81c94249be80fcbb3cca3"},{"input_id":"SOL-MAINT-TARGET-PREVIEW-SAYS-WHEN-GRID-IS-NEEDED","kind":"solution","state":"satisfied","status":"active","artifact_version":"6dfc9037a8b4f8ce3181ecf79a6867d52324d6e1"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SESSION-TARGET-001.C5.
+
+  Final-state intent: As soon as a target and deadline are set, the household member is shown whether the system expects to meet the target by the deadline and whether doing so will need grid import.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 99cbe767, slow ones on the daily run's platforms where this host cannot run them):
+  Met, at the expected-time boundary and a second before (not reported as met): journey_clause_target_test:TestTargetPreviewSaysWhetherItWillBeMet. Grid need one step before, at and after the latest start, also on the entity: TestTargetPreviewSaysWhenGridIsNeeded. Expected to miss: TestHomeAutomationJourneysAreWalkedThroughTheContract. Shown as soon as accepted: TestOneOffTargetWithADeadlineIsShownOnTheLoadsDeviceAsSoonAsItIsAccepted.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-SESSION-TARGET-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

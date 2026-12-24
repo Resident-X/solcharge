@@ -1,0 +1,29 @@
+id: EVD-JRN-SESSION-TARGET-001.C7-ATTEST-3
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C7
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:34Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C7","synthesised_at":"2026-12-24T05:25:34.849278Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SESSION-TARGET-001.C7.
+
+  Final-state intent: A load that draws less than it is offered while it can still take energy is kept at no less than its minimum draw, and is not switched off or restarted for drawing less.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 99cbe767, slow ones on the daily run's platforms where this host cannot run them):
+  Taper above, within tolerance and below the floor: TestTaperingLoadIsNeverSwitchedOffForTakingLess. No restart, with the tolerance boundary (decision boundary): raise_test:TestTaperingBelowTheFloorIsNotSwitchedOff. Cannot take energy, so it may be switched off: TestALoadThatTakesNoEnergyAtAllIsSwitchedOffWhenNothingSupportsIt.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-SESSION-TARGET-001.C7
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

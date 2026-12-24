@@ -1,0 +1,20 @@
+id: EVD-REQ-OBSERVED-ONLY-TIGHTENS-001.C1-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-OBSERVED-ONLY-TIGHTENS-001.C1 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-24T05:24:58Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: blind refute pass over the tests at 5a622e8d
+text: |-
+  Withdraws the attestation: the proof does not meet DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY.
+
+  Unmet: "A load that rejects or rounds a command's resolution". No test makes a load reject or round at run time. TestACoarserLoadIsCommandedCoarsely injects a ready-made observation (r.Observe(StepW)) into the decision input. That proves "given an observed step, commands are coarse", not that the system sees a rejecting or rounding load. It cannot: no production code sets core.Inputs.Observed (only the scenario adapter overlay and core tests; loop.go only reads it), so no driver ever produces the observation.
+  Searched: all non-test uses of "Observed" in internal/ and cmd/; OCPP, profile device, loop, load and commission. Commissioning does catch a charger that rounds (walkCommissionResolution fails the check until the installer states the resolution), but that is configuration before control, not this run-time behaviour.
+links:
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+    type: satisfies

@@ -1,0 +1,29 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C9-ATTEST-2
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C9
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:28Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C9","synthesised_at":"2026-12-24T05:25:28.235519Z","entries":[{"input_id":"SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"f9f918ece48d25b45ac0c11853ad92428ad624b6"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-CHECK-001.C9.
+
+  Final-state intent: While the check runs the load, the progress it reports towards its target moves in the direction the load's draw should drive it, at a rate within the configured plausible range, or the mismatch is reported. A load whose progress is working but slow is not reported as a mismatch for the time it takes to show movement, and a load whose reported progress does not move within the time the configured minimum rate needs is reported as having not moved.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at f17c8d7f, slow ones on the daily run's platforms where this host cannot run them):
+  simprofile: TestProgressIsComparedWithThePlausibleRate (min/max pass, over, reversed, still), TestProgressNearMissesAndTheAllowedStep, TestASecondProgressChangeIsCountedUpToTheBoundAndNotAfter (bound -1s / at / +1s), TestProgressThatMovesOnce..., TestProgressThatDoesNotMoveIsHeld... (on/off too).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C9
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

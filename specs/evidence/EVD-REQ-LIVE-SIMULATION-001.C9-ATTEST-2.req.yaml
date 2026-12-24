@@ -1,0 +1,29 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C9-ATTEST-2
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C9
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:09Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C9","synthesised_at":"2026-12-24T05:25:09.825668Z","entries":[{"input_id":"SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f967ad208ff03da429d9af7303dccf14d957ead6"},{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIVE-SIMULATION-001.C9.
+
+  Final-state intent: The state a household has set on a simulated device (for example a vehicle's connection and state of charge) is still in force after the system restarts, so the household never has to set it again. Checked by a restart of a run with state set. Out of scope: real devices, whose state is never set by the system.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 3eae5e73, slow ones on the daily run's platforms where this host cannot run them):
+  No thresholds. Vehicle connection and state of charge kept across a restart, retained opposite commands ignored: cmd/solcharge:TestLiveSimulationLoopback. Satisfied and in need both kept: cmd/solcharge:TestAHouseholdSetsAProfileLoadSatisfiedAndItSurvivesARestart. Kept apart from the site's state (real devices out of scope): internal/simstate:TestKeptStateIsReadBackApartFromTheSites.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C9
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

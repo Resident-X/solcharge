@@ -1,0 +1,30 @@
+id: EVD-REQ-BATTERY-SURPLUS-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-BATTERY-SURPLUS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:38Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-SURPLUS-001.C2","synthesised_at":"2026-12-24T05:24:38.028199Z","entries":[{"input_id":"SOL-BENCH-BATTERY-SURPLUS-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"0088537013c6b601ff7b16c43c8c75decf991404"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"SOL-RUN-SITE-MEASUREMENT-LINK","kind":"solution","state":"satisfied","status":"active","artifact_version":"57f0c3065e303de058f8c412740dc6cceeb3a300"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-BATTERY-SURPLUS-001.C2.
+
+  Final-state intent: While the battery discharges, no load's surplus-drawn power is raised, and surplus-drawn power is reduced as it would be for the same grid import.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 1c6f6e83, slow ones on the daily run's platforms where this host cannot run them):
+  No raise (300 W and 1 W discharge; idle and charging near-misses) and reduction identical to the same grid import on a site with no battery: TestBatteryDischargeNeverRaisesAndReducesAsImportWould. Also scenariorun TestBatteryDischargeReducesNeverRaisesWindow.
+  Proven on one load; the clause names no particular load or kind.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-BATTERY-SURPLUS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

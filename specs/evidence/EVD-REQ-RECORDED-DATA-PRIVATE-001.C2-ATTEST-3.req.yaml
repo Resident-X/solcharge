@@ -1,0 +1,29 @@
+id: EVD-REQ-RECORDED-DATA-PRIVATE-001.C2-ATTEST-3
+type: evidence
+title: Attestation of REQ-RECORDED-DATA-PRIVATE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:10Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RECORDED-DATA-PRIVATE-001.C2","synthesised_at":"2026-12-24T05:25:10.263362Z","entries":[{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"SOL-PUBLIC-READINESS","kind":"solution","state":"satisfied","status":"active","artifact_version":"181af909f9ffabf68d9dfb8d7ce92bd1451d2ac3"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-RECORDED-DATA-PRIVATE-001.C2.
+
+  Final-state intent: The repository contains no recorded site data.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 3eae5e73, slow ones on the daily run's platforms where this host cannot run them):
+  The repository scan is the gate: internal/tools/checks:TestRepositoryHoldsNoRecordedSiteData. It flags and passes near-misses in TestScanFileFlagsRecordedDataOutsideSyntheticFixtures. No thresholds. Residual: the fast round's test cache may not rerun the scan for a newly added file, but the daily full run uses -count=1.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-RECORDED-DATA-PRIVATE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

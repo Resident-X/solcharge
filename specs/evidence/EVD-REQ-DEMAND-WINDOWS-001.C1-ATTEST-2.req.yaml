@@ -1,0 +1,29 @@
+id: EVD-REQ-DEMAND-WINDOWS-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-DEMAND-WINDOWS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:02Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEMAND-WINDOWS-001.C1","synthesised_at":"2026-12-24T05:25:02.301077Z","entries":[{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEMAND-WINDOWS-001.C1.
+
+  Final-state intent: A demand is active exactly within each window its schedule states by day of week and time of day, including a window that runs past midnight and one spanning a whole day.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 469d9f82, slow ones on the daily run's platforms where this host cannot run them):
+  Start/end to the second, incl. past midnight, as commands: reqscenario:TestAWindowKeepsItsWallClockTimesAcrossAClockChange, TestAPastMidnightWindowSpanningTheClockChangeKeepsItsLocalStartAndEnd. Day of week and overnight day attribution in the published plan: loop:TestTodaysPlanClassifiesAWindowByItsOwnDayAndTheInstantsItStartsAndEnds. Whole day (on-day, other-day, end at Monday 00:00): loop:TestAWindowEndingAtMidnightIsJudgedForToday.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-DEMAND-WINDOWS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
