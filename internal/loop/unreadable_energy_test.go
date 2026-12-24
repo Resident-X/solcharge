@@ -151,6 +151,7 @@ func ledgerRun(t *testing.T, feed func(r *rig, drawnWh float64)) (drawW float64,
 // a readable meter whose increase exceeds the measured draw has the residual
 // counted as import.
 func TestAnUnreadableEnergyAccountsTheLoadFromItsMeasuredDraw(t *testing.T) {
+	t.Parallel()
 	agreeW, agreeImport, agreeTotal := ledgerRun(t, func(r *rig, wh float64) { registerAt(r, wh) })
 	if agreeW < 2900 {
 		t.Fatalf("the forced run draws %v W, want about 3000 W", agreeW)

@@ -1,0 +1,20 @@
+id: EVD-JRN-SET-POLICY-001.C1-ATTEST-2
+type: evidence
+title: Attestation of JRN-SET-POLICY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T07:29:59Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SET-POLICY-001.C1","synthesised_at":"2026-12-24T07:29:59.246134Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-SESSIONS-COST-AND-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"28d06aeda8e0211d60ba4c44bdd97a7682328160"},{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT","kind":"solution","state":"satisfied","status":"active","artifact_version":"5a4b9d7893f21868d974e562189b1b4ce6d22781"},{"input_id":"SOL-MAINT-ONOFF-LOAD-MINIMUM-POWER-ALLOWANCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"8a1812423cb0db32991f34e2fc7a6b03e598ab49"},{"input_id":"SOL-MAINT-POLICY-WALK-AWAITS-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"7ffe5d614bd67a3b0ccafb5942740c9fe7448b09"},{"input_id":"SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE","kind":"solution","state":"satisfied","status":"active","artifact_version":"8b5fd4dc6ecfa3f92d431501775e0b872a124c6f"},{"input_id":"SOL-MAINT-SCENARIOS-WINDOW-EDGE-IN-CHANGED-HOUR","kind":"solution","state":"satisfied","status":"active","artifact_version":"98395a69d7627c17fba2f3746e2826ec29df5469"},{"input_id":"SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0325e24d60ab84dfa3861b6e7e164cea9a74364c"},{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"SOL-RUN-CONTROL-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"ee0d0899e47a2d89feb2811cd245d2d28962d888"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged now the release walk passes: a valid whole-policy change governs the next decision without a restart and persists across one. Order, groups and weights, and the other settings, each with a positive, near-miss and boundary case through the whole program over a test broker in virtual time (cmd/solcharge/policy_entry_test.go); the restart case includes a state file with no kept policy and an unwritable change. The release walk passed on the released program in hosted run 51529612948. A blind refute pass ran the tests and found no clause without its cases. A refused change is JRN-SET-POLICY-001.C2, not judged here.
+links:
+  - target: JRN-SET-POLICY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -37,6 +37,7 @@ func quietAfter(t *testing.T, offset, at, silence time.Duration) *rs.Rig {
 // REQ-FRESHNESS-001.C1: a source whose clock is wrong by any amount yields the
 // same fresh or stale verdict at the same moments as one whose clock is correct.
 func TestSourceClockOffsetNeverChangesTheFreshnessVerdict(t *testing.T) {
+	t.Parallel()
 	p := rs.New(t, rs.Setup{}).Params()
 	t.Run("positive", func(t *testing.T) {
 		// A wrong clock, by a millisecond up to a day, leaves every decision, binding and command as

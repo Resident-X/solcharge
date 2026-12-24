@@ -335,6 +335,7 @@ func forcedAt(t *testing.T, text string, solarW, w float64) float64 {
 // 230 V, rounded up), and a request one watt over the load's hard limit is
 // held at the limit, not refused or stopped.
 func TestAForcedRunDrawsItsPowerWhateverTheSurplusWithinTheLoadsHardLimit(t *testing.T) {
+	t.Parallel()
 	for _, solar := range []float64{0, 6000} {
 		for _, c := range []struct {
 			name      string
@@ -549,6 +550,7 @@ func TestASessionTargetStopsTheLoadWhereTheDeliveredEnergyCoversIt(t *testing.T)
 // delivered resumes it; one the energy already covers does not; a session that
 // has ended takes the target with it, so the car charges on surplus again.
 func TestAReachedTargetStaysStoppedUntilTheSessionEndsOrANewTargetIsSet(t *testing.T) {
+	t.Parallel()
 	const k = 12
 	bound := probeBound(t, fixture, k)
 	reached := func(t *testing.T) *rig {
@@ -715,6 +717,7 @@ func level(capacityWh float64) request.Request {
 // request's capacity and the configured efficiency, covers the difference:
 // just under is not reached, exactly covering is, and over stays reached.
 func TestALevelTargetIsReachedWhereTheConvertedEnergyCoversTheDifference(t *testing.T) {
+	t.Parallel()
 	const k = 12
 	text := withConversion(0.5, 50) // a configured capacity the request's overrides
 	bound := probeBound(t, text, k)

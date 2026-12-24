@@ -1,7 +1,7 @@
 id: SOL-MAINT-FORCED-RUN-PREVIEW-SAYS-WHEN-THE-LOAD-IS-HELD.C1
 type: criterion
 title: A forced-run preview says when the load is held and will not run
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

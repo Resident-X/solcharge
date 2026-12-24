@@ -17,6 +17,7 @@ import (
 //     urgent; a one-off session that ends stops it, a load back within the
 //     configured absence keeping it.
 func TestAMissedDeadlineStaysUrgentUntilTargetOrWindowEnd(t *testing.T) {
+	t.Parallel()
 	const until, deadline = "13:00", "12:30"
 	far := dlWindow(until, deadline, 100000)
 	t1 := firstDrawAt(t, far)

@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE-C4-DEMONSTRATION
+type: evidence
+title: 'Hosted run: the release walk passes with the program''s current refusal words'
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-24"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/51529612948
+  artifact_version: 705fd1b9c7c5404926f9ea2f52871243b0481298
+text: |-
+  The linux/amd64 job of a hosted daily run on this branch ran the release walk part (TestReleaseWalkJourneysOnTheReleasedProgram, every journey, on the released program) and it passed: no walk reports a failure, the policy journey's refused change included. The same run failed two checks outside the walk: a broker link test and the part holding the remaining program tests reaching its time limit.
+links:
+  - target: SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE.C4
+    type: satisfies

@@ -291,6 +291,7 @@ func latestStartTick(t *testing.T) time.Duration {
 // goes on drawing once the deadline has passed with its target unmet, the
 // load drawing less than it is offered (positive).
 func TestAUrgentDeadlineDemandDrawsWhileTheBatteryDischarges(t *testing.T) {
+	t.Parallel()
 	p := rs.New(t, rs.Setup{Battery: true}).Params()
 	latest := latestStartTick(t)
 	for _, c := range []struct {

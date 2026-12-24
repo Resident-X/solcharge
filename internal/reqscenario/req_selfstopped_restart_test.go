@@ -320,6 +320,7 @@ func selfStopsAt(t *testing.T, r *rs.Rig, times ...time.Duration) {
 // arrives, and nothing is shown; boundary: with the third two decisions short of
 // that, the first still counts, and the load is shown keeping stopping.
 func TestASelfStopOutsideThePeriodIsNotCountedAndOneInsideIs(t *testing.T) {
+	t.Parallel()
 	const period = 40 * time.Minute
 	for _, k := range restartKinds() {
 		for _, c := range []struct {

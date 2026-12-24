@@ -234,6 +234,7 @@ func secondView(r *rs.Rig) loadView { return loadView{r.Second().LevelW, r.Secon
 // The criterion's "in the same decision" does not hold for this pair (see the
 // solution's report).
 func TestImportOverTheLimitReducesAForcedRunBesideASurplusDrawnLoad(t *testing.T) {
+	t.Parallel()
 	for _, arr := range []struct {
 		name         string
 		forcedSecond bool
@@ -463,6 +464,7 @@ func TestAnOnOffPairIsStoppedAtOnceAtTheImportLimit(t *testing.T) {
 // stops with no wait inside its protections. No import changes nothing, and one
 // watt of import cuts at the twin's tick.
 func TestAnImportCutIsAppliedAtOnceAcrossTwoLoads(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []struct {
 		name  string
 		setup rs.Setup
@@ -650,6 +652,7 @@ func TestAnExcessExactlyCoveredByTheLowestLoadLeavesTheHigherUnchanged(t *testin
 // with the surplus-drawn load off, and one watt more takes the guaranteed load
 // below its allowance (boundary).
 func TestACutTakesSurplusDrawnPowerBeforeGuaranteedDraw(t *testing.T) {
+	t.Parallel()
 	for _, arr := range []struct {
 		name             string
 		guaranteedSecond bool
@@ -727,6 +730,7 @@ func TestACutTakesSurplusDrawnPowerBeforeGuaranteedDraw(t *testing.T) {
 // nothing until the surplus left after the first's draw covers its floor, and
 // never above what is left.
 func TestASurplusOnlyLoadIsNeverGivenAnotherLoadsGridAllowance(t *testing.T) {
+	t.Parallel()
 	for _, arr := range []struct {
 		name            string
 		allowanceSecond bool
@@ -912,6 +916,7 @@ func otherParams(r *rs.Rig, forcedSecond bool) rs.Params {
 // run alone (boundary). Run with the forced run on either load, whatever their
 // priorities.
 func TestAForcedRunIsFedFromSurplusBeforeASurplusOnlyDemand(t *testing.T) {
+	t.Parallel()
 	for _, arr := range forcedArrangements {
 		t.Run(arr.name, func(t *testing.T) {
 			fs := arr.forcedSecond
@@ -957,6 +962,7 @@ func TestAForcedRunIsFedFromSurplusBeforeASurplusOnlyDemand(t *testing.T) {
 // the surplus is enough or the run is inactive, with the forced run on either
 // load.
 func TestADemandHeldBackForGuaranteedDrawSaysSo(t *testing.T) {
+	t.Parallel()
 	const words = "guaranteed draw"
 	for _, arr := range forcedArrangements {
 		t.Run(arr.name, func(t *testing.T) {
@@ -1004,6 +1010,7 @@ func shareSetup(first, second float64) rs.Setup {
 // weights; a member at its maximum passes its share on; surplus exactly
 // covering both floors starts both and one watt under starts one load only.
 func TestDemandsOfOneRankShareSpareSurplusByWeight(t *testing.T) {
+	t.Parallel()
 	for _, w := range [][2]float64{{3, 1}, {1, 3}} {
 		t.Run(fmt.Sprintf("weights %v:%v", w[0], w[1]), func(t *testing.T) {
 			sharesByWeight(t, w[0], w[1])
@@ -1100,6 +1107,7 @@ func b2i(b bool) int {
 // other stays off) and spare surplus offered (the guaranteed load stays at or
 // above its allowance whatever the weights).
 func TestAWeightNeverChangesAGuaranteedDraw(t *testing.T) {
+	t.Parallel()
 	for _, guaranteedSecond := range []bool{false, true} {
 		for _, w := range [][2]float64{{1, 1}, {1, 100}, {100, 1}} {
 			for _, surplus := range []float64{0, forcedW, forcedW + 4000} {
@@ -1132,6 +1140,7 @@ func TestAWeightNeverChangesAGuaranteedDraw(t *testing.T) {
 // the lower-ranked load's uncovered draw is its own import, and surplus exactly
 // covering the first rank's draw leaves it no intended import (boundary).
 func TestUncoveredGuaranteedDrawIsSharedByGuaranteedDrawNotWeight(t *testing.T) {
+	t.Parallel()
 	const big, small = 2300.0, 1380.0
 	intended := func(r *rs.Rig) (float64, float64) {
 		return r.Accounts().Load.Total.IntendedWh, r.Second().Account().Total.IntendedWh

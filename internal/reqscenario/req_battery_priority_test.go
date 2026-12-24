@@ -51,6 +51,7 @@ func heldLevelW(p rs.Params) float64 { return siteSurplusW - batteryChargeW + p.
 // charging too (near-miss); an urgent deadline demand is offered the charging at
 // that state of charge, where the same demand one tick before urgency is not.
 func TestABatteryBelowItsThresholdIsNotRaided(t *testing.T) {
+	t.Parallel()
 	p := rs.New(t, rs.Setup{Battery: true, BatteryThresholdPct: batteryThresholdPct, StandingDemands: []rs.Window{surplusOnly()}}).Params()
 	below := p.BatteryThresholdPct - socStep
 	t.Run("positive one step below the threshold", func(t *testing.T) {
@@ -132,6 +133,7 @@ func TestAboveItsThresholdTheBatterysChargingIsOfferedToLoads(t *testing.T) {
 // does not (boundary), nor one after it. A reading above the highest plausible
 // state of charge counts as unknown and one at that highest value does not.
 func TestAnUnknownStateOfChargeIsBelowTheThreshold(t *testing.T) {
+	t.Parallel()
 	p := rs.New(t, rs.Setup{Battery: true, BatteryThresholdPct: batteryThresholdPct, StandingDemands: []rs.Window{surplusOnly()}}).Params()
 	// settled is a load that has taken what the battery leaves with the state of
 	// charge above the threshold, before more surplus comes.

@@ -149,6 +149,7 @@ func TestAForcedRunsEndIsSaidInSiteTimeOnAHostInAnotherZone(t *testing.T) {
 // delays takes effect, are said in the site's time with its abbreviation and
 // date, on a host in another zone.
 func TestAProtectionsEndIsSaidInSiteTimeOnAHostInAnotherZone(t *testing.T) {
+	t.Parallel()
 	for _, host := range []string{ahead, farAhead} {
 		start := t0.In(zoneNamed(t, host))
 		t.Run("hold reason, host in "+host, func(t *testing.T) {

@@ -203,6 +203,7 @@ func TestOnOffStopWaitsForTheLimitOnStops(t *testing.T) {
 // received holds the minimum on and off times and the limit on stops, and
 // every step passes the independent safety check.
 func TestOnOffProtectionsHoldUnderFlickeringSurplusAndRestarts(t *testing.T) {
+	t.Parallel()
 	for _, persist := range []bool{true, false} {
 		t.Run(fmt.Sprintf("state kept %v", persist), func(t *testing.T) {
 			setup := onOffProtected(map[string]string{"min_on": "2m", "min_off": "3m"})
@@ -243,6 +244,7 @@ func TestOnOffProtectionsHoldUnderFlickeringSurplusAndRestarts(t *testing.T) {
 // positive, near-miss and boundary scenarios as the continuous load's, run on
 // the on/off kind.
 func TestOnOffFloorHoldBounds(t *testing.T) {
+	t.Parallel()
 	floorHoldSetup = rs.Setup{OnOff: true}
 	defer func() { floorHoldSetup = rs.Setup{} }()
 	t.Run("import bound", TestTheImportBoundStopsTheLoad)
@@ -257,6 +259,7 @@ func TestOnOffFloorHoldBounds(t *testing.T) {
 // load unplugged): a stop request after a stop of each cause is held at the
 // load's on draw until the first stop has left the period, and then made.
 func TestOnOffEveryStopCounts(t *testing.T) {
+	t.Parallel()
 	for _, c := range causes()[:4] {
 		c.setup.OnOff = true
 		t.Run(c.name, func(t *testing.T) { stopCounts(t, c) })

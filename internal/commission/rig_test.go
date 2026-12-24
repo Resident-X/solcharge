@@ -68,6 +68,13 @@ func newRigWithSerial(t *testing.T, serial string, edits ...string) *rig {
 // wrap, where given, before the load interface binds it.
 func newRigWrapping(t *testing.T, serial string, wrap func(load.Driver) load.Driver, edits ...string) *rig {
 	t.Helper()
+	return newRigConnecting(t, serial, wrap, nil, edits...)
+}
+
+// newRigConnecting is newRigWrapping with before, where given, run on the
+// charge point just before it connects.
+func newRigConnecting(t *testing.T, serial string, wrap func(load.Driver) load.Driver, before func(*simcp.ChargePoint), edits ...string) *rig {
+	t.Helper()
 	b, err := os.ReadFile(example)
 	if err != nil {
 		t.Fatal(err)
@@ -114,9 +121,16 @@ func newRigWrapping(t *testing.T, serial string, wrap func(load.Driver) load.Dri
 	t.Cleanup(func() { r.stop() })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if before != nil {
+		before(r.cp)
+	}
 	if err := r.cp.Connect(ctx); err != nil {
 		t.Fatalf("connect: %v", err)
 	}
+	// The frames the connection set going are handled before any test moves
+	// the clock, so what the run measures does not depend on how late they are
+	// exchanged.
+	r.settle()
 	return r
 }
 

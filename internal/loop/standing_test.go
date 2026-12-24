@@ -63,6 +63,7 @@ func (u runner) to(d time.Duration) float64 {
 // forced run's set power inside its window and not outside it, on no surplus at
 // all, where the same configuration with no policy leaves it off.
 func TestProgramHoldsALoadAsItsScheduledRunStatesInsideTheWindow(t *testing.T) {
+	t.Parallel()
 	r := newRigOn(t, windowText(freePower), load.Passes{"car": true}, nil)
 	r.site.SetHouse(simsite.Constant(500))
 	r.site.SetSolar(simsite.Constant(0))
@@ -129,6 +130,7 @@ func registerAt(r *rig, wh float64) {
 // window goes on toward the same target and does not draw it again; the first
 // run draws at the minimum power until the target is reached.
 func TestWindowEnergySurvivesARestartAndIsNotDrawnAgain(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	r, _ := persistRig2(t, t0, dir, targeted)
 	r.loop.Start()

@@ -165,6 +165,106 @@ func (cfg Config) forcedLimit(k controller, ctl continuous.Config, in Inputs, b 
 	return ForcedLimit{By: low.by, LevelW: w, Scheduled: scheduled}, low.bind
 }
 
+// ForcedHold is what outranks the limits and keeps a forced run below its
+// power: the load is lost, faulted or unavailable, a reading it relies on is
+// out of date, or its fail-safe is unconfirmed. Its zero value is none.
+type ForcedHold struct {
+	// Lost, Fault and Unavailable are the holds under which the load does not
+	// run; at most one is set, the first in this order, and no other hold with
+	// it.
+	Lost, Fault, Unavailable bool
+	// Stale and FailSafe are the holds in force on a load that is none of those.
+	Stale, FailSafe bool
+	// LevelW is what the load draws while held, zero where it does not run.
+	LevelW float64
+	// Room says a limit keeps the run down too, so room has to return as well
+	// before it starts or rises.
+	Room bool
+}
+
+// Holds reports whether the run is held.
+func (h ForcedHold) Holds() bool {
+	return h.Lost || h.Fault || h.Unavailable || h.Stale || h.FailSafe
+}
+
+// Reason is why the run is held, in the status's words, the stale reading
+// first (OBL-USABILITY-001.C2). A load that does not run is not also said to be
+// held at its lowest level.
+func (h ForcedHold) Reason() string {
+	switch {
+	case h.Lost:
+		return reasons[BindingLost]
+	case h.Fault:
+		return reasons[BindingFault]
+	case h.Unavailable:
+		return reasons[BindingUnavailable]
+	case h.Stale && h.FailSafe && h.LevelW > 0:
+		return reasons[BindingStale] + " " + reasons[BindingFailSafe]
+	case h.Stale:
+		return reasons[BindingStale]
+	case h.FailSafe && !(h.LevelW > 0):
+		return failSafeOffWords
+	case h.FailSafe:
+		return reasons[BindingFailSafe]
+	}
+	return ""
+}
+
+// forcedHold is the hold on a forced run of the guaranteed draw g and the
+// power given. A lost load is not commanded, and a faulted or unavailable one
+// is off, whatever else holds. Otherwise it is the stale-data rule and the
+// unconfirmed fail-safe's floor the decision applies, from the command in
+// force, and its level is what those two rules alone allow.
+func (cfg Config) forcedHold(k controller, in Inputs, prev State, g, power float64, now time.Time) ForcedHold {
+	switch {
+	case cfg.lost(in, now):
+		return ForcedHold{Lost: true}
+	case in.Fault:
+		return ForcedHold{Fault: true}
+	case !in.Available:
+		return ForcedHold{Unavailable: true}
+	}
+	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
+	lc := lowerCtx{cfg: cfg, next: &prev, cmdW: prev.Command.W(), failSafeConfirmed: in.FailSafeConfirmed,
+		fresh: drawFresh && cfg.Site.Fresh(in.Site, now), drawFresh: drawFresh, allowanceW: g,
+		guaranteedFn: k.requestLevel, now: now}
+	stale, failSafe := entryOf(ruleStale).lower(lc), entryOf(ruleFailSafe).lower(lc)
+	w := math.Inf(1)
+	for _, r := range []rule{stale, failSafe} {
+		if r.on {
+			w = math.Min(w, r.w)
+		}
+	}
+	if !(w+wattTolerance < power) {
+		return ForcedHold{}
+	}
+	return ForcedHold{Stale: stale.on, FailSafe: failSafe.on && failSafe.w+wattTolerance < power, LevelW: w}
+}
+
+// held is the run with the hold on it, where there is one; level is what the
+// limits alone give the run.
+func (run ForcedRun) held(h ForcedHold, level float64) ForcedRun {
+	if !h.Holds() {
+		return run
+	}
+	// The limit keeps the run down too where the hold alone would let it draw
+	// as much or more.
+	room := run.Limit.Holds() && !(h.LevelW+wattTolerance < run.Limit.LevelW)
+	// The load's own maximum returns no room: where the hold allows that much,
+	// the maximum is what holds the run.
+	if room && run.OwnMaximum && run.Limit.LevelW > 0 {
+		return run
+	}
+	if room {
+		h.Room, h.LevelW = true, run.Limit.LevelW
+	} else {
+		h.LevelW = math.Min(h.LevelW, level)
+		run.Limit, run.OwnMaximum = ForcedLimit{}, false
+	}
+	run.Hold = h
+	return run
+}
+
 // ForcedRun is what a forced run settles at with the site as it reads.
 type ForcedRun struct {
 	// PowerW is the requested power at the load's own step.
@@ -175,6 +275,10 @@ type ForcedRun struct {
 	// OwnMaximum says the load's own maximum gives the held level, so no
 	// returning room raises it.
 	OwnMaximum bool
+	// Hold is what outranks the limits and keeps the run
+	// below its power now; its zero value is none. Where it holds, Limit is set
+	// only if a limit keeps the run down too.
+	Hold ForcedHold
 }
 
 // ForcedRunNow is the level the forced run in the inputs settles at with the
@@ -183,7 +287,9 @@ type ForcedRun struct {
 // of its power, the load's own maximum, the room under the site's hard limit
 // and the headroom under the lowest import cap. The cap is judged only on a
 // fresh site reading and, for a load in command, a fresh reading of its draw.
-// It commands nothing.
+// A lost, faulted or unavailable load, a stale reading or an unconfirmed
+// fail-safe that keeps the load lower still is given as its hold. It commands
+// nothing.
 func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
 	ctl := cfg.controlFor(prev, in.Observed.StepW)
 	k := cfg.controllerFor(ctl)
@@ -203,7 +309,8 @@ func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
 		}
 	}
 	lim, _ := cfg.forcedLimit(k, ctl, in, b, w, now)
-	return ForcedRun{PowerW: power, Limit: lim, OwnMaximum: lim.Holds() && most <= w+wattTolerance}
+	run := ForcedRun{PowerW: power, Limit: lim, OwnMaximum: lim.Holds() && most <= w+wattTolerance}
+	return run.held(cfg.forcedHold(k, in, prev, g, power, now), w)
 }
 
 // nameForcedLimit gives the decision the limit that holds its forced run, and

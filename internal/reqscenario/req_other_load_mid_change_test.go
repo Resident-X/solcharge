@@ -172,6 +172,7 @@ func clearAfter(change, resp time.Duration) time.Duration {
 // soon as the run allows, as it would without the check (near-miss). Each load
 // is shown observing the other.
 func TestASiteReadingAnotherLoadWasMidChangeAtStartsNoLoad(t *testing.T) {
+	t.Parallel()
 	for _, mirrored := range []bool{false, true} {
 		who := map[bool]string{false: "the second changing, the first starting", true: "the first changing, the second starting"}[mirrored]
 		obsP := newPair(t, mirrored).obs.Params()
@@ -221,6 +222,7 @@ func TestASiteReadingAnotherLoadWasMidChangeAtStartsNoLoad(t *testing.T) {
 // the raise where it was without the check (near-miss). Each load is shown
 // observing the other.
 func TestASiteReadingAnotherLoadWasMidChangeAtRaisesNoLoad(t *testing.T) {
+	t.Parallel()
 	for _, mirrored := range []bool{false, true} {
 		who := map[bool]string{false: "the second changing, the first raised", true: "the first changing, the second raised"}[mirrored]
 		resp := newPair(t, mirrored).other.Params().ResponseTime
@@ -345,6 +347,7 @@ func checkCases(r time.Duration, after bool) []checkCase {
 // check that changes nothing leaves the start as soon as the run allows
 // (near-miss). The check's command is sent between two control decisions.
 func TestAReadingALoadUnderCheckWasMidChangeAtStartsNoLoad(t *testing.T) {
+	t.Parallel()
 	for _, mirrored := range []bool{false, true} {
 		who := map[bool]string{false: "the second checked, the first starting", true: "the first checked, the second starting"}[mirrored]
 		pr := newPair(t, mirrored)
@@ -434,6 +437,7 @@ func checkedRaiseWith(t *testing.T, mirrored bool, lift, lateFor time.Duration) 
 // control step later clears (boundary); a check that changes nothing leaves
 // the raise where it was (near-miss).
 func TestAReadingALoadUnderCheckWasMidChangeAtRaisesNoLoad(t *testing.T) {
+	t.Parallel()
 	for _, mirrored := range []bool{false, true} {
 		who := map[bool]string{false: "the second checked, the first raised", true: "the first checked, the second raised"}[mirrored]
 		pr := newPair(t, mirrored)
@@ -467,6 +471,7 @@ func TestAReadingALoadUnderCheckWasMidChangeAtRaisesNoLoad(t *testing.T) {
 // change is the commissioning check's, the one change of a load whose moment
 // the case chooses. Each load is shown observing the other.
 func TestTheWindowOfALoadsChangeEndsAtItsResponseTimeForARaiseEarlyOrLate(t *testing.T) {
+	t.Parallel()
 	for _, mirrored := range []bool{false, true} {
 		pr := newPair(t, mirrored)
 		resp := pr.other.Params().ResponseTime
@@ -582,6 +587,7 @@ func cutRunMid(t *testing.T, mirrored bool, at time.Duration, importW float64, s
 // step after it (boundary). A cut is judged on import alone, so the window
 // does not change it. Each load is shown observing the other.
 func TestACutGoesAheadWhileAnotherLoadIsMidChange(t *testing.T) {
+	t.Parallel()
 	for _, mirrored := range []bool{false, true} {
 		who := map[bool]string{false: "the second changing, the first cut", true: "the first changing, the second cut"}[mirrored]
 		resp := newPair(t, mirrored).other.Params().ResponseTime
@@ -644,6 +650,7 @@ const lateFor = 30 * time.Second
 // leaves the start where it is without the check (near-miss). Each load is
 // shown observing the other.
 func TestTheWindowOfAnotherLoadsChangeEndsAtItsResponseTimeEarlyOrLate(t *testing.T) {
+	t.Parallel()
 	for _, mirrored := range []bool{false, true} {
 		pr := newPair(t, mirrored)
 		resp, startTime := pr.other.Params().ResponseTime, pr.obs.Params().StartTime

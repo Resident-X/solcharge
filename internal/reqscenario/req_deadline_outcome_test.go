@@ -22,6 +22,7 @@ import (
 //     a step before; a one-off session that ends mid-occurrence leaves a record
 //     too, once the session has ended and not before.
 func TestEveryEndedDeadlineOccurrenceLeavesAMetOrMissedRecord(t *testing.T) {
+	t.Parallel()
 	const until, deadline = "13:00", "12:30"
 	far := dlWindow(until, deadline, 100000)
 	t1 := firstDrawAt(t, far)
@@ -169,6 +170,7 @@ func r0absence(t *testing.T) time.Duration {
 //     target was later reached when the load then reached it; a stop that ends a
 //     one-off target before its deadline still leaves a stopped record.
 func TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed(t *testing.T) {
+	t.Parallel()
 	const until, deadline = "13:00", "12:30"
 	far := dlWindow(until, deadline, 100000)
 	t1 := firstDrawAt(t, far)
@@ -383,6 +385,7 @@ func TestAnOccurrenceTheHouseholdStopsIsRecordedAsStoppedNotMissed(t *testing.T)
 //     the deadline's own decision is missed with the shortfall there; a target
 //     reached at the decision the stop is asked at is met.
 func TestAOneOffTargetsRecordIsJudgedThroughTheLoopAtItsMetMissedAndStopCases(t *testing.T) {
+	t.Parallel()
 	const target = 100000.0
 	// newRig is a rig whose load has begun, and is then asked for wh by the
 	// deadline, half an hour after the rig's epoch.

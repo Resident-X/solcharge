@@ -304,6 +304,7 @@ func oneOffDeadlineRig(t *testing.T, margin time.Duration) *rs.Rig {
 //     not the one before; one half a step after a decision draws at the next
 //     decision and one half a step before at that decision.
 func TestAOneOffTargetWithADeadlineDrawsFromTheGridFromItsLatestStartAndOneWithoutNeverDoes(t *testing.T) {
+	t.Parallel()
 	const targetWh = 8000.0 // two hours at the cautious rate
 	margin := rs.New(t, rs.Setup{}).Params().DeadlineMargin
 	epoch := rs.New(t, rs.Setup{}).Epoch()

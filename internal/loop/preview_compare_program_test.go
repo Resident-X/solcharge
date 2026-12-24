@@ -252,6 +252,7 @@ func TestTheComparisonReadsTheAlertsTheLoopHoldsAndHasCleared(t *testing.T) {
 // PER-MAINTAINER-001.C2: a reader that never catches up, and a view the program
 // could not publish, each end a read with an error that says so.
 func TestAReadThatCannotCatchUpSaysSo(t *testing.T) {
+	t.Parallel()
 	const short = 500 * time.Millisecond // delivery never comes, so it only reports
 	t.Run("delivery never released", func(t *testing.T) {
 		p := startProgram(t, t0, mixedPolicy, true)

@@ -155,6 +155,7 @@ func TestAWindowKeepsItsWallClockTimesAcrossAClockChange(t *testing.T) {
 // off at 00:29:59 local, and at the instants the edges would fall under the
 // pre-change offset. Boundary: on at 02:59:59 local and off at 03:00 local.
 func TestAWindowSpanningTheClockChangeKeepsItsLocalStartAndEnd(t *testing.T) {
+	t.Parallel()
 	proveWindow(t, localWindow{
 		days: []string{"sun"}, from: "00:30", until: "03:00",
 		startOff: 30 * time.Minute, endOff: 3 * time.Hour,
@@ -169,6 +170,7 @@ func TestAWindowSpanningTheClockChangeKeepsItsLocalStartAndEnd(t *testing.T) {
 // edges would fall under the pre-change offset. Boundary: on at 02:29:59 local
 // and off at 02:30 local.
 func TestAPastMidnightWindowSpanningTheClockChangeKeepsItsLocalStartAndEnd(t *testing.T) {
+	t.Parallel()
 	proveWindow(t, localWindow{
 		days: []string{"sat"}, from: "23:00", until: "02:30",
 		startOff: -time.Hour, endOff: 2*time.Hour + 30*time.Minute,
@@ -241,6 +243,7 @@ func proveChangedHourEdge(t *testing.T, w rs.Window, start time.Time, probes []e
 // 01:30 as 02:30 BST (01:30 UTC) would have left off. Boundary: off at
 // 00:59:59 UTC, on at 01:00:00 UTC. The end (04:00 local) is untouched.
 func TestAWindowStartInTheSkippedHourMeansTheFirstInstantAfterTheGap(t *testing.T) {
+	t.Parallel()
 	proveChangedHourEdge(t, rs.Window{Days: []string{"sun"}, From: "01:30", Until: "04:00"},
 		utc(2027, 3, 27, 20, 0, 0), []edgeProbe{
 			{"before the edge", utc(2027, 3, 28, 0, 59, 59), false},
@@ -258,6 +261,7 @@ func TestAWindowStartInTheSkippedHourMeansTheFirstInstantAfterTheGap(t *testing.
 // platform's 01:30 UTC would have left on. Boundary: on at 00:59:59 UTC, off
 // at 01:00:00 UTC.
 func TestAWindowEndInTheSkippedHourMeansTheFirstInstantAfterTheGap(t *testing.T) {
+	t.Parallel()
 	proveChangedHourEdge(t, rs.Window{Days: []string{"sun"}, From: "00:00", Until: "01:30"},
 		utc(2027, 3, 27, 20, 0, 0), []edgeProbe{
 			{"the window's start", utc(2027, 3, 28, 0, 0, 0), true},
@@ -274,6 +278,7 @@ func TestAWindowEndInTheSkippedHourMeansTheFirstInstantAfterTheGap(t *testing.T)
 // 01:29:59 UTC, which the second occurrence (01:30 UTC) would have left off.
 // Boundary: off at 00:29:59 UTC, on at 00:30:00 UTC.
 func TestAWindowStartInTheRepeatedHourMeansItsFirstOccurrence(t *testing.T) {
+	t.Parallel()
 	proveChangedHourEdge(t, rs.Window{Days: []string{"sun"}, From: "01:30", Until: "04:00"},
 		utc(2027, 10, 30, 20, 0, 0), []edgeProbe{
 			{"before the edge", utc(2027, 10, 31, 0, 29, 59), false},
@@ -292,6 +297,7 @@ func TestAWindowStartInTheRepeatedHourMeansItsFirstOccurrence(t *testing.T) {
 // UTC, the first occurrence, where an end taken at the first occurrence would
 // have stopped the load. Boundary: on at 01:29:59 UTC, off at 01:30:00 UTC.
 func TestAWindowEndInTheRepeatedHourMeansItsLastOccurrence(t *testing.T) {
+	t.Parallel()
 	proveChangedHourEdge(t, rs.Window{Days: []string{"sun"}, From: "00:00", Until: "01:30"},
 		utc(2027, 10, 30, 20, 0, 0), []edgeProbe{
 			{"the window's start", utc(2027, 10, 30, 23, 0, 0), true},
@@ -337,6 +343,7 @@ func TestAWindowWhollyInTheSkippedHourDoesNotRunThatNight(t *testing.T) {
 // taken at the second occurrence would have left it off. Boundary: off at
 // 00:14:59 UTC, on at 00:15:00; on at 01:44:59, off at 01:45:00.
 func TestAWindowWhollyInTheRepeatedHourRunsFromItsFirstStartToItsLastEnd(t *testing.T) {
+	t.Parallel()
 	proveChangedHourEdge(t, rs.Window{Days: []string{"sun"}, From: "01:15", Until: "01:45"},
 		utc(2027, 10, 30, 20, 0, 0), []edgeProbe{
 			{"before the edge", utc(2027, 10, 31, 0, 14, 59), false},
@@ -395,6 +402,7 @@ func deadlineLead(t *testing.T) time.Duration {
 // give and, in spring, on at the platform's reading's instant, which is later.
 // Boundary: the tick before the latest start is off and the tick at it is on.
 func TestADeadlineInTheChangedHourMeansTheEndOfThatHour(t *testing.T) {
+	t.Parallel()
 	if _, err := time.LoadLocation("Europe/London"); err != nil {
 		t.Skip("no zone database")
 	}

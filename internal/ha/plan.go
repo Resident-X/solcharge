@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/request"
@@ -342,6 +343,7 @@ type detail struct {
 	// zero where it does not run; absent for every other request.
 	PowerW    *float64 `json:"power_w,omitempty"`
 	LimitedBy string   `json:"limited_by,omitempty"`
+	HeldBy    string   `json:"held_by,omitempty"`
 	Until     string   `json:"until,omitempty"`
 	EnergyKW  float64  `json:"energy_kwh,omitempty"`
 	After     string   `json:"after,omitempty"`
@@ -371,6 +373,10 @@ func previewWords(p loop.RequestPreview) (string, any) {
 	case p.Withdrawn:
 		d.Outcome = "withdrawn"
 		d.After = afterWords(p.After)
+		if h := p.After.ForcedHold; h.Holds() {
+			level := math.Round(h.LevelW)
+			d.Outcome, d.PowerW, d.HeldBy, d.LimitedBy = outcomeAt(level), &level, h.Reason(), p.After.ForcedLimit.By
+		}
 		return fmt.Sprintf("Withdraws the %s. %s", kind, d.After), d
 	case p.Kind == request.Stop:
 		d.Outcome = "stops now"
@@ -441,13 +447,22 @@ func forcedWords(p loop.RequestPreview, d detail) (string, detail) {
 	if p.Limit.Holds() {
 		level, d.LimitedBy = p.Limit.LevelW, p.Limit.By
 	}
+	if p.Hold.Holds() {
+		level, d.HeldBy, d.LimitedBy = p.Hold.LevelW, p.Hold.Reason(), p.Limit.By
+	}
 	level = math.Round(level)
-	d.Outcome, d.PowerW, d.EnergyKW = "runs", &level, p.EnergyWh/1000
+	d.Outcome, d.PowerW, d.EnergyKW = outcomeAt(level), &level, p.EnergyWh/1000
 	if !p.Until.IsZero() {
 		d.Until = p.Until.Format(time.RFC3339)
 	}
+	if !(level > 0) && p.Hold.Holds() {
+		not := "Does not run now."
+		if p.Hold.Lost {
+			not = "The run does not go ahead now."
+		}
+		return fmt.Sprintf("%s %s %s", not, d.HeldBy, holdClears(p.Hold, p.EndsWithSession, p.Until, p.Now)), d
+	}
 	if p.Limit.Holds() && !(level > 0) {
-		d.Outcome = "does not run"
 		starts := "It starts when room returns."
 		if !p.Until.IsZero() {
 			starts = fmt.Sprintf("It starts if room returns before %s.", at(p.Until, p.Now))
@@ -463,13 +478,65 @@ func forcedWords(p loop.RequestPreview, d detail) (string, detail) {
 	default:
 		words = fmt.Sprintf("%s until %s is delivered.", words, kwh(p.EnergyWh))
 	}
-	if p.Limit.Holds() {
+	switch {
+	case p.Hold.Holds():
+		words += fmt.Sprintf(" %s %s", d.HeldBy, holdClears(p.Hold, p.EndsWithSession, p.Until, p.Now))
+	case p.Limit.Holds():
 		words += fmt.Sprintf(" %s holds it below %s.", capitalised(p.Limit.By), watt(math.Round(p.PowerW)))
 		if !p.OwnMaximum {
 			words += " It goes up as room returns."
 		}
 	}
 	return words, d
+}
+
+// outcomeAt is a forced run's outcome at the level.
+func outcomeAt(level float64) string {
+	if level > 0 {
+		return "runs"
+	}
+	return "does not run"
+}
+
+// holdClears says that a held run starts or rises once what holds it clears,
+// before its end, and for a faulted or unavailable load before the session
+// the run lapses with ends, promising no level (OBL-USABILITY-001.C3).
+func holdClears(h core.ForcedHold, endsWithSession bool, until, now time.Time) string {
+	var once []string
+	if h.Lost {
+		once = append(once, "the load reports again")
+	}
+	if h.Fault {
+		once = append(once, "the fault clears")
+	}
+	if h.Unavailable {
+		once = append(once, "the load is available")
+	}
+	if h.Stale {
+		once = append(once, "the measurement is current again")
+	}
+	if h.FailSafe && h.LevelW > 0 {
+		once = append(once, "the fail-safe is confirmed")
+	}
+	if h.Room {
+		once = append(once, "room returns")
+	}
+	does := "starts"
+	if h.LevelW > 0 {
+		does = "goes up"
+	}
+	s := fmt.Sprintf("It %s once %s", does, strings.Join(once, " and "))
+	var before []string
+	if !until.IsZero() {
+		before = append(before, at(until, now))
+	}
+	if endsWithSession && (h.Fault || h.Unavailable) {
+		before = append(before, "its session ends")
+	}
+	if len(before) > 0 {
+		s += ", if that is before " + strings.Join(before, " and before ")
+	}
+	return s + "."
 }
 
 // capitalised is s opening a sentence.
@@ -498,6 +565,8 @@ func afterWords(a loop.After) string {
 	if a.Forced {
 		parts = append(parts, fmt.Sprintf("The forced run at %s goes on %s.", watt(a.ForcedW), a.ForcedEnds))
 		switch l := a.ForcedLimit; {
+		case a.ForcedHold.Holds():
+			parts = append(parts, heldWords("It", a))
 		case !l.Holds():
 		case l.LevelW > 0:
 			parts = append(parts, fmt.Sprintf("It is limited to %s by %s.", watt(math.Round(l.LevelW)), l.By))
@@ -526,5 +595,21 @@ func afterWords(a loop.After) string {
 	default:
 		parts = append(parts, "No standing demand governs it. It runs as the installation's own settings say.")
 	}
+	if a.Scheduled && a.ForcedHold.Holds() {
+		parts = append(parts, heldWords("Its forced run", a))
+	}
 	return strings.Join(parts, " ")
+}
+
+// heldWords says what a held run that remains after a withdrawal draws, why,
+// and when it starts or rises.
+func heldWords(it string, a loop.After) string {
+	level := it + " does not run now."
+	switch {
+	case a.ForcedHold.Lost:
+		level = it + " does not go ahead now."
+	case a.ForcedHold.LevelW > 0:
+		level = fmt.Sprintf("%s is held at %s.", it, watt(math.Round(a.ForcedHold.LevelW)))
+	}
+	return fmt.Sprintf("%s %s %s", level, a.ForcedHold.Reason(), holdClears(a.ForcedHold, a.EndsWithSession, a.Until, a.Now))
 }

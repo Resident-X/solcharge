@@ -299,7 +299,7 @@ func walkOwnerSetsPolicy(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	// Two problems at once: an unknown load and a negative cap. Each is named
 	// and the policy in force is untouched.
 	bad := w.askPolicy(`{"peak_import_cap_w":-5,"demands":[{"name":"x","load":"toaster","days":["mon"],"from":"00:00","until":"00:00","minimum_power_w":1000}],"priority":[{"load":"toaster","demand":"x"}]}`, false)
-	if bad.Accepted || !strings.Contains(bad.reasonsText(), "toaster") || !strings.Contains(bad.reasonsText(), "peak_import_cap_w") {
+	if bad.Accepted || !strings.Contains(bad.reasonsText(), "toaster") || !strings.Contains(bad.reasonsText(), "The import cap") {
 		t.Fatalf("an invalid change was not refused with every problem named: %s", bad.raw)
 	}
 	if w.val("solcharge/site/policy") != before {

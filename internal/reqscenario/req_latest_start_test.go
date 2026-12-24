@@ -60,6 +60,7 @@ func firstUrgent(r *rs.Rig) (at time.Time, before rs.Progress, ok bool) {
 //     start and the one at which it began is at or past it, the shift being the
 //     energy delivered over the predicted rate.
 func TestSurplusDeliveredEnergyDelaysTheLatestStart(t *testing.T) {
+	t.Parallel()
 	s := latestStartSetup{hours: 1, deadline: "14:00"}
 	rate := s.rig(t, 1, rs.Setup{}).Params()
 	surplusW := 2 * rate.CautiousRateW
@@ -138,6 +139,7 @@ func TestSurplusDeliveredEnergyDelaysTheLatestStart(t *testing.T) {
 //   - Boundary: urgency begins at the first decision at or past the new latest
 //     start; the decision before it is short of it.
 func TestASlowerThanPredictedLoadTurnsUrgentEarlier(t *testing.T) {
+	t.Parallel()
 	s := latestStartSetup{hours: 1, deadline: "15:00"}
 	const slow, runFor = 0.25, 20 * time.Minute
 	rate := s.rig(t, 1, rs.Setup{}).Params()
@@ -230,6 +232,7 @@ func TestASlowerThanPredictedLoadTurnsUrgentEarlier(t *testing.T) {
 //     cap one step short of what delivers the target by its deadline, which
 //     misses it.
 func TestLatestStartAllowsForWhatCanBeDrawn(t *testing.T) {
+	t.Parallel()
 	s := latestStartSetup{hours: 1, deadline: "15:00"}
 	base := rs.Setup{CautiousRateW: "4140"}
 	p0 := s.rig(t, 1, base).Params()
@@ -364,6 +367,7 @@ func lastStop(r *rs.Rig) (time.Time, bool) {
 //   - Boundary: a target that puts the pace-based latest start half a decision
 //     step before that decision turns urgent at it.
 func TestASlowLoadStillRunningTurnsUrgentAtThePaceBasedLatestStart(t *testing.T) {
+	t.Parallel()
 	const slow = 0.25
 	s := latestStartSetup{hours: 2, deadline: "15:00"}
 	probe := s.rig(t, slow, rs.Setup{})
@@ -519,6 +523,7 @@ func TestASlowLoadStillRunningTurnsUrgentAtThePaceBasedLatestStart(t *testing.T)
 //   - Boundary: a hard limit one step below the predicted rate, and a cap one
 //     step below it, move it earlier.
 func TestLatestStartAllowsForTheLoadsOwnLimitAndACapAtThePredictedRate(t *testing.T) {
+	t.Parallel()
 	s := latestStartSetup{hours: 1, deadline: "15:00"}
 	base := rs.Setup{CautiousRateW: "4140"}
 	p0 := s.rig(t, 1, base).Params()
@@ -598,6 +603,7 @@ func TestLatestStartAllowsForTheLoadsOwnLimitAndACapAtThePredictedRate(t *testin
 //     start and meets the target; a latest start half a step before a decision
 //     and half a step after one each draw at the first decision at or after it.
 func TestADeadlineTargetReachableWithinTheLimitIsFirstDrawnAtTheReportedLatestStartAndMet(t *testing.T) {
+	t.Parallel()
 	s := latestStartSetup{hours: 1, deadline: "15:00"}
 	epoch := rs.New(t, rs.Setup{}).Epoch()
 	deadline := epoch.Add(3 * time.Hour)

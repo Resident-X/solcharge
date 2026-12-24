@@ -270,6 +270,7 @@ func TestShareGroupMemberThatCannotStartHoldsALaterCheaperMemberOff(t *testing.T
 // load runs each time and the other is never started: loads holding one rank
 // are not stopped and started in turn.
 func TestShareGroupDoesNotRotateOnASurplusAlternatingAroundOneFloor(t *testing.T) {
+	t.Parallel()
 	probe := rs.New(t, startShareSetup())
 	p := probe.Params()
 	for _, dwell := range []time.Duration{3 * time.Minute, 7 * time.Minute} {
@@ -836,6 +837,7 @@ func offAt(r *rs.Rig, from time.Duration) (time.Duration, bool) {
 // above the floor is never stopped. (An allowance below the floor is refused by
 // the configuration, so no such demand exists to stop.)
 func TestAnUnjustifiedDrawFallsToItsAllowanceAndOffAfterTheStaleGrace(t *testing.T) {
+	t.Parallel()
 	const tick = 2500 * time.Millisecond
 	for _, s := range silences {
 		t.Run(s.name+": a surplus-only demand is stopped exactly at the grace", func(t *testing.T) {
@@ -1160,6 +1162,7 @@ func TestAFailSafeConfirmationFromBeforeALinkRenewalIsNotUsedToRaiseAfterIt(t *t
 // energy counted at a decision. With the next demand ranked above the
 // second's instead, the second stays held after the target (near-miss).
 func TestTheNextDemandOfALoadTakesOverAtItsOwnRankWhenTheFirstReachesItsTarget(t *testing.T) {
+	t.Parallel()
 	const surplus = 5000
 	type decision struct {
 		wh     float64

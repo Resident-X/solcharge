@@ -111,6 +111,7 @@ func TestAStillCommissionedProgressIsAlertedAtTheConfiguredTimeAndNotBefore(t *t
 // commanded, each with its progress still for at least twice the configured
 // time; the same load drawing as commanded with commissioned progress is alerted.
 func TestNoProgressIsNotAlertedWithoutTrustedProgressOrDrawing(t *testing.T) {
+	t.Parallel()
 	still := func(t *testing.T, s rs.Setup, prep func(r *rs.Rig)) *rs.Rig {
 		t.Helper()
 		r := npRig(t, s)

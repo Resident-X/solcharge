@@ -2,7 +2,7 @@ id: SOL-MAINT-FORCED-RUN-PREVIEW-SAYS-WHEN-THE-LOAD-IS-HELD
 type: deliverable
 category: solution
 title: A forced-run preview says when the load is held
-status: active
+status: deprecated
 version: 1
 text: |-
   With site readings out of date, a forced-run preview says the load will run at the asked power, and after Confirm it draws nothing until the readings return. The preview judges the configured limits but not the holds that outrank them. Work: the preview says what the load will actually do while it is held.

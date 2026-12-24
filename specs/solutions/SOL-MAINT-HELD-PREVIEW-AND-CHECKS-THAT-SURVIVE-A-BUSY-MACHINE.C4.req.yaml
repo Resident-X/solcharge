@@ -1,0 +1,12 @@
+id: SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE.C4
+type: criterion
+title: The release walk judges a refused policy change by what it now says
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  The release walk's policy journey expects a refused policy change to name each problem in the words the program now gives, and the walk passes on the released program. Proven by a hosted run of the walk. No other walk expects wording the program no longer gives, shown by the same run.
+links:
+  - target: SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE
+    type: criterion-of
