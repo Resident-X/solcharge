@@ -408,7 +408,7 @@ func TestImportOfAOneOffForcedRunIsIntendedAndAttributed(t *testing.T) {
 	}
 }
 
-// Harness support, no criterion cited: a one-off request set for the load
+// REQ-ONE-OFF-LIFETIME-001, over the harness: a one-off request set for the load
 // through the harness takes precedence over one of another kind entered through
 // the loop's request path, so a forced run asked for is stopped by a stop
 // request set over it.

@@ -2,11 +2,11 @@ id: EVD-REQ-FLOOR-HOLD-BOUND-001.C3-ATTEST-WITHDRAWN
 type: evidence
 title: Attestation of REQ-FLOOR-HOLD-BOUND-001.C3 withdrawn
 status: active
-version: 1
+version: 2
 result: fail
 method: analysis
 observed_at: "2026-12-24T05:24:55Z"
-valid_until: until-superseded
+valid_until: "2026-12-24T12:22:44Z"
 artifact:
   kind: external
   reference: blind refute pass over the tests at 5a622e8d
@@ -16,6 +16,8 @@ text: |-
   Unmet: no boundary case at the import amount for "a spell that ENDS before reaching either bound". TestASpellThatEndsShortOfTheBoundsLeavesTheLoadRunning has a time-bound boundary (a tick short vs exact). Its import case ends about halfway (30 s into a one-minute-to-bound import), and there is no paired case ending one measurement (or a watt) short of the amount and one at it. The comment "import a watt a second short" is not what is asserted. C1's boundary shows the exact amount stops sooner than a watt less, but its spell never ends.
   Missing case: end the spell at the last measurement before the amount accrues (load stays running) and at the measurement where it accrues (load stops), on both kinds.
   Searched: every FloorHoldImportWh / importRateForBound use in internal and cmd tests; load-sharing and battery scenarios only bound the time side; core/continuous tests are internal.
+rationale: |-
+  The withdrawal held until EVD-REQ-FLOOR-HOLD-BOUND-001.C3-ATTEST-2 re-attested the criterion on the gaps it named; it closes at that re-attestation so a resolved finding no longer reads as a failure.
 links:
   - target: REQ-FLOOR-HOLD-BOUND-001.C3
     type: satisfies

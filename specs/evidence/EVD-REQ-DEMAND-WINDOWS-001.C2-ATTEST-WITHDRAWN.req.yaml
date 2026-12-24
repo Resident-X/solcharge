@@ -2,11 +2,11 @@ id: EVD-REQ-DEMAND-WINDOWS-001.C2-ATTEST-WITHDRAWN
 type: evidence
 title: Attestation of REQ-DEMAND-WINDOWS-001.C2 withdrawn
 status: active
-version: 1
+version: 2
 result: fail
 method: analysis
 observed_at: "2026-12-24T05:25:02Z"
-valid_until: until-superseded
+valid_until: "2026-12-24T12:22:42Z"
 artifact:
   kind: external
   reference: blind refute pass over the tests at 469d9f82
@@ -15,6 +15,8 @@ text: |-
 
   Unmet: "falls back to what its remaining entitlement allows" where something remains. Through the boundary, window ends are only shown with nothing left (reqscenario window-edge tests, loop:TestProgramHoldsALoadAsItsScheduledRunStatesInsideTheWindow -> off); protections are covered (loop:TestWindowEndInsideMinimumOnTimeHoldsTheLoadThenStopsIt). No test ends a window while another demand on the same load stays live (surplus or minimum power) and asserts the level it drops to. The only such cases are core:TestWithdrawnRunFallsToTheRemainingEntitlementThenOff (hand-built entitlement, no window) and core/demand:TestWindowEndAloneFallsToTheRemainingEntitlement (internal unit).
   Searched: reqscenario, loop, cmd walks (unattended day "ended" stretch asserts ledger class, not the fallback level).
+rationale: |-
+  The withdrawal held until EVD-REQ-DEMAND-WINDOWS-001.C2-ATTEST-2 re-attested the criterion on the gaps it named; it closes at that re-attestation so a resolved finding no longer reads as a failure.
 links:
   - target: REQ-DEMAND-WINDOWS-001.C2
     type: satisfies

@@ -146,10 +146,14 @@ func chargingStarts(t *testing.T, ids []string, from, to time.Duration) {
 	}
 }
 
+// REQ-BATTERY-SURPLUS-001.C1: battery charging starts the load as surplus,
+// over an hour.
 func TestBatteryChargingStartsTheLoadWindow(t *testing.T) {
 	chargingStarts(t, followingIDs(2), surplusFrom, surplusFrom+time.Hour)
 }
 
+// REQ-BATTERY-SURPLUS-001.C1: battery charging starts the load as surplus,
+// over whole days.
 func TestBatteryChargingStartsTheLoadWholeDay(t *testing.T) {
 	slow(t)
 	chargingStarts(t, followingIDs(1, 2, 3), 0, scenariorun.Day)
@@ -207,10 +211,14 @@ func dischargeReduces(t *testing.T, ids []string, from, to time.Duration) {
 	}
 }
 
+// REQ-BATTERY-SURPLUS-001.C2: battery discharge reduces and never raises, over
+// an hour.
 func TestBatteryDischargeReducesNeverRaisesWindow(t *testing.T) {
 	dischargeReduces(t, followingIDs(2), surplusFrom, surplusFrom+time.Hour)
 }
 
+// REQ-BATTERY-SURPLUS-001.C2: battery discharge reduces and never raises, over
+// whole days.
 func TestBatteryDischargeReducesNeverRaisesWholeDay(t *testing.T) {
 	slow(t)
 	dischargeReduces(t, followingIDs(1, 2, 3), 0, scenariorun.Day)
@@ -276,10 +284,14 @@ func staleIDs(seeds ...int) []string {
 	return out
 }
 
+// REQ-BATTERY-SURPLUS-001.C3: a stale battery measurement leaves no surplus,
+// over two hours.
 func TestStaleBatteryMeansNoSurplusWindow(t *testing.T) {
 	staleBatteryIsZeroSurplus(t, staleIDs(1), 9*time.Hour, 11*time.Hour)
 }
 
+// REQ-BATTERY-SURPLUS-001.C3: a stale battery measurement leaves no surplus,
+// over whole days.
 func TestStaleBatteryMeansNoSurplusWholeDay(t *testing.T) {
 	slow(t)
 	staleBatteryIsZeroSurplus(t, staleIDs(1, 2, 3), 0, scenariorun.Day)
@@ -479,6 +491,7 @@ func aboveFloorSettle(ticks []tick, entW float64) (int, int) {
 	return -1, seen
 }
 
+// REQ-BATTERY-SURPLUS-001.C4:
 // TestSpellOutlastCatchesASpellPastItsBounds guards the judgement above with
 // synthetic deliveries just inside and just beyond each bound.
 func TestSpellOutlastCatchesASpellPastItsBounds(t *testing.T) {
@@ -792,10 +805,14 @@ func noYieldBounded(t *testing.T, ids []string, from, to time.Duration) {
 	}
 }
 
+// REQ-BATTERY-SURPLUS-001.C4: a battery that does not yield causes no import
+// beyond the floor-hold bounds, over an hour.
 func TestNonYieldingBatteryBoundedImportWindow(t *testing.T) {
 	noYieldBounded(t, noYieldIDs(1), surplusFrom, surplusFrom+time.Hour)
 }
 
+// REQ-BATTERY-SURPLUS-001.C4: a battery that does not yield causes no import
+// beyond the floor-hold bounds, over whole days.
 func TestNonYieldingBatteryBoundedImportWholeDay(t *testing.T) {
 	slow(t)
 	noYieldBounded(t, noYieldIDs(1, 2, 3, 4), 0, scenariorun.Day)

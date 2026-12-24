@@ -47,6 +47,8 @@ func TestAStopWithAnEndIsNamedUntilThatEndExactly(t *testing.T) {
 	}
 }
 
+// REQ-HA-LOAD-PROGRESS-001.C5: a stop ending in another year is shown with its
+// year.
 func TestAFarOffStopEndNamesItsYear(t *testing.T) {
 	p := newPlan(t, coretest.Cfg, 3000)
 	until := p.next().AddDate(1, 0, 0).Add(7 * time.Second)

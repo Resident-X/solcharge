@@ -2,11 +2,11 @@ id: EVD-REQ-COMMISSIONING-VALIDITY-001.C2-ATTEST-WITHDRAWN
 type: evidence
 title: Attestation of REQ-COMMISSIONING-VALIDITY-001.C2 withdrawn
 status: active
-version: 1
+version: 2
 result: fail
 method: analysis
 observed_at: "2026-12-24T05:25:28Z"
-valid_until: until-superseded
+valid_until: "2026-12-24T12:22:44Z"
 artifact:
   kind: external
   reference: blind refute pass over the tests at f17c8d7f
@@ -16,6 +16,8 @@ text: |-
   Unmet clause: "a change of its device type ... withdraws the pass". The only proof is internal/commission/cover_test.go TestPassOfAnotherDeviceTypeDoesNotCover, which hands a hand-built record to the Coverage object; no run of the program or commissioning run. Missing: a control-mode run with a kept pass where the load's device type (profile selection) has since changed, showing the load held with that reason (profile_adapter_test.go has the harness; its one ctl->ctl2 swap is applied before the passes are written, so it changes nothing).
   Configuration change other than tightening (profile_adapter_test.go control-mode tests, persist_test.go boundary/near-miss) and different identity (same files) are proven.
   Searched: cmd/solcharge and internal for "device type changed", DeviceType, profile swaps.
+rationale: |-
+  The withdrawal held until EVD-REQ-COMMISSIONING-VALIDITY-001.C2-ATTEST-3 re-attested the criterion on the gaps it named; it closes at that re-attestation so a resolved finding no longer reads as a failure.
 links:
   - target: REQ-COMMISSIONING-VALIDITY-001.C2
     type: satisfies

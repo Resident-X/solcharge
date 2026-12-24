@@ -97,6 +97,7 @@ func TestHarnessAccountingOnlyWhereTheEntryCompares(t *testing.T) {
 	}
 }
 
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY:
 // An excluded test's accounting difference is reported without failing it when
 // the key it rests on is listed.
 func TestHarnessAccountingExcludedOnAListedKeyReportsOnly(t *testing.T) {

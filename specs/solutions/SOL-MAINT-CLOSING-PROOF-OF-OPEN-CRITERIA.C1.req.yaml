@@ -1,0 +1,12 @@
+id: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.C1
+type: criterion
+title: Window, floor-hold, local-day and restart cases are shown at the decision boundary
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the whole loop or the requirement scenarios, in virtual time: (1) a daily deadline demand over an all-day window is met on two days with no request: a met demand stays off until local midnight and draws again after it, and an unmet one shows its delivered energy at the last decision before midnight and zero at midnight, with at least one of the days met only by the deadline, surplus alone being too little; a daily scheduled forced run bounded by energy likewise stays off once met until its next occurrence and runs again there, and, judged on the commands since a run's delivered energy is not served, an unmet one draws its whole energy bound again in the next occurrence, not the bound less the earlier draw, while within the occurrence the earlier draw still counts and only the remainder is drawn; (2) a window ending while another demand of the same load stays live drops the load to the level that demand allows, within its device protections, with a near-miss just before the end; (3) the daily total of the clocks-back day covers exactly local midnight to local midnight, energy just inside each midnight counted and just outside not; (4) on a load without sessions, a stop with no end and a target with a deadline are in force after a restart and a withdrawn request is not, and a forced run for a stated number of minutes is kept by a restart just before its end and gone after one at its end; (5) a floor-hold spell that ends at the measurement where its import would just reach the amount leaves the load running and one lasting one measurement longer stops it, for a continuously controlled and an on/off load.
+links:
+  - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
+    type: criterion-of

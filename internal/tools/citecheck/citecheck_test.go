@@ -28,13 +28,17 @@ const citeInstead = "cite instead the requirement, obligation, journey criterion
 // instead. String literals are not comments, so IDs in data the code reads
 // pass by construction (DEC-CODE-CITES-LIVING-NODES).
 func commentCitations(fset *token.FileSet, rel string, f *ast.File) []string {
+	return deliveryIn(rel, goComments(fset, f))
+}
+
+// deliveryIn is commentCitations over comments from any language.
+func deliveryIn(rel string, groups [][]commentText) []string {
 	var out []string
-	for _, cg := range f.Comments {
-		for _, c := range cg.List {
-			start := fset.Position(c.Slash)
-			for _, loc := range deliveryID.FindAllStringIndex(c.Text, -1) {
-				line := start.Line + strings.Count(c.Text[:loc[0]], "\n")
-				out = append(out, fmt.Sprintf("%s:%d: comment cites delivery-chain ID %s: %s", rel, line, c.Text[loc[0]:loc[1]], citeInstead))
+	for _, cg := range groups {
+		for _, c := range cg {
+			for _, loc := range deliveryID.FindAllStringIndex(c.text, -1) {
+				line := c.line + strings.Count(c.text[:loc[0]], "\n")
+				out = append(out, fmt.Sprintf("%s:%d: comment cites delivery-chain ID %s: %s", rel, line, c.text[loc[0]:loc[1]], citeInstead))
 			}
 		}
 	}

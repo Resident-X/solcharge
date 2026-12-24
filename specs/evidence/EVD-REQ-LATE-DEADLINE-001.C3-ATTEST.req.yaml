@@ -1,0 +1,20 @@
+id: EVD-REQ-LATE-DEADLINE-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-LATE-DEADLINE-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T12:22:46Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LATE-DEADLINE-001.C3","synthesised_at":"2026-12-24T12:22:46.046162Z","entries":[{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE","kind":"solution","state":"satisfied","status":"active","artifact_version":"78529808c6b53d5fda313dd70279b62be88d4b71"}]}'
+attested_by: david
+text: |-
+  TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack and TestOnlyALatestStartStillAheadShowsTheLoadOnTrack cover the first movement with its boundary, the second-movement subtests failing that; TestUrgencyIsHeldWhenNeitherOfTheFirstTwoMovementsShowsTheLoadOnTrack, TestUrgencyRaisedAtThePredictedLatestStartStaysWhenTheLoadProvesFaster and TestUrgencyRaisedByASlowPaceWithTheRegisterOverdueIsHeld cover the held arms; the twice-frozen register cases show each raise judged afresh. A blind refute pass agreed.
+links:
+  - target: REQ-LATE-DEADLINE-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

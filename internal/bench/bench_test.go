@@ -170,6 +170,7 @@ func TestStaleBaselineIsReportedNotCompared(t *testing.T) {
 	}
 }
 
+// DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES:
 // The score file keeps every score and is read strictly.
 func TestScoreFileRoundTripAndStrictRead(t *testing.T) {
 	rows := []bench.Row{row("a/1", 1, 2, 3, 4)}
@@ -189,6 +190,8 @@ func TestScoreFileRoundTripAndStrictRead(t *testing.T) {
 	}
 }
 
+// DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES: a benchmark
+// configuration that would judge nothing sensibly is refused.
 func TestConfigIsValidated(t *testing.T) {
 	if err := bench.DefaultConfig().Validate(); err != nil {
 		t.Fatal(err)
@@ -256,6 +259,7 @@ func TestConditionsMismatchIsStaleNotCompared(t *testing.T) {
 	}
 }
 
+// DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES:
 // A scenario listed twice on either side is refused in process, never doubled
 // or resolved to the last row; a baseline day the candidate lacks is reported.
 func TestDuplicatesAndMissingCandidateDaysAreStale(t *testing.T) {
@@ -282,6 +286,7 @@ func TestDuplicatesAndMissingCandidateDaysAreStale(t *testing.T) {
 	}
 }
 
+// DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES:
 // The score file keeps the conditions and refuses a duplicate id, or a row
 // without its conditions.
 func TestScoreFileConditionsAndDuplicates(t *testing.T) {
@@ -348,6 +353,7 @@ func TestJudgeAgreesOnTheSameRankingAndNamesADifference(t *testing.T) {
 	}
 }
 
+// JRN-TUNE-CONTROL-001.C4:
 // The recorded total never mixes with the generated one: it carries its own
 // identifier.
 func TestCompareTotalKeepsItsOwnTotalIdentifier(t *testing.T) {

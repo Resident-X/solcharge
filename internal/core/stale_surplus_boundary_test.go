@@ -68,6 +68,8 @@ func steadyLoop(t *testing.T, cfg core.Config) *coretest.Loop {
 	return l
 }
 
+// OBL-SAFETY-001.C1: a running load is not raised on a measurement as old as
+// its freshness bound.
 func TestRunningLoadNotRaisedOnSurplusAsOldAsItsBound(t *testing.T) {
 	maxAge := coretest.Cfg.Site.Grid.MaxAge
 	t.Run("grid, running load", func(t *testing.T) {

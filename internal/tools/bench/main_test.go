@@ -119,6 +119,7 @@ func TestStoredBaselineAndStaleBaseline(t *testing.T) {
 	}
 }
 
+// REQ-BENCH-COMPARE-001.C1:
 // A stored baseline taken over another window or at other reference values is
 // stale on the same path as a digest mismatch: reported, exit 1, never compared.
 // A matching one is compared; a duplicate id in the file is a bad input.
@@ -171,6 +172,8 @@ func TestStoredBaselineConditionsAndDuplicates(t *testing.T) {
 	}
 }
 
+// REQ-BENCH-COMPARE-001.C1: bad usage and bad input of the comparison tool
+// exit apart from a result.
 func TestBadUsageAndBadInputExitCodes(t *testing.T) {
 	var o, e bytes.Buffer
 	if c := run(nil, &o, &e); c != 2 {
@@ -275,6 +278,7 @@ func TestRecordedDaysAreComparedApartWithAnAgreementLine(t *testing.T) {
 	}
 }
 
+// JRN-TUNE-CONTROL-001.C4:
 // A location that is set but holds no recorded day exits 1, never passing
 // silently.
 func TestLocationWithNoRecordedDayFails(t *testing.T) {

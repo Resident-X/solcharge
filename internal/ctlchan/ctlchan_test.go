@@ -103,6 +103,7 @@ func TestChannelRefusesACallerWithoutTheInstallersAccess(t *testing.T) {
 	}
 }
 
+// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM:
 // Boundary: no system serving the directory is said so, not hung on.
 func TestChannelNobodyServing(t *testing.T) {
 	dir := shortDir(t)
@@ -168,6 +169,7 @@ func TestChannelEndsARequestWhenItsCallerOrTheServerGoes(t *testing.T) {
 	}
 }
 
+// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM:
 // A socket path longer than a socket takes is refused with the way to fix it.
 func TestChannelRefusesATooLongPath(t *testing.T) {
 	dir := filepath.Join(shortDir(t), strings.Repeat("d", 120))
@@ -176,6 +178,7 @@ func TestChannelRefusesATooLongPath(t *testing.T) {
 	}
 }
 
+// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM:
 // A second system on the same directory is refused, not served beside.
 func TestChannelRefusesASecondServer(t *testing.T) {
 	dir := shortDir(t)
@@ -231,6 +234,7 @@ func TestChannelBoundsTheRequestLine(t *testing.T) {
 	}
 }
 
+// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM:
 // Boundary: a caller that sends part of a line and stalls is dropped after the
 // wait, with nothing run; a caller that finishes within the wait is served.
 func TestChannelDropsACallerThatStallsMidLine(t *testing.T) {

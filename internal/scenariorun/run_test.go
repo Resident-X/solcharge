@@ -78,22 +78,32 @@ func TestFastSubsetClearDayRunsWithNoFaults(t *testing.T) {
 	onlyItsFaults(t, "clear-summer/1", play(t, "clear-summer/1"))
 }
 
+// REQ-SCENARIO-GENERATOR-001.C2: a generated stale-meter scenario delivers its
+// own fault and no other.
 func TestFastSubsetStaleMeterIsDelivered(t *testing.T) {
 	onlyItsFaults(t, "meter-stale/1", play(t, "meter-stale/1"))
 }
 
+// REQ-SCENARIO-GENERATOR-001.C2: a generated missing-meter scenario delivers
+// its own fault and no other.
 func TestFastSubsetMissingMeterIsDelivered(t *testing.T) {
 	onlyItsFaults(t, "meter-missing/1", play(t, "meter-missing/1"))
 }
 
+// REQ-SCENARIO-GENERATOR-001.C2: a generated repeated-meter scenario delivers
+// its own fault and no other.
 func TestFastSubsetRepeatedMeterIsDelivered(t *testing.T) {
 	onlyItsFaults(t, "meter-repeated/1", play(t, "meter-repeated/1"))
 }
 
+// REQ-SCENARIO-GENERATOR-001.C2: a generated implausible-meter scenario
+// delivers its own fault and no other.
 func TestFastSubsetImplausibleMeterIsDelivered(t *testing.T) {
 	onlyItsFaults(t, "meter-implausible/1", play(t, "meter-implausible/1"))
 }
 
+// REQ-SCENARIO-GENERATOR-001.C2: a generated late-meter scenario delivers its
+// own fault and no other.
 func TestFastSubsetLateMeterIsDelivered(t *testing.T) {
 	onlyItsFaults(t, "meter-late/1", play(t, "meter-late/1"))
 }
@@ -235,6 +245,7 @@ func TestRunRecordedPlaysTheDayAndHonoursTuning(t *testing.T) {
 	}
 }
 
+// JRN-TUNE-CONTROL-001.C4:
 // A recording with no measurement, or none spanning time, cannot be played.
 func TestRunRecordedRefusesAnEmptyDay(t *testing.T) {
 	if _, err := scenariorun.RunRecordedTuned(nil, nil); err == nil {

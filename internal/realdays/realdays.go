@@ -12,6 +12,7 @@
 // measurements; a feed file in any other format is an error naming it, and so is a directory that
 // holds no feed file, so a wrong path or an unread format never passes
 // silently. Other files in a day folder are not recorded days.
+// (REQ-RECORDED-DATA-PRIVATE-001.C1).
 package realdays
 
 import (

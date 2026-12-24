@@ -623,6 +623,9 @@ func standingPolicy(t *testing.T, s Setup) string {
 		if w.TargetKWh > 0 {
 			text += "      target_kwh: " + strconv.FormatFloat(w.TargetKWh, 'f', -1, 64) + "\n"
 		}
+		if w.EnergyKWh > 0 {
+			text += "      bound: energy\n      energy_kwh: " + strconv.FormatFloat(w.EnergyKWh, 'f', -1, 64) + "\n"
+		}
 		if w.Deadline != "" {
 			text += "      deadline: \"" + w.Deadline + "\"\n"
 		}
@@ -1041,6 +1044,12 @@ func (r *Rig) RestartAfter(d time.Duration, importValue, exportValue string) {
 		text = setValue(r.t, text, "export_value", exportValue)
 	}
 	r.restartAfter(d, text)
+}
+
+// RestartWithMargin is [Rig.RestartAfter] with the installation's deadline
+// margin changed. The setup must have set one in Setup.Tuning.
+func (r *Rig) RestartWithMargin(d, margin time.Duration) {
+	r.restartAfter(d, setValue(r.t, r.text, "deadline_margin", margin.String()))
 }
 
 func (r *Rig) restart(text string) { r.restartAfter(0, text) }

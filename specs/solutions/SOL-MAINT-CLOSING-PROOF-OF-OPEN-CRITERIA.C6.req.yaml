@@ -1,0 +1,12 @@
+id: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.C6
+type: criterion
+title: Card and code citations are gated and complete
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The citation gate reads the card's line and block comments as well as Go comments and refuses a delivery-chain ID and a citation of a missing or no longer active node. It fails a top-level test function outside the copied predecessor oracle whose doc comment holds no living citation, and a card with none, each shown refusing a violating input and accepting a near one. The card's rules (preview then confirm, administrator-only policy change, form refusals, holding a redraw, site time zone) and every file that implements a node carry comment-only citations; files that implement none are left alone.
+links:
+  - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
+    type: criterion-of

@@ -1,0 +1,69 @@
+id: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
+type: deliverable
+category: solution
+title: The open criteria that lack only proof are proven through their behaviour
+status: active
+version: 1
+text: |
+  Proof for requirement criteria that are built but not proven through the outside of their behaviour. Tests, one mechanical gate extension, one import gate and comment-only citations; no behaviour change. A new test that fails has found a defect: fix it where the fix is small and inside the criterion it proves, otherwise leave that requirement criterion unattested and say which case fails.
+
+  Decision boundary, in virtual time (internal/reqscenario and the whole loop in internal/loop): window entitlement resetting at the next occurrence over two days of a daily demand and of a daily energy-bounded scheduled forced run; a window ending while another demand of the same load stays live; the daily total on the clocks-back day; a stop and a target on an always-available load across a restart; a floor-hold spell ending just short of, and at, the import amount; late-deadline urgency unshown by two counted movements, or raised at the latest start, staying; surplus just under the floor before a load becomes available; a one-off target beside a standing window that ends or starts at the request.
+
+  Commissioning and program runs: a check of an on/off load stopped inside its minimum off time; a control-mode run with a kept pass after the load's device type changed; a configured simulated vehicle's battery size and taper start changing what the running program's vehicle does; the overdue indication in the home-automation view after a household stop.
+
+  Gates: the control loop and decision core reach, by no chain of the module's own imports, a package the dial guard finds dialling (the existing dial guard is the one list; process starts are already refused by name, and reading local state is not off-site). The citation gate reads the card's comments as well as Go comments, refuses a delivery-chain ID and a missing or inactive node, fails a top-level test function outside the copied oracle whose doc comment holds no living citation, and fails a card with none. The card and the files that implement a node gain comment-only citations; files that implement none are left alone, and the oracle's copied files are unchanged.
+
+  Ranking: the bench tool is run over the generated scenarios and the private recorded days for the candidates of the earlier ranking walk, and only the per-candidate verdicts are recorded.
+
+  Left open and not part of this work: the replay of solar, battery and voltage readings (the benchmark uses grid and load draw only, so their timing shows nowhere outside), and the failure-removes-only-what-it-adds clause of the off-site obligation, which has no off-site feature to fail.
+
+  Also left open: a commissioning check stops an on/off load without waiting out its minimum on time, so the check's clause on device protections is not met. Mending it lengthens the check and changes what it leaves running, which is the owner's choice. The same holds for the configured limit on stops.
+rationale: |-
+  One proof build for the closing run, so it is reviewed and gated once.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: REQ-WINDOW-ENERGY-001.C2
+    type: targets
+  - target: PER-OWNER-001.C2
+    type: targets
+  - target: REQ-DEMAND-WINDOWS-001.C2
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C2
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C2
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C4
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
+  - target: PER-INSTALLER-001.C3
+    type: targets
+  - target: REQ-LIVE-SIMULATION-001.C8
+    type: targets
+  - target: OBL-LOCAL-CORE-001.C3
+    type: targets
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C3
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C6
+    type: targets
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: targets
+brief_confirmation:
+  confirmer: blind brief reviewer (claude-sonnet-5-6)
+  fingerprint: bb9e719176b7ca55f0838567d3bf99b5be55170918148061be1f2027ddcbb1cb
+  gating_profile: ""
