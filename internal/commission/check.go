@@ -1182,9 +1182,9 @@ func (c *check) finish() {
 // foundRunning is whether a continuous load held running by the gate's record
 // may be above its floor, so that commanding the floor lowers it and starts
 // nothing (REQ-COMMISSIONING-CHECK-001.C3): the command in force on it is
-// above the floor, whatever its draw reads, or a fresh draw shows it above the
-// floor. A load the record holds stopped is commanded nothing. An on/off
-// load's floor is its on draw.
+// above the floor, whatever its draw reads, or no fresh draw shows it at or
+// below the floor. A load the record holds stopped is commanded nothing. An
+// on/off load's floor is its on draw.
 func (c *check) foundRunning() bool {
 	snap := c.Path.Snapshot()
 	rep, ok := snap.Report(c.Load)
@@ -1194,7 +1194,7 @@ func (c *check) foundRunning() bool {
 	}
 	running, inForceW := c.Path.Running(c.Load, snap)
 	floor := cfg.Load.FloorW + eps
-	return running && (inForceW > floor || cfg.DrawFresh(rep.Draw, snap.Time()) && rep.Draw.Value > floor)
+	return running && (inForceW > floor || !cfg.DrawFresh(rep.Draw, snap.Time()) || rep.Draw.Value > floor)
 }
 
 // pollAtEnd waits one poll of the wait to switch the load off, the check

@@ -854,6 +854,7 @@ func TestACheckStoppedBeforeItsFirstCommandEndsAtTheFloor(t *testing.T) {
 		{"just commanded to stop, its draw not yet fallen", 3000, 0, false, false, true, false, false},
 		{"just commanded higher, its draw not yet risen", 1000, 1000, true, false, false, true, false},
 		{"drawing by itself, commanded its floor", 1000, 1000, true, false, false, false, true},
+		{"drawing by itself, its draw reading stale", 1000, 1000, true, true, false, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t)
@@ -872,6 +873,14 @@ func TestACheckStoppedBeforeItsFirstCommandEndsAtTheFloor(t *testing.T) {
 			if w := dev.DrawW(r.clk.Now()); w != c.runsAt {
 				t.Fatalf("the load draws %.0f W before the check, want %.0f W", w, c.runsAt)
 			}
+			if c.stopping {
+				p := r.paths.Commissioning.Pass([]load.Issued{{Load: "wa", Command: load.Command{Kind: load.Level}}},
+					r.paths.Commissioning.Snapshot(), nil)[0]
+				if p.Held() || p.Command().W != 0 {
+					t.Fatalf("the setup stop was not passed: %v %q", p.Command(), p.Reason())
+				}
+				r.a.Quiesce()
+			}
 			if c.silent {
 				dev.Garble("draw", true)
 				r.sleep(5 * time.Minute)
@@ -888,14 +897,6 @@ func TestACheckStoppedBeforeItsFirstCommandEndsAtTheFloor(t *testing.T) {
 					r.paths.Commissioning.Snapshot(), nil)[0]
 				if p.Held() || p.Command().W != 3000 {
 					t.Fatalf("the setup raise was not passed: %v %q", p.Command(), p.Reason())
-				}
-				r.a.Quiesce()
-			}
-			if c.stopping {
-				p := r.paths.Commissioning.Pass([]load.Issued{{Load: "wa", Command: load.Command{Kind: load.Level}}},
-					r.paths.Commissioning.Snapshot(), nil)[0]
-				if p.Held() || p.Command().W != 0 {
-					t.Fatalf("the setup stop was not passed: %v %q", p.Command(), p.Reason())
 				}
 				r.a.Quiesce()
 			}
