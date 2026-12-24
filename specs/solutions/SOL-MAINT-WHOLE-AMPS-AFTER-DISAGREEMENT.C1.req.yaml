@@ -2,11 +2,21 @@ id: SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT.C1
 type: criterion
 title: A rejected or differing command is followed by whole amps
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  Through the running program against the simulated charger: a rejected command, of a fraction or of a whole number, and an offered current that differs by a small or by a large amount are each followed only by whole-amp commands at or below the surplus, also where the configured step does not divide 1 A (for example 0.4 A); a charger that offers exactly what it was sent, and one that applies each limit within its response time, is not coarsened; a configured step of 1 A or coarser is kept; a fractional floor is commanded from the next whole amp; the observation lasts across a restart and is cleared by a new passed commissioning check. Commissioning and how the core rounds a command down to a whole step are not changed.
+  Through the running program against the simulated charger, following DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS.
+
+  Observed (every later command is a whole amp at or below the surplus): a rejected current command, of a fraction, of a whole number or of a zero pause limit; offered current, while charging and later than the response time, differing on two readings in a row, by a small amount or a large one, by equal or unequal amounts, and 0 A under a limit above zero.
+
+  Not observed: a charger offering exactly what it was sent; one that applies each limit within its response time; one differing reading followed by a matching one; a vehicle drawing less than it is offered.
+
+  Effect: whole amps also where the configured step does not divide 1 A (for example 0.4 A); a configured step of 1 A or coarser is kept; a fractional floor is commanded from the next whole amp, and the load is off where that is more than it may draw. It lasts through a voltage change, a lost link, an unplug and a restart, a kept record of any coarser step restoring as whole amps, and is cleared by a new passed commissioning check, whose own commands are never coarsened.
+
+  Stated: the log says once that the charger is commanded in whole amps and what the installer can state, and docs/STATE.md describes the two triggers and the kept record.
+
+  Commissioning's judgement and how the core rounds a command down to a whole step are not changed.
 links:
   - target: SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT
     type: criterion-of
