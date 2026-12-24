@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  Through the running program against the simulated charger, a charger taking steps of 1 A or finer that rounds a command (down or to the nearest) or refuses a fraction of an amp is thereafter commanded only at values it applies at or below the surplus, and one that offers exactly what it was sent is not coarsened.
+  Through the running program against the simulated charger at the default configured step of 0.5 A, a charger of 1 A steps that rounds (down or to the nearest) or refuses a fraction of an amp is, from the program's logged observation on, commanded only at whole amps at or below the surplus, and one that offers exactly what it was sent, a 0.5 A charger included, is not coarsened.
 links:
   - target: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN
     type: criterion-of

@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  In a run of the whole program, a client of the home-automation entry, standing for an off-site feature, adds a one-off request and then is lost; the program keeps deciding, the request lasts to its own bound, and from then on every command equals that of a run without the client.
+  In runs of the whole program, a client of the home-automation entry, standing for an off-site feature, adds a one-off request and is then lost: every command from then on equals that of a run in which it stays connected, so the program keeps deciding and the request lasts to its own bound and no longer. A client that connects, asks nothing and is lost changes no command from those of a run without it. The bound is shown on both sides: the request still in force just before it and ended at the first decision after it.
 links:
   - target: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN
     type: criterion-of

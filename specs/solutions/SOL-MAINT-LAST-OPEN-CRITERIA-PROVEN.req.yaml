@@ -4,8 +4,8 @@ category: solution
 title: The last open criteria are proven, under a stated charger step
 status: active
 version: 1
-text: |
-  Closes the last requirement criteria of the maintenance run that lack proof, and records the owner's charger step assumption. Tests, comment-only card citations with the decisions they need, and one gate extension; no behaviour change. A new test that fails has found a defect: fix it where the fix is small and inside the criterion it proves, otherwise leave that requirement criterion unattested and say which case fails. Left open by the owner's choice: the coarse meter, refusal field names and three-phase loads.
+text: |-
+  Closes the last requirement criteria of the maintenance run that lack proof, and records the owner's charger step assumption. Tests, comment-only card citations with the decisions they need, and one gate extension; no behaviour change. A new test that fails has found a defect: fix it where the fix is small and inside the criterion it proves, otherwise leave that requirement criterion unattested and say which case fails. Left open by the owner's choice: the coarse meter, refusal field names and three-phase loads. The off-site failure clause is proven now with a client standing for an off-site feature, rather than waiting for the first real one.
 rationale: |-
   One proof build, reviewed and gated once.
 links:
