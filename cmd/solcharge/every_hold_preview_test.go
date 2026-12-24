@@ -75,9 +75,8 @@ func TestPreviewsGiveTheLaterOfARestartAndAProtectionTime(t *testing.T) {
 					l.heater().ChangeByItself(false)
 					l.heater().Report()
 				}
-				// The first stop comes before the load is judged to run by its
-				// own record; the second is its first self-stop, restarted once
-				// its minimum off time has passed.
+				// Two stops: in this walk the first is not reported as the load
+				// stopping by itself, so only the second starts the count.
 				for range 2 {
 					stop()
 					l.drawsAfter(c.off + time.Minute)
