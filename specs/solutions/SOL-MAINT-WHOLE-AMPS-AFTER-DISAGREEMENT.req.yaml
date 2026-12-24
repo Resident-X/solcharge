@@ -5,7 +5,9 @@ title: A charger that disagrees with a command is commanded in whole amps
 status: active
 version: 1
 text: |
-  A charger that rejects a current command, or reports offering another current than it was sent, is from then on commanded in whole amps. The working out of a coarser step from the offered current, the bounded gap and the trial of whole amps are removed. Locus: internal/ocpp/resolution.go and its callers in internal/ocpp/link.go; the load interface (internal/load) already commands whole steps of the observed step where it is coarser than the configured one, and internal/loop/observed.go keeps it across restarts; docs/STATE.md describes the kept record.
+  A charger that rejects a current command, or reports offering another current than it was sent, is from then on commanded in whole amps. Extend the existing observed-step seam and simplify it: the working out of a step from the offered current, the 2 A gap bound, the agreement of the two readings and the trial of whole amps are removed, leaving one observation of whole amps (any kept record restores as 1 A).
+
+  Locus: internal/ocpp/resolution.go and its callers in internal/ocpp/link.go; internal/load (the kept and in-force pair becomes one value); internal/config/watts.go DeviceLevel and both its callers in internal/load/gate.go, which round the amps sent to the configured step and would otherwise undo whole amps for a configured step that does not divide 1 A, so they round to the observed step when one is in force; the program's log line and docs/STATE.md, which must no longer say the charger applies current in a worked-out step; internal/tools/checks/parts.go where a walk is renamed. internal/loop/observed.go keeps the record across restarts and is unchanged.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from

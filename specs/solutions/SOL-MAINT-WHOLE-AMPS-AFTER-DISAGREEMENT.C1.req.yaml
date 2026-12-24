@@ -2,11 +2,11 @@ id: SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT.C1
 type: criterion
 title: A rejected or differing command is followed by whole amps
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Through the running program against the simulated charger: a rejected command, of a fraction or of a whole number, and an offered current that differs by the smallest or by a large amount are each followed only by whole-amp commands at or below the surplus; a charger that offers exactly what it was sent, and one that applies each limit within its response time, is not coarsened; a configured step of 1 A or coarser is kept; the observation lasts across a restart and is cleared by a new passed commissioning check. Commissioning and how the core rounds a command down to a whole step are not changed.
+  Through the running program against the simulated charger: a rejected command, of a fraction or of a whole number, and an offered current that differs by a small or by a large amount are each followed only by whole-amp commands at or below the surplus, also where the configured step does not divide 1 A (for example 0.4 A); a charger that offers exactly what it was sent, and one that applies each limit within its response time, is not coarsened; a configured step of 1 A or coarser is kept; a fractional floor is commanded from the next whole amp; the observation lasts across a restart and is cleared by a new passed commissioning check. Commissioning and how the core rounds a command down to a whole step are not changed.
 links:
   - target: SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT
     type: criterion-of
