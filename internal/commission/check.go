@@ -1047,11 +1047,15 @@ func (c *check) awaitFailSafeStop(atW float64) error {
 	// only its draw does, so a run state that disagrees with a running load
 	// stays the finding it is.
 	stopped := func(waiting bool) error {
+		when := "before the check observed its fail-safe"
+		if waiting {
+			when = "while the check waited to observe its fail-safe"
+		}
 		switch {
 		case waiting && c.rep.Satisfied:
-			return c.end(KindNotReady, "the load reported it has all it needs while the check waited to observe its fail-safe")
+			return c.end(KindNotReady, "the load reported it has all it needs %s", when)
 		case waiting && c.rep.RunState == protect.Stopped || c.rep.Draw.Value <= atW:
-			return c.end(KindNotReady, "the load stopped by itself while the check waited to observe its fail-safe")
+			return c.end(KindNotReady, "the load stopped by itself %s", when)
 		}
 		return nil
 	}

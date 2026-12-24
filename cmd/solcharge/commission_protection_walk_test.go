@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Resident-X/solcharge/internal/commission"
 )
 
 // JRN-CONFIGURE-SITE-001.C9, REQ-COMMISSIONING-CHECK-001.C3: through the
@@ -49,5 +52,62 @@ func TestWalkHeaterCheckWaitsOutItsMinimumOnTime(t *testing.T) {
 	}
 	if runs != 2 {
 		t.Errorf("%d runs of the heater ended during the check, want the one its fail-safe stopped and the one the check switched off", runs)
+	}
+}
+
+// onLine is an output that calls then once what has been written holds want.
+type onLine struct {
+	safeBuf
+	want string
+	then func()
+}
+
+func (o *onLine) Write(p []byte) (int, error) {
+	n, err := o.safeBuf.Write(p)
+	if strings.Contains(o.String(), o.want) {
+		o.then()
+	}
+	return n, err
+}
+
+// JRN-CONFIGURE-SITE-001.C9, REQ-COMMISSIONING-CHECK-001.C3: through the
+// running program, interrupting the command while the check waits to stop a
+// running heater leaves the heater running and keeps the check as stopped.
+func TestWalkHeaterCheckInterruptedInAWaitLeavesItRunning(t *testing.T) {
+	r := twoLoads(t, func(e string) string { return e + "    protections:\n      min_on: 10m\n" }, nil)
+	r.solar = func(time.Time) float64 { return 9000 }
+	was := interrupted
+	t.Cleanup(func() { interrupted = was })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	interrupted = func() (context.Context, context.CancelFunc) { return ctx, cancel }
+	var code int
+	var after []float64
+	out := &onLine{want: "before letting its device fail-safe stop it", then: cancel}
+	runCode, log, _ := r.control(func() {
+		code = run([]string{"commission", r.path, "heater"}, out, out)
+		for range 12 {
+			r.advance(10 * time.Second)
+			after = append(after, r.heaterDrawW(r.vclk.Now()))
+		}
+	})
+	if runCode != exitOK {
+		t.Fatalf("the system exited %d:\n%s", runCode, log)
+	}
+	if code != exitRefused || !strings.Contains(out.String(), out.want) {
+		t.Fatalf("the interrupted check: exit %d\n%s", code, out.String())
+	}
+	for _, w := range after {
+		if w < 1900 {
+			t.Fatalf("the heater was not left running: it drew %v W after the interrupt", after)
+		}
+	}
+	rec := recordOf(t, r.dir, "heater")
+	found, _ := rec["findings"].([]any)
+	if rec["passed"] != false || len(found) != 1 {
+		t.Fatalf("want the check kept as failed with the one finding, got %v", rec)
+	}
+	if f, _ := found[0].(map[string]any); f["kind"] != commission.KindInterrupted {
+		t.Errorf("the finding is %v, want the check kept as stopped", f)
 	}
 }
