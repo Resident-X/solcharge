@@ -623,6 +623,9 @@ func standingPolicy(t *testing.T, s Setup) string {
 		if w.TargetKWh > 0 {
 			text += "      target_kwh: " + strconv.FormatFloat(w.TargetKWh, 'f', -1, 64) + "\n"
 		}
+		if w.EnergyKWh > 0 {
+			text += "      bound: energy\n      energy_kwh: " + strconv.FormatFloat(w.EnergyKWh, 'f', -1, 64) + "\n"
+		}
 		if w.Deadline != "" {
 			text += "      deadline: \"" + w.Deadline + "\"\n"
 		}
