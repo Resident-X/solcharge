@@ -118,7 +118,8 @@ func readerWalk(t *testing.T, b *brokertest.Broker, link closer) *unreachableWal
 	cfg := config.HomeAutomation{BaseTopic: "solcharge", DiscoveryPrefix: "homeassistant"}
 	pub := ha.New(ha.Options{Zone: time.UTC, Clock: simsite.NewVirtual(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)), Names: cfg})
 	t.Cleanup(pub.Close)
-	w := &unreachableWalk{t: t, v: watchBroker(t, b), avail: map[string][]string{}, bound: 10 * time.Second}
+	w := &unreachableWalk{t: t, bound: 10 * time.Second}
+	w.listen(watchBroker(t, b))
 	w.pub.Store(pub)
 	w.link.Store(&link)
 	return w
@@ -148,14 +149,14 @@ func TestASimulateWalkReadWaitsForDelivery(t *testing.T) {
 			if held {
 				want = "offline"
 				time.Sleep(oldQuiet)
-				if n := len(w.v.msgs); n != 0 {
+				if n := len(w.msgs); n != 0 {
 					t.Fatalf("the reader has %d message(s) while delivery is held", n)
 				}
 			}
 			if got := w.get(walkOther); got != want {
 				t.Errorf("the read shows %q, want %q", got, want)
 			}
-			if got := strings.Join(w.avail[walkOther], ","); got != map[bool]string{false: "offline,online", true: "offline"}[held] {
+			if got := strings.Join(w.history(walkOther), ","); got != map[bool]string{false: "offline,online", true: "offline"}[held] {
 				t.Errorf("the availability kept is %q", got)
 			}
 		})
@@ -186,7 +187,7 @@ func TestASimulateWalkReadWaitsForThePublishingRound(t *testing.T) {
 func TestASimulateWalkReaderThatNeverCatchesUpFailsTheWalk(t *testing.T) {
 	b := brokertest.Start(t)
 	w := readerWalk(t, b, programLink(t, b, "program", nil, func(broker.Message) {}))
-	w.v.c.Disconnect(0)
+	w.client.Disconnect(0)
 	failed := &failureSeen{TB: t}
 	w.t, w.bound = failed, 200*time.Millisecond
 	returned := false
@@ -199,5 +200,28 @@ func TestASimulateWalkReaderThatNeverCatchesUpFailsTheWalk(t *testing.T) {
 	<-done
 	if returned || !strings.Contains(failed.said, "did not receive the marker") {
 		t.Errorf("the read returned: %v, failing the walk with %q", returned, failed.said)
+	}
+}
+
+// PER-MAINTAINER-001.C2, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: an
+// acknowledgement later than the program's own wait ends its publishing round,
+// so a read on that link returns without what the round had still to send; on a
+// simulate-command walk's link the round goes on and the read shows it.
+func TestASimulateWalkLinkKeepsARoundWithALateAcknowledgementGoing(t *testing.T) {
+	for _, patient := range []bool{false, true} {
+		t.Run(map[bool]string{false: "the program's wait", true: "the walk's link"}[patient], func(t *testing.T) {
+			b := brokertest.Start(t)
+			var link closer = slowAck{closer: programLink(t, b, "program", nil, func(broker.Message) {}), takes: 6 * time.Second}
+			if patient {
+				link = patientLink{link}
+			}
+			w := readerWalk(t, b, link)
+			pub := w.pub.Load()
+			pub.Observe(loop.Observation{})
+			pub.Attach(link)
+			if got, want := w.get(walkStatus), map[bool]string{false: "", true: ha.Online}[patient]; got != want {
+				t.Errorf("the read shows the status %q, want %q", got, want)
+			}
+		})
 	}
 }

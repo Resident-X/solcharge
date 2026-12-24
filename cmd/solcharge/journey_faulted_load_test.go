@@ -164,7 +164,7 @@ func TestWalkOneFaultedLoadIsStoppedAndLeftWhileTheOtherIsControlled(t *testing.
 			t.Errorf("the other load shows alerts %q %v while only the first is faulted", c, kinds)
 		}
 		w.get(walkFaultedAvail)
-		if av := w.avail[walkFaultedAvail]; len(av) == 0 || av[len(av)-1] != "online" || hasKind(av, "offline") {
+		if av := w.history(walkFaultedAvail); len(av) == 0 || av[len(av)-1] != "online" || hasKind(av, "offline") {
 			t.Errorf("the faulted load's availability was %v, want online throughout", av)
 		}
 		if got := faulty.DrawW(w.vclk.Now()); got != 0 {

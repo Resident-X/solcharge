@@ -353,8 +353,7 @@ func TestADeadlineDemandIsOverdueUntilItsWindowOrSessionEnds(t *testing.T) {
 
 // loadStates is every state a load's state entity published, in order.
 func (w *unreachableWalk) statesOf(load string) []string {
-	w.settle()
-	return w.avail["solcharge/load/"+load+"/state"]
+	return w.history("solcharge/load/" + load + "/state")
 }
 
 // REQ-HA-LOAD-PROGRESS-001.C3: a load that reports it has all it needs is
@@ -374,7 +373,7 @@ func TestAnIdleLoadIsPublishedIdleAndNeverFaultedAndOneStoppedWithoutTheReportIs
 		other.SetUnavailable(true)
 		other.Report()
 		w.advance(20 * time.Minute)
-		w.waitFor("the on/off load runs on the surplus", func() bool { return w.v.seen["solcharge/load/"+dev+"/state"] == "running" })
+		w.waitFor("the on/off load runs on the surplus", func() bool { return w.get("solcharge/load/"+dev+"/state") == "running" })
 
 		// Near-miss: stopped by itself, with no report that it has all it needs.
 		device.ChangeByItself(false)
@@ -394,15 +393,15 @@ func TestAnIdleLoadIsPublishedIdleAndNeverFaultedAndOneStoppedWithoutTheReportIs
 		}
 		device.Report()
 		w.advance(time.Second)
-		w.waitFor("the satisfied load is published idle at the first decision after its report", func() bool { return w.v.seen["solcharge/load/"+dev+"/state"] == "idle" })
-		n, a := len(w.statesOf(dev)), len(w.avail[alerts])
+		w.waitFor("the satisfied load is published idle at the first decision after its report", func() bool { return w.get("solcharge/load/"+dev+"/state") == "idle" })
+		n, a := len(w.statesOf(dev)), len(w.history(alerts))
 		w.advance(10 * time.Minute)
 		for _, s := range w.statesOf(dev)[n-1:] {
 			if s != "idle" {
 				t.Errorf("a load published idle was also published %q: %v", s, w.statesOf(dev)[n-1:])
 			}
 		}
-		for _, c := range w.avail[alerts][a:] {
+		for _, c := range w.history(alerts)[a:] {
 			if c != "0" {
 				t.Errorf("an idle load raised an alert: the count read %q", c)
 			}

@@ -35,7 +35,7 @@ func TestWalkALoadThatKeepsStoppingByItselfIsAlertedAndTheAlertClears(t *testing
 			if got := dev.DrawW(w.vclk.Now()); got != 2000 {
 				t.Fatalf("self-stop %d: the load draws %.0f W after its restart, want 2000 W", i, got)
 			}
-			count, attrs := w.v.seen[alerts], w.v.seen[alerts+"/attributes"]
+			count, attrs := w.get(alerts), w.get(alerts+"/attributes")
 			if i < 3 {
 				if (count != "" && count != "0") || strings.Contains(attrs, "keeps-stopping") {
 					t.Fatalf("self-stop %d: alerts %q %s, want none one short of the number", i, count, attrs)
@@ -43,15 +43,15 @@ func TestWalkALoadThatKeepsStoppingByItselfIsAlertedAndTheAlertClears(t *testing
 				continue
 			}
 			w.waitFor("the alert that the load keeps stopping by itself", func() bool {
-				return strings.Contains(w.v.seen[alerts+"/attributes"], `"kind":"keeps-stopping"`)
+				return strings.Contains(w.get(alerts+"/attributes"), `"kind":"keeps-stopping"`)
 			})
-			if attrs := w.v.seen[alerts+"/attributes"]; !strings.Contains(attrs, "keeps stopping by itself") {
+			if attrs := w.get(alerts + "/attributes"); !strings.Contains(attrs, "keeps stopping by itself") {
 				t.Errorf("the alert is %s, want it in words as stopping by itself", attrs)
 			}
 		}
 		// The alert clears once the period has passed with no further self-stop.
 		w.advance(firstStop.Add(time.Hour).Sub(w.vclk.Now()) + time.Minute)
-		w.waitFor("the alert cleared", func() bool { return w.v.seen[alerts] == "0" })
+		w.waitFor("the alert cleared", func() bool { return w.get(alerts) == "0" })
 	}, "  retry_count: 5\n  retry_interval: 1m\n  self_stop_count: 3\n  self_stop_period: 1h\n")
 }
 
@@ -74,9 +74,9 @@ func TestWalkTheKeepsStoppingAlertSaysWhenTheLoadIsRestarted(t *testing.T) {
 		}
 		w.advance(5 * time.Second)
 		w.waitFor("the alert that the load keeps stopping by itself, with its restart", func() bool {
-			return strings.Contains(w.v.seen[alerts+"/attributes"], `"kind":"keeps-stopping"`)
+			return strings.Contains(w.get(alerts+"/attributes"), `"kind":"keeps-stopping"`)
 		})
-		attrs := w.v.seen[alerts+"/attributes"]
+		attrs := w.get(alerts + "/attributes")
 		if !strings.Contains(attrs, "keeps stopping by itself") || !strings.Contains(attrs, "restarted") {
 			t.Errorf("the alert is %s, want it said that the load keeps stopping by itself and when it is restarted", attrs)
 		}
@@ -118,9 +118,9 @@ func TestWalkALoadThatCannotTellATripIsShownStoppedByItselfAndNeverAlerted(t *te
 				w.advance(time.Second)
 			}
 			if !said() {
-				t.Fatalf("self-stop %d: the load is shown as %q, want it said it stopped by itself and when it is restarted", i, w.v.seen[base+"reason"])
+				t.Fatalf("self-stop %d: the load is shown as %q, want it said it stopped by itself and when it is restarted", i, w.get(base+"reason"))
 			}
-			if count, attrs := w.v.seen[base+"alerts"], w.v.seen[base+"alerts/attributes"]; (count != "" && count != "0") || strings.Contains(attrs, "keeps-stopping") {
+			if count, attrs := w.get(base+"alerts"), w.get(base+"alerts/attributes"); (count != "" && count != "0") || strings.Contains(attrs, "keeps-stopping") {
 				t.Fatalf("self-stop %d: alerts %q %s, want none for a load that cannot tell a trip", i, count, attrs)
 			}
 			for waited := 0; dev.DrawW(w.vclk.Now()) != 2000; waited++ {
