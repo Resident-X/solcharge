@@ -1,0 +1,31 @@
+id: EVD-JRN-OVERRIDE-001.C6-ATTEST
+type: evidence
+title: Attestation of JRN-OVERRIDE-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:37:14Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-OVERRIDE-001.C6","synthesised_at":"2026-12-24T05:37:14.819762Z","entries":[{"input_id":"SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY","kind":"solution","state":"satisfied","status":"active","artifact_version":"046025d7af4c0938530486c74b32151a01f916e7"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-OVERRIDE-001.C6.
+
+  Final-state intent: The household member can choose either a duration or an amount of energy for a forced run.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at d4c84da1, slow ones on the daily run's platforms where this host cannot run them):
+  No threshold. The card offers minutes or kWh and sends the chosen one (card_logic_test:TestCardStartsAForcedRunForADurationOrAnAmountOfEnergy, macOS only). The program accepts and honours both (TestReleaseWalkJourneysOnTheReleasedProgram: forced run by minutes, and by energy_kwh).
+
+  Release walk: its journeys relied on here passed on the hosted linux/amd64 full run 51516173923 at this commit. That run failed one other journey, the standing-policy walk, which this attestation does not rest on.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-OVERRIDE-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

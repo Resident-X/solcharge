@@ -1,0 +1,31 @@
+id: EVD-JRN-OVERRIDE-001.C4-ATTEST-2
+type: evidence
+title: Attestation of JRN-OVERRIDE-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:37:14Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-OVERRIDE-001.C4","synthesised_at":"2026-12-24T05:37:14.145226Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-HA-JOURNEY-WALK","kind":"solution","state":"satisfied","status":"active","artifact_version":"evidence/ha-journey-walk/README.md"},{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-HA-REQUEST-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"e4bd0bf392439064aadfbd202933f1899a72d900"},{"input_id":"SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"SOL-MAINT-ANSWERS-ENTITY-WITHIN-ANSWER-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"5aa7ebbe5e421f89fc64bb15fba31dc225fa2d16"},{"input_id":"SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"1053e8c03d1a839316a8cdc8b2d02bd2b6c447d6"},{"input_id":"SOL-MAINT-FORCED-RUN-REFUSAL-NAMES-NO-COMMAND-FIELD","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-LOAD-ANSWER-NOT-CURRENT-AFTER-RESTART","kind":"solution","state":"satisfied","status":"active","artifact_version":"c04c886d0b0456a41f689b120c447e1bceb3c7b8"},{"input_id":"SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"cd4fb118b271f460a134fd2792861ff9b5aa45ab"},{"input_id":"SOL-MAINT-REQUEST-ANSWERS-USE-THE-CARDS-POWER-UNIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT","kind":"solution","state":"satisfied","status":"active","artifact_version":"fe4ae072cfd3d6b8ebd81c94249be80fcbb3cca3"},{"input_id":"SOL-MAINT-TARGET-REFUSALS-NAME-NO-COMMAND-FIELD","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-OVERRIDE-001.C4.
+
+  Final-state intent: A household member's forced run is accepted only if the standing policy allows forced runs for that load, at no more than the forced power it allows; otherwise it is refused and the reason shown.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at d4c84da1, slow ones on the daily run's platforms where this host cannot run them):
+  Allowed and not allowed, at the bound and one watt over, with reasons: intake_test:TestAForcedRunIsAcceptedOnlyWithinThePolicysBounds, request_entry_test:TestOneOffRequestsReachTheRunningProgramAndAreAnswered, TestReleaseWalkJourneysOnTheReleasedProgram (3000/3001 W, forced runs not allowed).
+
+  Release walk: its journeys relied on here passed on the hosted linux/amd64 full run 51516173923 at this commit. That run failed one other journey, the standing-policy walk, which this attestation does not rest on.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-OVERRIDE-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,31 @@
+id: EVD-JRN-SESSION-TARGET-001.C1-ATTEST-2
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:37:15Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C1","synthesised_at":"2026-12-24T05:37:15.501857Z","entries":[{"input_id":"SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"f9f918ece48d25b45ac0c11853ad92428ad624b6"},{"input_id":"SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK","kind":"solution","state":"satisfied","status":"active","artifact_version":"bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"},{"input_id":"SOL-MAINT-SCENARIOS-STOP-WITHOUT-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"9058248ca482013b10278c2980e22509d88c438e"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"61f7fe0aab55e91b5d1399df4c8fe89bb08d3053"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SESSION-TARGET-001.C1.
+
+  Final-state intent: When a session's delivered energy or target state reaches the target the household member set, the system stops drawing for that session until the session ends or a new target is set.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at d4c84da1, slow ones on the daily run's platforms where this host cannot run them):
+  Energy target, positive, near-miss and boundary: TestASessionTargetStopsTheLoadWhereTheDeliveredEnergyCoversIt. Level target: TestALevelTargetIsReachedWhereTheConvertedEnergyCoversTheDifference. Reported target state, one step short and at goal: TestAReportedChargeLevelReplacesTheEstimateForALevelTarget. Stopped until a new target or session end: TestAReachedTargetStaysStoppedUntilTheSessionEndsOrANewTargetIsSet. Walked in TestReleaseWalkJourneysOnTheReleasedProgram.
+
+  Release walk: its journeys relied on here passed on the hosted linux/amd64 full run 51516173923 at this commit. That run failed one other journey, the standing-policy walk, which this attestation does not rest on.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-SESSION-TARGET-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
