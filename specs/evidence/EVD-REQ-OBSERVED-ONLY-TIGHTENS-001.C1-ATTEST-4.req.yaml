@@ -1,0 +1,20 @@
+id: EVD-REQ-OBSERVED-ONLY-TIGHTENS-001.C1-ATTEST-4
+type: evidence
+title: Attestation of REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T22:51:33Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-OBSERVED-ONLY-TIGHTENS-001.C1","synthesised_at":"2026-12-24T22:51:33.846195Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN","kind":"solution","state":"satisfied","status":"active","artifact_version":"c2812209f6ea882a8a2282831912759222b04664"},{"input_id":"SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN","kind":"solution","state":"satisfied","status":"active","artifact_version":"a61ef7df5bf487c7939f3a290bc1e734b9e10f29"},{"input_id":"SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT","kind":"solution","state":"satisfied","status":"active","artifact_version":"b02c43a3f20c17da6442f3bfd327cefdab2c1ed1"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged after the full run showed the previous attestation missed false triggers: a charger at its fail-safe (unconfirmed, lapsed, or cleared by arming again) was read as disagreeing. Each is fixed and shown through the running program against the simulated charger (cmd/solcharge/observed_step_walk_test.go), beside the rejection, differing-offer, response-time, commissioning and step cases. A blind refute pass upheld it.
+links:
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 3
