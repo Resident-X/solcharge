@@ -158,3 +158,35 @@ func waitFor(t *testing.T, what string, done func() bool) {
 		}
 	}
 }
+
+// slowAck stands for a link whose broker takes that long to acknowledge: a
+// publish given less is reported late.
+type slowAck struct {
+	closer
+	takes time.Duration
+}
+
+func (s slowAck) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
+	if wait < s.takes {
+		return errors.New("the broker did not acknowledge in time")
+	}
+	return s.closer.Publish(topic, payload, retain, wait)
+}
+
+// PER-MAINTAINER-001.C2, DEC-BUILD-TIME-REPORTED-NOT-JUDGED: an
+// acknowledgement a busy machine delivers after the program's own wait is not a
+// failed publish on the rig, so no round of the program's ends early there; one
+// that comes later than the rig's bound still is.
+func TestAnAcknowledgementLaterThanTheProgramWaitsDoesNotFailThePublish(t *testing.T) {
+	r, l, real := forcedRig(t)
+	for _, topic := range []string{deviceTopic(t, r), "solcharge/forced/view"} {
+		l.closer = slowAck{closer: real, takes: 6 * time.Second}
+		if err := l.Publish(topic, []byte("x"), false, 5*time.Second); err != nil {
+			t.Errorf("%s: a publish acknowledged after the program's wait failed: %v", topic, err)
+		}
+		l.closer = slowAck{closer: real, takes: relHandledReport + time.Second}
+		if err := l.Publish(topic, []byte("x"), false, 5*time.Second); err == nil {
+			t.Errorf("%s: a publish never acknowledged within the rig's bound was taken as handed over", topic)
+		}
+	}
+}

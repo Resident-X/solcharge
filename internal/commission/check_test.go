@@ -640,6 +640,11 @@ func TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime(t *testing.T) {
 	r.sleep(time.Second)
 	var lines []string
 	suspended := false
+	// The suspended vehicle's draw is sampled and waited for before the check
+	// goes on. Left to the meter's next tick, whether the check reads the floor
+	// draw or the suspended one as the fail-safe engaging, and so whether the
+	// load is stopped, depends on how busy the machine is
+	// (PER-MAINTAINER-001.C2).
 	rec := r.checkNotify(context.Background(), func(d time.Duration) {
 		r.sleep(d)
 		raised := false
@@ -650,9 +655,12 @@ func TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime(t *testing.T) {
 		case len(lines) == 1 && !suspended && raised && r.cp.LimitA() == floorA:
 			// the device's fail-safe has engaged, at the floor
 			r.cp.Suspend(true)
+			r.cp.SampleNow()
+			r.settle()
 			suspended = true
 		case len(lines) == 2 && suspended:
 			r.cp.Suspend(false)
+			r.settle()
 			suspended = false
 		}
 	}, func(l string) { lines = append(lines, l) })
