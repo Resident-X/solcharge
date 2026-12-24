@@ -576,6 +576,74 @@ func TestAChargerWithAnUnconfirmedFailSafeIsNotJudged(t *testing.T) {
 	}
 }
 
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a charger whose limit has lapsed to its
+// fail-safe before the next refresh offers the fail-safe, which is not a
+// disagreement. A differing reading it stamps at the lapse is not judged; two
+// it stamps just before are.
+func TestALapsedLimitIsNotJudged(t *testing.T) {
+	// A fail-safe of 5 minutes with two fifths of it tolerated as skew: a
+	// command lapses 3 minutes after it is sent and is refreshed at 90 s, so a
+	// charger 110 s ahead lapses it 70 s after it is sent.
+	const lapse, ahead = 3 * time.Minute, 110 * time.Second
+	for _, c := range []struct {
+		name string
+		// first is when the first of two differing readings is given, by the
+		// charger's clock, after the command; zero for none given.
+		first time.Duration
+		want  bool
+	}{
+		{"its own readings after the lapse", 0, false},
+		{"the second stamped at the lapse", lapse - time.Second, false},
+		{"stamped just before the lapse", lapse - 2*time.Second, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := coarseWalk(t, func(cp *simcp.ChargePoint) {
+				cp.SetClockSkew(ahead)
+				cp.SetNoOffered(c.first != 0)
+			})
+			restate(t, w, "\ntuning:\n", "\ntuning:\n  clock_skew_share: 0.4\n")
+			cp := w.r.cp
+			seen := watchObservation(w)
+			w.run(func() {
+				w.r.pubOn = true
+				w.surplusFor(3400, 5*time.Minute)
+				if c.first == 0 {
+					w.surplusFor(3400, 5*time.Minute)
+					return
+				}
+				a, sent := w.inForce(), w.lastSent()
+				w.r.step = time.Second
+				for i := 0; w.lastSent().Equal(sent); i++ {
+					if i > 200 {
+						t.Fatal("the limit was not refreshed")
+					}
+					w.r.advance(time.Second)
+				}
+				sent = w.lastSent()
+				for _, after := range []time.Duration{c.first, c.first + time.Second} {
+					w.r.advance(sent.Add(after - ahead).Sub(w.r.vclk.Now()))
+					w.offers(a - 0.5)
+					cp.SetNoOffered(true)
+				}
+			})
+			if got := seen.calls.Load() >= 0 || observedKept(t, w); got != c.want {
+				t.Errorf("observed %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// lastSent is when the latest current limit above zero was sent.
+func (w *policyWalk) lastSent() time.Time {
+	var at time.Time
+	for _, c := range w.r.cp.Calls() {
+		if a, ok := limitOf(w.t, c); ok && a > 0 {
+			at = c.At
+		}
+	}
+	return at
+}
+
 // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a configured step that does not divide 1 A
 // is commanded in whole amps too, and one of 1 A or coarser is kept, with
 // nothing logged or recorded.

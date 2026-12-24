@@ -70,7 +70,8 @@ func (d *Driver) disagreedLocked() {
 // offered judges one reading of the current the charger offers, sampled at
 // now: only while charging, under an accepted limit that no commissioning check
 // sent (its probes are finer than the device on purpose), with the fail-safe
-// confirmed (an unconfirmed charger may be at its fail-safe, not at the limit),
+// confirmed and before the limit lapses (otherwise the charger may be at its
+// fail-safe, not at the limit),
 // later than the load's response time after that limit was first sent or the
 // fail-safe last became confirmed, and two in a row differing
 // from it. An offered current of zero is the charger suspending, so it is not

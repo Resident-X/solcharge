@@ -23,10 +23,10 @@ const respond = 10 * time.Second
 
 func newOfferedRig(stepA, sentA float64) *offeredRig {
 	d := &Driver{c: &Central{log: &strings.Builder{}}, cfg: config.Load{StepA: stepA, ResponseTime: respond},
-		statable: func(float64) bool { return true },
-		skew:     2 * time.Hour} // queued readings carry old stamps
+		statable:      func(float64) bool { return true },
+		failSafeAfter: 5 * time.Hour, skew: 2 * time.Hour} // queued readings carry old stamps
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	l := &link{d: d, armed: true, clockSet: true, skewSeen: true, status: "Charging", sent: true, sentA: sentA, changedAt: t0}
+	l := &link{d: d, armed: true, clockSet: true, skewSeen: true, status: "Charging", sent: true, sentA: sentA, sentAt: t0, changedAt: t0}
 	d.cur = l
 	return &offeredRig{d: d, l: l, t0: t0}
 }

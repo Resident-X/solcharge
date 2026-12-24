@@ -557,7 +557,18 @@ func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
 			if t, ok := ocppj.ParseTime(mv.Timestamp); ok && t.Before(now) {
 				at = t
 			}
-			l.offered(a, at)
+			// A charger whose limit has lapsed, by its own clock, offers its
+			// fail-safe, which is no disagreement
+			// (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+			own := at
+			if t, ok := ocppj.ParseTime(mv.Timestamp); ok {
+				own = t
+			}
+			if l.sent && !own.Before(l.sentAt.Truncate(time.Second).Add(l.d.lapse().Truncate(time.Second))) {
+				l.pairing = false
+			} else {
+				l.offered(a, at)
+			}
 		}
 	}
 }
@@ -996,7 +1007,10 @@ func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool 
 		l.missing = "it does not support smart charging (setting a limit: " + err.Error() + ")"
 		return false
 	}
-	if !l.sent || l.sentA != a || l.refused {
+	// A limit whose last sending may have lapsed on the charger, its clock
+	// ahead by up to the skew, is applied afresh, so it has its response time
+	// again.
+	if !l.sent || l.sentA != a || l.refused || now.Sub(l.sentAt) >= d.lapse()-d.skew {
 		// A new limit starts the pair of offered readings again.
 		l.changedAt, l.pairing = now, false
 	}
