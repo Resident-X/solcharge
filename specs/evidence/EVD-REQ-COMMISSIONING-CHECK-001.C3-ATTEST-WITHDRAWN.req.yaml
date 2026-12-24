@@ -2,11 +2,11 @@ id: EVD-REQ-COMMISSIONING-CHECK-001.C3-ATTEST-WITHDRAWN
 type: evidence
 title: Attestation of REQ-COMMISSIONING-CHECK-001.C3 withdrawn
 status: active
-version: 1
+version: 2
 result: fail
 method: analysis
 observed_at: "2026-12-24T05:25:26Z"
-valid_until: until-superseded
+valid_until: "2026-12-24T17:20:32Z"
 artifact:
   kind: external
   reference: blind refute pass over the tests at f17c8d7f
@@ -16,6 +16,8 @@ text: |-
   Unmet clause: "every command of the check stays within ... device protections", for an on/off load (the heat pump case). The check does command an on/off load off (runOnOff -> stepOff) and then on again, so min_on, min_off and max_stops bear on it. The only protection run (check_test.go TestCheckCommandsHonourDeclaredProtections and the min-off tests) is the charger, where the check never commands a stop except as the initial state those tests set up. The simprofile on/off rigs use min_on/min_off of 1s and assert nothing about command timing; TestCheckEndsInterruptedWhenTheGateRefusesTheStop uses a fake "too old" driver, not a protection. Missing: check on a running on/off load inside its minimum on time (no stop sent; near-miss and at the boundary), and a start inside its minimum off time (none sent before it ends).
   Hard limit and import limit (charger, exact and +/-1 W) and end-at-floor (interrupted, stale, link lost, deviations, client gone) are proven.
   Searched: internal/commission, internal/simprofile, internal/load, internal/loop, cmd/solcharge for min_on|min_off|max_stops|protections and commissioning runs.
+rationale: |
+  The withdrawal held until EVD-REQ-COMMISSIONING-CHECK-001.C3-ATTEST-3 re-attested the criterion on the gap it named; it closes at that re-attestation so a resolved finding no longer reads as a failure.
 links:
   - target: REQ-COMMISSIONING-CHECK-001.C3
     type: satisfies
