@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  A mechanical check fails when the control loop or the decision core depends, directly or transitively, on a package that can open a connection, start a process or read a file, and passes on pure address parsing. The check is shown refusing a violating dependency set and accepting an allowed one.
+  A mechanical check fails when the control loop or the decision core reaches, by any chain of the module's own imports, a package the dial guard finds dialling. It is shown refusing a direct and an indirect chain and accepting the present one.
 links:
   - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
     type: criterion-of

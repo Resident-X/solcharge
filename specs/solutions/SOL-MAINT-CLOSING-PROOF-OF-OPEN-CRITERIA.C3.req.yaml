@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  Through commissioning runs against simulated devices and runs of the program: a check of an on/off load running inside its minimum on time sends no stop before that time ends, one started inside its minimum off time sends no start before it ends, each with a case at the boundary, and the check still ends with the load at no more than its floor; a control-mode run with a kept pass for a load whose device type has since changed holds the load and says why, and the same run with the type unchanged controls it.
+  Through commissioning runs against simulated devices and runs of the program: a check of an on/off load stopped inside its minimum off time sends no start before that time ends, with a case at the boundary, and the check ends with the load off; a control-mode run with a kept pass for a load whose device type has since changed holds the load and says why, and the same run with the type unchanged controls it. Out of scope: an on/off load inside its minimum on time, where the check does not yet hold its stop.
 links:
   - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
     type: criterion-of

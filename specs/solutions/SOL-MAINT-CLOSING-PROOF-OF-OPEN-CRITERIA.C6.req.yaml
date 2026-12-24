@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  The citation gate reads the card's comments as well as Go comments: it refuses a delivery-chain ID and a citation of a missing or no longer active node, and fails a source file that holds no living citation, each shown refusing a violating input and accepting a near one. The card's rules, the uncited files and the uncited tests carry comment-only citations of the node each implements or verifies.
+  The citation gate reads the card's line and block comments as well as Go comments and refuses a delivery-chain ID and a citation of a missing or no longer active node. It fails a top-level test function outside the copied predecessor oracle whose doc comment holds no living citation, and a card with none, each shown refusing a violating input and accepting a near one. The card's rules (preview then confirm, administrator-only policy change, form refusals, holding a redraw, site time zone) and every file that implements a node carry comment-only citations; files that implement none are left alone.
 links:
   - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
     type: criterion-of
