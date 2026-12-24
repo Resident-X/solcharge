@@ -389,6 +389,12 @@ func (cfg Config) forcedHold(k controller, in Inputs, prev State, g, power, w fl
 	case down || math.IsInf(level, 1):
 		level = 0
 	}
+	// A load that is off stays off while a timed start hold or a restart wait
+	// runs, whatever level another hold would leave it, and a satisfied load is
+	// expected to draw nothing (OBL-USABILITY-001.C3).
+	if h.Satisfied || !running(prev) && !h.Stopping && (h.SelfStopped || h.Protection.Ends.After(now)) {
+		level = 0
+	}
 	h.LevelW = level
 	return h
 }

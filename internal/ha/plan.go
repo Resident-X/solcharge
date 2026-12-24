@@ -602,42 +602,10 @@ func holdClears(h core.ForcedHold, endsWithSession bool, until, now time.Time) s
 		}
 		return s + "."
 	}
-	var once []string
-	for _, c := range o.Clears {
-		ends := map[core.Clearing]string{
-			core.ClearsOnReport:      "the load reports again",
-			core.ClearsOnFaultGone:   "the fault clears",
-			core.ClearsOnAvailable:   "the load is available",
-			core.ClearsOnCheckEnd:    "the commissioning check has ended",
-			core.ClearsOnMeasurement: "the measurement is current again",
-			core.ClearsOnFailSafe:    "the fail-safe is confirmed",
-			core.ClearsOnRoom:        "room returns",
-		}[c]
-		// Confirming the fail-safe starts no load that is off.
-		if ends != "" && (c != core.ClearsOnFailSafe || h.LevelW > 0) {
-			once = append(once, ends)
-		}
-	}
-	// What lasts beyond any returning condition, each in its own sentence.
-	var lasts []string
-	if has(core.ClearsOnPass) {
-		lasts = append(lasts, core.ForcedHold{Uncommissioned: true}.Reason())
-	}
 	// A stop's own end is said in its words; only a later time is added.
 	timed := !h.Stopping && !o.NotBefore.IsZero() &&
 		(!has(core.ClearsOnStopEnd) || h.StopEndsAt.IsZero() || o.NotBefore.After(h.StopEndsAt))
-	switch {
-	case has(core.ClearsOnNoRestart):
-		lasts = append(lasts, core.RestartWordsAt(true, ""))
-	case !timed:
-	case has(core.ClearsOnRestart):
-		lasts = append(lasts, core.RestartWordsAt(false, notBefore(o.NotBefore, now)))
-	default:
-		lasts = append(lasts, notStarted(o.NotBefore, now))
-	}
-	if has(core.ClearsOnDemand) {
-		lasts = append(lasts, core.ForcedHold{Satisfied: true}.Reason())
-	}
+	once, lasts := returning(h, o), outlasting(o, timed, now)
 	// The named hold's reason is said already.
 	added := slices.DeleteFunc(slices.Clone(lasts), func(s string) bool { return s == o.Reason })
 	switch {
@@ -672,6 +640,50 @@ func holdClears(h core.ForcedHold, endsWithSession bool, until, now time.Time) s
 		does = "goes up"
 	}
 	return within(fmt.Sprintf("It %s once %s", does, strings.Join(once, " and ")))
+}
+
+// returning are the conditions whose clearing would let a held load start or
+// rise. Confirming the fail-safe starts no load that is off.
+func returning(h core.ForcedHold, o core.Outlook) []string {
+	var once []string
+	for _, c := range o.Clears {
+		ends := map[core.Clearing]string{
+			core.ClearsOnReport:      "the load reports again",
+			core.ClearsOnFaultGone:   "the fault clears",
+			core.ClearsOnAvailable:   "the load is available",
+			core.ClearsOnCheckEnd:    "the commissioning check has ended",
+			core.ClearsOnMeasurement: "the measurement is current again",
+			core.ClearsOnFailSafe:    "the fail-safe is confirmed",
+			core.ClearsOnRoom:        "room returns",
+		}[c]
+		if ends != "" && (c != core.ClearsOnFailSafe || h.LevelW > 0) {
+			once = append(once, ends)
+		}
+	}
+	return once
+}
+
+// outlasting is what lasts beyond any returning condition, each in its own
+// sentence; timed says a not-before time is to be said.
+func outlasting(o core.Outlook, timed bool, now time.Time) []string {
+	has := func(c core.Clearing) bool { return slices.Contains(o.Clears, c) }
+	var lasts []string
+	if has(core.ClearsOnPass) {
+		lasts = append(lasts, core.ForcedHold{Uncommissioned: true}.Reason())
+	}
+	switch {
+	case has(core.ClearsOnNoRestart):
+		lasts = append(lasts, core.RestartWordsAt(true, ""))
+	case !timed:
+	case has(core.ClearsOnRestart):
+		lasts = append(lasts, core.RestartWordsAt(false, notBefore(o.NotBefore, now)))
+	default:
+		lasts = append(lasts, notStarted(o.NotBefore, now))
+	}
+	if has(core.ClearsOnDemand) {
+		lasts = append(lasts, core.ForcedHold{Satisfied: true}.Reason())
+	}
+	return lasts
 }
 
 // notStarted says the time a load is not started before.

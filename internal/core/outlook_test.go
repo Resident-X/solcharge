@@ -79,6 +79,11 @@ func TestEveryCombinationOfHoldsGivesOneOutlook(t *testing.T) {
 			if waits && now.Add(interval).After(now) {
 				later(now.Add(interval))
 			}
+			// The load is off, so no wait or satisfied report leaves it a
+			// level, whatever another hold would (an unconfirmed fail-safe).
+			if (!latest.IsZero() || has(satisfied) && !has(lost)) && run.Hold.LevelW != 0 {
+				t.Fatalf("interval %v, inputs %012b: an off load is held at %v W (%+v)", interval, n, run.Hold.LevelW, run.Hold)
+			}
 			if o.NotBefore.Before(latest) {
 				t.Fatalf("interval %v, inputs %012b: not before %v, want %v or later (%+v)", interval, n, o.NotBefore, latest, run.Hold)
 			}
