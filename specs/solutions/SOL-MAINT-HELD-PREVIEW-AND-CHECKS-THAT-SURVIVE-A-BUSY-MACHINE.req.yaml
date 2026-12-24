@@ -3,8 +3,15 @@ type: deliverable
 category: solution
 title: A held load previews as held, and a slow machine does not fail the checks
 status: active
-version: 3
-text: |2
+version: 4
+text: |
+  Four upkeep repairs, built together.
+
+  Preview: with site readings out of date, a forced-run preview says the load will run at the asked power, and after Confirm it draws nothing until the readings return. The preview judges the configured limits but not the holds that outrank them. It says what the load will actually do while it is held.
+
+  Cut-off packages: a check round on a busy or slower machine stops some test packages at the configured package time limit, and the tests then pass alone. Seen on darwin/arm64 with other builds running: internal/reqscenario cut off at 5 minutes while running TestShareGroupMemberThatCannotStartHoldsALaterCheaperMemberOff, and earlier listing TestACutGoesAheadWhileTheLoadIsMidChange; internal/loop listing TestForcedRunForAnAmountOfEnergyEndsWhenThatEnergyIsDelivered. On the hosted linux/amd64 runner internal/loop ran to about the limit, several times its usual length, listing TestAWindowEndingAtMidnightIsJudgedForToday; that one looks more like a stall than cost. A test listed with no message only names what was running. On a quiet 10-core machine the fast suite takes 1m41s of wall time, internal/reqscenario 86s of it, internal/loop 44s. The fast check of a build finishes each package inside the limit on a busy machine, and a stall found on the way is removed; the choice of remedy is internal, the preference being cheaper tests or running a package in parts with the limit unchanged.
+
+  Energy edge: the daily full run failed the commissioning energy-agreement case at exactly the tolerance, because the measurement it was pinned to did not repeat. The simulated charger reports whole watt-hours and begins drawing either at once or a second later, depending on whether the start-up frames were exchanged before the test first moved its clock.
 
   Settled rules.
   Preview: the core judges the hold, from the same stale-data rule and unconfirmed-fail-safe floor the decision uses, and the loop and home-automation layers only carry it (no dry-run decision, no second copy of the rule). Stale site readings: a load that is off does not run; a running forced run continues at the lower of its present level and the asked power. The load's own draw reading stale: off stays off, a running load is held at no more than its floor. Fail-safe unconfirmed with fresh readings: the load runs at its floor, or is off where a limit leaves no room for it; an on/off load's floor is its on draw, so its power is unchanged. Both at once: name the stale reading first. Where nothing is held below the asked power, and where the same run is already in force, today's words stand. The words state the outcome and level first, then the reason the status gives, then that the run starts or rises once the hold clears, before its end, promising no level. The answer's detail gives outcome "does not run" at zero and "runs" otherwise, power_w as the held level, held_by as the reason, and keeps limited_by for limits. Forced-run and withdrawal previews both do this; docs/MQTT.md says so.
