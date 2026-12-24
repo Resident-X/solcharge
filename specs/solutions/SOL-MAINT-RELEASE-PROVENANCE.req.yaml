@@ -33,3 +33,7 @@ links:
     type: justified-by
   - target: DEC-RELEASE-ON-DEMAND-FROM-MAIN
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: b68ae7b060b4686aa43ea74a08ac83aa8c0e863375db782fea934e784d96d19c
+  gating_profile: ""
