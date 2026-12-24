@@ -1,0 +1,17 @@
+id: EVD-SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.C7-ANALYSIS
+type: evidence
+title: The six candidates rank alike on generated scenarios and recorded days
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T11:12:29Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a
+text: |
+  Bench tool run at this commit over 23 generated scenarios and 2 recorded days, baseline written once and reused. Verdict on net cost against the current tuning, generated / recorded: export_margin_w=0 tie / tie; export_margin_w=400 worse / worse; export_margin_w=1000 worse / worse; hysteresis_a=1.2 tie / tie; hysteresis_a=3 worse / worse; start_time=5m tie / tie. All six rank the same way on both sets. For export_margin_w=400 and hysteresis_a=1.2 the tool notes that the recorded total ranks differently at some other price ratio. Only two recorded days exist, so a verdict near the threshold is fragile. No recorded data is kept.
+links:
+  - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.C7
+    type: satisfies
