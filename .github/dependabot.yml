@@ -1,0 +1,22 @@
+# Proposes updates to the actions the workflows use, with their lockfile entries, and to the Go modules
+# (DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER). Updates of one kind come together, once a week.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      modules:
+        patterns: ["*"]
+    commit-message:
+      prefix: build

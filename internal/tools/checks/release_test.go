@@ -64,8 +64,8 @@ func afterV123() *releaseGit {
 }
 
 // REQ-RELEASE-001.C2: a release takes the commit the latest green full run
-// verified, even when newer commits exist, and refuses with the reason when
-// the latest run failed (even after a green one) or there is none.
+// verified and refuses with the reason when the latest run failed (even after a
+// green one) or there is none.
 func TestReleaseTakesTheVerifiedCommit(t *testing.T) {
 	green := runJSON("7", "success", "schedule", "main", "c5")
 	cases := []struct {
@@ -74,7 +74,7 @@ func TestReleaseTakesTheVerifiedCommit(t *testing.T) {
 		want    string
 		refusal string
 	}{
-		{"green older than main's head", runs(green), "c5", ""},
+		{"a green run of the start commit", runs(green), "c5", ""},
 		{"a cancelled newer run is passed over", runs(runJSON("8", "cancelled", "workflow_dispatch", "main", "c9"), green), "c5", ""},
 		{"a run of another branch never counts", runs(runJSON("8", "success", "workflow_dispatch", "fix", "c9"), green), "c5", ""},
 		{"failed run newer than a green one", runs(runJSON("9", "failure", "schedule", "main", "c6"), green), "", "red"},
@@ -85,7 +85,7 @@ func TestReleaseTakesTheVerifiedCommit(t *testing.T) {
 		{"green run naming no commit", runs(runJSON("7", "success", "schedule", "main", "")), "", "names no commit"},
 	}
 	for _, c := range cases {
-		p, err := PlanRelease(c.gh.run, afterV123().run, "daily.yml", "patch")
+		p, err := PlanRelease(c.gh.run, afterV123().run, "daily.yml", "patch", "c5")
 		if c.refusal != "" {
 			if err == nil || !strings.Contains(err.Error(), c.refusal) {
 				t.Errorf("%s: %+v, %v; want a refusal naming %q", c.name, p, err, c.refusal)
@@ -105,14 +105,14 @@ func TestReleaseTakesTheVerifiedCommit(t *testing.T) {
 func TestReleaseVersionSteps(t *testing.T) {
 	green := runs(runJSON("7", "success", "schedule", "main", "c5"))
 	for step, want := range map[string]string{"patch": "v1.2.4", "minor": "v1.3.0", "major": "v2.0.0"} {
-		p, err := PlanRelease(green.run, afterV123().run, "daily.yml", step)
+		p, err := PlanRelease(green.run, afterV123().run, "daily.yml", step, "c5")
 		if err != nil || p.Version != want {
 			t.Errorf("%s: %q, %v; want %s", step, p.Version, err, want)
 		}
 	}
 	for _, step := range []string{"patch", "minor", "major"} {
 		g := &releaseGit{tags: "", log: "feat: a (#1)\n"}
-		p, err := PlanRelease(green.run, g.run, "daily.yml", step)
+		p, err := PlanRelease(green.run, g.run, "daily.yml", step, "c5")
 		if err != nil || p.Version != "v0.1.0" {
 			t.Errorf("first release, %s: %q, %v; want v0.1.0", step, p.Version, err)
 		}
@@ -122,26 +122,26 @@ func TestReleaseVersionSteps(t *testing.T) {
 	// REQ-RELEASE-001.C1: a number out of int range is not a release version.
 	g.tags = "v0.9.0\nv0.10.0\nv1.0\nv2.0.0-rc1\nlatest\n1.5.0\nv1.2.3.4\nv9.9.9x\nv99999999999999999999.0.0\nv1.99999999999999999999.0\n"
 	g.tagCommit = map[string]string{"v0.10.0": "c3"}
-	p, err := PlanRelease(green.run, g.run, "daily.yml", "patch")
+	p, err := PlanRelease(green.run, g.run, "daily.yml", "patch", "c5")
 	if err != nil || p.Version != "v0.10.1" {
 		t.Errorf("tags that are not releases: %q, %v; want v0.10.1", p.Version, err)
 	}
 	// Only non-release tags: the first release.
 	g = &releaseGit{tags: "latest\nv1.0\n", log: "fix: a (#1)\n"}
-	if p, err := PlanRelease(green.run, g.run, "daily.yml", "major"); err != nil || p.Version != "v0.1.0" {
+	if p, err := PlanRelease(green.run, g.run, "daily.yml", "major", "c5"); err != nil || p.Version != "v0.1.0" {
 		t.Errorf("only non-release tags: %q, %v; want v0.1.0", p.Version, err)
 	}
 	// REQ-RELEASE-001.C1: a tag with a leading zero is not a release version
 	// (it would render as a different tag); canonical and all-zero tags count.
 	g = &releaseGit{tags: "v01.2.3\nv1.02.3\nv1.2.03\nv0.0.0\n", tagCommit: map[string]string{"v0.0.0": "c3"}, chain: "c5\nc4\nc3\nc2\nc1\n", log: "fix: a (#1)\n"}
-	if p, err := PlanRelease(green.run, g.run, "daily.yml", "patch"); err != nil || p.Version != "v0.0.1" {
+	if p, err := PlanRelease(green.run, g.run, "daily.yml", "patch", "c5"); err != nil || p.Version != "v0.0.1" {
 		t.Errorf("leading-zero tags ignored, v0.0.0 kept: %q, %v; want v0.0.1", p.Version, err)
 	}
 	g.tags = "v01.2.3\nv1.02.3\nv1.2.03\n"
-	if p, err := PlanRelease(green.run, g.run, "daily.yml", "patch"); err != nil || p.Version != "v0.1.0" {
+	if p, err := PlanRelease(green.run, g.run, "daily.yml", "patch", "c5"); err != nil || p.Version != "v0.1.0" {
 		t.Errorf("only leading-zero tags: %q, %v; want the first release v0.1.0", p.Version, err)
 	}
-	if _, err := PlanRelease(green.run, afterV123().run, "daily.yml", "huge"); err == nil {
+	if _, err := PlanRelease(green.run, afterV123().run, "daily.yml", "huge", "c5"); err == nil {
 		t.Error("an unknown step was accepted")
 	}
 }
@@ -180,7 +180,7 @@ func TestReleaseRefusals(t *testing.T) {
 	for _, c := range cases {
 		g := afterV123()
 		c.mutate(g)
-		p, err := PlanRelease(green.run, g.run, "daily.yml", "patch")
+		p, err := PlanRelease(green.run, g.run, "daily.yml", "patch", "c5")
 		if c.refusal == "" {
 			if err != nil || p.Version != "v1.2.4" {
 				t.Errorf("%s: %+v, %v", c.name, p, err)
@@ -210,7 +210,7 @@ func TestReleaseNotes(t *testing.T) {
 		"Placeholder README",
 		"",
 	}, "\n")
-	p, err := PlanRelease(green.run, g.run, "daily.yml", "patch")
+	p, err := PlanRelease(green.run, g.run, "daily.yml", "patch", "c5")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestReleaseNotes(t *testing.T) {
 	}
 	// The first release lists the whole first-parent history up to the commit.
 	g = &releaseGit{log: "feat: a (#2)\nPlaceholder README\n"}
-	p, err = PlanRelease(green.run, g.run, "daily.yml", "patch")
+	p, err = PlanRelease(green.run, g.run, "daily.yml", "patch", "c5")
 	if err != nil || p.Notes != "## Features\n\n- feat: a (#2)\n" {
 		t.Errorf("first release notes %q, %v", p.Notes, err)
 	}
@@ -246,7 +246,7 @@ func TestReleaseCommand(t *testing.T) {
 	notes := filepath.Join(dir, "notes.md")
 	green := runs(runJSON("7", "success", "schedule", "main", "c5"))
 	var out, errb strings.Builder
-	code := releaseCmd([]string{"-workflow", "daily.yml", "-step", "minor", "-notes", notes}, green.run, afterV123().run, &out, &errb)
+	code := releaseCmd([]string{"-workflow", "daily.yml", "-step", "minor", "-start", "c5", "-notes", notes}, green.run, afterV123().run, &out, &errb)
 	if code != 0 || out.String() != "ok\ncommit=c5\nversion=v1.3.0\n" {
 		t.Fatalf("code %d out %q err %q", code, out.String(), errb.String())
 	}
@@ -255,11 +255,67 @@ func TestReleaseCommand(t *testing.T) {
 	}
 	out.Reset()
 	red := runs(runJSON("9", "failure", "schedule", "main", "c5"))
-	if code := releaseCmd([]string{"-workflow", "daily.yml", "-step", "minor", "-notes", notes}, red.run, afterV123().run, &out, &errb); code != 1 || !strings.HasPrefix(out.String(), "refused\n") {
+	if code := releaseCmd([]string{"-workflow", "daily.yml", "-step", "minor", "-start", "c5", "-notes", notes}, red.run, afterV123().run, &out, &errb); code != 1 || !strings.HasPrefix(out.String(), "refused\n") {
 		t.Errorf("red: code %d out %q", code, out.String())
 	}
 	if code := releaseCmd([]string{"-step", "minor"}, green.run, afterV123().run, &out, &errb); code != 2 {
 		t.Errorf("missing flags: code %d", code)
+	}
+	// Without the start commit the command is a usage error, whatever else it is given.
+	errb.Reset()
+	if code := releaseCmd([]string{"-workflow", "daily.yml", "-step", "minor", "-notes", notes}, green.run, afterV123().run, &out, &errb); code != 2 || !strings.Contains(errb.String(), "start") {
+		t.Errorf("missing -start: code %d err %q", code, errb.String())
+	}
+	// The command judges the start commit it is given.
+	out.Reset()
+	if code := releaseCmd([]string{"-workflow", "daily.yml", "-step", "minor", "-start", "c6", "-notes", notes}, green.run, afterV123().run, &out, &errb); code != 1 || !strings.HasPrefix(out.String(), "refused\n") || !strings.Contains(out.String(), "verified c5, not c6") {
+		t.Errorf("another start commit: code %d out %q", code, out.String())
+	}
+}
+
+// REQ-RELEASE-001.C3, DEC-RELEASE-ON-DEMAND-FROM-MAIN: against a real
+// repository, a verified commit equal to the start commit releases; one exactly
+// one commit behind it is refused, naming both commits.
+func TestReleaseRefusesAVerifiedCommitOtherThanTheStart(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	dir := t.TempDir()
+	t.Setenv("GIT_AUTHOR_NAME", "Test")
+	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.invalid")
+	t.Setenv("GIT_COMMITTER_NAME", "Test")
+	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.invalid")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	inDir := func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := inDir(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "feat: first (#1)")
+	behind := git("rev-parse", "HEAD")
+	git("commit", "-q", "--allow-empty", "-m", "fix: second (#2)")
+	tip := git("rev-parse", "HEAD")
+	plan := func(verified, start string) (Plan, error) {
+		return PlanRelease(runs(runJSON("7", "success", "schedule", "main", verified)).run, inDir, "daily.yml", "patch", start)
+	}
+	if p, err := plan(tip, tip); err != nil || p.Commit != tip {
+		t.Errorf("verified commit is the start commit: %+v, %v", p, err)
+	}
+	for _, c := range []struct{ name, verified, start string }{
+		{"one commit behind the start", behind, tip},
+		{"ahead of the start", tip, behind},
+		{"a shortened start commit", tip, tip[:12]},
+	} {
+		p, err := plan(c.verified, c.start)
+		if err == nil || !strings.Contains(err.Error(), c.verified) || !strings.Contains(err.Error(), "not "+c.start+",") {
+			t.Errorf("%s: %+v, %v; want a refusal naming %s and %s", c.name, p, err, c.verified, c.start)
+		}
 	}
 }
 
@@ -296,32 +352,6 @@ func TestFullVerificationChecksOutTheTriggeringCommit(t *testing.T) {
 	}
 	if !strings.Contains(step, "ref: ${{ inputs.ref }}") {
 		t.Errorf("the shared checkout does not take the caller's ref:\n%s", step)
-	}
-}
-
-// REQ-RELEASE-001:
-// Supporting shape of the release workflow (not the publication's proof): it
-// starts by hand with a step choice, holds the permissions provenance needs,
-// refuses first from any ref but main, and creates the release at the
-// verified commit with the tool's notes.
-func TestReleaseWorkflowShape(t *testing.T) {
-	w := readWorkflow(t, "release.yml")
-	for _, want := range []string{
-		"workflow_dispatch:", "step:", "options: [patch, minor, major]",
-		"contents: write", "attestations: write", "id-token: write",
-		"actions/attest-build-provenance@", "concurrency:\n  group: release\n  cancel-in-progress: false\n", "task release", "--target \"$COMMIT\"", "--notes-file",
-	} {
-		if !strings.Contains(w, want) {
-			t.Errorf("release.yml lacks %q", want)
-		}
-	}
-	steps := strings.Index(w, "    steps:\n")
-	first := w[steps:]
-	if !strings.HasPrefix(first, "    steps:\n      - name: Refuse unless started from main") || !strings.Contains(first[:400], "refs/heads/main") {
-		t.Errorf("the first step is not the main-only refusal:\n%.400s", first)
-	}
-	if strings.Contains(w, "--generate-notes") || strings.Contains(w, "on:\n  push") {
-		t.Error("release.yml generates platform notes or releases on a push")
 	}
 }
 
@@ -364,7 +394,7 @@ func TestReleasePlanAgainstARealRepository(t *testing.T) {
 	merge("3", "feat: third")
 	head := git("rev-parse", "HEAD")
 	run := runs(runJSON("7", "success", "schedule", "main", head))
-	p, err := PlanRelease(run.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "minor")
+	p, err := PlanRelease(run.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "minor", head)
 	if err != nil || p.Version != "v0.2.0" || p.Commit != head {
 		t.Fatalf("%+v, %v", p, err)
 	}
@@ -375,13 +405,14 @@ func TestReleasePlanAgainstARealRepository(t *testing.T) {
 	// A tag on a commit reachable only through a merge's second parent is not in
 	// main's first-parent history, so it cannot be the previous release.
 	git("tag", "v0.5.0", "b3~1")
-	if _, err := PlanRelease(run.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "first-parent history") {
+	if _, err := PlanRelease(run.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "patch", head); err == nil || !strings.Contains(err.Error(), "first-parent history") {
 		t.Errorf("tag on a side-branch commit: %v", err)
 	}
 	git("tag", "-d", "v0.5.0")
 	// The verified commit being the tagged one: nothing has merged since.
-	same := runs(runJSON("8", "success", "schedule", "main", git("rev-parse", "v0.1.0")))
-	if _, err := PlanRelease(same.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "nothing has merged") {
+	tagged := git("rev-parse", "v0.1.0^{commit}")
+	same := runs(runJSON("8", "success", "schedule", "main", tagged))
+	if _, err := PlanRelease(same.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "patch", tagged); err == nil || !strings.Contains(err.Error(), "nothing has merged") {
 		t.Errorf("verified commit equal to the release: %v", err)
 	}
 }
@@ -418,7 +449,7 @@ func TestReleaseRefusesARangeListingNoPullRequest(t *testing.T) {
 	plan := func() (Plan, error) {
 		head := git("rev-parse", "HEAD")
 		run := runs(runJSON("7", "success", "schedule", "main", head))
-		return PlanRelease(run.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "minor")
+		return PlanRelease(run.run, func(a ...string) (string, error) { return runGit(append([]string{"-C", dir}, a...)...) }, "daily.yml", "minor", head)
 	}
 	git("init", "-q", "-b", "main")
 	git("commit", "-q", "--allow-empty", "-m", "Placeholder")
@@ -446,7 +477,7 @@ func TestReleaseRefusesARangeListingNoPullRequest(t *testing.T) {
 	}
 	// The first release over a history whose only first-parent commit is unnumbered has nothing to list.
 	fresh := &releaseGit{tags: "", log: "Placeholder\n"}
-	if _, err := PlanRelease(runs(runJSON("7", "success", "schedule", "main", "c5")).run, fresh.run, "daily.yml", "patch"); err == nil || !strings.Contains(err.Error(), "1 of its first-parent commits") {
+	if _, err := PlanRelease(runs(runJSON("7", "success", "schedule", "main", "c5")).run, fresh.run, "daily.yml", "patch", "c5"); err == nil || !strings.Contains(err.Error(), "1 of its first-parent commits") {
 		t.Errorf("first commit only: %v", err)
 	}
 }

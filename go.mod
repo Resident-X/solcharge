@@ -1,6 +1,6 @@
 module github.com/Resident-X/solcharge
 
-go 1.26.1
+go 1.26.12
 
 require (
 	// github.com/coder/websocket speaks WebSocket, which a charger's OCPP-J

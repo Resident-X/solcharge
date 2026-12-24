@@ -50,7 +50,7 @@ var publicHosts = map[string]bool{
 	"github.com": true, "raw.githubusercontent.com": true, "pkg.go.dev": true, "go.dev": true,
 	"golang.org": true, "proxy.golang.org": true, "claude.com": true, "docs.claude.com": true,
 	"www.rfc-editor.org": true, "json-schema.org": true, "www.w3.org": true, "semver.org": true,
-	"keepachangelog.com": true, "taskfile.dev": true, "ocpp-spec.org": true, "www.openchargealliance.org": true, "www.home-assistant.io": true,
+	"keepachangelog.com": true, "taskfile.dev": true, "gh.io": true, "ocpp-spec.org": true, "www.openchargealliance.org": true, "www.home-assistant.io": true,
 }
 
 func reservedHost(h string) bool {

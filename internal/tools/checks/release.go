@@ -53,10 +53,12 @@ func (v semver) step(s string) semver {
 
 // PlanRelease decides what a release publishes, or refuses with the reason.
 // It releases the commit the latest full run of main verified when that run
-// is green, steps the highest release tag by step, and lists the pull
+// is green and that commit is start, the commit the release was started from,
+// so the platform's provenance names the commit built
+// (DEC-RELEASE-ON-DEMAND-FROM-MAIN, REQ-RELEASE-001.C3). It steps the highest release tag by step, and lists the pull
 // requests merged since that tag from the first-parent history. It runs no
 // tests: gh and git are injected and everything else is data.
-func PlanRelease(gh Gh, git gitRunner, workflow, step string) (Plan, error) {
+func PlanRelease(gh Gh, git gitRunner, workflow, step, start string) (Plan, error) {
 	switch step {
 	case "patch", "minor", "major":
 	default:
@@ -73,6 +75,9 @@ func PlanRelease(gh Gh, git gitRunner, workflow, step string) (Plan, error) {
 		return Plan{}, fmt.Errorf("the latest green full run %s names no commit it verified", run.URL)
 	}
 	sha := run.HeadSha
+	if sha != start {
+		return Plan{}, fmt.Errorf("the latest green full run %s verified %s, not %s, the commit this release was started from; start a full run of main and release before the next merge", run.URL, sha, start)
+	}
 
 	tags, err := git("tag", "--list")
 	if err != nil {
@@ -215,6 +220,7 @@ func releaseCmd(args []string, gh Gh, git gitRunner, stdout, stderr io.Writer) i
 	fs.SetOutput(stderr)
 	workflow := fs.String("workflow", "", "the full run's workflow file name (required)")
 	step := fs.String("step", "", "the version step: patch, minor or major (required)")
+	start := fs.String("start", "", "the full SHA of the commit the release was started from (required)")
 	notes := fs.String("notes", "", "the file to write the release notes to (required)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -223,11 +229,11 @@ func releaseCmd(args []string, gh Gh, git gitRunner, stdout, stderr io.Writer) i
 		sayln(stderr, "checks release:", err)
 		return 2
 	}
-	if err := required(fs, "workflow", "step", "notes"); err != nil {
+	if err := required(fs, "workflow", "step", "start", "notes"); err != nil {
 		sayln(stderr, "checks release:", err)
 		return 2
 	}
-	plan, err := PlanRelease(gh, git, *workflow, *step)
+	plan, err := PlanRelease(gh, git, *workflow, *step, *start)
 	if err != nil {
 		sayln(stdout, "refused")
 		sayln(stdout, err.Error())

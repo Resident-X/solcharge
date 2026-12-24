@@ -59,12 +59,12 @@ jobs:
       # Every branch is fetched, so the static-analysis gate can read main's exceptions list (origin/main)
       # and fail a change that adds an exception or raises one (DEC-STATIC-ANALYSIS-GATE); no credential
       # is kept for the checks to fetch it themselves.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: false # its cache key never changes, so test results would freeze at the first save
@@ -78,7 +78,7 @@ jobs:
           echo "lint=$HOME/.cache/golangci-lint" >> "$GITHUB_OUTPUT"
       - name: Restore main's newest toolchain cache
         id: restore
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6.1.0
         with:
           path: |
             ${{ steps.gocache.outputs.dir }}
@@ -123,12 +123,18 @@ jobs:
           GOARCH: arm64
           CGO_ENABLED: "0"
         run: go vet ./... && go build ./...
+      # A known vulnerability the code can reach fails the check round and the full run
+      # (DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER); it follows the tests so a finding hides no test result.
+      - name: Check for known vulnerabilities
+        if: inputs.task == 'check:round' || inputs.task == 'check:full'
+        timeout-minutes: 5
+        run: task vuln
       - name: Save the toolchain cache (the check round of a push to main only)
         if: >-
           !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
           inputs.task == 'check:round' && steps.restore.outputs.cache-hit != 'true'
         continue-on-error: true # a key another attempt saved first is not a failure of the checks
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6.1.0
         with:
           path: |
             ${{ steps.gocache.outputs.dir }}

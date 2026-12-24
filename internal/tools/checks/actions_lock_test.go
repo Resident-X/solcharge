@@ -1,0 +1,187 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// releasedAction is another repository's action named by a full release version.
+var releasedAction = regexp.MustCompile(`^[\w.-]+/[\w.-]+(/[\w./-]+)?@v\d+\.\d+\.\d+$`)
+
+var lockedCommit = regexp.MustCompile(`^sha1-[0-9a-f]{40}$|^sha256-[0-9a-f]{64}$`)
+
+// actionProblems judges that every action of another repository a workflow uses
+// is named by a full release version, listed by the lockfile for that workflow
+// and held there to a commit, and that Dependabot proposes updates to actions
+// and Go modules. Whether a locked action is safe is not judged.
+func actionProblems(files map[string][]byte, lockfile, dependabot []byte) []string {
+	var lock struct {
+		Workflows    map[string][]string `yaml:"workflows"`
+		Dependencies map[string]struct {
+			Commit string `yaml:"commit"`
+		} `yaml:"dependencies"`
+	}
+	if err := yaml.Unmarshal(lockfile, &lock); err != nil {
+		return []string{"the lockfile: " + err.Error()}
+	}
+	var problems []string
+	for _, name := range sortedKeys(files) {
+		var doc any
+		if err := yaml.Unmarshal(files[name], &doc); err != nil {
+			problems = append(problems, name+": "+err.Error())
+			continue
+		}
+		for _, uses := range allUses(doc) {
+			if strings.HasPrefix(uses, "./") {
+				continue
+			}
+			listed := lock.Workflows[workflowDir+"/"+name]
+			switch {
+			case !releasedAction.MatchString(uses):
+				problems = append(problems, name+" names "+uses+" by other than a full release version")
+			case !slices.Contains(listed, lockName(uses)):
+				problems = append(problems, "the lockfile does not list "+uses+" for "+name)
+			case !lockedCommit.MatchString(lock.Dependencies[lockName(uses)].Commit):
+				problems = append(problems, "the lockfile holds no commit for "+uses)
+			}
+		}
+	}
+	return append(problems, dependabotProblems(dependabot)...)
+}
+
+// lockName is the name the lockfile lists an action by: its repository and
+// version, without the path of an action inside the repository.
+func lockName(uses string) string {
+	name, version, _ := strings.Cut(uses, "@")
+	parts := strings.Split(name, "/")
+	return strings.Join(parts[:min(2, len(parts))], "/") + "@" + version
+}
+
+// allUses is every uses value of a workflow, of a step or of a calling job.
+func allUses(v any) []string {
+	var out []string
+	switch v := v.(type) {
+	case map[string]any:
+		for _, k := range sortedKeys(v) {
+			if s, ok := v[k].(string); ok && k == "uses" {
+				out = append(out, s)
+				continue
+			}
+			out = append(out, allUses(v[k])...)
+		}
+	case []any:
+		for _, e := range v {
+			out = append(out, allUses(e)...)
+		}
+	}
+	return out
+}
+
+func dependabotProblems(data []byte) []string {
+	var d struct {
+		Version int `yaml:"version"`
+		Updates []struct {
+			Ecosystem string `yaml:"package-ecosystem"`
+			Directory string `yaml:"directory"`
+			Schedule  struct {
+				Interval string `yaml:"interval"`
+			} `yaml:"schedule"`
+			Limit  *int `yaml:"open-pull-requests-limit"`
+			Ignore []struct {
+				Name string `yaml:"dependency-name"`
+			} `yaml:"ignore"`
+		} `yaml:"updates"`
+	}
+	if err := yaml.Unmarshal(data, &d); err != nil {
+		return []string{"dependabot.yml: " + err.Error()}
+	}
+	covered := map[string]bool{}
+	for _, u := range d.Updates {
+		off := u.Limit != nil && *u.Limit == 0
+		for _, i := range u.Ignore {
+			off = off || i.Name == "*"
+		}
+		if u.Directory == "/" && u.Schedule.Interval != "" && !off {
+			covered[u.Ecosystem] = true
+		}
+	}
+	var problems []string
+	for _, e := range []string{"github-actions", "gomod"} {
+		if d.Version != 2 || !covered[e] {
+			problems = append(problems, fmt.Sprintf("dependabot.yml does not cover %s", e))
+		}
+	}
+	return problems
+}
+
+// DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER: every action is named at a full
+// release version and locked to its commit, and Dependabot keeps actions and Go
+// modules current; each way of losing that fails.
+func TestEveryActionIsLockedAndKeptCurrent(t *testing.T) {
+	files := workflowFiles(t)
+	read := func(path string) []byte {
+		b, err := os.ReadFile("../../../.github/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	lock, dependabot := read("workflows/actions.lock"), read("dependabot.yml")
+	for _, p := range actionProblems(files, lock, dependabot) {
+		t.Error(p)
+	}
+	edit := func(b []byte, old, new string) []byte {
+		if !strings.Contains(string(b), old) {
+			t.Fatalf("no longer holds %q", old)
+		}
+		return []byte(strings.Replace(string(b), old, new, 1))
+	}
+	const checkout = "actions/checkout@v7.0.1"
+	for _, e := range []workflowEdit{
+		{"a major tag", checksWorkflow, checkout, "actions/checkout@v7"},
+		{"a minor tag", checksWorkflow, checkout, "actions/checkout@v7.0"},
+		{"a branch", checksWorkflow, checkout, "actions/checkout@main"},
+		{"a commit", checksWorkflow, checkout, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"},
+		{"a pre-release", checksWorkflow, checkout, "actions/checkout@v7.0.1-rc1"},
+		{"a container image", checksWorkflow, checkout, "docker://example.test/image:3"},
+		{"a version the lockfile does not list", checksWorkflow, checkout, "actions/checkout@v7.0.0"},
+		{"an action listed for another workflow only", checksWorkflow, checkout, "actions/attest@v4.2.2"},
+		{"a new workflow the lockfile does not list", "other.yml", "", "on: push\njobs:\n  x:\n    steps:\n      - uses: " + checkout + "\n"},
+		{"a calling job of another repository", "other.yml", "", "on: push\njobs:\n  x:\n    uses: example/other/.github/workflows/x.yml@main\n"},
+	} {
+		withEdit(t, files, e, func() {
+			if len(actionProblems(files, lock, dependabot)) == 0 {
+				t.Errorf("%s: accepted", e.name)
+			}
+		})
+	}
+	commit := "        commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'\n"
+	for name, l := range map[string][]byte{
+		"a dependency with no commit": edit(lock, commit, ""),
+		"a commit that is a tag":      edit(lock, commit, "        commit: 'v7.0.1'\n"),
+		"no dependency entry":         edit(lock, "    'actions/checkout@v7.0.1':\n        ref:", "    'actions/other@v7.0.1':\n        ref:"),
+	} {
+		if len(actionProblems(files, l, dependabot)) == 0 {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	for name, d := range map[string][]byte{
+		"no actions updates":  edit(dependabot, "package-ecosystem: github-actions", "package-ecosystem: npm"),
+		"no module updates":   edit(dependabot, "package-ecosystem: gomod", "package-ecosystem: npm"),
+		"another directory":   edit(dependabot, "directory: /\n", "directory: /sub\n"),
+		"no schedule":         edit(dependabot, "      interval: weekly\n", ""),
+		"updates turned off":  edit(dependabot, "    directory: /\n", "    directory: /\n    open-pull-requests-limit: 0\n"),
+		"everything ignored":  edit(dependabot, "    directory: /\n", "    directory: /\n    ignore:\n      - dependency-name: \"*\"\n"),
+		"no file to speak of": nil,
+	} {
+		if len(actionProblems(files, lock, d)) == 0 {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

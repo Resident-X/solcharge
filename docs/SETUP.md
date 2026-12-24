@@ -17,6 +17,46 @@ solcharge run <configuration file>
 solcharge simulate <configuration file>
 ```
 
+## Verify your download
+
+These steps apply to releases after v0.1.0. v0.1.0 was built differently and they do not work on it. You need
+GitHub's command-line tool, `gh`, signed in. Replace `vX.Y.Z` with the release you want.
+
+A release publishes two files: the archive and a `SHA256SUMS` that lists the archive's checksum. The archive
+unpacks into `release/`, which holds its own `release/SHA256SUMS`, a different file listing the checksum of
+each unpacked file. Below, verify the published `SHA256SUMS` (beside the archive) and the program,
+`release/solcharge`:
+
+```
+gh release download vX.Y.Z --repo Resident-X/solcharge
+sha256sum -c SHA256SUMS
+tar -xzf solcharge-vX.Y.Z-linux-amd64.tar.gz
+commit=$(gh api repos/Resident-X/solcharge/commits/vX.Y.Z --jq .sha)
+gh attestation verify solcharge-vX.Y.Z-linux-amd64.tar.gz --repo Resident-X/solcharge \
+  --signer-workflow Resident-X/solcharge/.github/workflows/release-build.yml \
+  --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners
+gh attestation verify SHA256SUMS --repo Resident-X/solcharge \
+  --signer-workflow Resident-X/solcharge/.github/workflows/release-build.yml \
+  --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners
+gh attestation verify release/solcharge --repo Resident-X/solcharge \
+  --signer-workflow Resident-X/solcharge/.github/workflows/release-build.yml \
+  --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners
+```
+
+Each `gh attestation verify` must succeed; if one fails, do not install that download.
+
+What this shows: each of the three files is, byte for byte, one that the project's release workflow
+(`release-build.yml`) produced from the main branch, on a runner GitHub hosts, at the commit the release's tag
+names. It does not show that the code at that commit is free of faults.
+
+The release is built with GitHub's SLSA Build L3 reusable-workflow arrangement. Two points of that level are
+not claimed:
+
+- The provenance does not record the version step (patch, minor or major) chosen when the release was started.
+  It names the files and the release, and changes nothing the compiler is given.
+- The release workflow lives in the project's own repository. It is kept apart from the code and dependencies
+  being built, not from someone able to change the workflows on the main branch.
+
 ## 1. Write the configuration
 
 Copy the example for your device type from `examples/` (today `ocpp-charger.yaml`, an EV charger driven over
