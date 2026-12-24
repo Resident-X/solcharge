@@ -57,8 +57,9 @@ func TestTheFullRunReportsEachPartApart(t *testing.T) {
 	out, code := checks(t, bin, dir, nil, full...)
 	walk, accounting := splitPackage+"["+splitTests[0].part+"]", splitPackage+"["+splitTests[1].part+"]"
 	rest := splitPackage + "[" + restPart + "]"
-	// The fixture holds none of this part's tests, so it runs none of them.
+	// The fixture holds none of these parts' tests, so they run none of them.
 	long := splitPackage + "[" + splitTests[2].part + "]"
+	previews := splitPackage + "[" + splitTests[3].part + "]"
 	want := []string{
 		"a.TestA",
 		walk + "." + splitTests[0].tests[0] + "/clause",
@@ -75,7 +76,7 @@ func TestTheFullRunReportsEachPartApart(t *testing.T) {
 	if code != 1 || !slices.Equal(got, want) {
 		t.Fatalf("exit %d, failures %q, want %q\n%s", code, got, want, out)
 	}
-	for _, pkg := range []string{"a", walk, accounting, long, rest} {
+	for _, pkg := range []string{"a", walk, accounting, long, previews, rest} {
 		if !strings.Contains(out, "time: package "+pkg+" took ") {
 			t.Errorf("no time for %s\n%s", pkg, out)
 		}
@@ -98,7 +99,7 @@ func TestTheFullRunReportsEachPartApart(t *testing.T) {
 	fixture(t, dir, map[string]string{splitPackage + "/exit_test.go": "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\tm.Run()\n\tos.Exit(1)\n}\n"})
 	out, code = checks(t, bin, dir, nil, full...)
 	want = nil
-	for _, pkg := range []string{walk, accounting, long, rest} {
+	for _, pkg := range []string{walk, accounting, long, previews, rest} {
 		want = append(want, p+" "+pkg+" (package failed)")
 	}
 	got = FailuresInLog(out)
