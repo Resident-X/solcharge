@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN-C4-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN.C4
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T18:32:58.404636Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/observed_step_walk_test.go::TestARoundingChargerIsCommandedInItsOwnSteps,TestAChargerRefusingFractionsIsCommandedInWholeAmps,TestNothingElseCoarsensACharger
+  artifact_version: c2812209f6ea882a8a2282831912759222b04664
+attested_by: crun-b2bc9f926287041a
+links:
+  - target: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN.C4
+    type: satisfies

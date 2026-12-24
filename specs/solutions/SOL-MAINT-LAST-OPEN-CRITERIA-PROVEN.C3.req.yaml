@@ -1,0 +1,12 @@
+id: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN.C3
+type: criterion
+title: Every rule of the dashboard card cites what it implements
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every card method and top-level card function that states a rule carries a living requirement or decision citation, a rule no requirement settles being recorded as a decision first. The citation gate fails a method or top-level function with no living citation unless it is on a named list of helpers that state no rule, fails a listed helper that is gone or now cites, and does not count a citation inside a string. The gate does not see constants, nor an uncited rule inside a method that cites something else. The four product rules in Go found uncited (the noted cut, the reduction order, the stop hold and the forced-run problems) are cited.
+links:
+  - target: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN
+    type: criterion-of

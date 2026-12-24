@@ -2,11 +2,11 @@ id: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
 type: criterion
 title: A coarser device is commanded coarsely
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  A load that rejects or rounds a command's resolution is thereafter commanded only at values it applies at or below the intended draw.
+  A charger that takes current steps of 1 A or finer, and that rejects a command's resolution or reports an offered current that differs from the command by less than 1 A, is thereafter, outside a commissioning check, commanded only at values it applies at or below the intended draw.
 links:
   - target: REQ-OBSERVED-ONLY-TIGHTENS-001
     type: criterion-of

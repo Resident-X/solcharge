@@ -238,6 +238,9 @@ type relRig struct {
 	// publication the artefact's links made, as it was made, at the virtual
 	// instant it was made.
 	observe func(topic string, payload []byte, retain bool)
+	// said, where a walk sets it before the artefact runs, is told of each line
+	// the artefact logs, as it logs it.
+	said func(line string)
 }
 
 // relLinks are the broker links the artefact made, shared by every copy of
@@ -1002,7 +1005,14 @@ func (r *relRig) control(script func()) (int, string, *relTap) {
 	}
 	var out bytes.Buffer
 	errOut := &safeBuf{}
-	code := run([]string{"run", r.path}, &out, errOut)
+	var logs io.Writer = errOut
+	if said := r.said; said != nil {
+		logs = io.MultiWriter(errOut, writerFunc(func(p []byte) (int, error) {
+			said(string(p))
+			return len(p), nil
+		}))
+	}
+	code := run([]string{"run", r.path}, &out, logs)
 	r.linkEnded()
 	return code, errOut.String(), tap
 }
@@ -1759,3 +1769,8 @@ func readLedgerIfAny(dir string) core.Ledger {
 	}
 	return l
 }
+
+// writerFunc is a writer that is a function.
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

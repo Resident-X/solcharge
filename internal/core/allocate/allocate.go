@@ -854,7 +854,7 @@ func raiseOrder(loads []Load, byRank []int) []int {
 // now: surplus-drawn power before guaranteed draw, and within each the
 // lowest-ranked demand's load first; a load that cannot be reduced now (a
 // protection holds it, it draws nothing, or it is lost, unavailable or faulted)
-// is not the one waited for.
+// is not the one waited for (REQ-CAP-REDUCTION-001.C3).
 func reduceOrder(loads []Load, byRank []int, gs []Grant) {
 	tiers := []func(Load) bool{
 		func(l Load) bool { return l.CmdW > math.Max(l.FloorW, l.GuaranteedW) }, // surplus-drawn power above its floor

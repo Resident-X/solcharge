@@ -1,0 +1,12 @@
+id: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN.C5
+type: criterion
+title: A configured demand with a deadline is met every achievable day with no further action
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Over several unattended days in virtual time, with one weekday demand per day from the configuration alone, a demand with a deadline is met on an easy day and on a day where it is only just achievable, a day one decision step beyond that is reported missed, and the easy day after it is met.
+links:
+  - target: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN
+    type: criterion-of

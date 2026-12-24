@@ -277,7 +277,7 @@ const (
 
 // StopHold is the hold on a stop at now: the protection that keeps the load
 // from stopping, and when the last of them lets it. ok is false where none
-// holds it ([Declared.MayStop]).
+// holds it ([Declared.MayStop]) (DEF-DEVICE-PROTECTION, OBL-SAFETY-001.C6).
 func (d Declared) StopHold(s State, now time.Time) (h Hold, ok bool) {
 	if d.MayStop(s, now) {
 		return Hold{}, false

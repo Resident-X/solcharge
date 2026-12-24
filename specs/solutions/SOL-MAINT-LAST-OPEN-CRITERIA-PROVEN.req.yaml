@@ -1,0 +1,35 @@
+id: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN
+type: deliverable
+category: solution
+title: The last open criteria are proven, under a stated charger step
+status: active
+version: 1
+text: |-
+  Closes the last requirement criteria of the maintenance run that lack proof, and records the owner's charger step assumption. Tests, comment-only card citations with the decisions they need, and one gate extension; no behaviour change. A new test that fails has found a defect: fix it where the fix is small and inside the criterion it proves, otherwise leave that requirement criterion unattested and say which case fails. Left open by the owner's choice: the coarse meter, refusal field names and three-phase loads. The off-site failure clause is proven now with a client standing for an off-site feature, rather than waiting for the first real one.
+rationale: |-
+  One proof build, reviewed and gated once.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-CHARGER-CURRENT-STEPS-OF-ONE-AMP-OR-FINER
+    type: justified-by
+  - target: REQ-SITE-RECORDER-001.C2
+    type: targets
+  - target: OBL-LOCAL-CORE-001.C3
+    type: targets
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+    type: targets
+  - target: PER-OWNER-001.C2
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 (independent brief reviewer)
+  fingerprint: b36afee2161162e0da75b08e2f4a02c93734ba0d4d7c01dc4ad36a46569f5e93
+  gating_profile: ""

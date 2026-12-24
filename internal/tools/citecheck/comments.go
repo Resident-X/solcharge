@@ -32,13 +32,19 @@ func goComments(fset *token.FileSet, f *ast.File) [][]commentText {
 // where they stand on adjoining lines. Strings, template literals (their
 // substitutions read as code) and regular expression literals are not comments.
 func scriptComments(src string) [][]commentText {
-	r := &scriptReader{src: src, line: 1, lastLine: -2}
+	return readScript(src).out
+}
+
+// readScript reads the whole of src, keeping its comments and its code apart
+// (DEC-CODE-CITES-LIVING-NODES).
+func readScript(src string) *scriptReader {
+	r := &scriptReader{src: src, line: 1, lastLine: -2, bare: []byte(src)}
 	for r.i < len(r.src) {
 		if !r.comment() {
 			r.code()
 		}
 	}
-	return r.out
+	return r
 }
 
 // scriptReader is scriptComments' place in the source.
@@ -53,6 +59,23 @@ type scriptReader struct {
 	before byte
 	braces []int
 	out    [][]commentText
+	// bare is src with its comments and literals overwritten by spaces, line
+	// breaks kept, so that every bracket left in it is one of the code's; notes
+	// are where the comments stand.
+	bare  []byte
+	notes []span
+}
+
+// span is the bytes of a source from from up to, not including, to.
+type span struct{ from, to int }
+
+// blank overwrites src's bytes from from up to to in bare.
+func (r *scriptReader) blank(from, to int) {
+	for i := from; i < to && i < len(r.bare); i++ {
+		if r.bare[i] != '\n' {
+			r.bare[i] = ' '
+		}
+	}
 }
 
 // comment reads the comment that starts at i, and reports whether one did.
@@ -74,6 +97,8 @@ func (r *scriptReader) comment() bool {
 		return false
 	}
 	r.add(rest[:n])
+	r.notes = append(r.notes, span{r.i, r.i + n})
+	r.blank(r.i, r.i+n)
 	r.line += strings.Count(rest[:n], "\n")
 	r.i += n
 	return true
@@ -116,7 +141,8 @@ func (r *scriptReader) code() {
 // skip moves past a literal closed by end, and reports whether it opened a
 // template substitution instead.
 func (r *scriptReader) skip(end byte) bool {
-	class := false
+	from, class := r.i, false
+	defer func() { r.blank(from, r.i) }()
 	for ; r.i < len(r.src); r.i++ {
 		switch c := r.src[r.i]; {
 		case c == '\\':
@@ -172,6 +198,7 @@ func (r *scriptReader) closeBrace() {
 	if n := len(r.braces); n > 0 {
 		if r.braces[n-1] == 0 {
 			r.braces = r.braces[:n-1]
+			r.blank(r.i-1, r.i)
 			r.template()
 			return
 		}

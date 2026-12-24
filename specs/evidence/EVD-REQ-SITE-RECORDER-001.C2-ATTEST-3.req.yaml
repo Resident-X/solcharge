@@ -1,0 +1,20 @@
+id: EVD-REQ-SITE-RECORDER-001.C2-ATTEST-3
+type: evidence
+title: Attestation of REQ-SITE-RECORDER-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T18:44:30Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SITE-RECORDER-001.C2","synthesised_at":"2026-12-24T18:44:30.501222Z","entries":[{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN","kind":"solution","state":"satisfied","status":"active","artifact_version":"c2812209f6ea882a8a2282831912759222b04664"},{"input_id":"SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b80a5cda58340e1d61d0e39c731a67736b39e98"},{"input_id":"SOL-MAINT-RECORDER-KEEPS-RACING-READINGS","kind":"solution","state":"satisfied","status":"active","artifact_version":"06c72968c37c58f733a5895fb97d72e37449ecd9"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  TestGridLineMovedByOneStepChangesTheScore, TestLoadLineMovedLaterBeforeTheSameGridLineLeavesTheScore and TestLoadAndGridLinesAtOneInstantCountInFileOrder prove timing and order through the benchmark tool; TestReplayPresentsSolarBatteryAndVoltageAtTheirTimesAndInOrder shows solar, battery and voltage lines presented through the replay's own output at their times, not before, and in file order at equal times. A blind refute pass agreed.
+links:
+  - target: REQ-SITE-RECORDER-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

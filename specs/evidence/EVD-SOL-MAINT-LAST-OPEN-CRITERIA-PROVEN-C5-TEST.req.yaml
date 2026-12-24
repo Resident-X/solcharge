@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN-C5-TEST
+type: evidence
+title: test evidence for SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN.C5
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T18:32:58.499506Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_unattended_deadlines_test.go::TestConfiguredDeadlinesAreMetEveryAchievableDayUnattended
+  artifact_version: c2812209f6ea882a8a2282831912759222b04664
+attested_by: crun-b2bc9f926287041a
+links:
+  - target: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN.C5
+    type: satisfies
