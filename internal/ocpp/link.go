@@ -168,6 +168,16 @@ func (l *link) unconfirmedWhy() string {
 // driver's mutex.
 func (l *link) clockMismatched() bool { return l.armed && l.skewed }
 
+// judgeFrom restarts the judgement of offered readings where the fail-safe has
+// just become confirmed, was being whether it was: until then the charger may
+// hold its fail-safe in place of the limit in force, so it has its response time
+// from now to apply that limit. The caller holds the driver's mutex.
+func (l *link) judgeFrom(was bool, now time.Time) {
+	if !was && l.confirmed() {
+		l.changedAt, l.pairing = now, false
+	}
+}
+
 // current reports whether l is still its driver's link. The caller holds the
 // driver's mutex.
 func (l *link) current() bool { return l.d.cur == l && !l.replaced }
@@ -486,6 +496,8 @@ func (l *link) stamp(ts string, now time.Time) {
 	if !ok {
 		return
 	}
+	was := l.confirmed()
+	defer l.judgeFrom(was, now)
 	skew := t.Sub(now)
 	l.skewed = skew > l.d.skew || skew < -l.d.skew
 	l.skewSeen = l.skewSeen || !l.skewed && l.clockSet
@@ -545,7 +557,18 @@ func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
 			if t, ok := ocppj.ParseTime(mv.Timestamp); ok && t.Before(now) {
 				at = t
 			}
-			l.offered(a, at)
+			// A charger whose limit has lapsed, by its own clock, offers its
+			// fail-safe, which is no disagreement
+			// (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+			own := at
+			if t, ok := ocppj.ParseTime(mv.Timestamp); ok {
+				own = t
+			}
+			if l.sent && !own.Before(l.sentAt.Truncate(time.Second).Add(l.d.lapse().Truncate(time.Second))) {
+				l.pairing = false
+			} else {
+				l.offered(a, at)
+			}
 		}
 	}
 }
@@ -805,6 +828,18 @@ func (l *link) arm(gen int) {
 	for c := 1; c <= connectors; c++ {
 		clears = append(clears, ocppj.ClearChargingProfileReq{ConnectorID: &c, ChargingProfilePurpose: ocppj.TxDefaultProfile, StackLevel: &zero})
 	}
+	// The clears take the command in force with them, however far they get, so
+	// none is taken as sent afterwards: it is sent again, and no reading of the
+	// fail-safe in its place counts against it
+	// (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+	defer func() {
+		d.mu.Lock()
+		if l.gen == gen {
+			l.sent = false
+		}
+		d.mu.Unlock()
+		l.kick()
+	}()
 	for _, req := range clears {
 		var conf ocppj.StatusConf
 		if err := l.call(ocppj.ClearChargingProfile, req, &conf, same); err != nil {
@@ -819,7 +854,9 @@ func (l *link) arm(gen int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if l.gen == gen && l.current() {
+		was := l.confirmed()
 		l.armed = true
+		l.judgeFrom(was, d.c.clk.Now())
 	}
 }
 
@@ -982,7 +1019,10 @@ func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool 
 		l.missing = "it does not support smart charging (setting a limit: " + err.Error() + ")"
 		return false
 	}
-	if !l.sent || l.sentA != a || l.refused {
+	// A limit whose last sending may have lapsed on the charger, its clock
+	// ahead by up to the skew, is applied afresh, so it has its response time
+	// again.
+	if !l.sent || l.sentA != a || l.refused || now.Sub(l.sentAt) >= d.lapse()-d.skew {
 		// A new limit starts the pair of offered readings again.
 		l.changedAt, l.pairing = now, false
 	}
