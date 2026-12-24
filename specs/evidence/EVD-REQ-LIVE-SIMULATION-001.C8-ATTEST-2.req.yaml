@@ -1,0 +1,20 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C8-ATTEST-2
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C8
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T12:22:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C8","synthesised_at":"2026-12-24T12:22:45.223192Z","entries":[{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"}]}'
+attested_by: david
+text: |-
+  The simulated charger vehicle tests cover fill, taper, just below full and full; TestTheConfiguredSimulatedVehicleIsTheOneThatCharges shows the configured battery size and taper start each changing the running vehicle. A blind refute pass agreed.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C8
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

@@ -1,0 +1,20 @@
+id: EVD-REQ-ONE-OFF-LIFETIME-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-ONE-OFF-LIFETIME-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T12:22:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-ONE-OFF-LIFETIME-001.C4","synthesised_at":"2026-12-24T12:22:43.780652Z","entries":[{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"SOL-MULTI-LOAD-SESSIONS-AND-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"61f7fe0aab55e91b5d1399df4c8fe89bb08d3053"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  TestAOneOffTargetAtAWindowEdgeIsItsOwnDemandOnlyWithTheWindowClosed covers both window edges at and just before them; the one-off rank tests and TestAOneOffTargetWithADeadlineRanksLastBeforeItsLatestStart show lowest priority; the deadline and no-deadline tests show grid draw by the deadline and surplus only otherwise. A blind refute pass agreed.
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

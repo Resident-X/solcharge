@@ -306,6 +306,7 @@ func TestMeterReadingLagWithDrawSteppingDownBooksNoImport(t *testing.T) {
 	}
 }
 
+// REQ-IMPORT-CONSERVATION-001.C1:
 // A draw that steps up inside the lag credits nothing: a genuine meter excess
 // afterwards is still booked as import.
 func TestMeterReadingLagWithDrawSteppingUpHidesNoImport(t *testing.T) {
@@ -318,6 +319,7 @@ func TestMeterReadingLagWithDrawSteppingUpHidesNoImport(t *testing.T) {
 	}
 }
 
+// REQ-IMPORT-CONSERVATION-001.C1:
 // The same reading at several decisions with a varying draw is counted once.
 func TestMeterReadingSeenAtSeveralDecisionsIsCountedOnce(t *testing.T) {
 	var l core.Ledger
@@ -338,6 +340,7 @@ func TestMeterReadingSeenAtSeveralDecisionsIsCountedOnce(t *testing.T) {
 	}
 }
 
+// REQ-IMPORT-CONSERVATION-001.C1:
 // A reading received before the baseline's is not usable for settling.
 func TestMeterReadingOlderThanBaselineIsNotUsable(t *testing.T) {
 	var l core.Ledger
@@ -353,6 +356,7 @@ func TestMeterReadingOlderThanBaselineIsNotUsable(t *testing.T) {
 	}
 }
 
+// REQ-IMPORT-CONSERVATION-001.C1:
 // After a gap the first reading anchors on the interval actually integrated:
 // with the load unobserved nothing is double counted.
 func TestMeterFirstReadingAfterResetAnchorsOnIntegratedInterval(t *testing.T) {

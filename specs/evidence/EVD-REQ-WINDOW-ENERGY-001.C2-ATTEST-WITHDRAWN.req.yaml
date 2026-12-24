@@ -2,11 +2,11 @@ id: EVD-REQ-WINDOW-ENERGY-001.C2-ATTEST-WITHDRAWN
 type: evidence
 title: Attestation of REQ-WINDOW-ENERGY-001.C2 withdrawn
 status: active
-version: 1
+version: 2
 result: fail
 method: analysis
 observed_at: "2026-12-24T05:25:05Z"
-valid_until: until-superseded
+valid_until: "2026-12-24T12:22:41Z"
 artifact:
   kind: external
   reference: blind refute pass over the tests at 469d9f82
@@ -14,6 +14,8 @@ text: |-
   Withdraws the attestation: the proof does not meet DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY.
 
   Unmet: boundary between occurrences (the energy still counts just before the next one, reads zero at its start). The only through proof is loop:TestWindowEnergySurvivesARestartAndIsNotDrawnAgain: a restart a week later draws again (positive) and a restart inside the window keeps (near-miss). No running program crosses from one occurrence into the next and asserts progress reset; loop:TestViewANewOccurrenceRestartsTheStretch crosses a rollover but does not assert delivered energy is zero. Exact-edge cases exist only in core/demand unit tests.
+rationale: |-
+  The withdrawal held until EVD-REQ-WINDOW-ENERGY-001.C2-ATTEST-2 re-attested the criterion on the gaps it named; it closes at that re-attestation so a resolved finding no longer reads as a failure.
 links:
   - target: REQ-WINDOW-ENERGY-001.C2
     type: satisfies

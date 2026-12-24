@@ -1,0 +1,12 @@
+id: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.C2
+type: criterion
+title: Deadline urgency, start and one-off boundary cases are shown at the decision boundary
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the whole loop or the requirement scenarios, in virtual time: (1) urgency shown by neither of the first two counted movements is held, including when a third movement shows the load on track, and urgency raised at the predicted latest start stays when the load then proves faster; (2) surplus one watt short of what a start needs, held while the load is unavailable, gives no immediate start when it becomes available, and surplus of just what a start needs does; (3) a one-off target is served as its own lowest-priority demand when the load's standing window ends exactly at the request and not when that window starts exactly at it, and one with a deadline ranks below another load's standing demand before its latest start.
+links:
+  - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
+    type: criterion-of

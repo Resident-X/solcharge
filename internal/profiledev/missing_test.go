@@ -93,6 +93,7 @@ func TestAValueThatCannotBeReadThroughItsProfileIsMissingAndReported(t *testing.
 	}
 }
 
+// REQ-DEVICE-PROFILE-001.C5:
 // A message the broker marked retained is never taken for a value that arrived:
 // it does not end a missing condition, and does not set a state.
 func TestARetainedValueDoesNotEndAMissingCondition(t *testing.T) {

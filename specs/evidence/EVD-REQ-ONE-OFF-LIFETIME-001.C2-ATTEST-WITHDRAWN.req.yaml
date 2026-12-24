@@ -2,11 +2,11 @@ id: EVD-REQ-ONE-OFF-LIFETIME-001.C2-ATTEST-WITHDRAWN
 type: evidence
 title: Attestation of REQ-ONE-OFF-LIFETIME-001.C2 withdrawn
 status: active
-version: 1
+version: 2
 result: fail
 method: analysis
 observed_at: "2026-12-24T05:25:33Z"
-valid_until: until-superseded
+valid_until: "2026-12-24T12:22:43Z"
 artifact:
   kind: external
   reference: blind refute pass over the tests at 99cbe767
@@ -19,6 +19,8 @@ text: |-
   - Searched internal/loop, internal/reqscenario (Sessionless with Restart) and cmd/solcharge (no always_available configuration). The only sessionless round-trip is request_test:TestBookRoundTripsThroughJSON, a package unit test.
   - loop.go (about line 586) has a separate restore branch for sessionless books, so this path is distinct.
   - The session-load cases are proven: forced-run end before, at and after; stop stated end; target; session ended in the outage.
+rationale: |-
+  The withdrawal held until EVD-REQ-ONE-OFF-LIFETIME-001.C2-ATTEST-2 re-attested the criterion on the gaps it named; it closes at that re-attestation so a resolved finding no longer reads as a failure.
 links:
   - target: REQ-ONE-OFF-LIFETIME-001.C2
     type: satisfies

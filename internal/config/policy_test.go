@@ -92,6 +92,8 @@ func TestPolicyDocumentRefusalsNameEveryProblem(t *testing.T) {
 	}
 }
 
+// JRN-SET-POLICY-001.C8: the order a policy lists its demands in gives their
+// ranks.
 func TestPolicyReorderGivesRanks(t *testing.T) {
 	in := batteryInstallation(t)
 	doc := `{"demands":[{"name":"a","load":"car","days":["mon"],"from":"00:00","until":"00:00"},{"name":"b","load":"car","days":["mon"],"from":"00:00","until":"00:00"}],"priority":[{"load":"car","demand":"b"},{"load":"car","demand":"a"}]}`

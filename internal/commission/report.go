@@ -9,6 +9,7 @@ import (
 // Report is the human report of one load's check: what each step commanded
 // and the load's response, the fail-safe, the energy, the part of the range
 // not reached, and every finding, with the verdict first.
+// (REQ-COMMISSIONING-CHECK-001.C5).
 func Report(load string, r Record, configPath string) string {
 	var b strings.Builder
 	verdict := "PASSED"

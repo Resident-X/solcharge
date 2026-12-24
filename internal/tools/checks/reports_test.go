@@ -144,6 +144,8 @@ func TestClosedReportsUnreadableIsUnknown(t *testing.T) {
 	}
 }
 
+// REQ-USER-REPORT-001.C2: the reports command lists the closed reports it is
+// given, and exits apart on an error.
 func TestReportsCommand(t *testing.T) {
 	fixture, _ := os.ReadFile("testdata/closed-reports.json")
 	cases := []struct {

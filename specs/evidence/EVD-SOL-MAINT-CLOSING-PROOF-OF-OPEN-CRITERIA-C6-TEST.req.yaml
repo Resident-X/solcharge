@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA-C6-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.C6
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T11:09:34.533311Z"
+artifact:
+  kind: external
+  reference: internal/tools/citecheck/card_test.go::TestTheCardCitesLivingNodes,TestTheCardCheckRefusesWhatGoCommentsAreRefused,TestEveryTestCitesALivingNode,TestTheUncitedTestCheckRefusesOnlyUncitedTests
+  artifact_version: 4a02b225d4b1443d69ed4e88bf5cd1604793a27a
+attested_by: crun-0147ce940def1a8f
+links:
+  - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.C6
+    type: satisfies

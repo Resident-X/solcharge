@@ -679,6 +679,7 @@ func TestLowerRankedLoadAbsorbsARiseThatHasNotPersisted(t *testing.T) {
 	}
 }
 
+// DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS:
 // Invariant 3: on unchanged readings the absorbing load's grant does not flip.
 func TestAbsorbingLoadIsAFixedPointOnUnchangedReadings(t *testing.T) {
 	hi, lo := ev("hi", 1), ev("lo", 2)
@@ -697,6 +698,7 @@ func TestAbsorbingLoadIsAFixedPointOnUnchangedReadings(t *testing.T) {
 	}
 }
 
+// DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS:
 // Invariant 4: a load that cannot be lowered, or no higher-ranked demand to wait
 // for, is as before.
 func TestAbsorbingDoesNotChangeALoadWithNothingWaitingOrThatCannotReduce(t *testing.T) {
@@ -739,6 +741,7 @@ func TestLowerRankedAbsorbersTogetherNeverExceedTheSpareSurplus(t *testing.T) {
 	}
 }
 
+// DEC-CONTINUOUS-LOADS-ABSORB-TRANSIENTS:
 // A higher-ranked load that runs takes a rise itself: with its draw stale or
 // unmeasured (command above zero, draw zero) the lower load keeps its level and
 // takes nothing twice.

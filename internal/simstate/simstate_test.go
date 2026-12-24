@@ -39,6 +39,7 @@ func TestKeptStateIsReadBackApartFromTheSites(t *testing.T) {
 	}
 }
 
+// REQ-LIVE-SIMULATION-001.C9:
 // A kept file that cannot be read is reported, never overwritten.
 func TestUnreadableKeptStateIsNotOverwritten(t *testing.T) {
 	dir := t.TempDir()

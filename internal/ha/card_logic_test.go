@@ -416,6 +416,7 @@ func cardFuncs(t *testing.T, card string, names ...string) string {
 	return sb.String()
 }
 
+// OBL-USABILITY-001.C2:
 // TestCardFunctionsRunAsStated runs the card's own functions, where the
 // machine has a JavaScript runtime with no install (macOS's osascript), against
 // the cases above, and the policy editor's round trip: a share group left as it

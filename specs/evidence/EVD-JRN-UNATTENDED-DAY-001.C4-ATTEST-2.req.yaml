@@ -1,0 +1,20 @@
+id: EVD-JRN-UNATTENDED-DAY-001.C4-ATTEST-2
+type: evidence
+title: Attestation of JRN-UNATTENDED-DAY-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T12:22:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-UNATTENDED-DAY-001.C4","synthesised_at":"2026-12-24T12:22:45.632096Z","entries":[{"input_id":"SOL-HA-LOAD-PROGRESS","kind":"solution","state":"satisfied","status":"active","artifact_version":"1c9f4d85b94c418304b14f06df763c066e943df4"},{"input_id":"SOL-HA-LOAD-STATE-AND-REASON","kind":"solution","state":"satisfied","status":"active","artifact_version":"f5bfaf93086522fcf1609e0e84067ab003ffd3f9"},{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MAINT-COARSE-METER-SAGGING-RATE-RAISES-NO-FALSE-WILL-MISS","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-EXPECTED-COMPLETION-USES-ACHIEVED-RATE","kind":"solution","state":"satisfied","status":"active","artifact_version":"13ae332a4cee745344d80ba1b77c220ecaf02322"},{"input_id":"SOL-MAINT-ONE-OFF-FORCED-RUN-SOURCE-IS-ONE-OFF-REQUEST","kind":"solution","state":"satisfied","status":"active","artifact_version":"990ae331b86eca5dd2408474adf1cd4bac2a3d66"},{"input_id":"SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"cd4fb118b271f460a134fd2792861ff9b5aa45ab"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-MAINT-WILL-MISS-ALERT-WAITS-FOR-A-DETERMINATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"ddee724fabcac880fae31827d46e6e44b06d6c7e"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  TestAHouseholdStopDecidesWhetherAMissedDeadlineShowsAsOverdue takes a stop through to the overdue entity (held across the deadline, withdrawn before, given after); TestADeadlineDemandIsOverdueUntilItsWindowOrSessionEnds covers window and session end, and the loop view tests the deadline and target boundaries. A blind refute pass agreed.
+links:
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

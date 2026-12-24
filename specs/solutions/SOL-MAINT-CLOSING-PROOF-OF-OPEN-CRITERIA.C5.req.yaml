@@ -1,0 +1,12 @@
+id: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.C5
+type: criterion
+title: The decision loop cannot come to wait on an off-site dependency
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A mechanical check fails when the control loop or the decision core reaches, by any chain of the module's own imports, a package the dial guard finds dialling. It is shown refusing a direct and an indirect chain and accepting the present one.
+links:
+  - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
+    type: criterion-of

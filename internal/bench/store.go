@@ -35,6 +35,7 @@ type storedRow struct {
 }
 
 // Encode is the score file of rows.
+// (DEC-BENCHMARK-SEEDED-SCENARIOS-AND-STORED-BASELINES).
 func Encode(rows []Row) ([]byte, error) {
 	var s stored
 	for _, r := range rows {

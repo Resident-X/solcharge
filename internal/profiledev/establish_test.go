@@ -98,6 +98,7 @@ func TestUnconfirmedFailSafeHoldsTheFloorUntilAnArmedReportFollowsTheRefresh(t *
 	}
 }
 
+// REQ-LINK-ESTABLISHMENT-001.C2:
 // An armed report that arrives before the refresh could be sent does not
 // confirm; one that follows it does.
 func TestAnArmedReportBeforeTheRefreshWasSentDoesNotConfirm(t *testing.T) {
@@ -265,6 +266,7 @@ func TestEachInterruptionIsANewEstablishmentThatConfirmsAgain(t *testing.T) {
 	}
 }
 
+// REQ-LINK-ESTABLISHMENT-001.C3:
 // Two establishments in one virtual instant still have strictly later links,
 // so a confirmation of one is never the other's.
 func TestEstablishmentsAtOneInstantHaveStrictlyLaterLinks(t *testing.T) {

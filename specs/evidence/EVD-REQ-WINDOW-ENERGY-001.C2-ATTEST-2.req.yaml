@@ -1,0 +1,20 @@
+id: EVD-REQ-WINDOW-ENERGY-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-WINDOW-ENERGY-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T12:22:41Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-WINDOW-ENERGY-001.C2","synthesised_at":"2026-12-24T12:22:41.864412Z","entries":[{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Progress starts from zero at the next occurrence. TestAnUnmetDailyDemandsProgressStartsAtZeroAtMidnight shows energy just before midnight and zero at it; TestADailyDemandStartsAfreshAtEachLocalMidnight and TestAScheduledRunsEnergyBoundStartsAfreshAtEachOccurrence show a fresh draw at the next occurrence, with only the remainder drawn within one occurrence as the near-miss. A blind refute pass agreed.
+links:
+  - target: REQ-WINDOW-ENERGY-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

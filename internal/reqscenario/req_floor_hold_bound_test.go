@@ -241,3 +241,39 @@ func TestASpellThatEndsShortOfTheBoundsLeavesTheLoadRunning(t *testing.T) {
 		}
 	})
 }
+
+// REQ-FLOOR-HOLD-BOUND-001.C3: for a continuously controlled and an on/off
+// load alike, a spell that ends at the measurement where its import would just
+// reach the configured amount leaves the load running, and one that lasts one
+// measurement longer stops it.
+func TestASpellEndingAsItsImportWouldReachTheAmountLeavesTheLoadRunning(t *testing.T) {
+	t.Parallel()
+	const atAmount = 100 * time.Second // whole measurements: the rate reaches the amount exactly then
+	for _, kind := range []struct {
+		name  string
+		onOff bool
+	}{{"continuous", false}, {"on/off", true}} {
+		t.Run(kind.name, func(t *testing.T) {
+			ends := func(t *testing.T, length time.Duration) (bool, float64) {
+				r := rs.New(t, rs.Setup{OnOff: kind.onOff})
+				p := r.Params()
+				r.SetSurplus(carryW(p))
+				r.Run(5 * time.Minute)
+				if r.LevelW() != p.FloorW {
+					t.Fatalf("the load is at %v W, want its floor %v W", r.LevelW(), p.FloorW)
+				}
+				from := spell(r, p, importRateForBound(p, atAmount), length)
+				r.SetSurplus(carryW(p))
+				r.Run(p.FloorHoldTime + time.Minute)
+				_, stopped := stoppedAfter(r, from)
+				return stopped, r.LevelW()
+			}
+			if stopped, w := ends(t, atAmount); stopped || w == 0 {
+				t.Errorf("a spell ending where its import would just reach the amount stopped the load (%v) or left it at %v W, want it running", stopped, w)
+			}
+			if stopped, _ := ends(t, atAmount+every); !stopped {
+				t.Errorf("a spell one measurement longer left the load running, want it stopped")
+			}
+		})
+	}
+}
