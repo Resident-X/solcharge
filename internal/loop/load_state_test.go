@@ -574,6 +574,7 @@ func pendingAt(r string) bool { return strings.Contains(r, "The stop asked for t
 // decision after it is pending, then named. The pending reason fits the
 // published state or is cut at a word.
 func TestAStopUnderAMinimumOnTimeIsPendingThenNamedThroughThePublishedView(t *testing.T) {
+	t.Parallel()
 	holdEnd := t0.Add(12*time.Minute + 5*time.Second)
 	stopAt := t0.Add(8 * time.Minute)
 	got := heaterStopRun(t, 8*time.Minute, time.Time{})

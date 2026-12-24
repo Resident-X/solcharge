@@ -265,6 +265,7 @@ func eveningFrom(from, target string) string {
 // already urgent keeps needing grid when delivery since would have put its
 // latest start well on, which one never urgent does not.
 func TestTodaysPlanNeedsGridFromTheLatestStartOfAStandingDemandAndKeepsAnUrgentOne(t *testing.T) {
+	t.Parallel()
 	latest := 45 * time.Minute
 	for _, c := range []struct {
 		name string

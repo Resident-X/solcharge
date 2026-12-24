@@ -445,6 +445,7 @@ func TestAPreviewedTargetOfALoadThatCanDeliverNothingIsNotExpectedToBeReached(t 
 // a deadline demand keeps its met or missed outcome; a demand with no deadline
 // is shown as ended, at when its window ended, with no outcome and no verdict.
 func TestAnEndedDemandKeepsItsOutcomeOnlyWhenItHasADeadline(t *testing.T) {
+	t.Parallel()
 	const policy = `  demands:
     - name: by ten
       load: car

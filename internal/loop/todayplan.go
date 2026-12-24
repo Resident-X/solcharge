@@ -423,6 +423,8 @@ type RequestPreview struct {
 	EnergyWh   float64
 	Limit      core.ForcedLimit
 	OwnMaximum bool
+	// Hold is the stale reading or unconfirmed fail-safe that keeps it lower.
+	Hold core.ForcedHold
 	// After is what the load does once a withdrawal has taken effect.
 	After After
 }
@@ -433,8 +435,15 @@ type After struct {
 	Stop, Forced, Target bool
 	ForcedW              float64
 	ForcedEnds           string
-	// ForcedLimit is the limit that holds the remaining forced run now.
+	// ForcedLimit is the limit that holds the remaining forced run now, and
+	// ForcedHold the stale reading or unconfirmed fail-safe that does. Scheduled
+	// says the run that remains is the standing policy's, whose limit is said
+	// only beside a hold. Now is the instant judged at, and Until the run's stated end,
+	// zero for none.
 	ForcedLimit core.ForcedLimit
+	ForcedHold  core.ForcedHold
+	Scheduled   bool
+	Now, Until  time.Time
 	TargetText  string
 	// Standing is the standing demand that governs, empty for none; Governed
 	// says the load has standing demands at all.
@@ -492,16 +501,28 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 		out := demand.ResolveWithPlans(zone, l.standing[name], l.windowOcc(name), now, ov, l.plansAhead(name, served, cfg, in, now))
 		p.After = After{Stop: v1.Command == request.Stop, Forced: v1.Command == request.Forced, ForcedW: v1.W, ForcedEnds: v1.Ends,
 			Target: v1.Target.Set(), TargetText: v1.Target.Text, Standing: out.Entry, Governed: out.Governed,
-			TargetReached: ov.Reached(), AllReached: out.Reached && !v1.Target.Set()}
+			TargetReached: ov.Reached(), AllReached: out.Reached && !v1.Target.Set(), Now: p.Now}
 		if out.Entry == demand.OwnEntry {
 			p.After.Standing = ""
 		}
-		if p.After.Forced {
-			p.After.ForcedLimit = cfg.ForcedRunNow(requested(in, v1), l.states[name], now).Limit
+		// A forced run left in place is the remaining one-off, or failing one the
+		// standing policy's scheduled run, which a stop outranks
+		// (DEF-FORCED-RUN).
+		p.After.Scheduled = !p.After.Forced && !p.After.Stop && out.RunW > 0
+		if p.After.Forced || p.After.Scheduled {
+			with, end := requested(in, v1), v1.EndsAt
+			if p.After.Scheduled {
+				with.Standing, end = out, out.EndsAt
+			}
+			run := cfg.ForcedRunNow(with, l.states[name], now)
+			p.After.ForcedLimit, p.After.ForcedHold = run.Limit, run.Hold
+			if !end.IsZero() {
+				p.After.Until = end.In(zone)
+			}
 		}
 	case p.Kind == request.Forced:
 		run := cfg.ForcedRunNow(requested(in, v1), l.states[name], now)
-		p.PowerW, p.Limit, p.OwnMaximum = run.PowerW, run.Limit, run.OwnMaximum
+		p.PowerW, p.Limit, p.OwnMaximum, p.Hold = run.PowerW, run.Limit, run.OwnMaximum, run.Hold
 		if !v1.EndsAt.IsZero() {
 			p.Until = v1.EndsAt.In(zone)
 		}

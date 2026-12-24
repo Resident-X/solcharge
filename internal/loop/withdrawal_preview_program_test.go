@@ -182,6 +182,7 @@ func TestWithdrawingARunSaysCoveringDemandsAreAllReached(t *testing.T) {
 // latest start is 11:45: a second before, neither is urgent and the
 // higher-ranked demand is named.
 func TestWithdrawingAStopNamesAnUrgentLowerRankedDemandFromItsLatestStart(t *testing.T) {
+	t.Parallel()
 	latest := t0.Add(45 * time.Minute)
 	for _, c := range []struct {
 		at     time.Time

@@ -163,6 +163,7 @@ func TestBatterySharingARankHonoursUnequalWeights(t *testing.T) {
 // sharing path the battery keeps its share while its state of charge is below
 // the threshold or unknown, and claims nothing from exactly the threshold.
 func TestBatterySharingARankStopsClaimingAtItsThreshold(t *testing.T) {
+	t.Parallel()
 	const share, step = 4000, 230
 	for _, c := range []struct {
 		name string

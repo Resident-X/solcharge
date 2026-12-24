@@ -32,11 +32,22 @@ type edge struct {
 	set   func(*simcp.ChargePoint)
 	want  string // the finding kind it must fail naming; "" for a pass
 	says  []string
+	// held, where set, keeps the charge point's frames unhandled for this long,
+	// in real time, from before it connects: a machine slow to exchange them.
+	held time.Duration
 }
 
 func (e edge) run(t *testing.T) commission.Record {
 	t.Helper()
-	r := newRig(t, e.edits...)
+	var before func(*simcp.ChargePoint)
+	if e.held > 0 {
+		before = func(cp *simcp.ChargePoint) {
+			cp.HoldFrames(true)
+			release := time.AfterFunc(e.held, func() { cp.HoldFrames(false) })
+			t.Cleanup(func() { release.Stop() })
+		}
+	}
+	r := newRigConnecting(t, "S-1", nil, before, e.edits...)
 	if e.set != nil {
 		e.set(r.cp)
 	}
@@ -187,18 +198,13 @@ func TestEnergyAgreementEdges(t *testing.T) {
 		{name: "near-miss: a hair past the tolerance", edits: tuned("commission_energy_tolerance: " + under), set: counted,
 			want: commission.KindEnergyDisagrees, says: []string{"further apart than the configured"}},
 	} {
+		// Each case's start-up frames are exchanged late, and it must still
+		// measure what the run with prompt ones did, as the edge is at that.
+		c.held = 200 * time.Millisecond
 		t.Run(c.name, func(t *testing.T) {
-			// The charger reports whole watt-hours, so a run can read one more
-			// or less than the pinned one; the case is run again until it
-			// repeats the pinned measurement, as the edge is at that one.
-			var rec commission.Record
-			for try := 0; ; try++ {
-				if rec = c.run(t); rec.Energy.ReportedWh == rep && rec.Energy.IntegratedWh == integral {
-					break
-				}
-				if try == 9 {
-					t.Fatalf("the run measured %+v, not the %v Wh reported and %v Wh integrated it was pinned to", rec.Energy, rep, integral)
-				}
+			rec := c.run(t)
+			if rec.Energy.ReportedWh != rep || rec.Energy.IntegratedWh != integral {
+				t.Fatalf("the run measured %+v, not the %v Wh reported and %v Wh integrated with its start-up frames on time", rec.Energy, rep, integral)
 			}
 			c.judge(t, rec)
 		})

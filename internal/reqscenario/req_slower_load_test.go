@@ -172,6 +172,7 @@ func (s slowRig) checkWithin(trueW float64, want bool, after string) {
 //     cautious prediction is within it at once, one a little beyond it only
 //     once learned.
 func TestASlowerLoadOfferedItsMostIsLearned(t *testing.T) {
+	t.Parallel()
 	tol := newSlowRig(t, promisedRegisters[0], 16).p.DeadlineTolerance
 	for _, reg := range promisedRegisters {
 		for _, c := range []struct {
@@ -214,6 +215,7 @@ func TestASlowerLoadOfferedItsMostIsLearned(t *testing.T) {
 //   - Near-miss: offered within a step of the most, the same share is learned,
 //     so a lower true rate is followed.
 func TestRunsOfferedLessNeverWalkTheLearnedRateDown(t *testing.T) {
+	t.Parallel()
 	const share = 0.93
 	for _, reg := range append([]slowRegister{
 		{"coarse, reporting every four minutes", rs.LoadModel{RegisterStepWh: 1000, RegisterEvery: 4 * time.Minute}},
@@ -259,6 +261,7 @@ func TestRunsOfferedLessNeverWalkTheLearnedRateDown(t *testing.T) {
 //   - Near-miss: before the configured number of runs it is still the cautious
 //     prediction.
 func TestASlowerLoadSharingTheSiteIsLearned(t *testing.T) {
+	t.Parallel()
 	const trueW = 1800
 	for _, site := range sharedSites {
 		for _, reg := range promisedRegisters {
@@ -284,6 +287,7 @@ func TestASlowerLoadSharingTheSiteIsLearned(t *testing.T) {
 // the load's being offered its most, on a shared site too: the load slowing
 // further under that offer, which the headroom then holds, teaches nothing.
 func TestSurplusAStepBelowTheHeadroomEndsTheOfferOfItsMost(t *testing.T) {
+	t.Parallel()
 	const firstW, laterW, scarceW = 1800.0, 800.0, 1600.0
 	for _, site := range append([]slowSite{{"alone", func(*rs.Setup) {}, func(*rs.Rig) {}}}, sharedSites...) {
 		t.Run(site.name, func(t *testing.T) {
@@ -338,6 +342,7 @@ func TestSurplusAStepBelowTheHeadroomEndsTheOfferOfItsMost(t *testing.T) {
 //   - Near-miss and boundary: drawing as sent does not move it; at the draw that
 //     counts as none it does not move it, nor drawing nothing.
 func TestSlowProgressOfALoadOfferedItsMostMovesItsLatestStartWithinTheRun(t *testing.T) {
+	t.Parallel()
 	probe := newSlowRig(t, promisedRegisters[0], 16).p
 	tolW := probe.ToleranceW
 	for _, c := range []struct {

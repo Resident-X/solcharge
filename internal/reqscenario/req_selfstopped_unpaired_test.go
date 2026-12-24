@@ -29,6 +29,7 @@ func unpairedSetup(base rs.Setup, offset time.Duration) rs.Setup {
 // the timing where the resume put it (positive and boundary: the alert is
 // shown at the bound; near-miss: not at the decision before it).
 func TestAnUnresponsiveLoadIsAlertedAtTheBoundOnUnpairedMeasurements(t *testing.T) {
+	t.Parallel()
 	for _, k := range loadKinds {
 		for _, off := range unpairedOffsets {
 			t.Run(fmt.Sprintf("%s/offset-%v", k.name, off), func(t *testing.T) {
@@ -91,6 +92,7 @@ func stalledThenResumed(t *testing.T, s rs.Setup) (*rs.Rig, time.Duration) {
 // after it, at the first decision strictly after the stall once the last
 // command's response time has ended (positive), and not before it (near-miss).
 func TestASecondStopInASessionIsAlertedAtTheBoundSinceTheLastResume(t *testing.T) {
+	t.Parallel()
 	for _, k := range loadKinds {
 		for _, off := range append([]time.Duration{-1}, unpairedOffsets...) {
 			for _, inside := range []bool{true, false} {
@@ -229,6 +231,7 @@ func TestANewSessionRestoresTheRetryOfAStalledLoad(t *testing.T) {
 // distance from the last resume whatever the offset of the load's meter, and
 // no command is sent in the last stretch before it.
 func TestHoldsForAnUnpairedMeasurementDoNotMoveTheAlertBound(t *testing.T) {
+	t.Parallel()
 	for _, k := range loadKinds {
 		t.Run(k.name, func(t *testing.T) {
 			// the contrast: the same load measured in step with the site, run to
@@ -283,6 +286,7 @@ func TestHoldsForAnUnpairedMeasurementDoNotMoveTheAlertBound(t *testing.T) {
 // and after the bound (boundary). The load of the continuous kind is the one
 // with levels to change.
 func TestAChangedCommandRestartsTheResponseTimeOnce(t *testing.T) {
+	t.Parallel()
 	// the load measured at every report as well, where a reading is taken at
 	// exactly the response time after the change and does not yet count
 	t.Run("paired", func(t *testing.T) { changedCommandRestartsTheResponseTime(t, rs.Setup{}) })

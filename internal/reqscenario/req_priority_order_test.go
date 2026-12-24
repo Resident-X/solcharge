@@ -457,6 +457,7 @@ func TestAWithdrawnSurplusGivesNoWayWhenSomeDecisionsHaveNoPairedMeasurement(t *
 // give-way time has passed since the dip ended. Boundary: it is lowered once
 // the surplus has then lasted the give-way time.
 func TestADipSeenOnAnUnpairedDecisionRestartsTheGiveWayTime(t *testing.T) {
+	t.Parallel()
 	for off := time.Duration(0); off < 2*every; off += time.Second {
 		r, p, q := settledBesideNeedUnpaired(t)
 		giveWay := giveWayTime(p, q)

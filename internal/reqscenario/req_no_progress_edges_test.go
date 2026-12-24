@@ -14,6 +14,7 @@ import (
 // case has its commissioned progress still for twice the configured time; the
 // positive control, the same load drawing as commanded, is alerted.
 func TestNoProgressIsNotAlertedForALoadNotDrawingAsCommanded(t *testing.T) {
+	t.Parallel()
 	stillFor := func(t *testing.T, prep func(r *rs.Rig)) *rs.Rig {
 		t.Helper()
 		r := npRig(t, npSetup())
@@ -62,6 +63,7 @@ func TestNoProgressIsNotAlertedForALoadNotDrawingAsCommanded(t *testing.T) {
 // then rising, is a load advancing and is never alerted. A fall restarts the
 // time and leaves an alert already raised as it is; only a rise clears it.
 func TestAFallingProgressRestartsTheTimeAndOnlyARiseClearsTheAlert(t *testing.T) {
+	t.Parallel()
 	t.Run("a lower reading then rising is advancing, not stuck", func(t *testing.T) {
 		r := npRig(t, npSetup())
 		gap, T := decisionGap(r), r.Params().NoProgressTime

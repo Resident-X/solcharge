@@ -21,6 +21,7 @@ import (
 //   - Boundary: a limit one step (an amp, or the power step) short of that is
 //     reported before the deadline, the target then missed.
 func TestADeadlineALimitMakesUnmeetableIsReportedBeforeItPasses(t *testing.T) {
+	t.Parallel()
 	const slack = time.Minute // for the load's start-up: its first draw comes a decision after the request
 	epoch := rs.New(t, rs.Setup{}).Epoch()
 	deadline := epoch.Add(90 * time.Minute)

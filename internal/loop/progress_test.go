@@ -576,6 +576,7 @@ var bigMeterBoundRun = strings.Replace(meterBoundRun, "energy_kwh: 1", "energy_k
 // Near miss: a forced run not yet met governs, and the view shows no one-off
 // demand beside it. Boundary: at exactly the one-off target nothing is shown.
 func TestViewShowsAOneOffTargetBesideAMetForcedRun(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name         string
 		policy       string
@@ -665,6 +666,7 @@ func TestViewShowsNothingOnceAOneOffTargetOnALoadWithNoStandingDemandsIsReached(
 // needed only while the target is short: reached or a Wh over, none is, and
 // nothing is served; a Wh short it is, and the expectation says it will miss.
 func TestViewImportAtTheLatestStartDependsOnTheTargetBeingShort(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		wh     float64

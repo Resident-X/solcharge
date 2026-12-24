@@ -149,6 +149,7 @@ func deadlinesOf(t *testing.T, dir string) deadline.Book {
 // before the latest start the load draws nothing. The decision says it is
 // urgent, and what ends it, in plain words.
 func TestDeadlineDemandIsUrgentAtItsLatestStartAndTheGridMakesUpTheRest(t *testing.T) {
+	t.Parallel()
 	r, reason := dlRig(t, t0, t.TempDir(), evening)
 	r.loop.Start()
 	stop := r.meter(time.Second)
@@ -190,6 +191,7 @@ func TestDeadlineDemandIsUrgentAtItsLatestStartAndTheGridMakesUpTheRest(t *testi
 // the state file is the prediction on the first decision, so the load that
 // the cautious rate would call urgent at once is not.
 func TestUrgencyAndLearnedRateSurviveARestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	r, _ := dlRig(t, t0, dir, evening)
 	r.loop.Start()
@@ -520,6 +522,7 @@ const (
 // is served too; and each reaches its target by its deadline, both records
 // saying met.
 func TestUrgentDemandOfALowerPriorityLoadIsServedFirstAndBothDeadlinesAreMet(t *testing.T) {
+	t.Parallel()
 	d := newDuo(t, t0, heaterBy1530+evening[len("  demands:\n"):], priorityHeaterFirst)
 	d.site.SetHouse(simsite.Constant(500))
 	d.site.SetSolar(simsite.Constant(0)) // all of it from the grid, as the deadlines need
@@ -578,6 +581,7 @@ func TestAmongUrgentDemandsThePriorityListDecidesWhoStartsFirst(t *testing.T) {
 // limits just allow is met (boundary), and one they do not quite allow
 // is missed by what the limits fall short of.
 func TestADeadlineTheLimitsCannotAllowIsMissedAndOneTheyJustAllowIsMet(t *testing.T) {
+	t.Parallel()
 	// The heater draws 2000 W: from 11:00 to the deadline it delivers 2 kWh in
 	// the first hour, 0.5 kWh in the first quarter.
 	run := func(by, targetKWh string) deadline.Record {
@@ -751,6 +755,7 @@ func offTimeRun(t *testing.T, minOff time.Duration, by string, probes []time.Dur
 //     give-way delay a plugged-in car would add, REQ-GIVE-WAY-001), at
 //     once after the stop; the exact edge is proven in the deadline package.
 func TestMinimumOffTimeBringsTheLatestStartForwardAtTheDecision(t *testing.T) {
+	t.Parallel()
 	const off, by = 10 * time.Minute, "16:30"
 	const probeDuring = 3 * time.Minute
 	stop, got := offTimeRun(t, off, by, []time.Duration{probeDuring, 12 * time.Minute, 20 * time.Minute})

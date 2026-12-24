@@ -701,6 +701,7 @@ func TestSiteReadingMovingWithoutTheLoadsDrawDoesNotConfirm(t *testing.T) {
 //     shows it at the first measurement past it is; one that has not shown it
 //     by then is raised only once it has.
 func TestMeasurementAtAStatedResponseTimeDoesNotConfirm(t *testing.T) {
+	t.Parallel()
 	const tick = 2500 * time.Millisecond
 	declared := rs.New(t, rs.Setup{MeterEvery: tick}).Params().ResponseTime
 	for _, c := range []struct {
@@ -777,6 +778,7 @@ func TestMeasurementAtAStatedResponseTimeDoesNotConfirm(t *testing.T) {
 //     measurement after it, the one the second's own draw confirms at, still does
 //     not.
 func TestAnotherLoadsDrawMovingAsTheChangeWouldDoesNotConfirm(t *testing.T) {
+	t.Parallel()
 	probe := rs.New(t, rs.Setup{SecondLoad: true})
 	p, q := probe.Params(), probe.Second().Params()
 	// run settles both loads on surplus that leaves the second room above its

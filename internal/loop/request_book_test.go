@@ -202,6 +202,7 @@ func energyRun(t *testing.T, boundWh float64) (inForce []bool, deliveredAt []flo
 // energy the decision judges is the ledger's total as of the previous tick,
 // the same record that covers every load.
 func TestForcedRunForAnAmountOfEnergyEndsWhenThatEnergyIsDelivered(t *testing.T) {
+	t.Parallel()
 	probe, delivered := energyRun(t, 1e9) // never ends: the energy the run delivers, tick by tick
 	if len(probe) < 20 || !probe[len(probe)-1] {
 		t.Fatalf("the probe run did not keep running: %d decisions", len(probe))
@@ -256,6 +257,7 @@ func TestForcedRunForAnAmountOfEnergyEndsWhenThatEnergyIsDelivered(t *testing.T)
 // load's decisions, commands and kept requests are those of the same run with
 // no request made.
 func TestARefusedRequestChangesNothingAndNamesEveryProblem(t *testing.T) {
+	t.Parallel()
 	refused := []struct {
 		name      string
 		unplugged bool // the car is never available, so no session is ever open

@@ -85,6 +85,7 @@ func onPrediction(t *testing.T, r *rs.Rig, from, to time.Time) {
 //     old as the freshness bound, never makes the load slow; a step under the
 //     bound does; and a register that never moved leaves the expected rate.
 func TestAnUnmovedRegisterIsSlowOnlyOnceItShouldHaveMoved(t *testing.T) {
+	t.Parallel()
 	// stuckAfter runs the load until its register has moved three times, then
 	// applies what to do to the register from that movement on.
 	stuckAfter := func(t *testing.T, apply func(*rs.Rig)) (*rs.Rig, rs.Progress) {
@@ -250,6 +251,7 @@ func release(t *testing.T, r *rs.Rig) rs.Progress {
 //     from the predicted latest start and measured slow progress is kept.
 //   - Boundary: it drops once; raised again by the register it is held.
 func TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack(t *testing.T) {
+	t.Parallel()
 	stick := func(r *rs.Rig) { r.StickRegister(true) }
 
 	t.Run("positive: the register catches up and the urgency drops", func(t *testing.T) {
@@ -407,6 +409,7 @@ func stepTime(w float64) time.Duration { return time.Duration(coarseStepWh / w *
 // reading's age comes off the unmoved time, and time the link was being
 // established again counts for nothing.
 func TestTheRegisterIsOverdueOnWhatWasSentToTheLoad(t *testing.T) {
+	t.Parallel()
 	const followW, checkW = 1840.0, 1380.0
 	following := func(t *testing.T) (*rs.Rig, rs.Progress) {
 		t.Helper()
