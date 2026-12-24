@@ -193,8 +193,8 @@ func chargers(inst *config.Installation, clk clock.Clock, listen string, log io.
 	}, nil
 }
 
-// publisherMade is told the control mode's home-automation publisher once it
-// exists, for a test that waits on its rounds (PER-MAINTAINER-001.C2). It does
+// publisherMade is told the home-automation publisher of a control or
+// simulate run once it exists, for a test that waits on its rounds (PER-MAINTAINER-001.C2). It does
 // nothing in the daemon.
 var publisherMade = func(*ha.Publisher) {}
 
@@ -720,6 +720,7 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		host.get = func() *loop.Loop { return l }
 		intake = requestIntake(inst, clk, &lateLoop{get: host.get}, func() { pub.Refresh() }, stderr, host)
 		pub = simPublisher(inst, clk, stderr, fl, keep, intake)
+		publisherMade(pub)
 		observe = pub.Observe
 	}
 	record, stopRecording := startRecording(inst, clk, true, stderr)

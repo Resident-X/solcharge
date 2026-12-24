@@ -317,6 +317,12 @@ func (l *relLink) handedOver(err error) bool {
 }
 
 func (l *relLink) publish(topic string, payload []byte, retain bool, wait time.Duration) error {
+	// An acknowledgement a busy machine delivers late ends the publisher's
+	// round, and nothing starts another until the clock moves, while the rig
+	// reads as settled: a publication is given as long as a measurement to be
+	// handled, so only one never acknowledged is given up
+	// (PER-MAINTAINER-001.C2, DEC-BUILD-TIME-REPORTED-NOT-JUDGED).
+	wait = max(wait, relHandledReport)
 	if h := l.r.heldOut.Load(); h != nil && h.topic == topic {
 		select {
 		case h.entered <- struct{}{}:

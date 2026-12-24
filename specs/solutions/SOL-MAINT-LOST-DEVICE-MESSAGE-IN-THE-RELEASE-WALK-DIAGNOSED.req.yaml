@@ -1,0 +1,17 @@
+id: SOL-MAINT-LOST-DEVICE-MESSAGE-IN-THE-RELEASE-WALK-DIAGNOSED
+type: deliverable
+category: solution
+title: The release walk's lost device message is diagnosed
+status: active
+version: 1
+text: |
+  On the hosted linux/amd64 runner, TestTodaysPlanReadsAWindowsEndWhenItEndsBeforeTheDurationBound in cmd/solcharge was cut off at the slow group limit of 20 minutes: one message from the program to the device, counted as sent, was never received, and each later settle then waited 30 seconds. No cause is diagnosed and it has not been reproduced. Candidates, both unproven: a publish that failed without sending but was counted as sent by the rig, or the test broker dropping the message. Scope: force or observe the cause and remove it; a program defect is fixed and said to be one.
+rationale: |
+  Split from the upkeep build of checks whose verdict depends on the machine: the other failures listed there were traced and this one could be neither forced nor explained, so closing it there would claim a diagnosis that does not exist.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

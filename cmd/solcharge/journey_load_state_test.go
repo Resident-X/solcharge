@@ -17,15 +17,15 @@ func TestWalkLoadStateAndReasonAreAnnouncedAndFollowTheLoad(t *testing.T) {
 		w.advance(20 * time.Minute)
 		const state, reason = "solcharge/load/onoff-device/state", "solcharge/load/onoff-device/reason"
 		w.waitFor("the on/off load, kept waiting for the higher-ranked one, shows off with a reason", func() bool {
-			return w.v.seen[state] == "off" && w.v.seen[reason] != ""
+			return w.get(state) == "off" && w.get(reason) != ""
 		})
-		if got := w.v.seen["solcharge/load/device/state"]; got != "running" {
+		if got := w.get("solcharge/load/device/state"); got != "running" {
 			t.Errorf("the continuous load shows %q, want running", got)
 		}
 		for _, k := range []string{"state", "reason"} {
-			cfg := w.v.seen["homeassistant/sensor/solcharge_onoff-device/"+k+"/config"]
+			cfg := w.get("homeassistant/sensor/solcharge_onoff-device/" + k + "/config")
 			if cfg == "" {
-				cfg = w.v.seen["homeassistant/sensor/solcharge_onoff_device/"+k+"/config"]
+				cfg = w.get("homeassistant/sensor/solcharge_onoff_device/" + k + "/config")
 			}
 			if !strings.Contains(cfg, "decision/freshness") {
 				t.Errorf("the %s entity is not announced with the decision freshness: %q", k, cfg)
@@ -35,13 +35,13 @@ func TestWalkLoadStateAndReasonAreAnnouncedAndFollowTheLoad(t *testing.T) {
 		dev.Satisfy(true)
 		dev.Report()
 		w.advance(20 * time.Minute)
-		w.waitFor("the satisfied load shows idle", func() bool { return w.v.seen[state] == "idle" })
-		if got := w.v.seen["solcharge/load/onoff-device/availability"]; got != "online" {
+		w.waitFor("the satisfied load shows idle", func() bool { return w.get(state) == "idle" })
+		if got := w.get("solcharge/load/onoff-device/availability"); got != "online" {
 			t.Errorf("the idle load is shown %q, want available", got)
 		}
 		dev.Satisfy(false)
 		dev.Report()
 		w.advance(20 * time.Minute)
-		w.waitFor("the load in need is off again, not idle", func() bool { return w.v.seen[state] == "off" })
+		w.waitFor("the load in need is off again, not idle", func() bool { return w.get(state) == "off" })
 	})
 }

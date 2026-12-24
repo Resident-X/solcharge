@@ -2,14 +2,20 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	mqtt "github.com/eclipse/paho.mqtt.golang"
+
+	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/broker/brokertest"
 	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/profiledev"
 	"github.com/Resident-X/solcharge/internal/simprofile"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -31,15 +37,25 @@ const (
 // taken at every virtual second. Once both loads have passed commissioning it
 // calls walk, with the on/off load as the one to be made unreachable.
 type unreachableWalk struct {
-	t     *testing.T
+	t     testing.TB
 	path  string
-	v     *view
 	vclk  *simsite.Virtual
 	a     *profiledev.Adapter
 	fleet *simprofile.Fleet
-	// avail is every availability, state and alert-count payload seen for each
-	// load topic, in order.
-	avail map[string][]string
+	// client and msgs are the walk's own connection to the broker and what it
+	// has been sent and not yet taken in.
+	client mqtt.Client
+	msgs   <-chan [2]string
+	// look gives what the reader has received, and only after it has caught up:
+	// listen holds it inside, so no walk can read ahead of delivery
+	// (PER-MAINTAINER-001.C2).
+	look func(bound time.Duration) (walkHeard, error)
+	// pub is the publisher the run made and link the broker link it made, for
+	// reads to wait on; bound is how long a read waits before it reports that
+	// the reader never caught up.
+	pub   atomic.Pointer[ha.Publisher]
+	link  atomic.Pointer[closer]
+	bound time.Duration
 }
 
 func (w *unreachableWalk) advance(d time.Duration) {
@@ -50,30 +66,112 @@ func (w *unreachableWalk) advance(d time.Duration) {
 	}
 }
 
-// settle reads what the home-automation view has been sent, recording every
-// availability payload in order. A message is a local broker round trip away from
-// a decision, so only a state that is expected to appear is waited for.
-func (w *unreachableWalk) settle() {
-	time.Sleep(150 * time.Millisecond)
+// walkHeard is what a walk's reader has received: the latest payload on each
+// topic, and every availability, state and alert-count payload of each load
+// topic, in order.
+type walkHeard struct {
+	seen  map[string]string
+	avail map[string][]string
+}
+
+// listen makes v the walk's reader.
+func (w *unreachableWalk) listen(v *view) {
+	h := walkHeard{seen: map[string]string{}, avail: map[string][]string{}}
+	w.client, w.msgs = v.c, v.msgs
+	w.look = func(bound time.Duration) (walkHeard, error) {
+		err := w.catchUp(bound, func(topic, payload string) {
+			h.seen[topic] = payload
+			if strings.HasSuffix(topic, "/availability") || strings.HasSuffix(topic, "/state") || strings.HasSuffix(topic, "/alerts") {
+				h.avail[topic] = append(h.avail[topic], payload)
+			}
+		})
+		return h, err
+	}
+}
+
+// settled is what the reader holds once it has received what the program had
+// published. A reader that never does fails the walk at once.
+func (w *unreachableWalk) settled() walkHeard {
+	w.t.Helper()
+	h, err := w.look(w.bound)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return h
+}
+
+// read catches the reader up, or says why it could not within bound.
+func (w *unreachableWalk) read(bound time.Duration) error {
+	_, err := w.look(bound)
+	return err
+}
+
+// catchUp waits until the program has no publishing round pending, then sends a
+// marker on the program's own broker link, which the broker handles only after
+// it has fanned out what that link published before it, and takes in messages
+// until the marker arrives. A decision of the simulated run is taken within the
+// advance of its clock, so its round is pending by the time that returns. It
+// covers what the program has published, not a change still to be published
+// (PER-MAINTAINER-001.C2).
+func (w *unreachableWalk) catchUp(bound time.Duration, take func(topic, payload string)) error {
+	end := time.Now().Add(bound)
+	gaveUp := func(why string) error {
+		return fmt.Errorf("the walk's reader has not caught up within %s, so it may not hold what the program published: %s", bound, why)
+	}
+	pub, link := w.pub.Load(), w.link.Load()
+	if pub == nil || link == nil {
+		return gaveUp("the program made no publisher or no broker link")
+	}
+	for pub.RoundPending() {
+		if !time.Now().Before(end) {
+			return gaveUp("a publishing round is still pending")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	mark := fmt.Sprintf("walk-%d", markers.Add(1))
+	for {
+		err := (*link).Publish(markerTopic, []byte(mark), false, time.Until(end))
+		if err == nil {
+			break
+		}
+		if !time.Now().Before(end) {
+			return gaveUp("the marker was not acknowledged: " + err.Error())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	late := time.NewTimer(time.Until(end))
+	defer late.Stop()
 	for {
 		select {
-		case m := <-w.v.msgs:
-			w.v.seen[m[0]] = m[1]
-			if strings.HasSuffix(m[0], "/availability") || strings.HasSuffix(m[0], "/state") || strings.HasSuffix(m[0], "/alerts") {
-				w.avail[m[0]] = append(w.avail[m[0]], m[1])
+		case m := <-w.msgs:
+			if m[0] == markerTopic {
+				if m[1] == mark {
+					return nil
+				}
+				continue
 			}
-		default:
-			return
+			take(m[0], m[1])
+		case <-late.C:
+			return gaveUp("it did not receive the marker " + mark)
 		}
 	}
 }
 
-func (w *unreachableWalk) get(topic string) string { w.settle(); return w.v.seen[topic] }
+// get is the latest payload on a topic, and history every availability, state
+// or alert-count payload on it, each once the reader has caught up.
+func (w *unreachableWalk) get(topic string) string {
+	w.t.Helper()
+	return w.settled().seen[topic]
+}
+
+func (w *unreachableWalk) history(topic string) []string {
+	w.t.Helper()
+	return w.settled().avail[topic]
+}
 
 func (w *unreachableWalk) waitFor(what string, ok func() bool) {
 	w.t.Helper()
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		w.settle()
 		if ok() {
 			return
 		}
@@ -116,11 +214,23 @@ func runUnreachableWalkWith(t *testing.T, editProfile func(profile string) strin
 		}
 	}
 	passwordSet(t)
-	w := &unreachableWalk{t: t, path: path, v: watchBroker(t, b), avail: map[string][]string{},
+	w := &unreachableWalk{t: t, path: path, bound: relHandledReport,
 		vclk: simsite.NewVirtual(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC))}
+	w.listen(watchBroker(t, b))
 	wasClock, wasStop, wasProf := runClock, stopped, simulatedProfiles
 	t.Cleanup(func() { runClock, stopped, simulatedProfiles = wasClock, wasStop, wasProf })
 	runClock = func() (clock.Clock, func(time.Duration)) { return w.vclk, w.advance }
+	wasMade, wasConnect := publisherMade, connect
+	t.Cleanup(func() { publisherMade, connect = wasMade, wasConnect })
+	publisherMade = func(p *ha.Publisher) { w.pub.Store(p) }
+	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
+		c, err := wasConnect(o, handle)
+		if err == nil {
+			c = patientLink{c}
+			w.link.Store(&c)
+		}
+		return c, err
+	}
 	simulatedProfiles = func(ad *profiledev.Adapter, f *simprofile.Fleet) { w.a, w.fleet = ad, f }
 	ran := false
 	stopped = func() { ran = true; walk(w) }
@@ -135,6 +245,17 @@ func runUnreachableWalkWith(t *testing.T, editProfile func(profile string) strin
 	if t.Failed() {
 		t.Logf("%s", errOut.String())
 	}
+}
+
+// patientLink is the program's link with a publish given as long as a
+// measurement to be acknowledged, as on the release rig: an acknowledgement a
+// busy machine delivers late would end the publisher's round, and nothing
+// starts another until the clock moves, so a read would return without what
+// that round had still to send (PER-MAINTAINER-001.C2).
+type patientLink struct{ closer }
+
+func (p patientLink) Publish(topic string, payload []byte, retain bool, wait time.Duration) error {
+	return p.closer.Publish(topic, payload, retain, max(wait, relHandledReport))
 }
 
 // loseAfterReport has the on/off load report once more and then go quiet while its
@@ -178,7 +299,7 @@ func TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled(t *tes
 		atStart := len(lost.Commands())
 		w.advance(20 * time.Minute)
 		w.waitFor("both loads are shown available while reporting", func() bool {
-			return w.v.seen[walkLost] == "online" && w.v.seen[walkOther] == "online"
+			return w.get(walkLost) == "online" && w.get(walkOther) == "online"
 		})
 		// the on/off load is under control while it reports, so that "given no further
 		// command" after its loss is not true of a load that was never commanded
@@ -200,11 +321,11 @@ func TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled(t *tes
 
 		// at loss_bound: lost
 		w.advance(time.Second)
-		w.waitFor("the load is shown unavailable at loss_bound", func() bool { return w.v.seen[walkLost] == "offline" })
-		if got := w.v.seen[walkOther]; got != "online" {
+		w.waitFor("the load is shown unavailable at loss_bound", func() bool { return w.get(walkLost) == "offline" })
+		if got := w.get(walkOther); got != "online" {
 			t.Errorf("the other load is shown %q when the first is lost, want online", got)
 		}
-		if got := w.v.seen[walkStatus]; got != "online" {
+		if got := w.get(walkStatus); got != "online" {
 			t.Errorf("the system is shown %q when one load is lost, want online", got)
 		}
 		// counted at the moment the loss is reported, before any further step, so that
@@ -222,8 +343,7 @@ func TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled(t *tes
 		if got := len(lost.Commands()); got != sent {
 			t.Errorf("the lost load was given %d command(s) after its loss was reported", got-sent)
 		}
-		w.settle()
-		for _, p := range w.avail[walkOther] {
+		for _, p := range w.history(walkOther) {
 			if p != "online" {
 				t.Errorf("the other load was shown %q while the first was lost", p)
 			}
@@ -247,8 +367,7 @@ func TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled(t *tes
 		if got := len(lost.Commands()); got != sent {
 			t.Errorf("the lost load was given %d command(s) while the other was controlled", got-sent)
 		}
-		w.settle()
-		if got := w.v.seen[walkLost]; got != "offline" {
+		if got := w.get(walkLost); got != "offline" {
 			t.Errorf("the unreachable load is shown %q at the end, want offline", got)
 		}
 	})
@@ -262,7 +381,7 @@ func TestWalkALoadThatReturnsWithinTheBoundIsNotReportedLost(t *testing.T) {
 		lost := w.fleet.Device("onoff-device")
 		w.advance(20 * time.Minute)
 		w.waitFor("both loads are shown available while reporting", func() bool {
-			return w.v.seen[walkLost] == "online" && w.v.seen[walkOther] == "online"
+			return w.get(walkLost) == "online" && w.get(walkOther) == "online"
 		})
 		last := w.loseAfterReport()
 		w.stepTo(last, lossBound-time.Second)
@@ -271,16 +390,15 @@ func TestWalkALoadThatReturnsWithinTheBoundIsNotReportedLost(t *testing.T) {
 		w.a.Quiesce()
 		w.advance(2 * time.Second) // past loss_bound after the last report before it
 		w.advance(2 * lossBound)
-		w.settle()
-		for _, p := range w.avail[walkLost] {
+		for _, p := range w.history(walkLost) {
 			if p != "online" {
 				t.Errorf("the load that came back within loss_bound was shown %q", p)
 			}
 		}
-		if got := w.v.seen[walkLost]; got != "online" {
+		if got := w.get(walkLost); got != "online" {
 			t.Errorf("the load that came back within loss_bound is shown %q, want online", got)
 		}
-		if w.v.seen[walkStatus] != "online" || w.v.seen[walkOther] != "online" {
+		if w.get(walkStatus) != "online" || w.get(walkOther) != "online" {
 			t.Errorf("the system or the other load was shown unavailable")
 		}
 		before := len(lost.Commands())

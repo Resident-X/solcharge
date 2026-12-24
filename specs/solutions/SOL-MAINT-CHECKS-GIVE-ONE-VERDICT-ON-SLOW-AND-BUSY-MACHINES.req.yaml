@@ -1,0 +1,51 @@
+id: SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES
+type: deliverable
+category: solution
+title: A check gives the same verdict on a slow or busy machine
+status: active
+version: 1
+text: |
+  A check's verdict does not depend on how busy or fast the machine is. Three parts, one build. Test code plus at most one call in the program that does nothing outside a test; a program defect found on the way is fixed and said to be one.
+
+  Part 1, checks that expect no answer (cmd/solcharge). The closed list: the ignored-commands check of the policy walk; the redelivered-id and unreadable-payload checks of the request walk; the policy walk's check that a change retained before start draws no answer. Each decides that no answer came only once the answer to a later command, refused and changing nothing, has arrived: the program takes commands through one queue and one worker and publishes answers in order on one link, so that answer cannot overtake an earlier one. A check already ordered by a later answer stays as it is. A check of an announcement, not of an answer, is not in the list. The late answer in the proof comes from a stand-in link that holds it until the later command is sent, since the program never answers an ignored command.
+
+  Part 2, the reader of the simulate-command walks (unreachableWalk). Each read first waits until no publishing round is pending in the program, then sends a marker on the program's own link and returns only once the reader has received it. The simulate command path hands its publisher to the same test hook the control path does. The reader keeps every availability, state and alert-count payload in order. Left out: the release-rig walk reader, the latest-value readers of the request, live-simulation, recording and household walks, and the checks that expect no answer. Waiting again for a change not yet published is not a retry that decides the reader has caught up.
+
+  Part 3, unexplained failures, by name. TestFreePortRangeLiesBelowEveryEphemeralRange (cmd/solcharge): not load; its draw fails whenever an end port was already handed out earlier in the same test process, so it gets its own set of handed-out ports, as does the check beside it that shares the set. TestAbruptEndOrLostLinkFiresTheWill (internal/ha): the test broker lets a reconnecting client take over the session of the cut connection, so the link is taken down, not cut. TestHomeAutomationRestartAnnouncesAgain (internal/ha): a fixed sleep stands for the announcement having settled. TestARunWithTheBrokerLinkBackPublishesStateAndAlertsAgain (cmd/solcharge): failed once in a run of the whole package without -short at a load average about 31, then passed 15 of 15; candidate, a late acknowledgement ends a publishing round that nothing restarts. TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime (internal/commission): failed once, passed on reruns, no candidate. A failure that cannot be forced or explained is split into its own solution rather than closed, as the release walk's lost device message was. Out of scope: packages cut off at the package time limit, which their own solution holds.
+rationale: |
+  A check that passes because it looked too early hides a defect on a slow run. Separate from the walk reader's delivery wait, which cannot fix it: the answer may not have been published yet when that wait ends.
+
+  Rejected: a longer sleep, which only moves the point at which a late answer passes.
+
+  A check that passes because it looked too early hides a defect on a slow run. Separate from the no-answer checks, which wait for an answer that may not have been published yet; here the message is published and only its delivery is unawaited.
+
+  Rejected: a longer sleep, which only moves the point at which a late message is missed.
+
+  Combined into one build because all three are the same upkeep (a check whose verdict depends on the machine) and share one test area.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
+    type: depends-on
+  - target: SOL-MAINT-WALK-NO-ANSWER-CHECKS-SEE-A-LATE-ANSWER
+    type: supersedes
+  - target: SOL-MAINT-WALK-SIMULATE-READS-SEE-WHAT-WAS-PUBLISHED
+    type: supersedes
+  - target: SOL-MAINT-ROUND-FAILURES-ON-BUSY-AND-HOSTED-MACHINES-DIAGNOSED
+    type: supersedes
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-ONE-SIMULATED-SITE
+    type: justified-by
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6), run crun-a23437a5aaa2e167
+  fingerprint: 9726c61977388bf39a543af82114e38ad509dfa123b2b2ad6ac61ece55dd5daf
+  gating_profile: ""

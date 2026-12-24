@@ -21,6 +21,8 @@ type Hold struct {
 	matched bool
 	once    sync.Once
 	release chan struct{}
+	entered chan struct{}
+	enter   sync.Once
 }
 
 // HoldAfterAck holds what the client of that id publishes on the topic at QoS 1,
@@ -28,13 +30,16 @@ type Hold struct {
 // released before the broker closes when the broker was started first.
 func (b *Broker) HoldAfterAck(tb testing.TB, client, topic string) *Hold {
 	tb.Helper()
-	h := &Hold{client: client, topic: topic, release: make(chan struct{})}
+	h := &Hold{client: client, topic: topic, release: make(chan struct{}), entered: make(chan struct{})}
 	if err := b.s.AddHook(h, nil); err != nil {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(h.Release)
 	return h
 }
+
+// Entered is closed once the broker holds a publication, having acknowledged it.
+func (h *Hold) Entered() <-chan struct{} { return h.entered }
 
 // Release lets what is held go on to its subscribers, and holds nothing more.
 func (h *Hold) Release() { h.once.Do(func() { close(h.release) }) }
@@ -58,6 +63,7 @@ func (h *Hold) OnPublish(cl *mqtt.Client, pk packets.Packet) (packets.Packet, er
 func (h *Hold) OnQosComplete(cl *mqtt.Client, _ packets.Packet) {
 	if cl.ID == h.client && h.matched {
 		h.matched = false
+		h.enter.Do(func() { close(h.entered) })
 		<-h.release
 	}
 }

@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOST-DEVICE-MESSAGE-IN-THE-RELEASE-WALK-DIAGNOSED.C1
+type: criterion
+title: The lost message has a cause and the walk no longer depends on the machine
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  The lost device message is traced to a cause, and the walk gives the same verdict on a busy machine as on a quiet one. Near-miss: a program that does not send the message still fails the walk. Proven by the cause forced or loaded so that the check fails before the fix and passes after it.
+links:
+  - target: SOL-MAINT-LOST-DEVICE-MESSAGE-IN-THE-RELEASE-WALK-DIAGNOSED
+    type: criterion-of

@@ -1,0 +1,21 @@
+id: SOL-MAINT-PACKAGES-ARE-NOT-CUT-OFF-ON-A-BUSY-MACHINE
+type: deliverable
+category: solution
+title: A busy machine does not get a test package cut off
+status: active
+version: 1
+text: |
+  A check round on a busy or slower machine stops some test packages at the configured package time limit, and the tests then pass alone. Seen on darwin/arm64 with other builds running: internal/reqscenario cut off at 5 minutes while running TestShareGroupMemberThatCannotStartHoldsALaterCheaperMemberOff, and earlier listing TestACutGoesAheadWhileTheLoadIsMidChange; internal/loop listing TestForcedRunForAnAmountOfEnergyEndsWhenThatEnergyIsDelivered. On the hosted linux/amd64 runner internal/loop ran to about the limit, several times its usual length, listing TestAWindowEndingAtMidnightIsJudgedForToday; that one looks more like a stall than cost. A test listed with no message only names what was running. On a quiet 10-core machine the fast suite takes 1m41s of wall time, internal/reqscenario 86s of it, internal/loop 44s.
+
+  Scope: the fast check of a build finishes each package inside the limit on a busy machine, and a stall found on the way is removed. Not yet settled: whether by cheaper tests, running a package in parts, marking tests slow or changing the limit, and what proof counts; the first two are preferred, with the limit unchanged.
+rationale: |
+  A check that hangs must fail at the limit, and a package that is only slow on a busy machine must not. Split from the upkeep build of checks whose verdict depends on the machine because it needs its own choice of remedy and proof.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by

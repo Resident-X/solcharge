@@ -2,7 +2,7 @@ id: SOL-MAINT-WALK-SIMULATE-READS-SEE-WHAT-WAS-PUBLISHED
 type: deliverable
 category: solution
 title: A simulate-command walk reads what the program had published
-status: active
+status: deprecated
 version: 1
 text: |-
   The walks that run the simulate command read the home-automation view through their own reader (unreachableWalk in cmd/solcharge), which sleeps a fixed 150 ms and then takes whatever has arrived, with no wait for delivery. A message the program has published but that has not arrived by then is missed: a check that a load is still shown available, or was never shown otherwise, can then pass on an older value, and a single read expecting a change can fail.

@@ -1,7 +1,7 @@
 id: SOL-MAINT-WALK-SIMULATE-READS-SEE-WHAT-WAS-PUBLISHED.C1
 type: criterion
 title: A late delivery does not make a simulate-command walk read early
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

@@ -1,0 +1,21 @@
+id: EVD-SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T02:25:26.79266Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/release_walk_port_test.go::TestFreePortRangeLiesBelowEveryEphemeralRange,TestFreePortSkipsHeldAndGivenPorts
+    - internal/ha/ha_test.go::TestAbruptEndOrLostLinkFiresTheWill,TestHomeAutomationRestartAnnouncesAgain
+    - cmd/solcharge/program_runs_test.go::TestARunWithTheBrokerLinkBackPublishesStateAndAlertsAgain
+    - cmd/solcharge/release_publish_count_test.go::TestAnAcknowledgementLaterThanTheProgramWaitsDoesNotFailThePublish
+    - internal/commission/check_test.go::TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime
+  artifact_version: 0efff6fba6cc50b6d0a4fc494f666923e856b884
+attested_by: crun-376bd056c653bd29
+links:
+  - target: SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES.C3
+    type: satisfies

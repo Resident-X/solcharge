@@ -1,7 +1,7 @@
 id: SOL-MAINT-WALK-NO-ANSWER-CHECKS-SEE-A-LATE-ANSWER.C1
 type: criterion
 title: A late answer fails a check that expects none
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
