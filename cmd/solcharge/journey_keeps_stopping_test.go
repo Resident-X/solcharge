@@ -116,7 +116,6 @@ func TestWalkALoadThatCannotTellATripIsShownStoppedByItselfAndNeverAlerted(t *te
 			}
 			for n := 0; !said() && n < 60; n++ {
 				w.advance(time.Second)
-				time.Sleep(20 * time.Millisecond)
 			}
 			if !said() {
 				t.Fatalf("self-stop %d: the load is shown as %q, want it said it stopped by itself and when it is restarted", i, w.v.seen[base+"reason"])

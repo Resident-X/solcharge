@@ -451,14 +451,6 @@ func TestPolicyOrderGroupsAndWeightsReachTheAllocator(t *testing.T) {
 	}
 }
 
-// quiet waits a moment of real time and reports whether any more answers were
-// published than before: for a command the program ignores.
-func (w *policyWalk) answeredMoreThan(n int) bool {
-	time.Sleep(300 * time.Millisecond)
-	w.r.settle()
-	return w.answers.count() > n
-}
-
 // untilTopic waits for a topic of the watcher to hold a payload that satisfies ok.
 func (w *policyWalk) untilTopic(topic string, ok func(string) bool) string {
 	w.t.Helper()
@@ -525,14 +517,16 @@ func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
 		if c, h := w.drawsAfter(4 * time.Minute); c < 2500 || h > 100 {
 			fail("the retained change was acted on: the charger draws %.0f W and the heater %.0f W", c, h)
 		}
-		if _, n := w.answers.to("before-start"); n != 0 {
-			fail("a change retained before the program started was answered")
-		}
 		// Refused: a weight of zero, named; nothing changes and the id is free.
 		zero := strings.Replace(policyJSON(`{"group":[{"load":"charger","demand":"charge","weight":0},{"load":"heater","demand":"hot"}]}`, ""), "", "", 1)
 		a := w.send("c-1", `"policy":`+zero)
 		if a.Accepted || !strings.Contains(strings.Join(a.Reasons, "|"), "weight") {
 			fail("a weight of zero was answered %+v", a)
+		}
+		// The program took the retained change, if at all, before this one, so
+		// an answer to it would have arrived by now.
+		if _, n := w.answers.to("before-start"); n != 0 {
+			fail("a change retained before the program started was answered")
 		}
 		// Two problems are both named: a demand left out and an unknown load.
 		two := `{"peak_import_cap_w":-5,"demands":[{"name":"charge","load":"kettle",` + allDays + `},{"name":"hot","load":"heater",` + allDays + `}],"priority":[{"load":"heater","demand":"hot"}]}`
@@ -591,8 +585,9 @@ func TestPolicyChangeIsCheckedAnsweredAndPublished(t *testing.T) {
 		w.r.send(policyTopic, []byte(`{"id":"c-5","policy":`+policyJSON(chargerFirst, "")+`}`))
 		w.r.send(policyTopic, []byte(`not json`))
 		w.r.send(policyTopic, []byte(`{"policy":`+policyJSON(chargerFirst, "")+`}`))
-		if w.answeredMoreThan(n) {
-			fail("a redelivered id, an unreadable payload or one with no id was answered")
+		refused := func() answerSeen { return w.send("after-ignored", `"policy":{"peak_import_cap_w":-1}`) }
+		if others := w.answers.besides(n, refused); len(others) != 0 {
+			fail("a redelivered id, an unreadable payload or one with no id was answered: %+v", others)
 		}
 		if doc := w.view.get("solcharge/site/policy"); !strings.Contains(doc, `"priority":[{"demand":"hot","load":"heater"}`) {
 			fail("an ignored command changed the policy: %s", doc)

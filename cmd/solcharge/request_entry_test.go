@@ -75,6 +75,27 @@ func (l *answerLog) to(id string) (answerSeen, int) {
 	return out, n
 }
 
+// besides decides that commands the program ignores drew no answer, the log
+// having held n answers before them. later sends a command that is refused and
+// changes nothing, and returns its answer once it has arrived: the program takes
+// commands through one queue and one worker and publishes answers in order on
+// one link, so no earlier command's answer can arrive after it. besides is
+// every answer since n other than that one (PER-MAINTAINER-001.C2).
+func (l *answerLog) besides(n int, later func() answerSeen) []answerSeen {
+	own := later().ID
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var others []answerSeen
+	for _, a := range l.list[n:] {
+		if a.ID == own {
+			own = ""
+			continue
+		}
+		others = append(others, a)
+	}
+	return others
+}
+
 // REQ-HA-REQUEST-ANSWER-001.C1, REQ-HA-REQUEST-ANSWER-001.C2, JRN-OVERRIDE-001.C4,
 // OBL-SAFETY-001.C14, DEC-HA-CARD-AND-ANSWERED-COMMANDS: a run of the program
 // over the test broker against simulated devices takes one-off requests on each
@@ -188,19 +209,20 @@ func TestOneOffRequestsReachTheRunningProgramAndAreAnswered(t *testing.T) {
 		// A redelivered id is not answered or acted on again.
 		before := answers.count()
 		v.publish(t, "solcharge/load/device/command", `{"id":"req-2","command":"stop"}`)
-		time.Sleep(200 * time.Millisecond)
-		if _, n := answers.to("req-2"); n != 1 || answers.count() != before {
-			fail("an id already answered was answered again")
+		var u answerSeen
+		unknown := func() answerSeen { u = ask("kettle", `"command":"stop"`); return u }
+		if others := answers.besides(before, unknown); len(others) != 0 {
+			fail("an id already answered was answered again: %+v", others)
 		}
 		// An unreadable payload and one with no id are ignored.
+		before = answers.count()
 		v.publish(t, "solcharge/load/device/command", `{"command":"stop"}`)
 		v.publish(t, "solcharge/load/device/command", `stop please`)
-		time.Sleep(200 * time.Millisecond)
-		if answers.count() != before {
-			fail("a payload with no id or that cannot be read was answered")
+		if others := answers.besides(before, unknown); len(others) != 0 {
+			fail("a payload with no id or that cannot be read was answered: %+v", others)
 		}
 		// An unknown load is answered, naming it.
-		if u := ask("kettle", `"command":"stop"`); u.Accepted || !strings.Contains(strings.Join(u.Reasons, "|"), `"kettle"`) {
+		if u.Accepted || !strings.Contains(strings.Join(u.Reasons, "|"), `"kettle"`) {
 			fail("a command to an unknown load was answered %+v", u)
 		}
 		// Undo from the plain control: the forced run's switch off withdraws it

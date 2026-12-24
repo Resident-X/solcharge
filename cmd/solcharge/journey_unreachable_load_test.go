@@ -2,14 +2,18 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/broker"
 	"github.com/Resident-X/solcharge/internal/broker/brokertest"
 	"github.com/Resident-X/solcharge/internal/clock"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/profiledev"
 	"github.com/Resident-X/solcharge/internal/simprofile"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -31,7 +35,7 @@ const (
 // taken at every virtual second. Once both loads have passed commissioning it
 // calls walk, with the on/off load as the one to be made unreachable.
 type unreachableWalk struct {
-	t     *testing.T
+	t     testing.TB
 	path  string
 	v     *view
 	vclk  *simsite.Virtual
@@ -40,6 +44,12 @@ type unreachableWalk struct {
 	// avail is every availability, state and alert-count payload seen for each
 	// load topic, in order.
 	avail map[string][]string
+	// pub is the publisher the run made and link the broker link it made, for
+	// reads to wait on; bound is how long a read waits before it reports that
+	// the reader never caught up.
+	pub   atomic.Pointer[ha.Publisher]
+	link  atomic.Pointer[closer]
+	bound time.Duration
 }
 
 func (w *unreachableWalk) advance(d time.Duration) {
@@ -51,19 +61,66 @@ func (w *unreachableWalk) advance(d time.Duration) {
 }
 
 // settle reads what the home-automation view has been sent, recording every
-// availability payload in order. A message is a local broker round trip away from
-// a decision, so only a state that is expected to appear is waited for.
+// availability, state and alert-count payload in order, and returns once the
+// view has received what the program had published. A view that never does
+// fails the walk at once.
 func (w *unreachableWalk) settle() {
-	time.Sleep(150 * time.Millisecond)
+	w.t.Helper()
+	if err := w.read(w.bound); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// read waits until the program has no publishing round pending, then sends a
+// marker on the program's own broker link, which the broker handles only after
+// it has fanned out what that link published before it, and takes in messages
+// until the marker arrives. A decision of the simulated run is taken within the
+// advance of its clock, so its round is pending by the time that returns. It
+// covers what the program has published, not a change still to be published
+// (PER-MAINTAINER-001.C2).
+func (w *unreachableWalk) read(bound time.Duration) error {
+	end := time.Now().Add(bound)
+	gaveUp := func(why string) error {
+		return fmt.Errorf("the walk's reader has not caught up within %s, so it may not hold what the program published: %s", bound, why)
+	}
+	pub, link := w.pub.Load(), w.link.Load()
+	if pub == nil || link == nil {
+		return gaveUp("the program made no publisher or no broker link")
+	}
+	for pub.RoundPending() {
+		if !time.Now().Before(end) {
+			return gaveUp("a publishing round is still pending")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	mark := fmt.Sprintf("walk-%d", markers.Add(1))
+	for {
+		err := (*link).Publish(markerTopic, []byte(mark), false, time.Until(end))
+		if err == nil {
+			break
+		}
+		if !time.Now().Before(end) {
+			return gaveUp("the marker was not acknowledged: " + err.Error())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	late := time.NewTimer(time.Until(end))
+	defer late.Stop()
 	for {
 		select {
 		case m := <-w.v.msgs:
+			if m[0] == markerTopic {
+				if m[1] == mark {
+					return nil
+				}
+				continue
+			}
 			w.v.seen[m[0]] = m[1]
 			if strings.HasSuffix(m[0], "/availability") || strings.HasSuffix(m[0], "/state") || strings.HasSuffix(m[0], "/alerts") {
 				w.avail[m[0]] = append(w.avail[m[0]], m[1])
 			}
-		default:
-			return
+		case <-late.C:
+			return gaveUp("it did not receive the marker " + mark)
 		}
 	}
 }
@@ -116,11 +173,21 @@ func runUnreachableWalkWith(t *testing.T, editProfile func(profile string) strin
 		}
 	}
 	passwordSet(t)
-	w := &unreachableWalk{t: t, path: path, v: watchBroker(t, b), avail: map[string][]string{},
+	w := &unreachableWalk{t: t, path: path, v: watchBroker(t, b), avail: map[string][]string{}, bound: relHandledReport,
 		vclk: simsite.NewVirtual(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC))}
 	wasClock, wasStop, wasProf := runClock, stopped, simulatedProfiles
 	t.Cleanup(func() { runClock, stopped, simulatedProfiles = wasClock, wasStop, wasProf })
 	runClock = func() (clock.Clock, func(time.Duration)) { return w.vclk, w.advance }
+	wasMade, wasConnect := publisherMade, connect
+	t.Cleanup(func() { publisherMade, connect = wasMade, wasConnect })
+	publisherMade = func(p *ha.Publisher) { w.pub.Store(p) }
+	connect = func(o broker.Options, handle func(broker.Message)) (closer, error) {
+		c, err := wasConnect(o, handle)
+		if err == nil {
+			w.link.Store(&c)
+		}
+		return c, err
+	}
 	simulatedProfiles = func(ad *profiledev.Adapter, f *simprofile.Fleet) { w.a, w.fleet = ad, f }
 	ran := false
 	stopped = func() { ran = true; walk(w) }
