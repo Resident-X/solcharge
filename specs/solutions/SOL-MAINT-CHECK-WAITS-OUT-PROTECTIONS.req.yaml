@@ -1,0 +1,47 @@
+id: SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS
+type: deliverable
+category: solution
+title: The commissioning check waits out device protections and the card can always end a request in force
+status: active
+version: 1
+text: |
+  Restores two shipped behaviours.
+
+  A. A commissioning check can switch an on/off load off inside its declared minimum on time (the opening stop of a load found running, the device fail-safe it provokes by ceasing to refresh, and the final switch-off). The check shall make no start or stop a declared protection holds. Placement: the check in internal/commission/check.go, with one read on the commissioning handle of the one gate (internal/load) giving the protection that holds a start or a stop of the load and when it ends, computed by the existing protect.Declared StartHold/StopHold over the gate's own record, brought to the given snapshot by the gate's own run-state step. Whether a start is allowed stays judged by the gate's pass; no second copy of the protection rules.
+
+  Every change the check brings about is covered:
+  (1) the stop command that opens an on/off sweep waits while the stop is held;
+  (2) ceasing to refresh, where the device fail-safe stops the load (an on/off load, or a fail-safe level below the floor), waits while the stop is held;
+  (3) every start waits as now, when the gate refuses it;
+  (4) the final switch-off of an on/off load waits while the stop is held, whether the check passed, failed or ended because a reading or condition could not be relied on; a load whose link is lost is passed nothing and is not waited for.
+  Bound: a wait lasts at most the declared duration of the protection (the longer of minimum on time and stop period for a stop, minimum off time for a start) plus two report intervals; past it the check ends with the not-ready finding naming the protection (at the final switch-off the load is left running and the installer is told). Every wait prints one line naming the load, how long is left, the protection and its declared length, and that interrupting cancels. Lengths are worded by the plain duration words, the time left rounded up to whole minutes from one minute up. Cancelling during a wait makes no held change: a running load is left running, a stopped load stays stopped, and the check is recorded as ended by its caller. A load left running is left to the running system, whose own protections govern its later stop.
+
+  B. The home-assistant card hides Cancel forced run, and Resume for a stop, once the standing policy no longer allows that request, even while one is in force (the program keeps it in force: JRN-OVERRIDE-001.C5). Placement: ha-card/solcharge-card.js, the per-load actions: a control is offered where the policy allows a new request or one is in force; where one is in force and no new one is allowed, only the control that ends it shows. No layout change otherwise.
+
+  Out of scope: any way to skip or shorten a protection, and protections for the control loop, which are unchanged.
+rationale: |
+  ## Why
+  A protection exists to prevent damage to the device (OBL-SAFETY-001.C6); and a household member must be able to end a request they can see is in force.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-COMMISSIONING-WAITS-OUT-PROTECTIONS
+    type: justified-by
+  - target: DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM
+    type: justified-by
+  - target: JRN-CONFIGURE-SITE-001.C9
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: targets
+  - target: OBL-SAFETY-001.C6
+    type: targets
+  - target: PER-INSTALLER-001.C3
+    type: targets
+  - target: JRN-OVERRIDE-001.C5
+    type: targets

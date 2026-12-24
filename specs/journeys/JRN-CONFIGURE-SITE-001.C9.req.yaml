@@ -1,0 +1,12 @@
+id: JRN-CONFIGURE-SITE-001.C9
+type: criterion
+title: A commissioning check waits out a device protection and can be cancelled
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A commissioning check never stops or starts a load that a device protection holds. It waits until the protection allows the change, telling the installer why it is waiting and for how long, then carries on by itself and gives the result. The installer can cancel while it waits, which ends the check without making the held change: a running load is left running.
+links:
+  - target: JRN-CONFIGURE-SITE-001
+    type: criterion-of

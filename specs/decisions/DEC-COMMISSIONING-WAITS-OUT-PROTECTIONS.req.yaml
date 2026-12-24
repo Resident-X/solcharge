@@ -1,0 +1,31 @@
+id: DEC-COMMISSIONING-WAITS-OUT-PROTECTIONS
+type: decision
+category: tactical
+title: A commissioning check waits out device protections instead of breaking them or refusing to start
+status: active
+version: 1
+decided_by: david
+text: |
+  A commissioning check that would need to stop or start a load its device protection holds waits for the protection, says why and how long, carries on by itself, and can be cancelled. This holds for every declared protection (minimum on time, minimum off time, limit on stops) and for every change the check brings about, including the stop its own fail-safe observation causes and the final switch-off of an on/off load. Cancelling leaves the load as the protection holds it: a running load is left running, at no more than its floor.
+rationale: |
+  ## Context
+  A check could switch an on/off load off inside its declared minimum on time, which the protection exists to prevent. Owner decision, 2026-12-25.
+  ## Trade-offs
+  A check on a load with long protections takes several times longer; the installer is told why and for how long and need do nothing.
+  ## Reversibility
+  A separate installer option to start or stop early could be added without changing the default.
+  ## Consequences
+  The check's own waits are bounded by the protection's declared duration; a protection that still holds after it ends the check saying so.
+options_considered:
+  - option: Wait for the protection, say why and how long, carry on, allow cancel
+    reason_rejected: ""
+  - option: Refuse to start and tell the installer to try again later
+    reason_rejected: The installer would have to time each retry, and the check's own stops would still need the same wait.
+  - option: Stop the load anyway during commissioning
+    reason_rejected: Risks the device the protection exists for.
+chosen: Wait for the protection, say why and how long, carry on, allow cancel
+links:
+  - target: JRN-CONFIGURE-SITE-001.C9
+    type: addresses
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: addresses
