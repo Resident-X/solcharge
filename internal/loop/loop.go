@@ -1117,14 +1117,15 @@ func (l *Loop) sentTo(name string, cfg core.Config, in core.Inputs, prev core.St
 		sent.W = 0
 	}
 	sent.IdleW = cfg.ToleranceW()
-	// Kept from decision to decision, not read from the latest binding alone,
-	// which names the headroom even where another limit had already lowered the
-	// command. A restart starts it unset.
+	// Kept from decision to decision, since a command another limit lowered
+	// stays lowered once the headroom level has fallen to it; whether the
+	// sending decision's command is down by the headroom alone is the core's
+	// judgement. A restart starts it unset.
 	o := l.offers[name]
 	switch {
 	case sent.CmdW+sent.StepW > sent.MostW*(1+1e-9):
 		o.atMost = true
-	case l.lastD[name].Binding != core.BindingHeadroom && math.Abs(sent.CmdW-o.cmdW) > sent.StepW/2:
+	case !prev.ByHeadroom && math.Abs(sent.CmdW-o.cmdW) > sent.StepW/2:
 		o.atMost = false
 	}
 	o.cmdW = sent.CmdW

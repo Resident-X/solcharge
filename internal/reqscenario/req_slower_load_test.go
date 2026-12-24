@@ -40,12 +40,38 @@ type slowRig struct {
 	p rs.Params
 }
 
-func newSlowRig(t *testing.T, reg slowRegister, targetKWh float64) slowRig {
+// slowSite is what else is on the slow load's site.
+type slowSite struct {
+	name    string
+	setup   func(*rs.Setup)
+	arrange func(*rs.Rig)
+}
+
+// The sites on which the allocator limits an under-drawing load's share to the
+// headroom level, so it is named on the tie with the load's own cap: a second
+// load with no demand, taking the spare, and a battery below its threshold holding a place above
+// the load's demand, taking its charging first.
+var sharedSites = []slowSite{
+	{"beside a second load", func(c *rs.Setup) { c.SecondLoad = true }, func(*rs.Rig) {}},
+	{"behind a battery", func(c *rs.Setup) { c.Battery, c.BatteryThresholdPct = true, batteryThresholdPct }, func(r *rs.Rig) {
+		r.BatteryYields(batteryChargeW, 0)
+		r.SetSoC(batteryThresholdPct - 20)
+	}},
+}
+
+func newSlowRig(t *testing.T, reg slowRegister, targetKWh float64, sites ...slowSite) slowRig {
 	t.Helper()
 	model := reg.model
 	model.EnergyMeter = true
-	r := rs.New(t, rs.Setup{CautiousRateW: fmt.Sprint(slowCautiousW), LoadHardLimitA: "16", Load: model,
-		StandingDemands: []rs.Window{{Days: allDaysList, From: "12:00", Until: "00:00", TargetKWh: targetKWh, Deadline: "23:30"}}})
+	setup := rs.Setup{CautiousRateW: fmt.Sprint(slowCautiousW), LoadHardLimitA: "16", Load: model,
+		StandingDemands: []rs.Window{{Days: allDaysList, From: "12:00", Until: "00:00", TargetKWh: targetKWh, Deadline: "23:30"}}}
+	for _, site := range sites {
+		site.setup(&setup)
+	}
+	r := rs.New(t, setup)
+	for _, site := range sites {
+		site.arrange(r)
+	}
 	r.SetSurplus(slowSurplusW)
 	return slowRig{Rig: r, t: t, p: r.Params()}
 }
@@ -72,6 +98,35 @@ func (s slowRig) run(d time.Duration, surplusW, capW, share float64) {
 	}
 	s.Satisfy(true)
 	s.Run(30 * time.Second)
+}
+
+// eased is the draw a load slows from: below its most by enough that its offer
+// is brought down, and above what it settles at.
+const eased = 2600.0
+
+// slowInTwoStages starts the load drawing eased until its offer has come down
+// from the most, then slows it to trueW for d, so the headroom level falls
+// with the draw and the command follows it down.
+func (s slowRig) slowInTwoStages(d time.Duration, surplusW, trueW float64) {
+	s.t.Helper()
+	s.SetSurplus(surplusW)
+	s.Satisfy(false)
+	s.CapLoad(eased)
+	most := false
+	for start := s.Elapsed(); !(most && s.LevelW() < slowMostW-s.p.StepW); s.Run(decisionEvery) {
+		most = most || s.LevelW() == slowMostW
+		if s.Elapsed()-start > 10*time.Minute {
+			s.t.Fatalf("premise: the offer never came down from the most: %v W", s.LevelW())
+		}
+	}
+	s.Run(time.Minute)
+	s.CapLoad(trueW)
+	s.Run(d)
+	s.Satisfy(true)
+	// With no surplus everything else on the site stops too, so the next run
+	// starts with the slow load first in line for it.
+	s.SetSurplus(0)
+	s.Run(20 * time.Minute)
 }
 
 // outBy is how far, as a share of the true time, the prediction is from the
@@ -176,11 +231,83 @@ func TestRunsOfferedLessNeverWalkTheLearnedRateDown(t *testing.T) {
 	})
 }
 
+// REQ-TIME-TO-TARGET-001.C2: a slow load is learned where the allocator also
+// runs and names the headroom level as the load's share, the load slowing in
+// stages so that its offer follows its draw down.
+//   - Near-miss: before the configured number of runs it is still the cautious
+//     prediction.
+func TestASlowerLoadSharingTheSiteIsLearned(t *testing.T) {
+	const trueW = 1800
+	for _, site := range sharedSites {
+		for _, reg := range promisedRegisters {
+			t.Run(site.name+"/"+reg.name, func(t *testing.T) {
+				s := newSlowRig(t, reg, 16, site)
+				surplusW := slowSurplusW
+				if site.name == "behind a battery" {
+					surplusW += batteryChargeW
+				}
+				for i := 1; i < s.p.DeadlineRuns; i++ {
+					s.slowInTwoStages(slowRun, surplusW, trueW)
+				}
+				s.checkWithin(trueW, false, "before the configured runs")
+				s.slowInTwoStages(slowRun, surplusW, trueW)
+				s.checkWithin(trueW, true, "after the configured runs")
+			})
+		}
+	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: real surplus that takes
+// the offer a step or more below the level the underdraw headroom sets ends
+// the load's being offered its most, on a shared site too: the load slowing
+// further under that offer, which the headroom then holds, teaches nothing.
+func TestSurplusAStepBelowTheHeadroomEndsTheOfferOfItsMost(t *testing.T) {
+	const firstW, laterW, scarceW = 1800.0, 800.0, 1600.0
+	for _, site := range append([]slowSite{{"alone", func(*rs.Setup) {}, func(*rs.Rig) {}}}, sharedSites...) {
+		t.Run(site.name, func(t *testing.T) {
+			s := newSlowRig(t, promisedRegisters[0], 16, site)
+			if site.name == "beside a second load" {
+				s.Second().Cap(1) // idle, so the cut falls on the slow load
+			}
+			spare := 0.0
+			if site.name == "behind a battery" {
+				spare = batteryChargeW
+			}
+			for range s.p.DeadlineRuns {
+				s.SetSurplus(slowSurplusW + spare)
+				s.Satisfy(false)
+				s.CapLoad(firstW)
+				most := false
+				for start := s.Elapsed(); !(most && s.LevelW() < slowMostW-s.p.StepW); s.Run(decisionEvery) {
+					most = most || s.LevelW() == slowMostW
+					if s.Elapsed()-start > 10*time.Minute {
+						t.Fatalf("premise: the offer never came down to the headroom from the most: %v W", s.LevelW())
+					}
+				}
+				level := s.LevelW()
+				// Less surplus than the load draws, the battery's charging
+				// gone too: the import is cut.
+				s.SetSurplus(scarceW)
+				s.Run(2 * time.Minute)
+				if got := s.LevelW(); !(got > 0 && got <= level-s.p.StepW) {
+					t.Fatalf("premise: the offer is %v W, want it a step or more below the headroom level %v W", got, level)
+				}
+				s.CapLoad(laterW)
+				s.Run(slowRun)
+				s.Satisfy(true)
+				s.Run(30 * time.Second)
+			}
+			s.checkWithin(slowCautiousW, true, "after the runs")
+		})
+	}
+}
+
 // REQ-LATEST-START-001.C2: a load offered its most that draws below what it was
 // sent by more than the tolerance moves its latest start earlier within the run
 // as its register shows the slow progress.
 //   - Positive: far below, its offer brought down to it by the underdraw
-//     headroom; and just above the draw that counts as none.
+//     headroom, alone or on a shared site; and just above the draw that counts
+//     as none.
 //   - Near-miss: drawing as sent, or below by no more than the tolerance while
 //     the register keeps up with the expected rate, does not move it.
 //   - Boundary: at the draw that counts as none it does not move it either, nor
@@ -193,20 +320,32 @@ func TestSlowProgressOfALoadOfferedItsMostMovesItsLatestStartWithinTheRun(t *tes
 		drawW float64
 		yield float64 // the share of its draw the register counts
 		moved bool
+		sites []slowSite
 	}{
-		{"far below", 1800, 1, true},
-		{"below beyond the tolerance", 0.8 * slowCautiousW, 1, true},
-		{"just above the draw that counts as none", tolW + 10, 1, true},
-		{"at the draw that counts as none", tolW, 1, false},
-		{"nothing drawn", 0, 1, false},
-		{"as sent", slowMostW, slowCautiousW / slowMostW, false},
-		{"below within the tolerance", 0.93 * slowCautiousW, 1 / 0.93, false},
+		{"far below", 1800, 1, true, nil},
+		{"far below beside a second load", 1800, 1, true, sharedSites[:1]},
+		{"far below behind a battery", 1800, 1, true, sharedSites[1:]},
+		{"below beyond the tolerance", 0.8 * slowCautiousW, 1, true, nil},
+		{"just above the draw that counts as none", tolW + 10, 1, true, nil},
+		{"at the draw that counts as none", tolW, 1, false, nil},
+		{"nothing drawn", 0, 1, false, nil},
+		{"as sent", slowMostW, slowCautiousW / slowMostW, false, nil},
+		{"below within the tolerance", 0.93 * slowCautiousW, 1 / 0.93, false, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := newSlowRig(t, slowRegister{"", rs.LoadModel{RegisterStepWh: coarseStepWh, Yield: c.yield * (1 + 1e-9)}}, 16)
+			s := newSlowRig(t, slowRegister{"", rs.LoadModel{RegisterStepWh: coarseStepWh, Yield: c.yield * (1 + 1e-9)}}, 16, c.sites...)
+			if len(c.sites) > 0 && c.sites[0].name == "behind a battery" {
+				s.SetSurplus(slowSurplusW + batteryChargeW)
+			}
 			s.CapLoad(c.drawW)
 			if c.drawW == 0 {
 				s.Satisfy(true)
+			}
+			if len(c.sites) > 0 {
+				// Slowed in stages, the offer following the draw down.
+				s.CapLoad(eased)
+				s.Run(5 * time.Minute)
+				s.CapLoad(c.drawW)
 			}
 			// Long enough for the register to have moved several times, in
 			// the one run.

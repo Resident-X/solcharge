@@ -109,12 +109,11 @@ func TestAnOfferBroughtDownByTheHeadroomAloneIsKeptFromDecisionToDecision(t *tes
 	cfg := core.Config{}
 	cfg.Control.MaxW, cfg.Control.StepW, cfg.Control.ToleranceW = mostW, stepW, 345
 	newLoop := func() *Loop {
-		return &Loop{links: map[string]time.Time{}, most: map[string]commandable{}, offers: map[string]offer{}, lastD: map[string]core.Decision{}}
+		return &Loop{links: map[string]time.Time{}, most: map[string]commandable{}, offers: map[string]offer{}}
 	}
 	l := newLoop()
-	sent := func(cmdW float64, b core.Binding) bool {
-		l.lastD["car"] = core.Decision{Binding: b}
-		s := l.sentTo("car", cfg, core.Inputs{}, core.State{Command: core.Level(cmdW)}, cmdW)
+	sent := func(cmdW float64, byHeadroom bool) bool {
+		s := l.sentTo("car", cfg, core.Inputs{}, core.State{Command: core.Level(cmdW), ByHeadroom: byHeadroom}, cmdW)
 		if s.IdleW != 345 {
 			t.Fatalf("the draw that counts as none is %v", s.IdleW)
 		}
@@ -123,30 +122,30 @@ func TestAnOfferBroughtDownByTheHeadroomAloneIsKeptFromDecisionToDecision(t *tes
 	for i, c := range []struct {
 		name string
 		cmdW float64
-		b    core.Binding
+		by   bool
 		want bool
 	}{
-		{"never at the most", 2300, core.BindingHeadroom, false},
-		{"at the most", mostW, core.BindingMaximum, true},
-		{"brought down by the headroom", 2990, core.BindingHeadroom, true},
-		{"further down by it", 2300, core.BindingHeadroom, true},
-		{"held there by another", 2300, core.BindingUnconfirmed, true},
-		{"moved by half a step", 2300 - stepW/2, core.BindingUnconfirmed, true},
-		{"moved by more than half a step", 2300 - stepW - 1, core.BindingUnconfirmed, false},
-		{"lowered by another limit", 1380, core.BindingImportCap, false},
-		{"the headroom naming it since", 1380, core.BindingHeadroom, false},
-		{"raised again, short of the most", 2300, core.BindingLatest, false},
-		{"a step short of the most", mostW - stepW, core.BindingLatest, false},
-		{"within a step of the most", mostW - stepW + 1, core.BindingLatest, true},
-		{"raised by another, short of the most", 3000, core.BindingLatest, false},
+		{"never at the most", 2300, true, false},
+		{"at the most", mostW, false, true},
+		{"brought down by the headroom", 2990, true, true},
+		{"further down by it", 2300, true, true},
+		{"held there by another", 2300, false, true},
+		{"moved by half a step", 2300 - stepW/2, false, true},
+		{"moved by more than half a step", 2300 - stepW - 1, false, false},
+		{"lowered by another limit", 1380, false, false},
+		{"the headroom holding it since", 1380, true, false},
+		{"raised again, short of the most", 2300, false, false},
+		{"a step short of the most", mostW - stepW, false, false},
+		{"within a step of the most", mostW - stepW + 1, false, true},
+		{"raised by another, short of the most", 3000, false, false},
 	} {
-		if got := sent(c.cmdW, c.b); got != c.want {
+		if got := sent(c.cmdW, c.by); got != c.want {
 			t.Errorf("%d %s: by the headroom alone %v, want %v", i, c.name, got, c.want)
 		}
 	}
-	sent(mostW, core.BindingMaximum)
+	sent(mostW, false)
 	l = newLoop()
-	if sent(2990, core.BindingHeadroom) {
+	if sent(2990, true) {
 		t.Error("a restart kept the offer's history")
 	}
 }

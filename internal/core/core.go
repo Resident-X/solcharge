@@ -676,6 +676,11 @@ type State struct {
 	// StepW is the coarsest resolution the load has been seen to apply its
 	// commands at; zero for none coarser than configured.
 	StepW float64
+	// ByHeadroom is set when the command in force is not below the level the
+	// underdraw headroom sets for the load's draw, while that cap is in force:
+	// nothing but the headroom holds it under the load's most
+	// ([Config.byHeadroom]).
+	ByHeadroom bool
 	// ReducedAt is when the first reduction or stop of the load's draw that
 	// it has not yet followed was commanded, zero when there is none;
 	// Alternative is whether the
@@ -1513,6 +1518,7 @@ func (t *tick) record() {
 		d.CountedW = math.Max(d.CountedW, next.DrawW)
 	}
 	next.Command = d.Command
+	next.ByHeadroom = t.drawFresh && cfg.byHeadroom(prev, *next, in, d.Command.W())
 	t.d = d
 }
 
@@ -2178,6 +2184,23 @@ func (cfg Config) ReserveW(prev State, observedStepW, drawW float64) float64 {
 		return 0
 	}
 	return cfg.controlFor(prev, observedStepW).CapW(drawW)
+}
+
+// byHeadroom reports whether cmdW, the command the load received, is down by
+// the underdraw headroom alone: the cap is in force, and cmdW is less than a
+// whole step under the level it sets for the load's draw. It is judged on the
+// level, not on which limit the decision names, since the allocator's reserve
+// share gives the same level and is named on the tie; any limit that takes the
+// command a step or more under it is another limit's lowering
+// (DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE). The cap in force is the
+// one this decision saw, or the one the allocator reserved by.
+func (cfg Config) byHeadroom(prev, next State, in Inputs, cmdW float64) bool {
+	if cfg.Kind != KindContinuous || !(prev.Control.Capped || next.Control.Capped) || !(cmdW > 0) {
+		return false
+	}
+	ctl := cfg.controlFor(prev, in.Observed.StepW)
+	step := math.Max(ctl.StepW, ctl.AppliedStepW)
+	return cmdW > ctl.CapW(math.Max(in.LoadDraw.Value, 0))-step*(1-1e-9)
 }
 
 // StartHeldWords says in plain words which declared protection holds a load that
