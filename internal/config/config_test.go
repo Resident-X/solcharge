@@ -597,6 +597,7 @@ func TestVariantMustBeDeclared(t *testing.T) {
 	refused(t, edit(t, "    variant: single-phase\n", ""), [2]string{"loads[0].variant", "missing"})
 }
 
+// DEC-INSTALLATION-CONFIG-STRICT-YAML:
 // Every value is checked for its type and sign.
 func TestValuesOfTheWrongKindRefused(t *testing.T) {
 	for _, c := range []struct{ old, new, path string }{

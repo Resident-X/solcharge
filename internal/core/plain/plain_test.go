@@ -22,6 +22,8 @@ func TestPowerUnitBoundary(t *testing.T) {
 	}
 }
 
+// OBL-USABILITY-001.C2: an energy figure is written in the one form every
+// surface uses.
 func TestEnergy(t *testing.T) {
 	for wh, want := range map[float64]string{12000: "12 kWh", 40000: "40 kWh", 7250: "7.25 kWh"} {
 		if got := Energy(wh); got != want {

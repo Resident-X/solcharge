@@ -205,15 +205,19 @@ func (g graph) notInForce(id string) string {
 // checked as a criterion of the full ID before it in the same comment group;
 // one with no full ID before it is not a citation.
 func staleCitations(fset *token.FileSet, rel string, f *ast.File, g graph) []string {
+	return staleIn(rel, goComments(fset, f), g)
+}
+
+// staleIn is staleCitations over comments from any language.
+func staleIn(rel string, groups [][]commentText, g graph) []string {
 	var out []string
-	for _, cg := range f.Comments {
+	for _, cg := range groups {
 		prev := ""
-		for _, c := range cg.List {
-			start := fset.Position(c.Slash)
-			for _, loc := range livingCitation.FindAllStringIndex(c.Text, -1) {
-				id := c.Text[loc[0]:loc[1]]
+		for _, c := range cg {
+			for _, loc := range livingCitation.FindAllStringIndex(c.text, -1) {
+				id := c.text[loc[0]:loc[1]]
 				if strings.HasPrefix(id, ".") {
-					if prev == "" || (loc[0] > 0 && isIDByte(c.Text[loc[0]-1])) {
+					if prev == "" || (loc[0] > 0 && isIDByte(c.text[loc[0]-1])) {
 						continue
 					}
 					id = criterionSuffix.ReplaceAllString(prev, "") + id
@@ -221,7 +225,7 @@ func staleCitations(fset *token.FileSet, rel string, f *ast.File, g graph) []str
 					prev = id
 				}
 				if why := g.notInForce(id); why != "" {
-					line := start.Line + strings.Count(c.Text[:loc[0]], "\n")
+					line := c.line + strings.Count(c.text[:loc[0]], "\n")
 					out = append(out, fmt.Sprintf("%s:%d: comment cites %s: %s; %s", rel, line, id, why, citeLiving))
 				}
 			}

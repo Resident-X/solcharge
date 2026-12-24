@@ -993,6 +993,7 @@ func TestFollowedStopStartsTheMinimumOffHold(t *testing.T) {
 	}
 }
 
+// DEC-REBUILD-WITH-PREDECESSOR-PARITY:
 // A tick on which the predecessor did not rise does not take an entry that
 // requires a short or a met run, and a don't-care entry takes any state.
 func TestLookupMeasuredRun(t *testing.T) {

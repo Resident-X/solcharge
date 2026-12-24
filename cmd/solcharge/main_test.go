@@ -172,6 +172,7 @@ func TestRunRefusesWhatValidateRefuses(t *testing.T) {
 	}
 }
 
+// DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE:
 // The control mode runs the control loop over an accepted configuration's
 // loads, through their compiled drivers, until it is stopped; with no driver
 // for a load's device type it controls nothing and says why.

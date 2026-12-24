@@ -1,5 +1,6 @@
 // Package oracle is the predecessor's decision engine and its tests, kept as
-// the parity oracle for the new core until parity holds. The parity harness
+// the parity oracle for the new core until parity holds
+// (DEC-REBUILD-WITH-PREDECESSOR-PARITY). The parity harness
 // (internal/parity) feeds the new core the same inputs at every tick and
 // compares the commands.
 //

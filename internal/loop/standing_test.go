@@ -95,6 +95,7 @@ func TestProgramHoldsALoadAsItsScheduledRunStatesInsideTheWindow(t *testing.T) {
 	r.loop.Stop()
 }
 
+// REQ-DEMAND-WINDOWS-001.C2:
 // A load with no standing policy runs as it did: off on no surplus.
 func TestProgramLeavesALoadWithNoStandingPolicyAsItWas(t *testing.T) {
 	r := newRig(t, load.Passes{"car": true})

@@ -4,7 +4,7 @@
 // into that load's "Request command" entity, which any Home Assistant user may set; a standing-policy
 // change is published through Home Assistant's MQTT publish action, which only an administrator may use.
 // Every action is previewed, then confirmed, and its answer is read from the site's "Latest answers"
-// entity and shown where the action was taken.
+// entity and shown where the action was taken (DEC-HA-CARD-AND-ANSWERED-COMMANDS, OBL-USABILITY-001.C3).
 //
 //   type: custom:solcharge-card
 //   base_topic: solcharge   # optional, as home_automation.base_topic
@@ -176,7 +176,7 @@ class SolchargeCard extends HTMLElement {
   }
 
   // _admin is whether the person using the card may change the standing policy: only a Home Assistant
-  // administrator may use the MQTT publish action.
+  // administrator may use the MQTT publish action (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
   _admin() {
     return !!(this._hass && this._hass.user && this._hass.user.is_admin);
   }
@@ -232,7 +232,7 @@ class SolchargeCard extends HTMLElement {
   // ---- drawing ----
 
   // _redraw is every redraw the person did not cause. It never takes a control from under them: it waits while a field
-  // has focus or a press is under way, and is drawn once both are over.
+  // has focus or a press is under way, and is drawn once both are over (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
   _redraw() {
     const a = this.shadowRoot.activeElement;
     this._deferred = !!this._pressed || (!!a && (a.tagName === "INPUT" || a.tagName === "SELECT"));
@@ -461,7 +461,7 @@ class SolchargeCard extends HTMLElement {
   }
 
   // _zone is the site's time zone as the site announces it, in which the card shows and takes every time: "" while it
-  // is missing, unavailable or not a zone this browser knows.
+  // is missing, unavailable or not a zone this browser knows (OBL-USABILITY-001.C1).
   _zone() {
     const e = this._entity(this._site(), SITE.zone);
     return has(e) && knownZone(e.state) ? e.state : "";
@@ -652,7 +652,7 @@ class SolchargeCard extends HTMLElement {
       case "forced": {
         // A forced run ends after a duration or once an amount of energy is delivered, whichever is chosen, never both.
         // An amount that is missing, not a number or not above 0 is refused here and not sent; its upper bound is the
-        // program's to judge.
+        // program's to judge (OBL-USABILITY-001.C4).
         const energy = form("end") === "energy";
         if (energy && !(num("energy") > 0)) {
           this._acts[loadPlace(load)] = { step: "no-energy", kind: "load", slug: load, at: Date.now() };

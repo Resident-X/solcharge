@@ -351,6 +351,7 @@ func TestAMissNamesWhatHeldTheLoadBelowTheDrawItNeeded(t *testing.T) {
 	}
 }
 
+// REQ-DEADLINE-OUTCOME-001.C2:
 // The occurrences and records survive a restart: the book, written and read
 // back, keeps a demand urgent and its records.
 func TestBookSurvivesARestart(t *testing.T) {

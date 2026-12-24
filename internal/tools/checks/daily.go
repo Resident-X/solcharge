@@ -19,6 +19,7 @@ type Run struct {
 // counts reports whether a run is a full run of main: started by the
 // schedule or by hand (workflow_dispatch) with main as its branch. A run
 // started by hand from another branch reports that branch and never counts.
+// (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
 func (r Run) counts() bool {
 	return r.HeadBranch == "main" && (r.Event == "schedule" || r.Event == "workflow_dispatch")
 }

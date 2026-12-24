@@ -299,6 +299,7 @@ func TestFullVerificationChecksOutTheTriggeringCommit(t *testing.T) {
 	}
 }
 
+// REQ-RELEASE-001.C2:
 // Supporting shape of the release workflow (not the publication's proof): it
 // starts by hand with a step choice, holds the permissions provenance needs,
 // refuses first from any ref but main, and creates the release at the

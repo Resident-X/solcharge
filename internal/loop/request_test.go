@@ -61,6 +61,7 @@ func TestAcceptedForcedRunIsNotHeldByAnotherLoadsRaiseThatStep(t *testing.T) {
 	}
 }
 
+// REQ-REQUEST-PROMPTNESS-001.C2:
 // Near-miss: with no request the same surplus starts one load a step.
 func TestSurplusRaisesWithoutARequestAreHeldToOneChangeAStep(t *testing.T) {
 	// A van demand in force now, so it also takes surplus, and no request.

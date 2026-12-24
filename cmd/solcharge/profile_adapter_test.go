@@ -580,6 +580,7 @@ func TestADifferentReportedIdentityWithdrawsThePassOfThatLoadOnly(t *testing.T) 
 	}
 }
 
+// REQ-COMMISSIONING-VALIDITY-001.C2:
 // A pass whose identity is another device's is not the device's: the reason a
 // load is not covered is named by the coverage.
 func TestCoverageNamesAnIdentityThatIsNotTheCommissionedOne(t *testing.T) {
@@ -776,6 +777,7 @@ func contains(xs []string, x string) bool {
 	return false
 }
 
+// DEC-DEVICE-PROFILES-FOR-BROKER-DEVICES:
 // The running system serves a profile load's check through the same adapter
 // as it controls it: its topics are on the system's one link, the connection
 // starts the establishment, and what the adapter publishes goes out on that

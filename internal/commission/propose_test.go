@@ -532,6 +532,7 @@ func TestAFloorAboveTheSiteHardLimitIsRefusedByTheSharedJudge(t *testing.T) {
 	}
 }
 
+// REQ-COMMISSIONING-CHECK-001.C4:
 // the on draw is asked of the shared judge as the entry's floor, and a refusal
 // is a fault whose statement carries the judge's reason.
 func TestAnOnDrawTheSharedJudgeRefusesIsAFaultCarryingItsReason(t *testing.T) {
