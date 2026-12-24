@@ -23,3 +23,7 @@ links:
     type: justified-by
   - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
     type: targets
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: 0fb0589263baede1ea22d4392e79416381ba05de956842355de4f40f1c1527f9
+  gating_profile: ""
