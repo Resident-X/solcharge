@@ -181,8 +181,10 @@ runs the check itself, through the same command gate and within the same limits 
 controlling your other loads; only the check commands the load being checked, and the system reports that load as
 under commissioning in its log and in this command's output until the check ends. Naming no load checks each load in
 turn, one at a time; a request for a load already under a check is refused with that reason. It takes several
-minutes, because it waits for the device's fail-safe to engage, and it can be repeated for one load at any time
-without stopping the system.
+minutes, because it waits for the device's fail-safe to engage. It also waits out any protection the load's device
+type declares (minimum on time, minimum off time, limit on stops) before it starts or stops the load, saying why and
+for how long; you can interrupt it while it waits, which leaves a running load running. It can be repeated for one
+load at any time without stopping the system.
 
 The request travels over a local channel under `state_dir` (a `control` directory holding a socket and a token, each
 readable only by the user the system runs as): a caller without that user's access to `state_dir` is refused, and
