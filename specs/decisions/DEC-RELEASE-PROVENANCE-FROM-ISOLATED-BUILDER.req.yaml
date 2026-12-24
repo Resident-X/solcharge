@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: A release is attested by a job that runs none of the built code, in a reusable workflow, naming the commit the run started from
 status: active
-version: 2
+version: 3
 text: |
   A release is built, attested and published by three jobs of one reusable workflow that only the release workflow calls, on GitHub-hosted runners.
 
@@ -19,7 +19,7 @@ text: |
 
   What this claims against SLSA v1.2 Build (read at slsa.dev): L1 and L2 hold (provenance generated, identifies the files by digest, signed through the platform, hosted build, distributed by the platform's attestation store). Of L3: the signing authority is not reachable from the job that runs the build steps, and each build runs on a fresh hosted machine with no cache. Two points are not claimed outright. L3 asks that the provenance's external parameters be complete, and the platform's provenance does not record the version step chosen at dispatch; that step names the files and the release and changes no byte the compiler is given. And the reusable workflow lives in this repository, so its isolation holds against the build's code and dependencies, not against someone able to change the main branch's workflows. Documents say "built with GitHub's SLSA Build L3 reusable-workflow arrangement" and name both limits; they do not say the release "is SLSA Level 3".
 
-  The repository test that guards these workflows holds the attest and publish jobs, the plan step and the reusable workflow's top level to their exact committed shape (action versions apart, so a dependency update passes): any other edit fails it. Judging what shell text does was rejected, because each rule of that kind left another spelling that passed.
+  The repository test that guards these workflows holds both release workflow files to a reviewed copy of their exact parsed content (action versions apart, so a dependency update passes): any other edit fails it until the copy is changed with it. Judging by rules what a step or job does was rejected, because each rule of that kind left another spelling that passed.
 rationale: |
   ## Context
   v0.1.0 was built and attested by one job holding every permission, so the code being built could reach the signing authority (L2 at most); its provenance names the tip of main the run was started from, not the older verified commit that was built; only the archive is attested; actions were named by movable major tags.
