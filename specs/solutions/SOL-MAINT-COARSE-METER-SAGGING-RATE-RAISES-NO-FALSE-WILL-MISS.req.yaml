@@ -24,4 +24,4 @@ links:
   - target: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE
     type: depends-on
 attributes:
-  deprecation_reason: Accepted as a known gap (DEC-GAP-COARSE-METER-FALSE-WILL-MISS); it does not meet the filing bar.
+  deprecation_reason: Not built; REQ-HA-LOAD-PROGRESS-001.C2 stays open.

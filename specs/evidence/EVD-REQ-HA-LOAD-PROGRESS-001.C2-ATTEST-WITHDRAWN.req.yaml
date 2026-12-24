@@ -1,0 +1,17 @@
+id: EVD-REQ-HA-LOAD-PROGRESS-001.C2-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-HA-LOAD-PROGRESS-001.C2 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-24T04:40:14Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: 'reproduced: 8 kWh in four hours on a 3420 W draw alerts between register steps'
+text: |-
+  Withdraws the attestation. On a load whose energy register moves in coarse steps, the achieved rate sags between steps, so a load on track is shown a finish later than it will be, or as not expected by its deadline. Reproduced at 300 Wh and 1000 Wh steps.
+links:
+  - target: REQ-HA-LOAD-PROGRESS-001.C2
+    type: satisfies

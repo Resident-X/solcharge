@@ -66,8 +66,8 @@ PR each. A level exists only where the work beneath it warrants one:
   that criterion is unscoped, not maintenance. A defect in the criterion being built is fixed in place, not filed;
   a criterion that said the wrong thing is superseded instead (DEC-MAINTENANCE-CONTINUOUS-LANE).
   **Filing bar:** a finding becomes a node only if it affects a user journey or is needed to meet a requirement
-  criterion (safety included); anything else is fixed in place when small, dropped, or recorded once as a known
-  gap. Reviews block only on the criteria being built.
+  criterion (safety included); anything else is fixed in place when small, or dropped. An unfixed shortfall stays as an
+  open (unattested) requirement criterion: no separate gap record, and it is not filed again. Reviews block only on the criteria being built.
 - There is no milestone level. Upstream skills and docs that say "milestone" mean whichever of epic or task fits
   here.
 

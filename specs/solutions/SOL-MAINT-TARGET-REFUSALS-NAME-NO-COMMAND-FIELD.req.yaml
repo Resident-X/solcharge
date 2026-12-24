@@ -14,4 +14,4 @@ links:
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
 attributes:
-  deprecation_reason: Accepted as a known gap (DEC-GAP-TARGET-REFUSALS-NAME-FIELDS); it does not meet the filing bar.
+  deprecation_reason: Not built; REQ-HA-REQUEST-ANSWER-001.C1 stays open.

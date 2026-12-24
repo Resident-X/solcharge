@@ -1,0 +1,17 @@
+id: EVD-REQ-HA-REQUEST-ANSWER-001.C1-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-HA-REQUEST-ANSWER-001.C1 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-24T04:40:15Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: the target refusals in internal/ha/intake.go
+text: |-
+  Withdraws the attestation. Some refusals of a charging target still name command fields: both an energy and a level given, a level target with no starting level, and fields only a level target takes.
+links:
+  - target: REQ-HA-REQUEST-ANSWER-001.C1
+    type: satisfies
