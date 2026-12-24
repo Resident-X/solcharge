@@ -254,3 +254,35 @@ func TestOneOffForcedRunMaxMustBeAboveZero(t *testing.T) {
 		refused(t, file(bad), [2]string{"standing_policy.one_off_requests[0].forced_run_max_w", ""})
 	}
 }
+
+// JRN-SET-POLICY-001.C2: a configuration file with a fault elsewhere and a
+// valid demand names that fault alone: the demand is judged against its load's
+// limits and refused by none of it.
+func TestAFaultElsewhereInTheFileAddsNoFalseStandingProblem(t *testing.T) {
+	valid := `standing_policy:
+  max_target_kwh: 200
+  demands:
+    - name: charge
+      load: car
+      days: [mon]
+      from: "00:00"
+      until: "00:00"
+      minimum_power_w: 2000
+      target_kwh: 150
+`
+	if _, rep := parse(t, validFile+valid); len(rep) > 0 {
+		t.Fatalf("the fixture is refused:\n%s", rep.Error())
+	}
+	for _, c := range []struct{ name, file, path string }{
+		{"the listen address", edit(t, `listen: ":8887"`, `listen: 5`) + valid, "ocpp.listen"},
+		{"the site's hard limit", edit(t, "  hard_limit_a: 40\n", "  hard_limit_a: -1\n") + valid, "site.hard_limit_a"},
+		{"the load's hard limit", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: x\n") + valid, "loads[0].hard_limit_a"},
+		{"a floor above the hard limit", edit(t, "    hard_limit_a: 20\n", "    hard_limit_a: 20\n    floor_a: 30\n") + valid, "loads[0].floor_a"},
+		{"the largest target", validFile + strings.Replace(valid, "max_target_kwh: 200", "max_target_kwh: x", 1), "standing_policy.max_target_kwh"},
+	} {
+		_, rep := parse(t, c.file)
+		if len(rep) != 1 || rep[0].Path != c.path {
+			t.Errorf("%s: want the one problem at %s, got:\n%s", c.name, c.path, rep.Error())
+		}
+	}
+}

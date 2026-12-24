@@ -36,6 +36,11 @@ on:
         required: false
         type: boolean
         default: false
+      share:
+        description: The share of the full run a job runs (check:full only); empty for all of it
+        required: false
+        type: string
+        default: ""
       timeout-minutes:
         description: The job time limit, in place of GitHub's six-hour default
         required: true
@@ -106,6 +111,7 @@ jobs:
         run: go run ./internal/tools/checks pin-times .
       - name: Run task ${{ inputs.task }}
         env:
+          FULL_SHARE: ${{ inputs.share }}
           GIT_OPTIONAL_LOCKS: "0" # a git status during the round (the linter's) takes no index lock, so .git's pinned time holds
         run: task ${{ inputs.task }}
       # The second supported platform (DEC-SUPPORTED-PLATFORMS): every package and its tests must

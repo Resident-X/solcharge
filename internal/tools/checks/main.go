@@ -4,7 +4,7 @@
 // same tasks.
 //
 //	checks round -build-target <duration> -suite-target <duration> -test-target <duration> -test-timeout <duration> -check-timeout <duration>
-//	checks full -test-timeout <duration> -check-timeout <duration>
+//	checks full -test-timeout <duration> -check-timeout <duration> [-share <share>]
 //	checks daily -workflow <workflow file>
 //	checks release -workflow <workflow file> -step patch|minor|major -notes <file>
 //	checks release-card -release <dir> -card <repository card>
@@ -45,7 +45,10 @@
 // full runs the same compile checks (the test binaries' build pass included) and static-analysis gate, and every test, slow ones included, with
 // the cache's results never reused (-count=1), so anything the cache would
 // hide is caught there. It runs side by side, each under -test-timeout: the
-// parts of the program package and everything else (parts.go).
+// parts of the program package and everything else (parts.go). -share runs one
+// share of it, so a platform's full run can be split over runners; an empty one
+// is the whole run. The share without the compile checks and the gate still
+// builds every test binary first.
 //
 // repo-settings applies the public repository's declared settings, once the
 // owner confirms by naming the repository and the required check's latest
@@ -111,14 +114,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		defer stop()
 		return round(stdout, limited{ctx, t.CheckTimeout}, t)
 	case "full":
-		limit, checkLimit, err := fullFlags(args[1:], stderr)
+		limit, checkLimit, share, err := fullFlags(args[1:], stderr)
 		if err != nil {
 			sayln(stderr, "checks full:", err)
 			return 2
 		}
 		ctx, stop := interruptContext()
 		defer stop()
-		return full(stdout, limited{ctx, checkLimit}, limit)
+		return full(stdout, limited{ctx, checkLimit}, limit, share)
 	case "daily":
 		workflow, err := dailyFlags(args[1:], stderr)
 		if err != nil {
@@ -214,27 +217,31 @@ func roundFlags(args []string, stderr io.Writer) (Targets, error) {
 }
 
 // fullFlags reads the full run's hard time limits, each required and above
-// zero; any other flag or argument is refused.
-func fullFlags(args []string, stderr io.Writer) (testLimit, checkLimit time.Duration, err error) {
+// zero, and the optional share; any other flag, share or argument is refused.
+func fullFlags(args []string, stderr io.Writer) (testLimit, checkLimit time.Duration, share string, err error) {
 	fs := flag.NewFlagSet("full", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.DurationVar(&testLimit, "test-timeout", 0, "the hard time limit a test binary may run before it is stopped and the full run fails (required)")
 	fs.DurationVar(&checkLimit, "check-timeout", 0, "the hard time limit each non-test command (vet, lint, build) may run before it is stopped and the full run fails (required)")
+	fs.StringVar(&share, "share", "", "the share of the full run to run, "+strings.Join(shares, " or ")+"; empty for all of it")
 	if err := fs.Parse(args); err != nil {
-		return 0, 0, err
+		return 0, 0, "", err
 	}
 	if err := noArgs(fs); err != nil {
-		return 0, 0, err
+		return 0, 0, "", err
 	}
 	if err := required(fs, "test-timeout", "check-timeout"); err != nil {
-		return 0, 0, err
+		return 0, 0, "", err
+	}
+	if share != "" && !slices.Contains(shares, share) {
+		return 0, 0, "", fmt.Errorf("-share %q: want %s, or empty for all of it", share, strings.Join(shares, " or "))
 	}
 	for name, d := range map[string]time.Duration{"test-timeout": testLimit, "check-timeout": checkLimit} {
 		if d <= 0 {
-			return 0, 0, fmt.Errorf("-%s must be above zero, got %s", name, d)
+			return 0, 0, "", fmt.Errorf("-%s must be above zero, got %s", name, d)
 		}
 	}
-	return testLimit, checkLimit, nil
+	return testLimit, checkLimit, share, nil
 }
 
 // noArgs refuses arguments left after the flags.
@@ -492,17 +499,22 @@ func timeReport(w io.Writer, res Results, took time.Duration, t Targets) {
 // slowestNamed is how many of the slowest tests every round and full run name.
 const slowestNamed = 5
 
-func full(w io.Writer, b limited, limit time.Duration) int {
+func full(w io.Writer, b limited, limit time.Duration, share string) int {
 	module, err := modulePath(b)
 	if err != nil {
 		sayln(w, err)
 		return finish(w, "Full run", []string{stoppedFailure("go list -m", err)})
 	}
-	failed := compileChecks(w, b)
+	var failed []string
+	if share == shareProgram {
+		failed = step(w, b, nil, "go", testBuildArgs...)
+	} else {
+		failed = compileChecks(w, b)
+	}
 	if b.ctx.Err() != nil {
 		return finish(w, "Full run", failed)
 	}
-	res, broken := fullTests(w, b, module, limit)
+	res, broken := fullTests(w, b, module, limit, share)
 	report(w, res)
 	packageTimes(w, res, limit)
 	return finish(w, "Full run", append(append(failed, broken...), res.Failed...))

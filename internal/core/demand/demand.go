@@ -132,21 +132,36 @@ var dayNames = map[string]time.Weekday{
 // ParseDays reads day names (mon..sun), refusing an empty list, an unknown
 // day and a repeated one.
 func ParseDays(names []string) ([]time.Weekday, error) {
-	if len(names) == 0 {
-		return nil, fmt.Errorf("no days: list the days it applies to")
+	days, faults := DayFaults(names)
+	if len(faults) > 0 {
+		return nil, faults[0]
 	}
-	var out []time.Weekday
+	return days, nil
+}
+
+// DayFaults is [ParseDays] with every fault of the list, each named once
+// (JRN-SET-POLICY-001.C2).
+func DayFaults(names []string) (days []time.Weekday, faults []error) {
+	if len(names) == 0 {
+		return nil, []error{errors.New("no days: list the days it applies to")}
+	}
+	add := func(err error) {
+		if !slices.ContainsFunc(faults, func(f error) bool { return f.Error() == err.Error() }) {
+			faults = append(faults, err)
+		}
+	}
 	for _, n := range names {
 		d, ok := dayNames[n]
-		if !ok {
-			return nil, fmt.Errorf("day %q, want mon, tue, wed, thu, fri, sat or sun", n)
+		switch {
+		case !ok:
+			add(fmt.Errorf("day %q, want mon, tue, wed, thu, fri, sat or sun", n))
+		case slices.Contains(days, d):
+			add(fmt.Errorf("day %q repeated", n))
+		default:
+			days = append(days, d)
 		}
-		if slices.Contains(out, d) {
-			return nil, fmt.Errorf("day %q repeated", n)
-		}
-		out = append(out, d)
 	}
-	return out, nil
+	return days, faults
 }
 
 // ParseClock reads a time of day written hh:mm, from 00:00 to 23:59.
@@ -170,75 +185,92 @@ func ParseClock(s string) (calendar.Clock, error) {
 // ErrDeadlineNeedsTarget is the refusal of a deadline with no target.
 var ErrDeadlineNeedsTarget = errors.New("a deadline needs a target: give the target_kwh it is to be reached by")
 
-// Check judges the entry's own values against the load's limits: a name, at
+// Fault is one thing wrong with an entry's values, with the configuration keys
+// of the values it was judged from: a reader that refused one of them does not
+// report the fault, which would be a second, false one (JRN-SET-POLICY-001.C2).
+type Fault struct {
+	Inputs []string
+	Err    error
+}
+
+// Check is the first of the entry's [Entry.Faults].
+func (e Entry) Check(lim Limits) error {
+	if f := e.Faults(lim); len(f) > 0 {
+		return f[0].Err
+	}
+	return nil
+}
+
+// Faults judges the entry's own values against the load's limits: a name, at
 // least one day, a rank, a target above zero and within the bound, and a
 // minimum or set power from the load's lowest running power to the most it may
-// be commanded to (REQ-DEMAND-WINDOWS-001.C1).
-func (e Entry) Check(lim Limits) error {
+// be commanded to (REQ-DEMAND-WINDOWS-001.C1). It gives every fault.
+func (e Entry) Faults(lim Limits) (out []Fault) {
+	add := func(err error, inputs ...string) { out = append(out, Fault{inputs, err}) }
 	switch {
 	case strings.TrimSpace(e.Name) == "":
-		return fmt.Errorf("no name")
+		add(fmt.Errorf("no name"), "name")
 	case len(e.Name) > MaxNameLen:
-		return fmt.Errorf("name longer than %d characters", MaxNameLen)
-	case len(e.Schedule.Days) == 0:
-		return fmt.Errorf("no days: list the days it applies to")
-	case e.Rank < 1:
-		return fmt.Errorf("rank %d: it must be a whole number from 1 up, 1 the highest", e.Rank)
-	case math.IsNaN(e.Weight) || math.IsInf(e.Weight, 0) || e.Weight < 0:
-		return fmt.Errorf("weight %v: it must be a number above zero", e.Weight)
-	case e.Group == "" && e.Weight != 0:
-		return fmt.Errorf("weight %v: a weight is for a member of a share group", e.Weight)
+		add(fmt.Errorf("name longer than %d characters", MaxNameLen), "name")
 	}
-	inRange := func(what string, w float64) error {
+	if len(e.Schedule.Days) == 0 {
+		add(fmt.Errorf("no days: list the days it applies to"), "days")
+	}
+	if e.Rank < 1 {
+		add(fmt.Errorf("rank %d: it must be a whole number from 1 up, 1 the highest", e.Rank), "rank")
+	}
+	switch {
+	case math.IsNaN(e.Weight) || math.IsInf(e.Weight, 0) || e.Weight < 0:
+		add(fmt.Errorf("weight %v: it must be a number above zero", e.Weight), "weight")
+	case e.Group == "" && e.Weight != 0:
+		add(fmt.Errorf("weight %v: a weight is for a member of a share group", e.Weight), "weight")
+	}
+	inRange := func(what, key string, w float64) {
 		if math.IsNaN(w) || w < lim.FloorW || w > lim.MaxW {
-			return fmt.Errorf("%s %v W is outside the load's limits, %v W to %v W", what, w, lim.FloorW, lim.MaxW)
+			add(fmt.Errorf("%s %v W is outside the load's limits, %v W to %v W", what, w, lim.FloorW, lim.MaxW), key, "load")
 		}
-		return nil
 	}
 	maxKWh := lim.MaxTargetKWh
 	if maxKWh == 0 {
 		maxKWh = DefaultMaxTargetKWh
 	}
-	target := func(what string, wh float64) error {
+	target := func(what, key string, wh float64) {
 		if math.IsNaN(wh) || wh <= 0 || wh > maxKWh*1000 {
-			return fmt.Errorf("%s %v kWh is outside 0 to %v kWh, above zero", what, wh/1000, maxKWh)
+			add(fmt.Errorf("%s %v kWh is outside 0 to %v kWh, above zero", what, wh/1000, maxKWh), key)
 		}
-		return nil
 	}
 	if e.HasDeadline {
-		switch {
-		case e.Kind != KindDemand:
-			return fmt.Errorf("a deadline is for a demand: a forced run has none")
-		case e.TargetWh == 0:
-			return ErrDeadlineNeedsTarget
-		case !e.deadlineInWindow():
-			return fmt.Errorf("the deadline %s is outside the window: it must be after the window's start %s and no later than its end %s",
-				e.Deadline, e.Schedule.Start, e.Schedule.End)
+		if e.Kind != KindDemand {
+			add(fmt.Errorf("a deadline is for a demand: a forced run has none"), "deadline")
+		} else {
+			if e.TargetWh == 0 {
+				add(ErrDeadlineNeedsTarget, "deadline", "target_kwh")
+			}
+			if !e.deadlineInWindow() {
+				add(fmt.Errorf("the deadline %s is outside the window: it must be after the window's start %s and no later than its end %s",
+					e.Deadline, e.Schedule.Start, e.Schedule.End), "deadline", "from", "until")
+			}
 		}
 	}
 	if e.Kind == KindDemand {
 		if e.MinW != 0 {
-			if err := inRange("minimum power", e.MinW); err != nil {
-				return err
-			}
+			inRange("minimum power", "minimum_power_w", e.MinW)
 		}
 		if e.TargetWh != 0 {
-			return target("target", e.TargetWh)
+			target("target", "target_kwh", e.TargetWh)
 		}
-		return nil
+		return out
 	}
-	if err := inRange("power", e.PowerW); err != nil {
-		return err
-	}
+	inRange("power", "power_w", e.PowerW)
 	switch e.Bound {
 	case BoundDuration:
 		if e.Duration <= 0 {
-			return fmt.Errorf("duration %v: it must be longer than zero", e.Duration)
+			add(fmt.Errorf("duration %v: it must be longer than zero", e.Duration), "duration")
 		}
 	case BoundEnergy:
-		return target("energy", e.EnergyWh)
+		target("energy", "energy_kwh", e.EnergyWh)
 	}
-	return nil
+	return out
 }
 
 // deadlineInWindow reports whether the deadline falls after the window's start

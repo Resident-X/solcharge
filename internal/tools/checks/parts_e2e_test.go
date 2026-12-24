@@ -81,6 +81,19 @@ func TestTheFullRunReportsEachPartApart(t *testing.T) {
 		}
 	}
 
+	// Each share runs its own runs and no other, and an unknown one is refused.
+	for share, want := range map[string][]string{sharePackages: want[:1], shareProgram: want[1:]} {
+		out, code = checks(t, bin, dir, nil, append(slices.Clone(full), "-share", share)...)
+		got = FailuresInLog(out)
+		slices.Sort(got)
+		if code != 1 || !slices.Equal(got, want) {
+			t.Fatalf("share %s: exit %d, failures %q, want %q\n%s", share, code, got, want, out)
+		}
+	}
+	if out, code = checks(t, bin, dir, nil, append(slices.Clone(full), "-share", "programme")...); code != 2 {
+		t.Fatalf("an unknown share: exit %d\n%s", code, out)
+	}
+
 	dir = splitModule(t, "", "", "", "")
 	fixture(t, dir, map[string]string{splitPackage + "/exit_test.go": "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) {\n\tm.Run()\n\tos.Exit(1)\n}\n"})
 	out, code = checks(t, bin, dir, nil, full...)

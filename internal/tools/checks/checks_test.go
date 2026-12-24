@@ -505,11 +505,11 @@ func TestChecksRefuseAMissingTuningFlag(t *testing.T) {
 	if b, err := roundFlags(targets[1:], &bytes.Buffer{}); err != nil || b != (Targets{time.Minute, 30 * time.Second, time.Second, 3 * time.Minute, 5 * time.Minute}) {
 		t.Errorf("%q: %+v, %v", targets, b, err)
 	}
-	if l, c, err := fullFlags([]string{"-test-timeout", "20m", "-check-timeout", "5m"}, &bytes.Buffer{}); err != nil || l != 20*time.Minute || c != 5*time.Minute {
+	if l, c, _, err := fullFlags([]string{"-test-timeout", "20m", "-check-timeout", "5m"}, &bytes.Buffer{}); err != nil || l != 20*time.Minute || c != 5*time.Minute {
 		t.Errorf("full -test-timeout 20m -check-timeout 5m: %v, %v, %v", l, c, err)
 	}
 	// The smallest positive limit is accepted: the refusal is at zero.
-	if _, c, err := fullFlags([]string{"-test-timeout", "1ns", "-check-timeout", "1ns"}, &bytes.Buffer{}); err != nil || c != time.Nanosecond {
+	if _, c, _, err := fullFlags([]string{"-test-timeout", "1ns", "-check-timeout", "1ns"}, &bytes.Buffer{}); err != nil || c != time.Nanosecond {
 		t.Errorf("full -check-timeout 1ns: %v, %v", c, err)
 	}
 	if w, err := dailyFlags([]string{"-workflow", "daily.yml"}, &bytes.Buffer{}); err != nil || w != "daily.yml" {
@@ -569,7 +569,7 @@ type limitRow struct {
 // fullCommand and roundCommand are the one command each check task must run,
 // which passes its hard time limits from the Taskfile's variables.
 const (
-	fullCommand  = "go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}}"
+	fullCommand  = "go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}} -share \"{{.FULL_SHARE}}\""
 	roundCommand = "go run ./internal/tools/checks round -build-target {{.BUILD_TARGET}} -suite-target {{.SUITE_TARGET}} -test-target {{.TEST_TARGET}} -test-timeout {{.TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}}"
 )
 
@@ -1554,7 +1554,7 @@ func TestCheckTimeoutFlagBoundary(t *testing.T) {
 		return err
 	}
 	full := func(limit string) error {
-		_, _, err := fullFlags([]string{"-test-timeout", "3m", "-check-timeout", limit}, &bytes.Buffer{})
+		_, _, _, err := fullFlags([]string{"-test-timeout", "3m", "-check-timeout", limit}, &bytes.Buffer{})
 		return err
 	}
 	for name, f := range map[string]func(string) error{"round": round, "full": full} {

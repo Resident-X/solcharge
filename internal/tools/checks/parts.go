@@ -35,6 +35,29 @@ var splitTests = []struct {
 	}},
 }
 
+// The shares of the full run: each platform runs each on a runner of its own,
+// so the program package's parts do not contend with the other packages for one
+// runner's processors. daily.yml runs a job for each share named here; no share
+// is the whole run, as run by hand. This list and splitTests say what runs
+// where (DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY).
+const (
+	// sharePackages is every package but splitPackage, and the compile checks
+	// and static-analysis gate.
+	sharePackages = "packages"
+	// shareProgram is splitPackage's parts.
+	shareProgram = "program"
+)
+
+var shares = []string{sharePackages, shareProgram}
+
+// inShare are the runs of one share, all of them for no share.
+func inShare(runs []testRun, share string) []testRun {
+	if share == "" {
+		return runs
+	}
+	return slices.DeleteFunc(slices.Clone(runs), func(r testRun) bool { return (r.label != "") != (share == shareProgram) })
+}
+
 // restPart is the name of the part that runs splitPackage's other tests.
 const restPart = "rest"
 
@@ -88,14 +111,14 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // fullTests runs the full run's invocations side by side and gives their
 // results together, with the failures of any run that could not be read. One
 // run failing does not stop another; the context stops them all.
-func fullTests(w io.Writer, b limited, module string, limit time.Duration) (Results, []string) {
+func fullTests(w io.Writer, b limited, module string, limit time.Duration, share string) (Results, []string) {
 	var res Results
 	listed, err := b.output("go", "list", "./...")
 	if err != nil {
 		sayln(w, err)
 		return res, []string{stoppedFailure("go list ./...", err)}
 	}
-	runs := fullRuns(module, strings.Fields(listed), limit)
+	runs := inShare(fullRuns(module, strings.Fields(listed), limit), share)
 	for _, r := range runs {
 		sayf(w, "== go %s\n", strings.Join(r.args, " "))
 	}
