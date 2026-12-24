@@ -99,8 +99,8 @@ func TestRunStatesItIsSimulatedAndWhetherLive(t *testing.T) {
 	}
 }
 
-// REQ-LIVE-SIMULATION-001.C7:
-// A run with no simulated device states no run mode.
+// REQ-LIVE-SIMULATION-001: a run with no simulated device is the real system
+// and states no run mode.
 func TestARunWithNoSimulatedDeviceStatesNoMode(t *testing.T) {
 	r := newRig(t)
 	r.observe(100, 0, up("car"))
