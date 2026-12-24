@@ -94,9 +94,10 @@ type check struct {
 	// cancelled is that the finding saying the caller ended the check is
 	// recorded.
 	cancelled bool
-	// leftRunning is that the caller ended the check while it waited to stop
-	// the load, so the load is left as it is.
-	leftRunning bool
+	// leftRunning and leftStopped are that the caller ended the check while it
+	// waited for a protection to allow a stop or a start: the change waited for
+	// is then not made.
+	leftRunning, leftStopped bool
 
 	// decl is what the load's device type declares it reports, and progMin and
 	// progMax the configured plausible rate of its progress per hour.
@@ -584,6 +585,12 @@ func (c *check) step(w float64) (held bool, err error) {
 	var before, gridBefore site.Reading
 	var t0, since time.Time
 	var p load.Passed
+	offered := false // the level was passed, not refused by a protection
+	defer func() {
+		if c.cancelled && !waitFrom.IsZero() && !offered {
+			c.leftStopped = true
+		}
+	}()
 	for {
 		snap = c.Path.Snapshot()
 		if err := c.observe(snap); err != nil {
@@ -620,6 +627,7 @@ func (c *check) step(w float64) (held bool, err error) {
 			return false, err
 		}
 	}
+	offered = true
 	n := len(c.rec.Steps) + 1
 	resp := c.cfg.ResponseTime()
 	st := Step{RequestedW: w, CommandedW: p.Command().W}
@@ -1035,15 +1043,19 @@ func (c *check) failSafe() error {
 // draw already at or below atW, or a stopped run state, would be taken for the
 // fail-safe engaging (REQ-COMMISSIONING-CHECK-001.C2).
 func (c *check) awaitFailSafeStop(atW float64) error {
-	c.guard = func() error {
+	// While it waits, what the load reports of itself counts; with no wait,
+	// only its draw does, so a run state that disagrees with a running load
+	// stays the finding it is.
+	stopped := func(waiting bool) error {
 		switch {
-		case c.rep.Satisfied:
+		case waiting && c.rep.Satisfied:
 			return c.end(KindNotReady, "the load reported it has all it needs while the check waited to observe its fail-safe")
-		case c.rep.RunState == protect.Stopped || c.rep.Draw.Value <= atW:
+		case waiting && c.rep.RunState == protect.Stopped || c.rep.Draw.Value <= atW:
 			return c.end(KindNotReady, "the load stopped by itself while the check waited to observe its fail-safe")
 		}
 		return nil
 	}
+	c.guard = func() error { return stopped(true) }
 	defer func() { c.guard = nil }()
 	waited, err := c.waitStop("letting its device fail-safe stop it", "", c.tick)
 	if err != nil {
@@ -1058,7 +1070,7 @@ func (c *check) awaitFailSafeStop(atW float64) error {
 	if err := c.observe(c.Path.Snapshot()); err != nil {
 		return err
 	}
-	return c.guard()
+	return stopped(waited)
 }
 
 // freshEnergy is the load's cumulative energy reading, when it has a fresh one.
@@ -1121,7 +1133,7 @@ func (c *check) checkEnergy() error {
 func (c *check) finish() {
 	_ = c.Path.StopRefresh(c.Load, false)
 	c.refreshing = false
-	if !c.started || c.leftRunning {
+	if !c.started || c.leftStopped || c.leftRunning && c.onOff() {
 		return
 	}
 	if c.onOff() {

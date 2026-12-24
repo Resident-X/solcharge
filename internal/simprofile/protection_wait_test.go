@@ -738,3 +738,92 @@ func TestAContinuousLoadWaitsOnlyWhereItsFailSafeStopsIt(t *testing.T) {
 		})
 	}
 }
+
+// REQ-COMMISSIONING-CHECK-001.C3, JRN-CONFIGURE-SITE-001.C9: on a continuous
+// load too, a cancel in the last poll of a wait makes no held change: after a
+// wait before the fail-safe stop the load is still brought down to its floor,
+// and after a wait for a start it is left stopped.
+func TestCancellingInTheLastPollOfAContinuousLoadsWait(t *testing.T) {
+	for _, c := range []struct {
+		name, level, min, to string
+		before               string // the change the wait's line names
+		endsW                float64
+	}{
+		{"the fail-safe stop", "max_level: 800", "min_on: 0s", "min_on: 10m", "letting its device fail-safe stop it", 1000},
+		{"the start after the fail-safe stop", "max_level: 0", "min_off: 0s", "min_off: 10m", "starting it", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			type line struct {
+				at   time.Time
+				text string
+			}
+			// run checks the load, calling on at each poll, and gives the
+			// rig, the lines of the waits named and the record.
+			run := func(on func(r *rig, waits []line, cancel context.CancelFunc)) (*rig, []line, commission.Record) {
+				r := newRig(t, [3]string{"cont.yaml", c.min, c.to}, [3]string{"cont.yaml", "max_level: 1000", c.level})
+				r.sleep(30 * time.Second)
+				ctx, cancel := context.WithCancel(context.Background())
+				t.Cleanup(cancel)
+				var waits []line
+				rec := commission.Run(ctx, commission.Env{Path: r.paths.Commissioning, Load: "wa",
+					Sleep: func(d time.Duration) {
+						r.a.Quiesce()
+						if on != nil {
+							on(r, waits, cancel)
+						}
+						r.sleep(d)
+					},
+					Notify: func(l string) {
+						if strings.Contains(l, " before "+c.before+";") {
+							waits = append(waits, line{r.clk.Now(), l})
+						}
+					}})
+				return r, waits, rec
+			}
+			// The minimum on time runs from the first command to run; the start
+			// waited for ends where the device is next given a command to run.
+			running := func(r *rig) bool {
+				cmds := r.fleet.Device("wa").Commands()
+				return len(cmds) > 0 && cmds[len(cmds)-1] != `{"level":0}`
+			}
+			var started, over time.Time
+			_, waits, whole := run(func(r *rig, waits []line, _ context.CancelFunc) {
+				if started.IsZero() && running(r) {
+					started = r.clk.Now()
+				}
+				if c.endsW == 0 && len(waits) == 2 && over.IsZero() && running(r) {
+					over = r.clk.Now()
+				}
+			})
+			if !whole.Passed || len(waits) == 0 || started.IsZero() {
+				t.Fatalf("the uncancelled run: %v, waits %+v", kinds(whole), waits)
+			}
+			n := len(waits)
+			// The last poll of the wait is the one before the change it holds.
+			at := started.Add(10*time.Minute - time.Second)
+			if c.endsW == 0 {
+				if over.IsZero() {
+					t.Fatal("the start waited for was never made")
+				}
+				at = over.Add(-time.Second)
+			}
+			cancelled := false
+			r, _, rec := run(func(r *rig, waits []line, cancel context.CancelFunc) {
+				if !cancelled && len(waits) == n && !r.clk.Now().Before(at) {
+					cancelled = true
+					cancel()
+				}
+			})
+			if !cancelled {
+				t.Fatal("the check was never cancelled")
+			}
+			if rec.Passed || len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindInterrupted {
+				t.Errorf("want the one finding that the check was stopped, got passed=%v %+v", rec.Passed, rec.Findings)
+			}
+			r.sleep(30 * time.Second)
+			if w := r.fleet.Device("wa").DrawW(r.clk.Now()); w != c.endsW {
+				t.Errorf("the load was left drawing %.0f W, want %.0f W", w, c.endsW)
+			}
+		})
+	}
+}
