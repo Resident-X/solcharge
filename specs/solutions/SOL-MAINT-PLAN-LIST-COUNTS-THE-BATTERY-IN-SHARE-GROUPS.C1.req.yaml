@@ -1,7 +1,7 @@
 id: SOL-MAINT-PLAN-LIST-COUNTS-THE-BATTERY-IN-SHARE-GROUPS.C1
 type: criterion
 title: The plan list and the policy preview give a share group the same percents
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

@@ -1,7 +1,7 @@
 id: SOL-MAINT-LOST-DEVICE-MESSAGE-IN-THE-RELEASE-WALK-DIAGNOSED.C1
 type: criterion
 title: The lost message has a cause and the walk no longer depends on the machine
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

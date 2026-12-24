@@ -2,7 +2,7 @@ id: SOL-MAINT-PLAN-LIST-COUNTS-THE-BATTERY-IN-SHARE-GROUPS
 type: deliverable
 category: solution
 title: The plan of today counts the battery in its share group
-status: active
+status: deprecated
 version: 1
 text: |-
   On the card, the policy preview counts a site battery in its share group, but the plan of today shown after Confirm does not list it, so the same group reads with different percents before and after. Work: the plan of today counts and shows the battery as the preview does.
@@ -13,3 +13,5 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+attributes:
+  deprecation_reason: 'Below the filing bar: what is shown before Confirm is right, so it holds no criterion open.'

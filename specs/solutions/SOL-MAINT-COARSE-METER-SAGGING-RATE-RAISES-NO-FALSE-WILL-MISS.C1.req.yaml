@@ -1,7 +1,7 @@
 id: SOL-MAINT-COARSE-METER-SAGGING-RATE-RAISES-NO-FALSE-WILL-MISS.C1
 type: criterion
 title: A load on track with a coarse meter is not reported as going to miss
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

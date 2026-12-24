@@ -2,7 +2,7 @@ id: SOL-MAINT-TARGET-REFUSALS-NAME-NO-COMMAND-FIELD
 type: deliverable
 category: solution
 title: Charging target refusals are said in plain words
-status: active
+status: deprecated
 version: 1
 text: |-
   Some refusals of a charging target still name command fields (the energy and level fields sent together, a level target with no starting level, fields that only a level target takes). Work: each is worded in plain terms where requests are judged.
@@ -13,3 +13,5 @@ links:
     type: targets
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
     type: justified-by
+attributes:
+  deprecation_reason: Not built; REQ-HA-REQUEST-ANSWER-001.C1 stays open.
