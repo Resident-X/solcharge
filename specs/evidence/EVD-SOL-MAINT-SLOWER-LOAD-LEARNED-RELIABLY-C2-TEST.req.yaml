@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T00:44:04.445471Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_slower_load_test.go::TestSlowProgressOfALoadOfferedItsMostMovesItsLatestStartWithinTheRun,TestSurplusAStepBelowTheHeadroomEndsTheOfferOfItsMost
+    - internal/core/deadline/spans_test.go::TestADrawBelowWhatWasSentAtTheMostIsLow
+    - internal/core/byheadroom_test.go::TestACommandAtTheHeadroomLevelIsDownByTheHeadroomWhateverIsNamed
+  artifact_version: cccbc19086b707ccf1a3ea0f30c962ec69e8832d
+attested_by: crun-21d9d16327a30bbc
+links:
+  - target: SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY.C2
+    type: satisfies
