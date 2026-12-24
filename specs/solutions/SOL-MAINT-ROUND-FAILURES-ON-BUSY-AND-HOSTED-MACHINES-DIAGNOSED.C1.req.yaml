@@ -1,7 +1,7 @@
 id: SOL-MAINT-ROUND-FAILURES-ON-BUSY-AND-HOSTED-MACHINES-DIAGNOSED.C1
 type: criterion
 title: Each unexplained failure has a cause and no longer depends on the machine
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test

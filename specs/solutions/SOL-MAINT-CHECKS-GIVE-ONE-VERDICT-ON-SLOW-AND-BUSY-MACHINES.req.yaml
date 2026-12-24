@@ -1,0 +1,43 @@
+id: SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES
+type: deliverable
+category: solution
+title: A check gives the same verdict on a slow or busy machine
+status: active
+version: 1
+text: |
+  A check's verdict does not depend on how busy or fast the machine is. Three parts, one build.
+
+  Part 1, checks that expect no answer. Some walk checks in cmd/solcharge that expect a command to be ignored sleep a fixed time and then count the answers: the ignored-commands check of the policy walk and the redelivered-id and unreadable-payload checks of the request walk. Nothing orders that look after an answer still on its way (the rig's settling does not count the control command worker, and the answer log's delivery is not counted), so an answer published after the sleep passes unseen.
+
+  Scope: those checks. Each decides that no answer came only once an answer to the ignored command could no longer be outstanding, shown by an event and not by elapsed time. Out of scope: program behaviour.
+
+  Part 2, the simulate-command walks' reader. The walks that run the simulate command read the home-automation view through their own reader (unreachableWalk in cmd/solcharge), which sleeps a fixed 150 ms and then takes whatever has arrived, with no wait for delivery. A message the program has published but that has not arrived by then is missed: a check that a load is still shown available, or was never shown otherwise, can then pass on an older value, and a single read expecting a change can fail.
+
+  Scope: that reader and its reads. Each read returns only once the reader has received what the program had published, shown by an event and not by elapsed time, and the reader still keeps every availability, state and alert-count payload in order. Out of scope: program behaviour, the release-rig walk reader and the checks that expect no answer.
+
+  Part 3, unexplained round failures. A build round's checks have failed on tests in packages the change did not touch, and the tests then passed alone. On darwin/arm64 with the load average well above the processor count: TestHomeAutomationRestartAnnouncesAgain in internal/ha failed an assertion, and TestForcedRunForAnAmountOfEnergyEndsWhenThatEnergyIsDelivered in internal/loop and TestACutGoesAheadWhileTheLoadIsMidChange in internal/reqscenario were listed with no message. On the hosted linux/amd64 runner, internal/loop ran to about the configured package time limit, several times its usual length, and listed TestAWindowEndingAtMidnightIsJudgedForToday with no message. A test listed with no message is how the report shows a package that stopped partway, so those three may name only what was running, not what was at fault. TestARunWithTheBrokerLinkBackPublishesStateAndAlertsAgain in cmd/solcharge failed once in a run of the whole package without -short on darwin/arm64 at a load average about 31, then passed 15 of 15; it was not compared on main. No cause is diagnosed. Scope: diagnose each occurrence and remove its cause. A program defect found on the way is fixed and said to be one. Three further occurrences, none diagnosed to a fix. On the hosted linux runner, TestTodaysPlanReadsAWindowsEndWhenItEndsBeforeTheDurationBound in cmd/solcharge was cut off at the slow group limit of 20 minutes: one message from the program to the device, counted as sent, was never received, and each later settle then waited 30 seconds. On the hosted linux runner, TestAbruptEndOrLostLinkFiresTheWill in internal/ha failed with "never: the will": the test broker takes over a reconnecting client while it is still finishing the last publish of the cut connection, so no will fires; this reproduces when forced, and taking the link down instead of cutting it in that test is a candidate fix. TestCheckRestartAfterFailSafeWaitsForTheMinimumOffTime in internal/commission failed once and passed on reruns. Two more, from one round on darwin/arm64 with other builds running, in packages the change did not touch: TestFreePortRangeLiesBelowEveryEphemeralRange in cmd/solcharge found no free port in its range, and internal/reqscenario was cut off at the 5 minute package limit while running TestShareGroupMemberThatCannotStartHoldsALaterCheaperMemberOff.
+rationale: |
+  A check that passes because it looked too early hides a defect on a slow run. Separate from the walk reader's delivery wait, which cannot fix it: the answer may not have been published yet when that wait ends.
+
+  Rejected: a longer sleep, which only moves the point at which a late answer passes.
+
+  A check that passes because it looked too early hides a defect on a slow run. Separate from the no-answer checks, which wait for an answer that may not have been published yet; here the message is published and only its delivery is unawaited.
+
+  Rejected: a longer sleep, which only moves the point at which a late message is missed.
+
+  Combined into one build because all three are the same upkeep (a check whose verdict depends on the machine) and share one test area.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-MAINTAINER-001.C2
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: SOL-MAINT-FULL-RUN-FITS-ITS-LIMIT-AND-NAMES-WHAT-IT-CUTS-OFF
+    type: depends-on
+  - target: SOL-MAINT-WALK-NO-ANSWER-CHECKS-SEE-A-LATE-ANSWER
+    type: supersedes
+  - target: SOL-MAINT-WALK-SIMULATE-READS-SEE-WHAT-WAS-PUBLISHED
+    type: supersedes
+  - target: SOL-MAINT-ROUND-FAILURES-ON-BUSY-AND-HOSTED-MACHINES-DIAGNOSED
+    type: supersedes

@@ -2,7 +2,7 @@ id: SOL-MAINT-WALK-NO-ANSWER-CHECKS-SEE-A-LATE-ANSWER
 type: deliverable
 category: solution
 title: A walk that expects no answer sees a late one
-status: active
+status: deprecated
 version: 1
 text: |
   Some walk checks in cmd/solcharge that expect a command to be ignored sleep a fixed time and then count the answers: the ignored-commands check of the policy walk and the redelivered-id and unreadable-payload checks of the request walk. Nothing orders that look after an answer still on its way (the rig's settling does not count the control command worker, and the answer log's delivery is not counted), so an answer published after the sleep passes unseen.
