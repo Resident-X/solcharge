@@ -1,0 +1,29 @@
+id: EVD-JRN-UNATTENDED-DAY-001.C1-ATTEST-2
+type: evidence
+title: Attestation of JRN-UNATTENDED-DAY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:40Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-UNATTENDED-DAY-001.C1","synthesised_at":"2026-12-24T05:25:40.926808Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE","kind":"solution","state":"satisfied","status":"active","artifact_version":"f7937078e9435b9d2c02747e7667d672fa47650f"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-MULTI-LOAD-UNATTENDED-DAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"3ff03e03fbf5a45c7469169cd3f37f63e9ca707a"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-UNATTENDED-DAY-001.C1.
+
+  Final-state intent: Over a day with variable cloud and house load and no human action, every configured demand with an achievable deadline reaches its target by its deadline.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 19508187, slow ones on the daily run's platforms where this host cannot run them):
+  Variable day, no action, both loads' achievable deadlines met: TestUnattendedDayRunsOnTheReleaseRigFromTheFileAlone, TestUnattendedDayMeetsEveryAchievableDeadline, TestUnattendedFullDay. Boundary of "achievable" through the decision boundary: reqscenario TestADeadlineTargetExactlyReachableWithinTheLimitIsMetAndAStepBeyondIsMissed, TestADeadlineTargetReachableWithinTheLimitIsFirstDrawnAtTheReportedLatestStartAndMet. (TestDeadlineVerdictJudgesAchievabilityAtTheBoundary tests the judge only and is not relied on.)
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-UNATTENDED-DAY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

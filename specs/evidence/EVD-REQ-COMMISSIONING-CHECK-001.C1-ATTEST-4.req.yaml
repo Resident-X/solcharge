@@ -1,0 +1,29 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C1-ATTEST-4
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:26Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C1","synthesised_at":"2026-12-24T05:25:26.363268Z","entries":[{"input_id":"SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF","kind":"solution","state":"satisfied","status":"active","artifact_version":"f369a679d708db3c61eec283467e5965f7f7d4c1"},{"input_id":"SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"2f70d362f6a409ec23a52bdabd650c6b88b725ed"},{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-CHECK-001.C1.
+
+  Final-state intent: For each commanded step the check reports whether the measured draw followed within the declared response time and resolution, naming each mismatch and the measured value.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at f17c8d7f, slow ones on the daily run's platforms where this host cannot run them):
+  Commissioning runs against simulated devices: internal/commission/edges_test.go TestResponseTimeEdges and TestResolutionEdges (positive, exact boundary, near-miss, measured value and key named), TestResponseExactlyAtStatedTime..., TestCheckJudgesAgainstStatedValues; on/off: simprofile TestEveryGuardedDeviationOfAnOnOffLoadIsReported.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,32 @@
+id: EVD-JRN-OVERRIDE-001.C1-ATTEST-4
+type: evidence
+title: Attestation of JRN-OVERRIDE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:37:13Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-OVERRIDE-001.C1","synthesised_at":"2026-12-24T05:37:13.563898Z","entries":[{"input_id":"SOL-MAINT-CARD-USES-EACH-LOADS-OWN-ONE-OFF-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ced915f9dac78b8b0977f2980cb11d42e03af9a9"},{"input_id":"SOL-MAINT-FORCED-RUN-ENERGY-END-PROVEN-AT-THE-OUTPUT","kind":"solution","state":"satisfied","status":"active","artifact_version":"7c581d4b782b4e9381fa793f7a74f1d9257528cc"},{"input_id":"SOL-MAINT-FORCED-RUN-SESSION-END-PROVEN-AT-THE-OUTPUT","kind":"solution","state":"satisfied","status":"active","artifact_version":"2f4ff89764a1bdb2713d13e5e7f022af628da6ef"},{"input_id":"SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY","kind":"solution","state":"satisfied","status":"active","artifact_version":"0821d372565a8bd4ef421b699e1eb11082b68c4c"},{"input_id":"SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK","kind":"solution","state":"satisfied","status":"active","artifact_version":"bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-OVERRIDE-001.C1.
+
+  Final-state intent: During a forced run the load runs at the requested power within its hard limits and the site limit whatever the surplus, and returns to its demands when the forced run's duration or energy is reached, it is cancelled, or the load becomes unavailable.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at d4c84da1, slow ones on the daily run's platforms where this host cannot run them):
+  Power whatever the surplus, and hard limit at and over: TestAForcedRunDrawsItsPowerWhateverTheSurplusWithinTheLoadsHardLimit. Site limit: TestAForcedRunIsHeldAtTheSitesHardLimit, and the release walk (site limit).
+  Duration end: TestAForcedRunEndsAtItsDuration. Energy end: TestAForcedRunEndsAtItsEnergyAmount. Unavailable, with the absence boundary: TestAForcedRunSurvivesAnAbsenceShorterThanTheConfiguredAbsenceAndEndsAtIt and TestAForcedRunEndsWhenTheLoadBecomesUnavailable. Cancel: TestCancellingAForcedRunReturnsTheLoadToItsDemandsAtOnce. All ends are also walked in TestReleaseWalkJourneysOnTheReleasedProgram.
+
+  Release walk: its journeys relied on here passed on the hosted linux/amd64 full run 51516173923 at this commit. That run failed one other journey, the standing-policy walk, which this attestation does not rest on.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-OVERRIDE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

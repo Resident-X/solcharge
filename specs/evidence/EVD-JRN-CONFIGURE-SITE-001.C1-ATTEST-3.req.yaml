@@ -1,0 +1,29 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C1-ATTEST-3
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:23Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C1","synthesised_at":"2026-12-24T05:25:23.40476Z","entries":[{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-CONFIGURE-SITE-001.C1.
+
+  Final-state intent: The system does not start control on an invalid installation configuration, and reports each invalid item so the installer can correct it.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at f17c8d7f, slow ones on the daily run's platforms where this host cannot run them):
+  Refused and control not started, each item named: release_walk_test.go:walkInstaller (two bad items both named by validate and by run; no device commanded; near-miss/boundary 8s accepted, 7s refused), main_test.go:TestValidateCommand (four problems, one line each), TestRunRefusesWhatValidateRefuses. Valid file starts control: same walk. No threshold in the criterion itself.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,29 @@
+id: EVD-JRN-SET-POLICY-001.C6-ATTEST-2
+type: evidence
+title: Attestation of JRN-SET-POLICY-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:40Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SET-POLICY-001.C6","synthesised_at":"2026-12-24T05:25:40.021485Z","entries":[{"input_id":"SOL-HA-JOURNEY-WALK","kind":"solution","state":"satisfied","status":"active","artifact_version":"evidence/ha-journey-walk/README.md"},{"input_id":"SOL-HA-POLICY-TODAY-AND-PREVIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"a2d251321c63621897afc6b8daea631715b13ce9"},{"input_id":"SOL-MAINT-JOURNEY-WALK-CLAUSE-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"c4f07effac5a8887eb8985b5e306d95cea6e9a56"},{"input_id":"SOL-MAINT-JOURNEY-WALK-MIDNIGHT-WINDOW-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"a334d57f3b692cb076930f51dd94007ee41bcf11"},{"input_id":"SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-VERDICT-BRANCHES","kind":"solution","state":"satisfied","status":"active","artifact_version":"015b90b68d174ff5182248dc109cc28036ee8f8e"},{"input_id":"SOL-MAINT-JOURNEY-WALK-TODAYS-PLAN-WINDOW-EDGES-AND-MIXED-SUMMARY","kind":"solution","state":"satisfied","status":"active","artifact_version":"623d488e588ea6ceadadde23efd7182b0290f272"},{"input_id":"SOL-MAINT-PLAN-JUDGES-TODAYS-OCCURRENCE-OF-A-MIDNIGHT-WINDOW","kind":"solution","state":"satisfied","status":"active","artifact_version":"ad7d0c0c0bb799c92c87d4f766951b8233387a4a"},{"input_id":"SOL-MAINT-PLAN-WORDS-A-BOUNDED-FORCED-RUN-BY-WHEN-IT-STOPS","kind":"solution","state":"satisfied","status":"active","artifact_version":"26a7313f368e806a26076eceb6c22831159db6d0"},{"input_id":"SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT","kind":"solution","state":"satisfied","status":"active","artifact_version":"fe4ae072cfd3d6b8ebd81c94249be80fcbb3cca3"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SET-POLICY-001.C6.
+
+  Final-state intent: For each standing demand that applies today, the owner can see when it is expected to run and whether it is expected to be met.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 19508187, slow ones on the daily run's platforms where this host cannot run them):
+  When it runs and whether met, per kind of demand, both loads: TestTodaysPlanSaysWhenEachDemandRunsAndWhetherItIsMet (met/miss/unknown, does-not-apply, deadline boundary); window open/end, latest-start, midnight and window-end-verdict edges: journey_plan_edges, journey_midnight_window, journey_plan_verdicts tests; scheduled forced runs: journey_plan_forcedrun tests.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-SET-POLICY-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

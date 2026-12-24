@@ -1,0 +1,29 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C8-ATTEST-4
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C8
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:25Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C8","synthesised_at":"2026-12-24T05:25:25.650682Z","entries":[{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"},{"input_id":"SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"2f70d362f6a409ec23a52bdabd650c6b88b725ed"},{"input_id":"SOL-MAINT-PROVE-JOURNEYS","kind":"solution","state":"satisfied","status":"active","artifact_version":"aae56a9da14ea4272bf8357fb82917140b87659e"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-CONFIGURE-SITE-001.C8.
+
+  Final-state intent: A load whose installed device follows commands more slowly or more quickly, or in finer or coarser steps, than its device type declares can be configured with its own response time and resolution, and is controlled on them once a passed commissioning check has seen the load behave within them.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at f17c8d7f, slow ones on the daily run's platforms where this host cannot run them):
+  journey_walks_test.go: slower+coarser and quicker+finer pass and are controlled on stated values; slower than stated and coarser than stated fail and are never raised; exactly-at-time and exactly-at-steps pass. walkCommissionFails: inside type but outside stated fails.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C8
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

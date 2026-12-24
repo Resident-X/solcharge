@@ -1,0 +1,30 @@
+id: EVD-REQ-BATTERY-DRAW-001.C5-ATTEST-2
+type: evidence
+title: Attestation of REQ-BATTERY-DRAW-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:37Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-BATTERY-DRAW-001.C5","synthesised_at":"2026-12-24T05:24:37.15516Z","entries":[{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"d4ad61358b563d3539a8375699384e0326603805"},{"input_id":"SOL-MULTI-LOAD-BATTERY-RANK","kind":"solution","state":"satisfied","status":"active","artifact_version":"94dfec74ef070e559dc6d097861495fae223d6e8"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-BATTERY-DRAW-001.C5.
+
+  Final-state intent: On a site with a battery, a standing policy that does not state, for each demand whose allowance entitles grid draw, whether it may draw from the battery is refused, naming each such demand.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 1c6f6e83, slow ones on the daily run's platforms where this host cannot run them):
+  Refused and named (file and policy change): config TestBatteryDrawSettingRequiredPerEntitledDemand, TestBatteryDrawSettingRequiredForADeadlineOnlyDemand, TestBatterySettingRefusalNamesEachUnsetDemand, TestPolicyDocumentBatterySettingIsRequiredWhereGridDrawIsEntitled.
+  Near-miss (surplus-only demand, no-battery site) in the same tests; boundary of entitlement (lowest running power, one watt below) in TestBatterySettingEntitlementStartsAboveZeroMinimumPower.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-BATTERY-DRAW-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

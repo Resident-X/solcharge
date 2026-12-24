@@ -1,0 +1,30 @@
+id: EVD-REQ-OBSERVED-ONLY-TIGHTENS-001.C2-ATTEST-3
+type: evidence
+title: Attestation of REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:58Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-OBSERVED-ONLY-TIGHTENS-001.C2","synthesised_at":"2026-12-24T05:24:58.817869Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-OBSERVED-ONLY-TIGHTENS-001.C2.
+
+  Final-state intent: An observed characteristic that would allow a higher draw, a finer resolution, a faster raise or a higher reading of the load's draw than configured is reported and not applied.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 5a622e8d, slow ones on the daily run's platforms where this host cannot run them):
+  At the decision boundary, observation in and report plus commands out. Higher maximum, finer step, faster response, higher draw reading, each looser / equal (boundary) / tighter (near-miss): TestAHigherMaximumIsReportedAndNotApplied, TestAFinerResolutionIsReportedAndNotApplied, TestAFasterResponseIsReportedAndNotApplied, TestAHigherDrawReadingIsReportedAndNotApplied.
+  Caveat: as for C1, the running program never produces an observation, and nothing outside the decision consumes Decision.Reports. "Not applied" is true in the product; "reported" is proven only at the decision boundary.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

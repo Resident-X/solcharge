@@ -1,0 +1,29 @@
+id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C2-ATTEST-3
+type: evidence
+title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:56Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C2","synthesised_at":"2026-12-24T05:24:56.273671Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF","kind":"solution","state":"satisfied","status":"active","artifact_version":"f369a679d708db3c61eec283467e5965f7f7d4c1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C2.
+
+  Final-state intent: After the system starts, a load found stopped is treated as having stopped then, so a minimum off time applies.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 5a622e8d, slow ones on the daily run's platforms where this host cannot run them):
+  Found stopped at start waits min-off from the start: TestDeviceProtectionOutranksARequest (starts exactly at MinOff), TestOnOffForcedRunWaitsOnlyForTheDeclaredMinimumOffTime positive / near-miss (one step before) / boundary. These carry the proof but do not cite this criterion.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

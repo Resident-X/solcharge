@@ -1,0 +1,31 @@
+id: EVD-OBL-USABILITY-001.C6-ATTEST-2
+type: evidence
+title: Attestation of OBL-USABILITY-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:46Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-USABILITY-001.C6","synthesised_at":"2026-12-24T05:25:46.945735Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-MAINT-ANSWERS-AND-ALERTS-ARE-SHORT-PLAIN-SENTENCES","kind":"solution","state":"satisfied","status":"active","artifact_version":"79489eab3384ad67067bd06143a7fe7ab723c838"},{"input_id":"SOL-MAINT-CARD-FORCED-RUN-BY-ENERGY","kind":"solution","state":"satisfied","status":"active","artifact_version":"046025d7af4c0938530486c74b32151a01f916e7"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-USABILITY-001.C6.
+
+  Final-state intent: Each action that a role's journeys name as one it needs often, such as asking for a load to run now, setting a target or asking a load to stop, shall be reachable from that load's own view or the site's own view without searching.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 0849095c, slow ones on the daily run's platforms where this host cannot run them):
+  No threshold. TestCardConfirmsOnlyTheAcceptedAnswerToThePreviewItSends drives target, forced run, stop, withdrawals by clicking from the load's view (one tap on the load) and policy from the site view; TestCardStartsAForcedRunForADurationOrAnAmountOfEnergy pins them on the load's view. These run only where osascript exists (macOS). Open OBL-USABILITY C3/C4 are outside.
+
+  Enforcement: gate — the permanent tests named above fail the check run on a violation (slow ones in the daily full run).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: OBL-USABILITY-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

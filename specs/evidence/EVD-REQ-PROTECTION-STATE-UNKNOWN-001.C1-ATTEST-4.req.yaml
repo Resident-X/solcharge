@@ -1,0 +1,29 @@
+id: EVD-REQ-PROTECTION-STATE-UNKNOWN-001.C1-ATTEST-4
+type: evidence
+title: Attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:55Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROTECTION-STATE-UNKNOWN-001.C1","synthesised_at":"2026-12-24T05:24:55.8699Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"39ffa839a252ce7b0f191308f98c491dcdff0a34"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-PROTECTION-STATE-UNKNOWN-001.C1.
+
+  Final-state intent: After the system starts, a load found running is treated as having started then, so repeated restarts cannot cycle it against a minimum on time.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 5a622e8d, slow ones on the daily run's platforms where this host cannot run them):
+  Found running is taken as started then: TestARunningLoadFoundAtStartIsTakenAsJustStarted positive / near-miss / boundary at min-on from the start, including repeated-restart state loss. TestAFoundChargersStopIsJudgedFromTheTakeover, TestOnOffProtectionsHoldUnderFlickeringSurplusAndRestarts (on/off across restarts).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-PROTECTION-STATE-UNKNOWN-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

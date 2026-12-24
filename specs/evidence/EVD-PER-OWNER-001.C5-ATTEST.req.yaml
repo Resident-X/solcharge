@@ -1,0 +1,29 @@
+id: EVD-PER-OWNER-001.C5-ATTEST
+type: evidence
+title: Attestation of PER-OWNER-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:48Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"PER-OWNER-001.C5","synthesised_at":"2026-12-24T05:25:48.483885Z","entries":[{"input_id":"SOL-BENCH-RECORDED-DAY-COMPARISON","kind":"solution","state":"satisfied","status":"active","artifact_version":"ad13f68c9a155f053cb22a836fb976e9d7fd17b0"},{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-MAINT-CARD-REACHES-NOTHING-OFF-SITE","kind":"solution","state":"satisfied","status":"active","artifact_version":"b24e19d760335b98fa51130d4e5801ff16a89278"},{"input_id":"SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2dc1e5666462c1e59f1b96b1452c25490bd92880"},{"input_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"d4ad61358b563d3539a8375699384e0326603805"},{"input_id":"SOL-MAINT-OFFSITE-DIFFERENTIAL-RECORD-READABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"5cd9662ed0a3961a810db618cb7f4bcae6a36e20"},{"input_id":"SOL-MAINT-OFFSITE-GATE-FAILS-WHEN-IT-CANNOT-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"49aa6bf15cac9c3d8ba55acee70337d7613f1b3f"},{"input_id":"SOL-MAINT-OFFSITE-GATES-CATCH-ORDINARY-SENDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"9d03d8ec84d523a525590560ed2cad5969a7c682"},{"input_id":"SOL-MAINT-PROVE-OFF-SITE-NEVER-OVERRIDES-CORE","kind":"solution","state":"satisfied","status":"active","artifact_version":"84d75fc6cb96f91df4abb5a18732f519200f3198"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"SOL-PUBLIC-READINESS","kind":"solution","state":"satisfied","status":"active","artifact_version":"181af909f9ffabf68d9dfb8d7ce92bd1451d2ac3"},{"input_id":"SOL-RELEASE-ON-DEMAND","kind":"solution","state":"satisfied","status":"active","artifact_version":"5efa9a9e0fa2aafdb2a3c77ed00057392a8af047"},{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of PER-OWNER-001.C5.
+
+  Final-state intent: No site data leaves the site, and nothing the site depends on runs off it, unless the owner has chosen a feature that needs it.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 0849095c, slow ones on the daily run's platforms where this host cannot run them):
+  No threshold; mechanical gates: cmd/solcharge:TestTheShippedProgramUsesOnlyItsListedNames and the program-gate refusal tests, ha:TestShippedCardReachesNothingOffSite, cmd/solcharge:TestAPlayWithNoOffSiteNetworkRecordsTheSameAsOneWithIt (slow, daily; skips where it cannot run). Open OBL-LOCAL-CORE-001.C3 (a chosen off-site feature never blocks the core) is outside.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: PER-OWNER-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

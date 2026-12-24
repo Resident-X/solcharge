@@ -1,0 +1,30 @@
+id: EVD-REQ-NO-OVERSTATED-SURPLUS-001.C5-ATTEST-3
+type: evidence
+title: Attestation of REQ-NO-OVERSTATED-SURPLUS-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:40Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-NO-OVERSTATED-SURPLUS-001.C5","synthesised_at":"2026-12-24T05:24:40.035645Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-NO-OVERSTATED-SURPLUS-001.C5.
+
+  Final-state intent: While the site and a load's own draw keep being freshly measured, the moments at which they are measured never stop surplus that has persisted for the configured time from starting or raising that load.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 1c6f6e83, slow ones on the daily run's platforms where this host cannot run them):
+  TestMeasurementTimingNeverStallsAStartOrRaise: start and raise within a bounded time across load meter cadences and offsets, up to a second inside the load freshness bound ("never" has no configured threshold of its own).
+  The "keep being freshly measured" condition's edge: TestAStaleLoadReadingNeverStartsOrRaises, TestALoadReadingAtOrPastItsFreshnessBoundNeverStartsOrRaises.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

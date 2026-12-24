@@ -1,0 +1,29 @@
+id: EVD-REQ-TIME-TO-TARGET-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-TIME-TO-TARGET-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:04Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-TIME-TO-TARGET-001.C1","synthesised_at":"2026-12-24T05:25:04.763012Z","entries":[{"input_id":"SOL-MAINT-DOCS-AND-EXAMPLES-MATCH-DEADLINE-AND-LOADS","kind":"solution","state":"satisfied","status":"active","artifact_version":"185194793e35e1782f6af95a1bc35ec7e7e82e7a"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"3fd46a44e1c43e97ddaa836019d400402aee99aa"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-TIME-TO-TARGET-001.C1.
+
+  Final-state intent: Until a load has run the configured number of times, its prediction is no shorter than the configured cautious default.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 469d9f82, slow ones on the daily run's platforms where this host cannot run them):
+  Fewer runs than configured stay cautious, the n-th run moves it, run of minimum length counts and a step short does not: reqscenario:TestPredictionIsCautiousUntilTheConfiguredRuns.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-TIME-TO-TARGET-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

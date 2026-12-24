@@ -1,0 +1,29 @@
+id: EVD-REQ-REQUEST-PROMPTNESS-001.C2-ATTEST-3
+type: evidence
+title: Attestation of REQ-REQUEST-PROMPTNESS-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:33Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-REQUEST-PROMPTNESS-001.C2","synthesised_at":"2026-12-24T05:25:33.896465Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-REQUEST-PROMPTNESS-001.C2.
+
+  Final-state intent: A forced run starts without waiting for sustained surplus or any other hold the system applies to its automatic behaviour.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 99cbe767, slow ones on the daily run's platforms where this host cannot run them):
+  Sustained surplus, positive, near-miss and below-floor: req_forced_test:TestAForcedRunDoesNotWaitForSustainedSurplus. System minimum-off hold, positive, near-miss and boundary: TestAForcedRunDoesNotWaitForTheSystemsOwnHold. One change per step: loop request_test:TestAcceptedForcedRunIsNotHeldByAnotherLoadsRaiseThatStep with TestSurplusRaisesWithoutARequestAreHeldToOneChangeAStep. On/off mirror: req_onoff_test:TestOnOffForcedRunWaitsOnlyForTheDeclaredMinimumOffTime.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-REQUEST-PROMPTNESS-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

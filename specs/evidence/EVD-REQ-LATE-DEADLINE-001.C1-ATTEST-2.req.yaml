@@ -1,0 +1,29 @@
+id: EVD-REQ-LATE-DEADLINE-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-LATE-DEADLINE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:03Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LATE-DEADLINE-001.C1","synthesised_at":"2026-12-24T05:25:03.249189Z","entries":[{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LATE-DEADLINE-001.C1.
+
+  Final-state intent: A deadline demand that becomes active after its latest start is urgent at once and its load draws the most it may.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 469d9f82, slow ones on the daily run's platforms where this host cannot run them):
+  Starts late, urgent at once, full draw: loop:TestAMissedDeadlineStaysUrgentAndIsRecordedWithItsCause. Near-miss/boundary at the latest start: loop:TestDeadlineDemandIsUrgentAtItsLatestStartAndTheGridMakesUpTheRest, reqscenario:TestAOneOffTargetWithADeadlineDrawsFromTheGridFromItsLatestStartAndOneWithoutNeverDoes, loop:TestTodaysPlanNeedsGridFromTheLatestStartOfAStandingDemandAndKeepsAnUrgentOne (window opening before/at/after the latest start).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-LATE-DEADLINE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
