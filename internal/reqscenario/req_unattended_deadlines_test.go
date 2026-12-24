@@ -45,6 +45,11 @@ func TestConfiguredDeadlinesAreMetEveryAchievableDayUnattended(t *testing.T) {
 		if !ok {
 			t.Fatalf("no decision at the deadline %v", due(len(before)))
 		}
+		// All it can deliver is what the load's limit allows by the deadline,
+		// not whatever the program happened to deliver.
+		if limit := r.Params().MaxW * deadline.Hours(); !wi(p.DeliveredWh, limit, 1e-6) {
+			t.Fatalf("day %d: delivered %v Wh by the deadline, want the %v Wh the load's limit allows", len(before)+1, p.DeliveredWh, limit)
+		}
 		return p.DeliveredWh
 	}
 	// The float sums of a day's energy fall short of an equal target by a
