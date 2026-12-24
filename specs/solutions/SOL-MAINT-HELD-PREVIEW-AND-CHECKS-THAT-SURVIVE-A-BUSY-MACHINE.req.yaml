@@ -3,13 +3,16 @@ type: deliverable
 category: solution
 title: A held load previews as held, and a slow machine does not fail the checks
 status: active
-version: 2
+version: 3
 text: |2
 
   Settled rules.
   Preview: the core judges the hold, from the same stale-data rule and unconfirmed-fail-safe floor the decision uses, and the loop and home-automation layers only carry it (no dry-run decision, no second copy of the rule). Stale site readings: a load that is off does not run; a running forced run continues at the lower of its present level and the asked power. The load's own draw reading stale: off stays off, a running load is held at no more than its floor. Fail-safe unconfirmed with fresh readings: the load runs at its floor, or is off where a limit leaves no room for it; an on/off load's floor is its on draw, so its power is unchanged. Both at once: name the stale reading first. Where nothing is held below the asked power, and where the same run is already in force, today's words stand. The words state the outcome and level first, then the reason the status gives, then that the run starts or rises once the hold clears, before its end, promising no level. The answer's detail gives outcome "does not run" at zero and "runs" otherwise, power_w as the held level, held_by as the reason, and keeps limited_by for limits. Forced-run and withdrawal previews both do this; docs/MQTT.md says so.
   Cut-off packages: test code only, limit unchanged. internal/reqscenario and internal/loop raise the garbage-collection target in a TestMain, as internal/scenariorun does, and run independent heavy tests in parallel; no test is marked slow and none is removed.
   Energy edge: the commissioning test rig settles the frames in flight after the charger connects, before the test moves its clock, and the ten-try repeat in the energy case is removed. The delayed-frame proof holds the charger's frames before it connects.
+
+
+  Release walk: the daily full run on main fails the policy journey of the release walk, which still expects the field name peak_import_cap_w in a refusal the program now words as the import cap. A stale test expectation: the walk is corrected to the current words, and a hosted run shows every walk passing.
 rationale: |-
   One build for the remaining upkeep, so that it is reviewed and gated once.
 links:
@@ -27,6 +30,8 @@ links:
     type: supersedes
   - target: SOL-MAINT-PACKAGES-ARE-NOT-CUT-OFF-ON-A-BUSY-MACHINE
     type: supersedes
+  - target: JRN-SET-POLICY-001.C2
+    type: targets
 brief_confirmation:
   confirmer: claude-sonnet-5-6 blind brief reviewer
   fingerprint: 5d1fa134b5e29357aa07976519ef8d7f923570c8463fa4b327cb5103bc6b83f3
