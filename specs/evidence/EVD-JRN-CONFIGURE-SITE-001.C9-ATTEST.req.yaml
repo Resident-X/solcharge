@@ -1,0 +1,20 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C9-ATTEST
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C9
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T17:20:31Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C9","synthesised_at":"2026-12-24T17:20:31.746187Z","entries":[{"input_id":"SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"05bca3844b0f0065ef3c13f59ea9cdf869bd53ac"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-CONFIGURE-SITE-001.C9. Final-state intent: a commissioning check never stops or starts a load a device protection holds; it waits, says why and for how long, carries on and gives the result, and can be cancelled without making the held change, leaving a running load running. Composition: SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS. Intent fit, against a simulated device in virtual time (internal/simprofile/protection_wait_test.go): waits for minimum on time, minimum off time and the limit on stops, with inside, short and exact cases; announced lines; cancel in the middle and in the last poll of a wait; a wait past its bound ends naming the protection. Through the running program (cmd/solcharge/commission_protection_walk_test.go): the check waits out a heater's minimum on time, and an interrupted wait leaves it running. Blind refute pass: not refuted. Scope boundary: none; the limit on stops has positive and exact cases only, not decisive. Decision: attest.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C9
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
