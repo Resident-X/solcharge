@@ -1,0 +1,31 @@
+id: EVD-OBL-OBJECTIVE-001.C5-ATTEST-2
+type: evidence
+title: Attestation of OBL-OBJECTIVE-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:46Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-OBJECTIVE-001.C5","synthesised_at":"2026-12-24T05:25:46.509393Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-GIVE-WAY-CLOCK-SURVIVES-UNPAIRED-DECISIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"6f2e779475306a8a0b15dedfeea2a05ca3204aff"},{"input_id":"SOL-MAINT-GIVE-WAY-DIP-ON-UNPAIRED-DECISION-RESTARTS-CLOCK","kind":"solution","state":"satisfied","status":"active","artifact_version":"a0d37e1efbb616d05937b78738caaad09bf70cb5"},{"input_id":"SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN","kind":"solution","state":"satisfied","status":"active","artifact_version":"99e4664e3032e2915219f0ac81383e3996d00660"},{"input_id":"SOL-MAINT-SCENARIOS-BATTERY","kind":"solution","state":"satisfied","status":"active","artifact_version":"07a4fe2d16d19ae40be0bbfb53dabd27001c15fa"},{"input_id":"SOL-MAINT-SCENARIOS-LOAD-SHARING-AND-CUTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"4e7b98ecac189e757fef45202f0b76c71a71feb6"},{"input_id":"SOL-MAINT-SCENARIOS-ONE-OFF-REQUEST-RANK","kind":"solution","state":"satisfied","status":"active","artifact_version":"304207644197e1d2e916229f7c43aa9784d342a0"},{"input_id":"SOL-MAINT-SCENARIOS-PRIORITY-ORDER-CONFIGURED-AND-TRANSIENT","kind":"solution","state":"satisfied","status":"active","artifact_version":"bea398e5abdc8259c456e8fee38ddeeb7f5f32ba"},{"input_id":"SOL-MAINT-SCENARIOS-START-NEED-SECOND-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"0c98b7dcacc7fa6dcdd1ff5270e8d1a61ca8ea1f"},{"input_id":"SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE","kind":"solution","state":"satisfied","status":"active","artifact_version":"f7937078e9435b9d2c02747e7667d672fa47650f"},{"input_id":"SOL-MAINT-SCENARIOS-SURPLUS-PASSES-TARGET-AND-MAXIMUM","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7ae8ba3e6faf11e098d134f7e87b87d161b6bd3"},{"input_id":"SOL-MAINT-UNDERDRAWN-OFFER-REACHES-NEXT-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b5ef137bb8c36928913e253d108fb17ae68e0c98"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-BATTERY-RANK","kind":"solution","state":"satisfied","status":"active","artifact_version":"94dfec74ef070e559dc6d097861495fae223d6e8"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"SOL-RUN-SITE-MEASUREMENT-LINK","kind":"solution","state":"satisfied","status":"active","artifact_version":"57f0c3065e303de058f8c412740dc6cceeb3a300"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-OBJECTIVE-001.C5.
+
+  Final-state intent: When surplus cannot serve every demand for a sustained period, demands are served in the priority order the standing policy and one-off requests give them; short-term absorption of transients by continuous loads is excepted.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 0849095c, slow ones on the daily run's platforms where this host cannot run them):
+  Order and transient exception: req_priority_order tests (order swapped positive, unchanged near-miss; start need exact/one watt short; give-way time) and req_one_off_rank tests in both load arrangements. Open REQ-ONE-OFF-LIFETIME-001.C4 does not derive from this; its lowest-priority ordering is exercised both ways.
+
+  Enforcement: gate — the permanent tests named above fail the check run on a violation (slow ones in the daily full run).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: OBL-OBJECTIVE-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

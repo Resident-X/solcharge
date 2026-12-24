@@ -1,0 +1,31 @@
+id: EVD-OBL-OBJECTIVE-001.C3-ATTEST-2
+type: evidence
+title: Attestation of OBL-OBJECTIVE-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:45Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-OBJECTIVE-001.C3","synthesised_at":"2026-12-24T05:25:45.635319Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-CORE-FOUNDATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"bddd8cdea3f960bc1b9e78bf7daae324e8b9a111"},{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-ALLOCATOR-START-KEEPS-EXPORT-MARGIN","kind":"solution","state":"satisfied","status":"active","artifact_version":"e0d4111ae777d58d6cc585716414984b2268934a"},{"input_id":"SOL-MAINT-CUT-SEES-REDUCED-DRAW","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-FLOOR-HOLD-READS-HIGH-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"31d566e10d576e099f1cecc87ef3fdc7f916d2a5"},{"input_id":"SOL-MAINT-HIGHER-RANK-ONOFF-START-MARGIN","kind":"solution","state":"satisfied","status":"active","artifact_version":"99e4664e3032e2915219f0ac81383e3996d00660"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"SOL-MAINT-SCENARIOS-CYCLING-HOLD-CONDITIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"b6663e02d21285544c940e3e6cbccbe0189f35e0"},{"input_id":"SOL-MAINT-SCENARIOS-RAISE-BOUND-BATTERY-AND-GUARANTEED","kind":"solution","state":"satisfied","status":"active","artifact_version":"290a8ef020ccd51d24ec6544825f220d9e165416"},{"input_id":"SOL-MAINT-SCENARIOS-START-NEED-SECOND-LOAD","kind":"solution","state":"satisfied","status":"active","artifact_version":"0c98b7dcacc7fa6dcdd1ff5270e8d1a61ca8ea1f"},{"input_id":"SOL-MAINT-SCENARIOS-SURPLUS-MEASURED-NOW","kind":"solution","state":"satisfied","status":"active","artifact_version":"ebb1a2405154489cce30d28963cbc95f68c9cda1"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-OBJECTIVE-001.C3.
+
+  Final-state intent: The system holds no headroom for house load that has not occurred beyond the configured export margin: it uses the surplus measured now and reacts when house load changes.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 0849095c, slow ones on the daily run's platforms where this host cannot run them):
+  TestPersistingSurplusIsTakenUpWhole (margin+hysteresis: positive/one watt short/exact), TestNoHeadroomHeldForHouseLoadThatHasNotOccurred and the cycling-hold tests (the one decided exception, for load that has occurred), raise-bound margin tests; reacts to house load: import-cut tests.
+
+  Enforcement: gate — the permanent tests named above fail the check run on a violation (slow ones in the daily full run).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: OBL-OBJECTIVE-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
