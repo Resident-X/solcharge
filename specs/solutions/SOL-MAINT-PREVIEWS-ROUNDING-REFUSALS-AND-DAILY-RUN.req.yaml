@@ -37,3 +37,7 @@ links:
     type: justified-by
   - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: 524f51f14e83734368c6b07dce08edfff2b9beb02ac4407dd28a4d4c845ca714
+  gating_profile: ""
