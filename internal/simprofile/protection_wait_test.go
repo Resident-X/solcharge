@@ -827,3 +827,88 @@ func TestCancellingInTheLastPollOfAContinuousLoadsWait(t *testing.T) {
 		})
 	}
 }
+
+// REQ-COMMISSIONING-CHECK-001.C3: a check ended before it commanded anything
+// still leaves a continuous load at no more than its floor: one found drawing
+// above it is brought down to it, and one at its floor or stopped is commanded
+// nothing.
+func TestACheckStoppedBeforeItsFirstCommandEndsAtTheFloor(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		runsAt, endsAt  float64
+		commandedByStop bool
+	}{
+		{"well above the floor", 3000, 1000, true},
+		{"one step above the floor", 1100, 1000, true},
+		{"at the floor", 1000, 1000, false},
+		{"stopped", 0, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.sleep(30 * time.Second)
+			r.paths.Commissioning.Pass(nil, r.paths.Commissioning.Snapshot(), nil)
+			r.sleep(10 * time.Second)
+			if c.runsAt > 0 {
+				p := r.paths.Commissioning.Pass([]load.Issued{{Load: "wa", Command: load.Command{Kind: load.Level, W: c.runsAt}}},
+					r.paths.Commissioning.Snapshot(), nil)[0]
+				if p.Held() || p.Reason() != "" {
+					t.Fatalf("the setup command was not passed: %v %q", p.Command(), p.Reason())
+				}
+				r.sleep(30 * time.Second)
+			}
+			dev := r.fleet.Device("wa")
+			if w := dev.DrawW(r.clk.Now()); w != c.runsAt {
+				t.Fatalf("the load draws %.0f W before the check, want %.0f W", w, c.runsAt)
+			}
+			before := len(dev.Commands())
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			rec := commission.Run(ctx, commission.Env{Path: r.paths.Commissioning, Load: "wa",
+				Sleep: func(d time.Duration) { r.a.Quiesce(); r.sleep(d) }})
+			r.sleep(30 * time.Second)
+			if rec.Passed || len(rec.Findings) != 1 || rec.Findings[0].Kind != commission.KindInterrupted {
+				t.Errorf("want the one finding that the check was stopped, got passed=%v %+v", rec.Passed, rec.Findings)
+			}
+			if w := dev.DrawW(r.clk.Now()); w != c.endsAt {
+				t.Errorf("the load was left drawing %.0f W, want %.0f W", w, c.endsAt)
+			}
+			lowered := false
+			for _, s := range dev.Commands()[before:] {
+				lowered = lowered || s == `{"level":1000}`
+			}
+			if c.runsAt == 0 && len(dev.Commands()) > before && dev.DrawW(r.clk.Now()) > 0 {
+				t.Errorf("a stopped load was started: %v", dev.Commands()[before:])
+			}
+			if c.commandedByStop && !lowered {
+				t.Errorf("the floor was not commanded: %v", dev.Commands()[before:])
+			}
+		})
+	}
+}
+
+// JRN-CONFIGURE-SITE-001.C9: cancelled in the middle of a wait to stop a
+// running load, the load is left running even though the protection ends
+// before the check has wound up.
+func TestACancelInTheMiddleOfAWaitLeavesTheLoadRunning(t *testing.T) {
+	x := protected(t, "    min_on: 2m\n    min_off: 1s\n")
+	cancelled := false
+	// Cancelled as the wait is said, before its first poll, with the time the
+	// protection runs for then gone by before the check winds up.
+	x.line = func(x *waitRun, l string) {
+		if !strings.Contains(l, " before letting its device fail-safe stop it;") {
+			return
+		}
+		cancelled = true
+		x.cancel()
+		x.r.sleep(3 * time.Minute)
+	}
+	x.check()
+	// The one stop is the check's opening one, to the load while stopped.
+	if off := x.times("OFF"); !cancelled || len(off) != 1 {
+		t.Errorf("cancelled %v, stops sent %v, want none after the cancel", cancelled, off)
+	}
+	x.r.sleep(30 * time.Second)
+	if w := x.drawW(); w != 2000 {
+		t.Errorf("the load was left drawing %.0f W, want it left running", w)
+	}
+}

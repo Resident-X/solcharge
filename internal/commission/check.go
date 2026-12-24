@@ -566,6 +566,7 @@ func (c *check) waitStop(before, left string, poll func() error) (waited bool, e
 				plain.Duration(since.Round(time.Second)), protectionOf(h, d), left)
 		}
 		if err := poll(); err != nil {
+			c.leftRunning = c.cancelled
 			return true, err
 		}
 	}
@@ -1137,7 +1138,12 @@ func (c *check) checkEnergy() error {
 func (c *check) finish() {
 	_ = c.Path.StopRefresh(c.Load, false)
 	c.refreshing = false
-	if !c.started || c.leftStopped || c.leftRunning && c.onOff() {
+	if c.leftStopped || c.leftRunning && c.onOff() {
+		return
+	}
+	// A check that ended before it commanded anything has still to lower a
+	// load it found drawing above its floor.
+	if !c.started && !c.foundAboveFloor() {
 		return
 	}
 	if c.onOff() {
@@ -1171,6 +1177,20 @@ func (c *check) finish() {
 			return
 		}
 	}
+}
+
+// foundAboveFloor is whether a continuous load is drawing more than its floor
+// on a fresh reading, so that commanding its floor lowers it and starts
+// nothing (REQ-COMMISSIONING-CHECK-001.C3). An on/off load's floor is its on
+// draw.
+func (c *check) foundAboveFloor() bool {
+	snap := c.Path.Snapshot()
+	rep, ok := snap.Report(c.Load)
+	if !ok {
+		return false
+	}
+	cfg := snap.Config(c.Load)
+	return cfg.Kind != core.KindOnOff && cfg.DrawFresh(rep.Draw, snap.Time()) && rep.Draw.Value > cfg.Load.FloorW+eps
 }
 
 // pollAtEnd waits one poll of the wait to switch the load off, the check
