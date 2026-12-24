@@ -1893,6 +1893,67 @@ check("a changed limit withdraws its own load's preview only", () => {
 	}
 }
 
+// JRN-OVERRIDE-001.C5, DEF-STANDING-POLICY: a forced run or a stop in force can
+// be ended from the card after the standing policy stops allowing it: only the
+// control that ends it shows, and pressing it sends the withdrawal. Near-miss:
+// with none in force (off, unknown, unavailable or no such entity) a request
+// the policy does not allow shows nothing, and one request in force brings back
+// no control of the other. Where the policy allows the request, the card offers
+// a new one while none is in force and its end while one is.
+func TestCardAlwaysOffersTheEndOfARequestInForce(t *testing.T) {
+	runCardPage(t, `
+const kinds = {
+  "forced run": { entity: "Forced run", id: "switch.f", flag: "forced_runs_allowed", start: "forced", end: "end-forced", request: "forced_run", label: "Cancel forced run" },
+  stop: { entity: "Stop", id: "switch.s", flag: "stops_allowed", start: "stop", end: "end-stop", request: "stop", label: "Resume" },
+};
+const fields = ["car.minutes", "car.energy", "car.end", "car.kw"];
+const drawn = (n) => page.querySelector('[data-field="' + n + '"]') !== null;
+function allow(flags) {
+  const p = world.states["sensor.p"];
+  world.states["sensor.p"] = { ...p, attributes: { policy: { ...p.attributes.policy, one_off_requests: [{ load: "car", forced_run_max_w: 7000, ...flags }] } } };
+  update();
+}
+const none = { forced_runs_allowed: false, stops_allowed: false };
+function force(k, state) { on(k.id, k.entity, "c"); world.states[k.id].state = state; update(); }
+for (const [name, k] of Object.entries(kinds)) {
+  const other = Object.values(kinds).find((x) => x !== k);
+  check(name + ": not allowed, in force", () => {
+    force(k, "on");
+    allow(none);
+    want(offers(k.end) && btn(k.end).shown.trim() === k.label, "the control that ends it is missing or misnamed");
+    want(!offers(k.start), "a new one is offered");
+    want(!fields.some(drawn), "a new forced run's fields are shown");
+    want(!offers(other.start) && !offers(other.end), "a control of the other request is shown");
+    click(btn(k.end));
+    want(calls.length === 1 && calls[0][2].entity_id === "text.c" && body(last()) === JSON.stringify({ command: "withdraw", request: k.request }) && last().preview === true, "pressing it sent " + JSON.stringify(calls));
+    accept();
+    click(btn("confirm"));
+    want(calls.length === 2 && body(last()) === JSON.stringify({ command: "withdraw", request: k.request }) && !("preview" in last()), "Confirm sent " + JSON.stringify(last()));
+    force(k, "off");
+    want(!offers(k.end) && !offers(k.start), "a control is left once it has ended");
+  });
+  check(name + ": not allowed, none in force", () => {
+    allow(none);
+    for (const state of [undefined, "off", "unknown", "unavailable"]) {
+      if (state) force(k, state);
+      want(!offers(k.start) && !offers(k.end) && !page.shown.includes(k.label), (state || "no entity") + ": a control is shown");
+      want(!fields.some(drawn), (state || "no entity") + ": a new forced run's fields are shown");
+    }
+  });
+  check(name + ": allowed", () => {
+    for (const flags of [{}, { [k.flag]: true }]) {
+      start();
+      allow(flags);
+      want(offers(k.start) && !offers(k.end), "none in force: a new one is not offered, or an end is");
+      force(k, "on");
+      want(!offers(k.start) && offers(k.end), "in force: its end is not offered, or a new one is");
+    }
+  });
+}
+`, "forced run: not allowed, in force", "forced run: not allowed, none in force", "forced run: allowed",
+		"stop: not allowed, in force", "stop: not allowed, none in force", "stop: allowed")
+}
+
 // OBL-USABILITY-001.C3: every edit in the standing-policy editor (an order, a
 // share group joined or left, a share typed, cleared or not a number)
 // withdraws the preview and its Confirm at once, whether it is unanswered,

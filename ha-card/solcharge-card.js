@@ -369,7 +369,8 @@ class SolchargeCard extends HTMLElement {
     // The demand says where it comes from (REQ-HA-LOAD-PROGRESS-001.C1), the energy is split by class
     // (JRN-REVIEW-ENERGY-001.C2) and the sessions and deadline outcomes are read back (JRN-SESSION-TARGET-001.C3,
     // REQ-DEADLINE-OUTCOME-001.C1). The actions sit in the load's own view (OBL-USABILITY-001.C6), and a forced
-    // run and a stop are offered only where the standing policy allows them (DEF-STANDING-POLICY).
+    // run and a stop are offered only where the standing policy allows them (DEF-STANDING-POLICY). One already in
+    // force outlasts a policy that stops allowing it, so the control that ends it stays (JRN-OVERRIDE-001.C5).
     const stopHeld = stop && stop.state === "on";
     const forcedHeld = forced && forced.state === "on";
     const target = v(LOAD.target);
@@ -392,7 +393,7 @@ class SolchargeCard extends HTMLElement {
             <button class="pill" data-act="target" data-load="${esc(l.slug)}">Set</button>
           </div>
         </div>
-        ${lim.forced ? `<div class="act">
+        ${lim.forced || forcedHeld ? `<div class="act">
           <span class="k">Forced run</span>
           <div class="ctrls">
           ${forcedHeld ? `<button class="pill" data-act="end-forced" data-load="${esc(l.slug)}">Cancel forced run</button>` : `
@@ -401,7 +402,7 @@ class SolchargeCard extends HTMLElement {
             <button class="pill" data-act="forced" data-load="${esc(l.slug)}">Start</button>`}
           </div>
         </div>` : ""}
-        ${lim.stop ? `<div class="act">
+        ${lim.stop || stopHeld ? `<div class="act">
           <div class="ctrls">
             <button class="pill ${stopHeld ? "" : "warn"}" data-act="${stopHeld ? "end-stop" : "stop"}" data-load="${esc(l.slug)}">${stopHeld ? "Resume" : "Stop"}</button>
           </div>
