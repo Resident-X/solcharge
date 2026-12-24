@@ -311,24 +311,28 @@ func attestedProblems(job map[string]any, report func(string, ...any)) {
 // publishedProblems: publish checks the files against the digests of what was
 // attested, then creates the release at the run's commit with the tool's notes.
 func publishedProblems(job map[string]any, report func(string, ...any)) {
-	checked, published, notes := false, false, false
+	// The check lines seen so far, in the order the steps and their lines run:
+	// every release must come after both.
+	archiveChecked, sumsChecked, published, unchecked, notes := false, false, false, false, false
 	for _, s := range steps(job) {
 		lines := runLines(s)
 		run, _ := s["run"].(string)
 		env := asMap(s["env"])
-		if env["ARCHIVE_SHA256"] == "${{ needs.attest.outputs.archive-sha256 }}" && env["SUMS_SHA256"] == "${{ needs.attest.outputs.sums-sha256 }}" &&
-			slices.Contains(lines, "set -euo pipefail") &&
-			slices.Contains(lines, `echo "$ARCHIVE_SHA256  `+archiveName+`" | sha256sum -c --strict -`) &&
-			slices.Contains(lines, `echo "$SUMS_SHA256  SHA256SUMS" | sha256sum -c --strict -`) {
-			checked = true
-		}
-		if strings.Contains(run, "gh release create") {
-			published = checked && strings.Contains(run, `--target "$GITHUB_SHA"`) && strings.Contains(run, `--notes-file "$RUNNER_TEMP/notes/notes.md"`) && !strings.Contains(run, "--generate-notes")
+		checks := env["ARCHIVE_SHA256"] == "${{ needs.attest.outputs.archive-sha256 }}" && env["SUMS_SHA256"] == "${{ needs.attest.outputs.sums-sha256 }}" &&
+			slices.Contains(lines, "set -euo pipefail")
+		for _, l := range lines {
+			archiveChecked = archiveChecked || checks && l == `echo "$ARCHIVE_SHA256  `+archiveName+`" | sha256sum -c --strict -`
+			sumsChecked = sumsChecked || checks && l == `echo "$SUMS_SHA256  SHA256SUMS" | sha256sum -c --strict -`
+			if strings.Contains(l, "gh release create") {
+				published = true
+				unchecked = unchecked || !archiveChecked || !sumsChecked ||
+					!strings.Contains(run, `--target "$GITHUB_SHA"`) || !strings.Contains(run, `--notes-file "$RUNNER_TEMP/notes/notes.md"`) || strings.Contains(run, "--generate-notes")
+			}
 		}
 		with := asMap(s["with"])
 		notes = notes || action(s) == "actions/download-artifact" && with["name"] == "release-notes" && with["path"] == "${{ runner.temp }}/notes"
 	}
-	if !published || !notes {
+	if !published || unchecked || !notes {
 		report("publish does not check the files against what was attested and then release them at the run's commit with the tool's notes")
 	}
 }
@@ -351,6 +355,11 @@ func TestReleaseWorkflowGuardCatchesEachEdit(t *testing.T) {
 	const attestRun = "          mkdir -p \"$RUNNER_TEMP/program\"\n"
 	const publishRun = "          gh release create \"$VERSION\""
 	buildSetup := "          go-version-file: go.mod\n          cache: false\n      - name: Install task\n"
+	// The end of the check step and the publish step, so that one edit can make
+	// them a single step that releases first.
+	const checkLines = "          echo \"$ARCHIVE_SHA256  solcharge-$VERSION-linux-amd64.tar.gz\" | sha256sum -c --strict -\n          echo \"$SUMS_SHA256  SHA256SUMS\" | sha256sum -c --strict -\n"
+	const checkStepEnd = checkLines + "      - name: Publish the release\n        env:\n          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n          VERSION: ${{ inputs.version }}\n        run: |\n"
+	const publishStep = "          gh release create \"$VERSION\" \"$RUNNER_TEMP/out/solcharge-$VERSION-linux-amd64.tar.gz\" \"$RUNNER_TEMP/out/SHA256SUMS\" \\\n            --target \"$GITHUB_SHA\" --title \"$VERSION\" --notes-file \"$RUNNER_TEMP/notes/notes.md\"\n"
 	edits := []workflowEdit{
 		{"a push trigger", a, "on:\n", "on:\n  push:\n"},
 		{"no hand start", a, "  workflow_dispatch:\n", "  schedule:\n"},
@@ -412,6 +421,7 @@ func TestReleaseWorkflowGuardCatchesEachEdit(t *testing.T) {
 		{"a program not taken from the archive", b, "tar -xzf \"$archive\" -C \"$RUNNER_TEMP/program\" release/solcharge", "cp \"$RUNNER_TEMP/out/solcharge\" \"$RUNNER_TEMP/program/release/solcharge\""},
 		{"publish without the archive's digest", b, "          echo \"$ARCHIVE_SHA256  solcharge-$VERSION-linux-amd64.tar.gz\" | sha256sum -c --strict -\n          echo \"$SUMS_SHA256  SHA256SUMS\" | sha256sum -c --strict -\n      - name: Publish", "          echo \"$SUMS_SHA256  SHA256SUMS\" | sha256sum -c --strict -\n      - name: Publish"},
 		{"publish against the build's digests", b, "needs.attest.outputs.archive-sha256", "needs.build.outputs.archive-sha256"},
+		{"a release before the check in one step", b, checkStepEnd + publishStep, publishStep + checkLines},
 		{"a forgiven digest check", b, "      - name: Check the files against what was attested\n", "      - name: Check the files against what was attested\n        continue-on-error: true\n"},
 		{"a release made after a failed check", b, "      - name: Publish the release\n", "      - name: Publish the release\n        if: always()\n"},
 	}

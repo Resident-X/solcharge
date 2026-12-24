@@ -142,16 +142,43 @@ func TestEveryActionIsLockedAndKeptCurrent(t *testing.T) {
 		}
 		return []byte(strings.Replace(string(b), old, new, 1))
 	}
-	const checkout = "actions/checkout@v7.0.1"
+	// The versions and the commit are read from the committed files, so that an
+	// update needs no change here.
+	used := func(workflow, action string) string {
+		var doc any
+		if err := yaml.Unmarshal(files[workflow], &doc); err != nil {
+			t.Fatal(err)
+		}
+		for _, uses := range allUses(doc) {
+			if strings.HasPrefix(uses, action+"@") {
+				return uses
+			}
+		}
+		t.Fatalf("%s no longer uses %s", workflow, action)
+		return ""
+	}
+	checkout := used(checksWorkflow, "actions/checkout")
+	_, version, _ := strings.Cut(checkout, "@")
+	major, rest, _ := strings.Cut(version, ".")
+	minor, _, _ := strings.Cut(rest, ".")
+	var locked struct {
+		Dependencies map[string]struct {
+			Commit string `yaml:"commit"`
+		} `yaml:"dependencies"`
+	}
+	if err := yaml.Unmarshal(lock, &locked); err != nil {
+		t.Fatal(err)
+	}
+	sha := locked.Dependencies[checkout].Commit
 	for _, e := range []workflowEdit{
-		{"a major tag", checksWorkflow, checkout, "actions/checkout@v7"},
-		{"a minor tag", checksWorkflow, checkout, "actions/checkout@v7.0"},
+		{"a major tag", checksWorkflow, checkout, "actions/checkout@" + major},
+		{"a minor tag", checksWorkflow, checkout, "actions/checkout@" + major + "." + minor},
 		{"a branch", checksWorkflow, checkout, "actions/checkout@main"},
-		{"a commit", checksWorkflow, checkout, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"},
-		{"a pre-release", checksWorkflow, checkout, "actions/checkout@v7.0.1-rc1"},
+		{"a commit", checksWorkflow, checkout, "actions/checkout@" + strings.TrimPrefix(sha, "sha1-")},
+		{"a pre-release", checksWorkflow, checkout, checkout + "-rc1"},
 		{"a container image", checksWorkflow, checkout, "docker://example.test/image:3"},
-		{"a version the lockfile does not list", checksWorkflow, checkout, "actions/checkout@v7.0.0"},
-		{"an action listed for another workflow only", checksWorkflow, checkout, "actions/attest@v4.2.2"},
+		{"a version the lockfile does not list", checksWorkflow, checkout, "actions/checkout@v999.0.0"},
+		{"an action listed for another workflow only", checksWorkflow, checkout, used(releaseBuild, "actions/attest")},
 		{"a new workflow the lockfile does not list", "other.yml", "", "on: push\njobs:\n  x:\n    steps:\n      - uses: " + checkout + "\n"},
 		{"a calling job of another repository", "other.yml", "", "on: push\njobs:\n  x:\n    uses: example/other/.github/workflows/x.yml@main\n"},
 	} {
@@ -161,11 +188,11 @@ func TestEveryActionIsLockedAndKeptCurrent(t *testing.T) {
 			}
 		})
 	}
-	commit := "        commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'\n"
+	commit := "        commit: '" + sha + "'\n"
 	for name, l := range map[string][]byte{
 		"a dependency with no commit": edit(lock, commit, ""),
 		"a commit that is a tag":      edit(lock, commit, "        commit: 'v7.0.1'\n"),
-		"no dependency entry":         edit(lock, "    'actions/checkout@v7.0.1':\n        ref:", "    'actions/other@v7.0.1':\n        ref:"),
+		"no dependency entry":         edit(lock, "    '"+checkout+"':\n        ref:", "    'actions/other@"+version+"':\n        ref:"),
 	} {
 		if len(actionProblems(files, l, dependabot)) == 0 {
 			t.Errorf("%s: accepted", name)
