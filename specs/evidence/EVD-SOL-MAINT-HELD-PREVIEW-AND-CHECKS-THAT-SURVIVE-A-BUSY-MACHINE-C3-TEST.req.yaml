@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T07:17:49.193129Z"
+artifact:
+  kind: external
+  reference: internal/commission/edges_test.go::TestEnergyAgreementEdges
+  artifact_version: 705fd1b9c7c5404926f9ea2f52871243b0481298
+attested_by: crun-38de10bb9b7ebcad
+links:
+  - target: SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE.C3
+    type: satisfies

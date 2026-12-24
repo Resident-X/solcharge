@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T07:17:48.804739Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/held_preview_test.go::TestAForcedRunPreviewSaysAStaleSiteMeasurementHoldsTheLoad,TestAWithdrawalPreviewSaysAHeldScheduledRunDoesNotRun,TestAForcedRunPreviewSaysAnUnconfirmedFailSafeHoldsTheLoad,TestAForcedRunPreviewSaysALostLoadsRunDoesNotGoAhead
+    - internal/core/forced_preview_test.go::TestAForcedRunIsSaidAsTheStaleReadingsAndImportLimitLeaveIt,TestAHeldForcedRunIsSaidAsTheDecisionThenCommandsIt,TestAForcedRunsStaleHoldIsNotSaidAtTheLoadsOwnMaximum,TestALostFaultedOrUnavailableLoadsForcedRunIsSaidNotToRun
+    - internal/ha/held_words_test.go::TestAPreviewSaysWhatHasToClearBeforeALostFaultedOrUnavailableLoadRuns
+    - internal/loop/held_session_preview_program_test.go::TestAPreviewOfAnAbsentCarSaysTheRunLapsesWithItsSession,TestAHeldScheduledRunIsNotSaidToLapseWithTheSession,TestAHeldRunOfALoadWithNoSessionsNamesNoSession
+  artifact_version: 705fd1b9c7c5404926f9ea2f52871243b0481298
+attested_by: crun-38de10bb9b7ebcad
+links:
+  - target: SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE.C1
+    type: satisfies
