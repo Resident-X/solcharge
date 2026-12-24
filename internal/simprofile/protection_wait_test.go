@@ -828,6 +828,42 @@ func TestCancellingInTheLastPollOfAContinuousLoadsWait(t *testing.T) {
 	}
 }
 
+// REQ-COMMISSIONING-CHECK-001.C3: a load that starts by itself while the check
+// waits to start it is still brought down to its floor when the check is
+// cancelled.
+func TestACancelInAStartWaitLowersALoadThatStartedItself(t *testing.T) {
+	r := newRig(t, [3]string{"cont.yaml", "min_off: 0s", "min_off: 10m"},
+		[3]string{"cont.yaml", "max_level: 1000", "max_level: 0"})
+	r.sleep(30 * time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	dev := r.fleet.Device("wa")
+	var started time.Time
+	before := 0
+	rec := commission.Run(ctx, commission.Env{Path: r.paths.Commissioning, Load: "wa",
+		Sleep: func(d time.Duration) {
+			r.a.Quiesce()
+			if !started.IsZero() && r.clk.Now().Sub(started) >= time.Minute {
+				before = len(dev.Commands())
+				cancel()
+			}
+			r.sleep(d)
+		},
+		Notify: func(l string) {
+			if started.IsZero() && strings.Contains(l, " before starting it;") {
+				dev.ChangeByItself(true)
+				started = r.clk.Now()
+			}
+		}})
+	if started.IsZero() || before == 0 {
+		t.Fatalf("the check was not cancelled in a wait for a start: %v", kinds(rec))
+	}
+	r.sleep(2 * time.Minute)
+	if w := dev.DrawW(r.clk.Now()); w > 1000 {
+		t.Errorf("the load was left drawing %.0f W, want no more than 1000 W", w)
+	}
+}
+
 // REQ-COMMISSIONING-CHECK-001.C3: a check ended before it commanded anything
 // still leaves a continuous load at no more than its floor: one found drawing
 // above it is brought down to it, and one at its floor or stopped is commanded

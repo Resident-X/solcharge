@@ -1138,12 +1138,13 @@ func (c *check) checkEnergy() error {
 func (c *check) finish() {
 	_ = c.Path.StopRefresh(c.Load, false)
 	c.refreshing = false
-	if c.leftStopped || c.leftRunning && c.onOff() {
+	if c.leftRunning && c.onOff() {
 		return
 	}
-	// A check that ended before it commanded anything has still to bring a
-	// running load down to its floor.
-	if !c.started && !c.foundRunning() {
+	// A check that ended before it commanded anything, or in a wait for a
+	// start, has still to bring a running load down to its floor; a load that
+	// is not running is sent nothing, so the held start is not made.
+	if (!c.started || c.leftStopped) && !c.foundRunning() {
 		return
 	}
 	if c.onOff() {
