@@ -76,6 +76,8 @@ type Driver struct {
 	// statable reports whether the configuration accepts the load stated as
 	// commanded in whole amps from a floor of floorA amps.
 	statable func(floorA float64) bool
+	// ceilingA is the most current the load may be commanded.
+	ceilingA float64
 	// whole is set once the charger has disagreed with a command, so it is
 	// commanded in whole amps.
 	whole bool

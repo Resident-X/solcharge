@@ -402,13 +402,6 @@ func TestNothingElseCoarsensACharger(t *testing.T) {
 			}
 			lower(w)
 		}},
-		{"one reading of an earlier link", nil, func(_ *testing.T, w *policyWalk) {
-			lower(w)
-			w.r.cp.DropLink()
-			w.r.settle()
-			w.surplusFor(3400, 4*time.Minute)
-			lower(w)
-		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sim := c.sim
@@ -441,6 +434,83 @@ func TestNothingElseCoarsensACharger(t *testing.T) {
 				t.Errorf("no limit of half amps was sent: %v", limitsSince(t, cp, n))
 			}
 		})
+	}
+}
+
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: one differing reading of an earlier link
+// is not paired with one of the new link. Positive control: a second on the new
+// link is.
+func TestAReadingOfAnEarlierLinkIsNotPaired(t *testing.T) {
+	w := coarseWalk(t, func(cp *simcp.ChargePoint) { cp.SetNoOffered(true) })
+	cp := w.r.cp
+	seen := watchObservation(w)
+	lower := func() { w.offers(w.inForce() - 0.5) }
+	w.run(func() {
+		w.r.pubOn = true
+		w.surplusFor(3400, 5*time.Minute)
+		lower()
+		cp.DropLink()
+		w.r.settle()
+		w.surplusFor(3400, 4*time.Minute)
+		lower()
+		if seen.calls.Load() >= 0 || observedKept(t, w) {
+			t.Fatal("a reading of the earlier link was paired with one of the new")
+		}
+		lower()
+		if seen.calls.Load() < 0 {
+			t.Error("two readings on the new link were not observed")
+		}
+	})
+}
+
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a differing reading exactly at the
+// response time after a limit was first sent is not judged, and one after it
+// is, so the pair takes two later readings.
+func TestAReadingAtTheResponseTimeIsNotJudged(t *testing.T) {
+	const response = 10 * time.Second // the charger's default response time
+	w := coarseWalk(t, func(cp *simcp.ChargePoint) { cp.SetNoOffered(true) })
+	cp := w.r.cp
+	seen := watchObservation(w)
+	log := w.run(func() {
+		w.r.pubOn = true
+		w.surplusFor(3400, 5*time.Minute)
+		was, n := w.inForce(), len(cp.Calls())
+		w.r.step = time.Second
+		w.solarOf(4550 + relHouseW)
+		var a float64 // the new limit, and when it was first sent
+		var sent time.Time
+		for i := 0; i < 600 && sent.IsZero(); i++ {
+			w.r.advance(time.Second)
+			for _, c := range cp.Calls()[n:] {
+				if l, ok := limitOf(t, c); ok && l > 0 && l != was {
+					a, sent = l, c.At
+					break
+				}
+			}
+		}
+		if sent.IsZero() {
+			t.Fatalf("no new limit was put in force after %v A", was)
+		}
+		differs := func(after time.Duration) {
+			w.r.advance(sent.Add(after).Sub(w.r.vclk.Now()))
+			if now := w.r.vclk.Now(); !now.Equal(sent.Add(after)) || w.inForce() != a {
+				t.Fatalf("at %v the limit is %v A, want %v A, %v after it was sent", now, w.inForce(), a, after)
+			}
+			w.offers(a - 0.5)
+		}
+		differs(response)
+		differs(response + time.Second)
+		if seen.calls.Load() >= 0 || observedKept(t, w) {
+			t.Fatal("the reading at the response time was judged")
+		}
+		differs(response + 2*time.Second)
+		if seen.calls.Load() < 0 {
+			t.Error("the two readings after the response time were not observed")
+		}
+		w.r.advance(10 * time.Second) // the next decision keeps it
+	})
+	if strings.Count(log, wholeLogged) != 1 || !observedKept(t, w) {
+		t.Errorf("want whole amps logged once and kept:\n%s", log)
 	}
 }
 
@@ -568,6 +638,10 @@ func TestAPassedCommissioningCheckClearsTheObservedStep(t *testing.T) {
 		if !someFraction(t, cp, n) {
 			t.Fatalf("the check's commands were coarsened: %v", limitsSince(t, cp, n))
 		}
+		// The failed check keeps the observation.
+		if !observedKept(t, w) {
+			t.Fatal("a failed check cleared the observation")
+		}
 		pass()
 		n = len(cp.Calls())
 		for _, s := range []float64{3150, 3850, 4550} {
@@ -645,7 +719,7 @@ func TestAFractionalFloorRisesToTheNextWholeAmp(t *testing.T) {
 				}
 			})
 			if !c.allowed {
-				if !strings.Contains(log, wholeLogged) || strings.Contains(log, "step_a: 1") || strings.Contains(log, "floor_a: 7") {
+				if !strings.Contains(log, wholeLogged) || !strings.Contains(log, "so it is off") || strings.Contains(log, "step_a: 1") || strings.Contains(log, "floor_a: 7") {
 					t.Errorf("want nothing advised:\n%s", log)
 				}
 				return

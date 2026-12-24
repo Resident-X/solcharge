@@ -1,6 +1,7 @@
 package ocpp
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -121,4 +122,34 @@ func TestAQueuedReadingIsJudgedWhenItWasSampled(t *testing.T) {
 	send(r.t0.Add(respond + time.Second))
 	send(r.t0.Add(respond + 2*time.Second))
 	r.step(t, "readings sampled after the response time", 1)
+}
+
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: the log says no whole-amp floor fits, and
+// that the load is off, only where the next whole amp is above what it may be
+// commanded. Where the configuration refuses the stated values for another
+// reason, the load still runs and neither is said. Boundary: a next whole amp
+// equal to the ceiling is within it.
+func TestTheLogSaysOffOnlyWhereNoWholeAmpFloorFits(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		ceilingA float64
+		off      bool
+	}{
+		{"refused for another reason", 32, false},
+		{"the next whole amp at the ceiling", 7, false},
+		{"the next whole amp above the ceiling", 6.9, true},
+	} {
+		r := newOfferedRig(0.5, 13.5)
+		log := &strings.Builder{}
+		r.d.c.log = log
+		r.d.floorBits.Store(math.Float64bits(6.5))
+		r.d.statable = func(float64) bool { return false }
+		r.d.ceilingA = c.ceilingA
+		r.read(13)
+		r.read(13)
+		got := log.String()
+		if !strings.Contains(got, "commanded in whole amps") || strings.Contains(got, "so it is off") != c.off || strings.Contains(got, "step_a") {
+			t.Errorf("%s: logged %q, want off said: %v", c.name, got, c.off)
+		}
+	}
 }

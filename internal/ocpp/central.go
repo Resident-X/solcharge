@@ -70,6 +70,7 @@ func New(inst *config.Installation, clk clock.Clock, log io.Writer) *Central {
 			continue
 		}
 		d := newDriver(c, l)
+		d.ceilingA = inst.CommandCeiling(i)
 		d.statable = func(floorA float64) bool {
 			return inst.RefusalOf(i, func(e *config.Load) { e.Resolution, e.StepA, e.Floor = wholeA, wholeA, floorA }) == ""
 		}

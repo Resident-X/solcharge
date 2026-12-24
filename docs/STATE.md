@@ -90,7 +90,8 @@ starts every occurrence from zero.
 it rejected the command, or, while charging and later than its response time, reported offering another current
 than it was sent on two readings in a row. `step_a` is the step in amps, always 1, and `at` when it was recorded.
 The load is commanded only in whole amps, after a restart too; a record with a larger `step_a` is treated the
-same. A load whose configured step is 1 A or coarser keeps it and has no record. A commissioning check passed
+same. A load whose configured step is 1 A or coarser keeps it: none is recorded for it, and a record kept from a
+finer configured step is not applied, though it stays in the file. A commissioning check passed
 after `at` clears it. It is written when it changes; a missing or unreadable record starts with none.
 
 ## The time-to-target section

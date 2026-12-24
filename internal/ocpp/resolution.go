@@ -44,8 +44,9 @@ func (d *Driver) SetObservedStepA(a float64) {
 
 // disagreedLocked records that the charger disagreed with a command, and says
 // it once, naming what the installer can state: a floor that is not a whole amp
-// is stated as the next one. Where the configuration would refuse that, such as
-// above a hard limit, nothing is advised. The caller holds the driver's mutex.
+// is stated as the next one. Where the configuration would refuse that, nothing
+// is advised, and the load is said to be off only where that floor is above what
+// it may be commanded. The caller holds the driver's mutex.
 func (d *Driver) disagreedLocked() {
 	if d.whole || d.cfg.StepA >= wholeA-ampEpsA {
 		return
@@ -53,14 +54,17 @@ func (d *Driver) disagreedLocked() {
 	d.whole = true
 	floor := d.floorA()
 	up := math.Ceil(floor - ampEpsA)
-	state := "no whole-amp floor fits its limits, so it is off"
-	if d.statable(up) {
-		state = "the configuration can state this as resolution_a: 1 and step_a: 1"
+	state := ""
+	switch {
+	case d.statable(up):
+		state = "; the configuration can state this as resolution_a: 1 and step_a: 1"
 		if up > floor+ampEpsA {
 			state += fmt.Sprintf(" with floor_a: %g", up)
 		}
+	case up > d.ceilingA+ampEpsA:
+		state = "; no whole-amp floor fits its limits, so it is off"
 	}
-	d.c.say("load %s: its charger disagreed with a current it was commanded, so it is commanded in whole amps; %s", d.name, state)
+	d.c.say("load %s: its charger disagreed with a current it was commanded, so it is commanded in whole amps%s", d.name, state)
 }
 
 // offered judges one reading of the current the charger offers, sampled at
