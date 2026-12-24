@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T02:25:26.567689Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/walk_reads_test.go::TestASimulateWalkReadWaitsForDelivery,TestASimulateWalkReadWaitsForThePublishingRound,TestASimulateWalkReaderThatNeverCatchesUpFailsTheWalk,TestASimulateWalkLinkKeepsARoundWithALateAcknowledgementGoing
+    - cmd/solcharge/journey_unreachable_load_test.go::TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled
+  artifact_version: 0efff6fba6cc50b6d0a4fc494f666923e856b884
+attested_by: crun-376bd056c653bd29
+links:
+  - target: SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES.C2
+    type: satisfies
