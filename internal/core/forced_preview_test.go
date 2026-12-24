@@ -184,7 +184,7 @@ func TestAForcedRunsStaleHoldIsNotSaidAtTheLoadsOwnMaximum(t *testing.T) {
 }
 
 // OBL-USABILITY-001.C3, OBL-USABILITY-001.C2, REQ-LOST-LOAD-001.C1: a lost,
-// faulted or unavailable load is said not to run, held by that one cause, the
+// faulted or unavailable load is said not to run, that cause named, the
 // loss before the fault before the unavailability and each before a stale
 // reading or an unconfirmed fail-safe, and the decision then commands it
 // nothing or off. A load exactly at its loss bound is lost and one just inside
@@ -218,8 +218,8 @@ func TestALostFaultedOrUnavailableLoadsForcedRunIsSaidNotToRun(t *testing.T) {
 		{"unavailable", away, unavailable, "The load is not available, so it stays off."},
 		{"lost and faulted", both(silent(cfg.LossBound), fault), lost, "The load has not reported. It is left to its own fail-safe."},
 		{"faulted and unavailable", both(fault, away), faulted, "The load reports a fault, so it is stopped."},
-		{"faulted, stale and unconfirmed", both(fault, worse), faulted, "The load reports a fault, so it is stopped."},
-		{"unavailable, stale and unconfirmed", both(away, worse), unavailable, "The load is not available, so it stays off."},
+		{"faulted, stale and unconfirmed", both(fault, worse), core.ForcedHold{Fault: true, Stale: true, FailSafe: true}, "The load reports a fault, so it is stopped."},
+		{"unavailable, stale and unconfirmed", both(away, worse), core.ForcedHold{Unavailable: true, Stale: true, FailSafe: true}, "The load is not available, so it stays off."},
 	} {
 		for _, cmdW := range []float64{0, 2000} {
 			prev := core.State{}

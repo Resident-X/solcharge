@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -281,6 +282,69 @@ type Refresher interface {
 	SetRefreshing(on bool)
 }
 
+// Resolver is a driver that observes, from its device's own reports, the step
+// it applies a current at (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+// It holds the one record of it, in amps.
+type Resolver interface {
+	// ObservedStepA is the step to keep and the one in force, zero for none.
+	ObservedStepA() (kept, inForce float64)
+	// SetObservedStepA restores the kept step, or clears it at zero.
+	SetObservedStepA(float64)
+}
+
+// ObservedStepA is the named load's observed step in amps to keep across
+// restarts, zero for none.
+func (f *Interface) ObservedStepA(name string) float64 {
+	i, ok := f.byKey[name]
+	if !ok {
+		return 0
+	}
+	if r, ok := f.drv[i].(Resolver); ok {
+		kept, _ := r.ObservedStepA()
+		return kept
+	}
+	return 0
+}
+
+// SetObservedStepA restores the named load's observed step, or clears it at
+// zero.
+func (f *Interface) SetObservedStepA(name string, a float64) {
+	i, ok := f.byKey[name]
+	if !ok {
+		return
+	}
+	if r, ok := f.drv[i].(Resolver); ok {
+		r.SetObservedStepA(a)
+	}
+}
+
+// observedStepW is the observed step of load i in watts at the voltage cfg was
+// built with, where it is coarser than the configured; zero for none, and none
+// for a load a commissioning check holds, so the check's own commands are never
+// coarsened (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+func (f *Interface) observedStepW(i int, cfg core.Config) float64 {
+	r, ok := f.drv[i].(Resolver)
+	if !ok || cfg.Kind != core.KindContinuous || f.checking[i].Load() {
+		return 0
+	}
+	_, a := r.ObservedStepA()
+	if stepA := f.in().Load(i).StepA; stepA > 0 {
+		if w := a / stepA * cfg.StepW(); w > cfg.StepW()*(1+1e-9) {
+			return w
+		}
+	}
+	return 0
+}
+
+// coarsened is cfg with the lowest running level at the first whole observed
+// step at or above the floor.
+func coarsened(cfg core.Config, stepW float64) core.Config {
+	if stepW > 0 {
+		cfg.Load.FloorW = math.Ceil(cfg.Load.FloorW/stepW-1e-9) * stepW
+	}
+	return cfg
+}
+
 // Driver drives one load of the registry. It is bound to one load interface
 // when that interface is built ([New]), through the [Binding] it embeds, and
 // accepts only a command its own interface's gate passed
@@ -400,6 +464,8 @@ type Interface struct {
 	gate []gateState
 	// claimed is, for each load, whether a commissioning check holds it; under mu.
 	claimed []bool
+	// checking mirrors claimed, for readers that do not hold mu.
+	checking []atomic.Bool
 	// checked holds, for each load, the commands the commissioning handle
 	// delivered since the control path last read the snapshot, and draining
 	// whether a control path reads it at all (nothing is kept while none does);
@@ -544,6 +610,7 @@ func New(inst *config.Installation, clk clock.Clock, src SiteSource, drivers map
 	}
 	f.gate = make([]gateState, len(f.drv))
 	f.claimed = make([]bool, len(f.drv))
+	f.checking = make([]atomic.Bool, len(f.drv))
 	f.checked = make([][]Checked, len(f.drv))
 	return Paths{Control: &Path{Interface: f}, Commissioning: &Path{Interface: f, commissioning: true}}, nil
 }
@@ -647,6 +714,8 @@ type Snapshot struct {
 	sent []float64
 	// room is each load's room under the site's hard limit.
 	room []core.Room
+	// stepW is each load's observed step in watts, zero for none.
+	stepW []float64
 }
 
 // Checked is a command the commissioning check's handle delivered to a load,
@@ -725,7 +794,7 @@ func (s Snapshot) Checked(name string) []Checked {
 // report is taken as unconfirmed, whatever its driver gives
 // (REQ-DEVICE-DECLARATION-001.C2).
 func (f *Interface) Snapshot() Snapshot {
-	s := Snapshot{by: f, reps: make([]Report, len(f.drv))}
+	s := Snapshot{by: f, reps: make([]Report, len(f.drv)), stepW: make([]float64, len(f.drv))}
 	for i, d := range f.drv {
 		s.reps[i] = f.unreported[i].confirmed(d.Report())
 	}
@@ -748,6 +817,9 @@ func (f *Interface) Snapshot() Snapshot {
 	}
 	f.mu.Unlock()
 	s.at = f.clock.Now()
+	for i := range f.drv {
+		s.stepW[i] = f.observedStepW(i, f.coreConfig(i, s.reps[i].Voltage, s.at))
+	}
 	s.room = f.siteRooms(s)
 	return s
 }
@@ -760,6 +832,7 @@ func (s Snapshot) Inputs(name string) core.Inputs {
 	if s.by != nil {
 		if i, ok := s.by.byKey[name]; ok {
 			in.SiteRoom = s.room[i]
+			in.Observed.StepW = s.stepW[i]
 		}
 	}
 	return in
@@ -805,7 +878,7 @@ func (s Snapshot) Report(name string) (Report, bool) {
 // snapshot's time, at the voltage its report in the snapshot gives.
 func (s Snapshot) Config(name string) core.Config {
 	i := s.by.byKey[name]
-	return s.by.coreConfig(i, s.reps[i].Voltage, s.at)
+	return coarsened(s.by.coreConfig(i, s.reps[i].Voltage, s.at), s.stepW[i])
 }
 
 // StandingDemands is the named load's standing demands and scheduled forced
@@ -849,11 +922,13 @@ func (h *Path) Claim(name string) (func(), error) {
 		return nil, ErrUnderCommissioning
 	}
 	f.claimed[i] = true
+	f.checking[i].Store(true)
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			f.mu.Lock()
 			f.claimed[i] = false
+			f.checking[i].Store(false)
 			f.mu.Unlock()
 		})
 	}, nil

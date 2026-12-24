@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the full run's runs cover every package
@@ -131,5 +134,75 @@ func TestPackageFailuresOfTwoPartsAreBothKept(t *testing.T) {
 		if !strings.Contains(w.String(), p) {
 			t.Errorf("missing %q in\n%s", p, w.String())
 		}
+	}
+}
+
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: the shares of the full run hold every
+// run exactly once between them, the program package's parts apart from the
+// other packages, and no share is all of them.
+func TestSharesHoldEveryRunOnce(t *testing.T) {
+	runs := fullRuns(mod, []string{mod + "/internal/a", mod + "/" + splitPackage}, 20*time.Minute)
+	seen := map[string]int{}
+	for _, share := range shares {
+		got := inShare(runs, share)
+		if len(got) == 0 {
+			t.Errorf("share %s runs nothing", share)
+		}
+		for _, r := range got {
+			seen[strings.Join(r.args, " ")]++
+			if (r.label != "") != (share == shareProgram) {
+				t.Errorf("share %s holds %v", share, r.args)
+			}
+		}
+	}
+	for _, r := range runs {
+		if n := seen[strings.Join(r.args, " ")]; n != 1 {
+			t.Errorf("%v runs in %d shares", r.args, n)
+		}
+	}
+	if len(seen) != len(runs) || len(inShare(runs, "")) != len(runs) {
+		t.Errorf("shares %v over %d runs", seen, len(runs))
+	}
+}
+
+// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY, DEC-CI-GITHUB-HOSTED-RUNNERS: the daily
+// run has a job for every share on both platforms, none cancelled by another's
+// failure or able to skip or pass over its own, so the run's result, which the
+// daily verdict and a release read, holds every job's.
+func TestTheDailyRunRunsEveryShare(t *testing.T) {
+	var w struct {
+		Jobs map[string]map[string]any `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(readWorkflow(t, "daily.yml")), &w); err != nil {
+		t.Fatal(err)
+	}
+	job := w.Jobs[dailyJob]
+	if len(w.Jobs) != 1 || job == nil {
+		t.Fatalf("jobs %v", w.Jobs)
+	}
+	for _, key := range []string{"if", "needs", "continue-on-error", "concurrency"} {
+		if _, ok := job[key]; ok {
+			t.Errorf("the daily job sets %s", key)
+		}
+	}
+	var listed []any
+	for _, s := range shares {
+		listed = append(listed, s)
+	}
+	want := map[string]any{"fail-fast": false, "matrix": map[string]any{"share": listed}}
+	if !reflect.DeepEqual(job["strategy"], want) {
+		t.Errorf("strategy %v, want %v", job["strategy"], want)
+	}
+	with, _ := job["with"].(map[string]any)
+	if with["share"] != "${{ matrix.share }}" {
+		t.Errorf("share input %v", with["share"])
+	}
+	for _, p := range []string{"linux/amd64", "darwin/arm64"} {
+		if s, _ := with["platforms"].(string); strings.Count(s, p) != 1 {
+			t.Errorf("platforms %v lack %s", with["platforms"], p)
+		}
+	}
+	if !strings.Contains(readWorkflow(t, "checks.yml"), "FULL_SHARE: ${{ inputs.share }}") {
+		t.Error("the shared workflow does not pass the share to the task")
 	}
 }

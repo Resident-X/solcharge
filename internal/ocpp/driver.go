@@ -73,6 +73,8 @@ type Driver struct {
 	// repeating the limit it last sent, so the charger's own fail-safe can be
 	// seen to engage (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
 	unrefreshed bool
+	// res is the resolution the charger has been observed to apply.
+	res resolution
 	// in and out count the frames received and sent, busy the calls under
 	// way and those queued, for tests that wait for the link to settle.
 	in, out, busy int

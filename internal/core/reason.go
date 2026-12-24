@@ -96,11 +96,21 @@ func selfStopWords(d Decision, zone *time.Location) string {
 // earlier than the time its protection and retry spacing allow, as soon as it
 // may be where neither holds it, or not again once its resumes are spent.
 func RestartWords(d Decision, zone *time.Location) string {
+	when := ""
+	if !d.RestartAt.IsZero() {
+		when = holdEnd(d.RestartAt, zone)
+	}
+	return RestartWordsAt(d.RestartSpent, when)
+}
+
+// RestartWordsAt is [RestartWords] with the time written by the caller, empty
+// where nothing holds the restart to a time.
+func RestartWordsAt(spent bool, when string) string {
 	switch {
-	case d.RestartSpent:
+	case spent:
 		return "It is not restarted again."
-	case !d.RestartAt.IsZero():
-		return "It is restarted no earlier than " + holdEnd(d.RestartAt, zone) + "."
+	case when != "":
+		return "It is restarted no earlier than " + when + "."
 	}
 	return "It is restarted as soon as it may be started."
 }

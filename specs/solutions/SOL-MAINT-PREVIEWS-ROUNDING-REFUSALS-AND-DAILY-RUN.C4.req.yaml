@@ -1,0 +1,12 @@
+id: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C4
+type: criterion
+title: The full run's parts fit the hard time limit with margin
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |-
+  On a hosted full run of the delivered branch, every test package, or part of one run on its own, finishes within three quarters of the hard time limit on linux/amd64, no part is cut off on either platform, and every test still runs exactly once. The limit is unchanged and no test is removed, skipped or marked differently. Proven by a hosted run of the daily workflow on the branch.
+links:
+  - target: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN
+    type: criterion-of

@@ -84,6 +84,13 @@ target and does not draw it again; a window that has ended leaves no
 occurrence, so the next one starts from zero. A missing or unreadable record
 starts every occurrence from zero.
 
+## The observed-step section
+
+`sections.observed-step.<load>` is the resolution the load's charger has been seen to apply current at, from
+what it reports of the current it offers or a fraction of an amp it rejected: `step_a` the step in amps, and `at`
+when it was last coarsened. The load is commanded only at whole steps of it, after a restart too. A commissioning
+check passed after `at` clears it. It is written when it changes; a missing or unreadable record starts with none.
+
 ## The time-to-target section
 
 `sections.time-to-target.<load>` is what is known of the load's rate towards its

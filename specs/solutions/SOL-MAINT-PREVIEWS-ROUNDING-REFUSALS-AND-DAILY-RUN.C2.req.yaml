@@ -1,0 +1,12 @@
+id: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C2
+type: criterion
+title: A preview says when the load will not do what was asked
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Every preview that can be confirmed (forced run, stop, target, withdrawal, standing-policy change) says what the program will actually then do, agreeing with what the load does after Confirm: where the load is held because it is lost, faulted or unavailable, has no passing commissioning check, has out-of-date readings, an unconfirmed fail-safe, a device protection time still running (on a start or on a stop), has stopped by itself, reports itself satisfied or is held off by a household stop, or where the configured limits leave no room, it says so, the level, the reason and when it may start or stop, as the solution's settled rules state. A standing-policy preview is judged with its own import cap and shows the same on each affected demand. For each hold: positive, the preview of each kind it applies to; near-miss, the hold just not applying leaves today's words; boundary, exactly at the protection time, the freshness limit, the loss bound and the floor-sized room. Proven through the running program. No command or decision changes.
+links:
+  - target: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN
+    type: criterion-of

@@ -98,6 +98,14 @@ type link struct {
 	refused bool
 	stopped bool
 
+	// changedAt is when the limit in force was first sent, and pairA the
+	// offered current of the one disagreeing reading waiting for its second,
+	// zero for none (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+	changedAt time.Time
+	pairA     float64
+	// probe: the commissioning check sent the limit in force.
+	probe bool
+
 	// replaced: a new link is replacing it, so nothing more is written to it
 	// (read and written under the driver's mutex).
 	replaced bool
@@ -465,6 +473,7 @@ func (l *link) renewLocked() {
 	l.status, l.errorCode, l.statusSeen, l.fault0 = "", "", false, false
 	l.draw, l.voltage, l.energy, l.drawSeen, l.tx = site.Reading{}, site.Reading{}, site.Reading{}, false, 0
 	l.want, l.wanted, l.sentA, l.sentAt, l.sent, l.refused, l.stopped = load.Passed{}, false, 0, time.Time{}, false, false, false
+	l.changedAt, l.pairA, l.probe = time.Time{}, 0, false
 	l.kick()
 }
 
@@ -496,7 +505,7 @@ func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
 	}
 	for _, mv := range req.MeterValue {
 		l.stamp(mv.Timestamp, now)
-		var power, current, volts sample
+		var power, current, volts, offered sample
 		for _, sv := range mv.SampledValue {
 			if !sv.Value.Valid {
 				continue
@@ -510,6 +519,8 @@ func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
 				power.add(sv.Phase, v)
 			case ocppj.Current:
 				current.add(sv.Phase, v)
+			case ocppj.Offered:
+				offered.add(sv.Phase, v)
 			case ocppj.Voltage:
 				volts.add(sv.Phase, v)
 			case ocppj.Energy, "":
@@ -527,6 +538,15 @@ func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
 			l.draw, l.drawSeen = reading(p, now), true
 		} else if a, ok := current.sum(); ok && haveVolts {
 			l.draw, l.drawSeen = reading(a*v, now), true
+		}
+		if a, ok := offered.mean(); ok {
+			// Judged at when it was sampled, where the charger says, so a
+			// queued reading sent late counts for no later limit.
+			at := now
+			if t, ok := ocppj.ParseTime(mv.Timestamp); ok && t.Before(now) {
+				at = t
+			}
+			l.offered(a, at)
 		}
 	}
 }
@@ -641,8 +661,17 @@ func (l *link) establish() {
 	}
 	interval := strconv.Itoa(max(1, int(d.c.tuning.ReportInterval/time.Second)))
 	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: ocppj.MeterValueSampleInterval, Value: interval}, nil, same)
-	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: ocppj.MeterValuesSampledData,
-		Value: ocppj.Power + "," + ocppj.Current + "," + ocppj.Voltage + "," + ocppj.Energy}, nil, same)
+	// The offered current is what a coarser resolution is observed from
+	// (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS); a charger that
+	// does not take the longer list is asked again without it.
+	readings := ocppj.Power + "," + ocppj.Current + "," + ocppj.Voltage + "," + ocppj.Energy
+	var asked ocppj.StatusConf
+	err := l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: ocppj.MeterValuesSampledData,
+		Value: readings + "," + ocppj.Offered}, &asked, same)
+	if err != nil || asked.Status != "Accepted" && asked.Status != "RebootRequired" {
+		_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: ocppj.MeterValuesSampledData,
+			Value: readings}, nil, same)
+	}
 	_ = l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.StatusNotification, ConnectorID: &one}, nil, same)
 	_ = l.call(ocppj.TriggerMessage, ocppj.TriggerMessageReq{RequestedMessage: ocppj.MeterValues, ConnectorID: &one}, nil, same)
 	d.mu.Lock()
@@ -859,6 +888,9 @@ func (l *link) apply() {
 	// command superseded or past its deadline while this one waited is never
 	// sent (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
 	ok := func() bool { return d.AcceptsOn(p, at) == nil }
+	d.mu.Lock()
+	l.probe = p.ByCheck()
+	d.mu.Unlock()
 	cmd := p.Command()
 	if floorA, hold := p.HoldAtFloor(); hold {
 		// DEC-CHARGER-ADMISSION-AND-PAUSE: the one case the driver applies
@@ -951,8 +983,20 @@ func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool 
 		l.missing = "it does not support smart charging (setting a limit: " + err.Error() + ")"
 		return false
 	}
+	if !l.sent || l.sentA != a || l.refused {
+		// A new limit starts the pair of offered readings again.
+		l.changedAt, l.pairA = now, 0
+	}
 	l.sent, l.sentA, l.sentAt = true, a, now
 	l.refused = err != nil || conf.Status != "Accepted"
+	var ce *callError
+	switch {
+	case l.probe:
+	case !l.refused:
+		d.acceptedLocked(a)
+	case err == nil || errors.As(err, &ce):
+		d.rejectedLocked(a) // only the charger's own rejection counts
+	}
 	return !l.refused
 }
 

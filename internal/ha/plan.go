@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,6 +132,9 @@ func todayWords(t loop.TodayDemand, now time.Time) (words, verdict string) {
 	e := t.Entry
 	if !t.Applies {
 		return "Does not apply today.", ""
+	}
+	if t.Held {
+		return heldSays(t.Hold, t.Limit, false, t.End, now), ""
 	}
 	if e.Kind == demand.KindRun {
 		return runWords(t, now), ""
@@ -373,14 +377,23 @@ func previewWords(p loop.RequestPreview) (string, any) {
 	case p.Withdrawn:
 		d.Outcome = "withdrawn"
 		d.After = afterWords(p.After)
-		if h := p.After.ForcedHold; h.Holds() {
+		h, by := p.After.ForcedHold, p.After.ForcedLimit.By
+		if !h.Holds() {
+			h, by = p.After.Held, p.After.HeldLimit.By
+		}
+		if h.Holds() || p.After.HeldLimit.Holds() {
 			level := math.Round(h.LevelW)
-			d.Outcome, d.PowerW, d.HeldBy, d.LimitedBy = outcomeAt(level), &level, h.Reason(), p.After.ForcedLimit.By
+			d.Outcome, d.PowerW, d.LimitedBy = outcomeAt(level), &level, by
+			if h.Holds() {
+				d.HeldBy = h.Reason()
+			}
+			if h.Lost && p.After.Off {
+				d.Outcome = "does not reach the load"
+			}
 		}
 		return fmt.Sprintf("Withdraws the %s. %s", kind, d.After), d
 	case p.Kind == request.Stop:
-		d.Outcome = "stops now"
-		return "Stops now.", d
+		return stopWords(p, d)
 	case p.Kind == request.Forced:
 		return forcedWords(p, d)
 	}
@@ -392,6 +405,16 @@ func previewWords(p loop.RequestPreview) (string, any) {
 	case p.Reached:
 		d.Outcome = "reached"
 		return fmt.Sprintf("Target of %s already reached.", kwh(p.TargetWh)), d
+	case p.Hold.Holds() || p.Limit.Holds():
+		level := math.Round(p.Hold.LevelW)
+		d.Outcome, d.PowerW, d.LimitedBy = outcomeAt(level), &level, p.Limit.By
+		if p.Hold.Holds() {
+			d.HeldBy = p.Hold.Reason()
+		}
+		if !p.Deadline.IsZero() {
+			d.Deadline = stamp(p.Deadline)
+		}
+		return heldSays(p.Hold, p.Limit, p.EndsWithSession, time.Time{}, now), d
 	case p.Deadline.IsZero() && p.CannotDeliver:
 		d.Outcome = "not expected"
 		return fmt.Sprintf("Target of %s not expected. The load can deliver nothing.", kwh(p.TargetWh)), d
@@ -455,19 +478,25 @@ func forcedWords(p loop.RequestPreview, d detail) (string, detail) {
 	if !p.Until.IsZero() {
 		d.Until = p.Until.Format(time.RFC3339)
 	}
+	if p.Hold.Stopping {
+		words := fmt.Sprintf("Runs at %s, then stops no earlier than %s. %s", watt(level), notBefore(p.Hold.Outlook().NotBefore, p.Now), d.HeldBy)
+		if why := p.Hold.ProtectionWords(); why != d.HeldBy {
+			words = sentences(words, why, holdClears(p.Hold, p.EndsWithSession, p.Until, p.Now))
+		}
+		if p.Limit.Holds() {
+			words += fmt.Sprintf(" %s leaves no room for it.", capitalised(p.Limit.By))
+		}
+		return words, d
+	}
 	if !(level > 0) && p.Hold.Holds() {
 		not := "Does not run now."
 		if p.Hold.Lost {
 			not = "The run does not go ahead now."
 		}
-		return fmt.Sprintf("%s %s %s", not, d.HeldBy, holdClears(p.Hold, p.EndsWithSession, p.Until, p.Now)), d
+		return sentences(not, d.HeldBy, holdClears(p.Hold, p.EndsWithSession, p.Until, p.Now)), d
 	}
 	if p.Limit.Holds() && !(level > 0) {
-		starts := "It starts when room returns."
-		if !p.Until.IsZero() {
-			starts = fmt.Sprintf("It starts if room returns before %s.", at(p.Until, p.Now))
-		}
-		return fmt.Sprintf("Does not run now. %s leaves no room for it. %s", capitalised(p.Limit.By), starts), d
+		return noRoomSays(p.Hold, p.Limit, p.Until, p.Now), d
 	}
 	words := "Runs at " + watt(level)
 	switch {
@@ -480,7 +509,7 @@ func forcedWords(p loop.RequestPreview, d detail) (string, detail) {
 	}
 	switch {
 	case p.Hold.Holds():
-		words += fmt.Sprintf(" %s %s", d.HeldBy, holdClears(p.Hold, p.EndsWithSession, p.Until, p.Now))
+		words = sentences(words, d.HeldBy, holdClears(p.Hold, p.EndsWithSession, p.Until, p.Now))
 	case p.Limit.Holds():
 		words += fmt.Sprintf(" %s holds it below %s.", capitalised(p.Limit.By), watt(math.Round(p.PowerW)))
 		if !p.OwnMaximum {
@@ -498,34 +527,68 @@ func outcomeAt(level float64) string {
 	return "does not run"
 }
 
-// holdClears says that a held run starts or rises once what holds it clears,
-// before its end, and for a faulted or unavailable load before the session
-// the run lapses with ends, promising no level (OBL-USABILITY-001.C3).
+// sentences joins the sentences there are.
+func sentences(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), " ")
+}
+
+// notBefore is a time nothing happens before, as a preview writes a time:
+// rounded up to the minute, so it never names one before the hold ends.
+func notBefore(t, now time.Time) string { return at(t.Add(time.Minute-1).Truncate(time.Minute), now) }
+
+// stopWords is a stop's preview: that it stops now, or what keeps it from
+// that (OBL-USABILITY-001.C3).
+func stopWords(p loop.RequestPreview, d detail) (string, any) {
+	h := p.Hold
+	switch {
+	case h.Lost:
+		level := 0.0
+		d.Outcome, d.PowerW, d.HeldBy = "does not reach the load", &level, h.Reason()
+		return sentences("The stop does not reach the load now.", d.HeldBy, stopsOnReport(h, p.Now)), d
+	case h.Stopping:
+		level := math.Round(h.LevelW)
+		d.Outcome, d.PowerW, d.HeldBy = "stops later", &level, h.ProtectionWords()
+		return sentences(fmt.Sprintf("Stops no earlier than %s.", notBefore(h.Outlook().NotBefore, p.Now)),
+			fmt.Sprintf("Runs at %s until then.", watt(level)), d.HeldBy), d
+	}
+	d.Outcome = "stops now"
+	return "Stops now.", d
+}
+
+// heldSays is what a load that will not do what is asked draws, why, and when
+// it may start or stop: by the hold, or with none by the limit that leaves it
+// no room.
+func heldSays(h core.ForcedHold, lim core.ForcedLimit, endsWithSession bool, until, now time.Time) string {
+	switch {
+	case !h.Holds():
+		return noRoomSays(h, lim, until, now)
+	case h.Stopping && !h.Lost:
+		parts := []string{fmt.Sprintf("Stops no earlier than %s.", notBefore(h.Outlook().NotBefore, now)),
+			fmt.Sprintf("Runs at %s until then.", watt(math.Round(h.LevelW))), h.ProtectionWords()}
+		if h.Reason() != h.ProtectionWords() {
+			parts = append(parts, h.Reason(), holdClears(h, endsWithSession, until, now))
+		}
+		return sentences(parts...)
+	}
+	level := "Does not run now."
+	switch {
+	case h.Lost:
+		level = "Does not go ahead now."
+	case h.LevelW > 0:
+		level = fmt.Sprintf("Runs at %s now.", watt(math.Round(h.LevelW)))
+	}
+	return sentences(level, h.Reason(), holdClears(h, endsWithSession, until, now))
+}
+
+// holdClears says when a held load may start or rise, before its end, and for
+// a faulted or unavailable load before the session the run lapses with ends,
+// promising no level. It takes every time and condition from the hold's
+// outlook, never from one hold, and promises a start only where nothing it
+// knows of would still hold the load once what the promise names has passed
+// (DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD, OBL-USABILITY-001.C3).
 func holdClears(h core.ForcedHold, endsWithSession bool, until, now time.Time) string {
-	var once []string
-	if h.Lost {
-		once = append(once, "the load reports again")
-	}
-	if h.Fault {
-		once = append(once, "the fault clears")
-	}
-	if h.Unavailable {
-		once = append(once, "the load is available")
-	}
-	if h.Stale {
-		once = append(once, "the measurement is current again")
-	}
-	if h.FailSafe && h.LevelW > 0 {
-		once = append(once, "the fail-safe is confirmed")
-	}
-	if h.Room {
-		once = append(once, "room returns")
-	}
-	does := "starts"
-	if h.LevelW > 0 {
-		does = "goes up"
-	}
-	s := fmt.Sprintf("It %s once %s", does, strings.Join(once, " and "))
+	o := h.Outlook()
+	has := func(c core.Clearing) bool { return slices.Contains(o.Clears, c) }
 	var before []string
 	if !until.IsZero() {
 		before = append(before, at(until, now))
@@ -533,10 +596,122 @@ func holdClears(h core.ForcedHold, endsWithSession bool, until, now time.Time) s
 	if endsWithSession && (h.Fault || h.Unavailable) {
 		before = append(before, "its session ends")
 	}
-	if len(before) > 0 {
-		s += ", if that is before " + strings.Join(before, " and before ")
+	within := func(s string) string {
+		if len(before) > 0 {
+			s += ", if that is before " + strings.Join(before, " and before ")
+		}
+		return s + "."
 	}
-	return s + "."
+	// A stop's own end is said in its words; only a later time is added.
+	timed := !h.Stopping && !o.NotBefore.IsZero() &&
+		(!has(core.ClearsOnStopEnd) || h.StopEndsAt.IsZero() || o.NotBefore.After(h.StopEndsAt))
+	once, lasts := returning(h, o), outlasting(o, timed, now)
+	// The named hold's reason is said already.
+	added := slices.DeleteFunc(slices.Clone(lasts), func(s string) bool { return s == o.Reason })
+	switch {
+	case has(core.ClearsOnStopEnd):
+		stop := ""
+		if h.StopEnds != "" {
+			stop = plain.Sentence("it holds " + h.StopEnds)
+		}
+		// Where another hold is named, the stop is said by name too.
+		if said := (core.ForcedHold{Stopped: true}).Reason(); o.Reason != said {
+			stop = sentences(said, stop)
+		}
+		return sentences(append([]string{stop}, added...)...)
+	// A hold with no end removes the promise altogether.
+	case o.Never || len(lasts) > 1 || len(lasts) == 1 && (len(once) > 0 || h.Unentitled):
+		return sentences(added...)
+	case timed && has(core.ClearsOnRestart):
+		return within(strings.TrimSuffix(lasts[0], "."))
+	case timed:
+		return within("It starts no earlier than " + notBefore(o.NotBefore, now))
+	case h.Unentitled:
+		return sentences(within("It starts if surplus or its demand calls for it"),
+			"It is raised no higher than its lowest level until the fail-safe is confirmed.")
+	case has(core.ClearsOnDemand):
+		if len(before) > 0 {
+			return "It starts if the load asks for more before " + before[0] + "."
+		}
+		return "It starts if the load asks for more."
+	}
+	does := "starts"
+	if h.LevelW > 0 {
+		does = "goes up"
+	}
+	return within(fmt.Sprintf("It %s once %s", does, strings.Join(once, " and ")))
+}
+
+// returning are the conditions whose clearing would let a held load start or
+// rise. Confirming the fail-safe starts no load that is off.
+func returning(h core.ForcedHold, o core.Outlook) []string {
+	var once []string
+	for _, c := range o.Clears {
+		ends := map[core.Clearing]string{
+			core.ClearsOnReport:      "the load reports again",
+			core.ClearsOnFaultGone:   "the fault clears",
+			core.ClearsOnAvailable:   "the load is available",
+			core.ClearsOnCheckEnd:    "the commissioning check has ended",
+			core.ClearsOnMeasurement: "the measurement is current again",
+			core.ClearsOnFailSafe:    "the fail-safe is confirmed",
+			core.ClearsOnRoom:        "room returns",
+		}[c]
+		if ends != "" && (c != core.ClearsOnFailSafe || h.LevelW > 0) {
+			once = append(once, ends)
+		}
+	}
+	return once
+}
+
+// outlasting is what lasts beyond any returning condition, each in its own
+// sentence; timed says a not-before time is to be said.
+func outlasting(o core.Outlook, timed bool, now time.Time) []string {
+	has := func(c core.Clearing) bool { return slices.Contains(o.Clears, c) }
+	var lasts []string
+	if has(core.ClearsOnPass) {
+		lasts = append(lasts, core.ForcedHold{Uncommissioned: true}.Reason())
+	}
+	switch {
+	case has(core.ClearsOnNoRestart):
+		lasts = append(lasts, core.RestartWordsAt(true, ""))
+	case !timed:
+	case has(core.ClearsOnRestart):
+		lasts = append(lasts, core.RestartWordsAt(false, notBefore(o.NotBefore, now)))
+	default:
+		lasts = append(lasts, notStarted(o.NotBefore, now))
+	}
+	if has(core.ClearsOnDemand) {
+		lasts = append(lasts, core.ForcedHold{Satisfied: true}.Reason())
+	}
+	return lasts
+}
+
+// notStarted says the time a load is not started before.
+func notStarted(t, now time.Time) string {
+	return fmt.Sprintf("It is not started before %s.", notBefore(t, now))
+}
+
+// noRoomSays is that a limit leaves the load no room, and when it may then
+// start: when room returns, unless a timed hold outlasts that
+// (DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD).
+func noRoomSays(h core.ForcedHold, lim core.ForcedLimit, until, now time.Time) string {
+	starts := "It starts when room returns."
+	switch o := h.Outlook(); {
+	case !o.NotBefore.IsZero():
+		starts = notStarted(o.NotBefore, now)
+	case !until.IsZero():
+		starts = fmt.Sprintf("It starts if room returns before %s.", at(until, now))
+	}
+	return fmt.Sprintf("Does not run now. %s leaves no room for it. %s", capitalised(lim.By), starts)
+}
+
+// stopsOnReport says when a stop or off command that does not reach a lost load
+// now takes effect.
+func stopsOnReport(h core.ForcedHold, now time.Time) string {
+	if o := h.Outlook(); h.Stopping && !o.NotBefore.IsZero() {
+		return fmt.Sprintf("It stops once the load reports again, no earlier than %s.", notBefore(o.NotBefore, now))
+	}
+	return "It stops once the load reports again."
 }
 
 // capitalised is s opening a sentence.
@@ -565,6 +740,8 @@ func afterWords(a loop.After) string {
 	if a.Forced {
 		parts = append(parts, fmt.Sprintf("The forced run at %s goes on %s.", watt(a.ForcedW), a.ForcedEnds))
 		switch l := a.ForcedLimit; {
+		case a.ForcedHold.Stopping:
+			parts = append(parts, heldSays(a.ForcedHold, l, a.EndsWithSession, a.Until, a.Now))
 		case a.ForcedHold.Holds():
 			parts = append(parts, heldWords("It", a))
 		case !l.Holds():
@@ -572,8 +749,16 @@ func afterWords(a loop.After) string {
 			parts = append(parts, fmt.Sprintf("It is limited to %s by %s.", watt(math.Round(l.LevelW)), l.By))
 		default:
 			parts = append(parts, fmt.Sprintf("It is not running. %s leaves no room for it.", capitalised(l.By)))
+			if t := a.ForcedHold.Outlook().NotBefore; !t.IsZero() {
+				parts = append(parts, notStarted(t, a.Now))
+			}
 		}
 		return strings.Join(parts, " ")
+	}
+	// A lost load that is meant to be off is not known to be.
+	off := "The load is off."
+	if a.Off && a.Held.Lost {
+		off = "The load is to be off."
 	}
 	switch {
 	case a.TargetReached:
@@ -585,18 +770,31 @@ func afterWords(a loop.After) string {
 	case a.Standing != "":
 		parts = append(parts, fmt.Sprintf("The standing demand %q then governs the load.", a.Standing))
 	case a.TargetReached:
-		parts = append(parts, "The load is off.")
+		parts = append(parts, off)
 	case a.Target:
 		// Served as the load's own demand: the load is not off.
 	case a.AllReached:
-		parts = append(parts, "Every standing demand in its window has reached its target or bound. The load is off.")
+		parts = append(parts, "Every standing demand in its window has reached its target or bound. "+off)
 	case a.Governed:
-		parts = append(parts, "No standing demand covers now. The load is off.")
+		parts = append(parts, "No standing demand covers now. "+off)
 	default:
 		parts = append(parts, "No standing demand governs it. It runs as the installation's own settings say.")
 	}
 	if a.Scheduled && a.ForcedHold.Holds() {
 		parts = append(parts, heldWords("Its forced run", a))
+	}
+	switch h := a.Held; {
+	case h.Stopping && !h.Lost:
+		parts = append(parts, sentences(fmt.Sprintf("The load stops no earlier than %s.", notBefore(h.Outlook().NotBefore, a.Now)),
+			fmt.Sprintf("Runs at %s until then.", watt(math.Round(h.LevelW))), h.ProtectionWords()))
+	case h.Lost && a.Off:
+		what := "The off command"
+		if a.Stop {
+			what = "The stop"
+		}
+		parts = append(parts, sentences(what+" does not reach the load now.", h.Reason(), stopsOnReport(h, a.Now)))
+	case h.Holds() || a.HeldLimit.Holds():
+		parts = append(parts, heldSays(h, a.HeldLimit, a.EndsWithSession, time.Time{}, a.Now))
 	}
 	return strings.Join(parts, " ")
 }
@@ -611,5 +809,5 @@ func heldWords(it string, a loop.After) string {
 	case a.ForcedHold.LevelW > 0:
 		level = fmt.Sprintf("%s is held at %s.", it, watt(math.Round(a.ForcedHold.LevelW)))
 	}
-	return fmt.Sprintf("%s %s %s", level, a.ForcedHold.Reason(), holdClears(a.ForcedHold, a.EndsWithSession, a.Until, a.Now))
+	return sentences(level, a.ForcedHold.Reason(), holdClears(a.ForcedHold, a.EndsWithSession, a.Until, a.Now))
 }

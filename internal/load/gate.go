@@ -67,6 +67,8 @@ type Passed struct {
 	// floor, at floor in the device's unit ([Passed.HoldAtFloor]).
 	hold  bool
 	floor float64
+	// byCheck: passed on the commissioning check's handle.
+	byCheck bool
 	// link is the link establishment of the load the gate judged the command
 	// against: the snapshot's report of it ([Report.Link]).
 	link time.Time
@@ -78,6 +80,11 @@ type Passed struct {
 
 // Load is the load it is for.
 func (p Passed) Load() string { return p.load }
+
+// ByCheck reports whether the commissioning check's handle passed it: a probe,
+// which a driver observes nothing of the device's resolution from
+// (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+func (p Passed) ByCheck() bool { return p.byCheck }
 
 // Command is the command passed to the load.
 func (p Passed) Command() Command { return p.command }
@@ -260,8 +267,11 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes Coverage) []Passed {
 			continue
 		}
 		cmd, reason, running := p.judge(i, is.Command, h.commissioning, covered)
+		if !h.commissioning {
+			cmd = p.wholeSteps(i, cmd)
+		}
 		pd := Passed{load: is.Load, issued: is.Command, command: cmd, binding: is.Binding, reason: reason, by: f,
-			deadline: deadline, link: p.loads[i].rep.Link}
+			deadline: deadline, link: p.loads[i].rep.Link, byCheck: h.commissioning}
 		f.gate[i].seq++
 		pd.seq = f.gate[i].seq
 		p.holdAtFloor(i, &pd, running)
@@ -278,6 +288,24 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes Coverage) []Passed {
 	return out
 }
 
+// wholeSteps is c brought down to a whole number of the step the load has been
+// observed to apply, and off below its lowest level: a level the gate itself
+// lowered, or one in force from before a voltage change, is never sent as a
+// fraction of that step (REQ-OBSERVED-ONLY-TIGHTENS-001.C1,
+// DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+func (p *pass) wholeSteps(i int, c Command) Command {
+	st, v := p.snap.stepW[i], p.loads[i]
+	if !(st > 0) || !(c.W > 0) {
+		return c
+	}
+	w := math.Floor(math.Min(c.W, v.cfg.CeilingW())/st+1e-9) * st
+	if w < v.cfg.Load.FloorW*(1-1e-9) {
+		w = 0
+	}
+	c.W = math.Min(w, c.W)
+	return c
+}
+
 // view takes every load as the snapshot read it for one pass, and brings the record the gate keeps for
 // each up to what it shows by the core's own run-state step
 // ([core.Config.Track]): from [protect.Begin] the first time the gate sees it,
@@ -291,6 +319,9 @@ func (f *Interface) view(snap Snapshot, now time.Time, gate []gateState) *pass {
 	for i := range f.drv {
 		v := view{rep: snap.reps[i]}
 		v.cfg = f.coreConfig(i, v.rep.Voltage, now)
+		if snap.stepW != nil {
+			v.cfg = coarsened(v.cfg, snap.stepW[i])
+		}
 		if f.shaped != nil {
 			v.cfg = f.shaped(v.cfg)
 		}

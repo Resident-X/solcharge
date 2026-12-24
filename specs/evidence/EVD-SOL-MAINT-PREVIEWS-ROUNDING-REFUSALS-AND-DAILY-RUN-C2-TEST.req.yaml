@@ -1,0 +1,25 @@
+id: EVD-SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T13:22:21.543424Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/held_preview_kinds_test.go::TestPreviewsSayAMinimumOffTimeHoldsTheStart,TestPreviewsSayAMinimumOnTimeDelaysTheStop,TestPreviewsSayASatisfiedLoadDoesNotRun,TestPreviewsSayASelfStoppedLoadAwaitsItsRestart,TestTargetAndPolicyPreviewsSayWhatHoldsTheCharger,TestATargetPreviewSaysAnUnconfirmedFailSafeHoldsTheLoad,TestPreviewsSayAnUncommissionedLoadIsNotStarted,TestPreviewsSayAHouseholdStopHoldsTheLoad,TestAPolicyPreviewIsJudgedWithItsOwnImportCap,TestPreviewsSayASpentLoadIsNotRestarted,TestPreviewsNeverSayAnOffLoadIsRaisedToItsFloor,TestPreviewsAtTheLossBound,TestPreviewsDuringACommissioningCheck
+    - cmd/solcharge/held_preview_test.go::TestAForcedRunPreviewSaysAStaleSiteMeasurementHoldsTheLoad,TestAWithdrawalPreviewSaysAHeldScheduledRunDoesNotRun,TestAForcedRunPreviewSaysAnUnconfirmedFailSafeHoldsTheLoad,TestAForcedRunPreviewSaysALostLoadsRunDoesNotGoAhead
+    - cmd/solcharge/forced_preview_test.go::TestAForcedRunPreviewStatesWhatTheLoadThenDraws,TestARunningLoadWithNoRoomForItsFloorIsPreviewedAsNotRunning
+    - internal/loop/preview_checking_test.go::TestPreviewsSayACommissioningCheckUnderWayHoldsTheLoad
+    - internal/loop/policy_plan_program_test.go::TestAPreviewedTargetOfALoadThatCanDeliverNothingIsNotExpectedToBeReached
+    - internal/core/forced_preview_test.go::TestAForcedRunIsSaidAsTheStaleReadingsAndImportLimitLeaveIt,TestAHeldForcedRunIsSaidAsTheDecisionThenCommandsIt,TestAForcedRunsStaleHoldIsNotSaidAtTheLoadsOwnMaximum,TestALostFaultedOrUnavailableLoadsForcedRunIsSaidNotToRun,TestAForcedRunIsSaidAtTheCoarserStepTheLoadApplies
+    - cmd/solcharge/outlasting_hold_preview_test.go::TestPreviewsPromiseNoStartThatALastingHoldWouldStop
+    - cmd/solcharge/every_hold_preview_test.go::TestPreviewsOfNoRoomKeepAProtectionTime,TestPreviewsGiveTheLaterOfARestartAndAProtectionTime
+    - internal/core/outlook_test.go::TestEveryCombinationOfHoldsGivesOneOutlook,TestAStopTimeIsKeptUnderOtherHolds
+  artifact_version: a61ef7df5bf487c7939f3a290bc1e734b9e10f29
+attested_by: crun-9d8d5ce8366757a3
+links:
+  - target: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C2
+    type: satisfies

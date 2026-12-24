@@ -303,6 +303,9 @@ const (
 	Energy  = "Energy.Active.Import.Register"
 	Power   = "Power.Active.Import"
 	Current = "Current.Import"
+	// Offered is the current the charger offers the vehicle: its own applied
+	// limit.
+	Offered = "Current.Offered"
 	Voltage = "Voltage"
 )
 

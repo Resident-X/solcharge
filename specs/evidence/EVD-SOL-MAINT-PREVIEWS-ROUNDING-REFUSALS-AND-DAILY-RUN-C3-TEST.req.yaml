@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T13:22:21.626513Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/policy_refusals_test.go::TestARefusedPolicyChangeNamesEveryIndependentProblem
+    - internal/config/standing_test.go::TestAFaultElsewhereInTheFileAddsNoFalseStandingProblem
+  artifact_version: a61ef7df5bf487c7939f3a290bc1e734b9e10f29
+attested_by: crun-9d8d5ce8366757a3
+links:
+  - target: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C3
+    type: satisfies

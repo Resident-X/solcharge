@@ -18,11 +18,18 @@ on:
 permissions:
   contents: read
 
+# Each platform's run is split over one runner job per share (internal/tools/checks/parts.go names them
+# and what each runs); a failure of any job fails the run, which is what the daily verdict and a release read.
 jobs:
   check-full:
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [packages, program]
     uses: ./.github/workflows/checks.yml
     with:
       task: check:full
+      share: ${{ matrix.share }}
       ref: ${{ github.sha }}
       platforms: '[{"platform":"linux/amd64","runner":"ubuntu-24.04"},{"platform":"darwin/arm64","runner":"macos-15"}]'
       timeout-minutes: 30

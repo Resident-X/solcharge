@@ -108,6 +108,7 @@ func TestAPreviewedTargetNeedsGridImportFromItsLatestStartAndNotBefore(t *testin
 	} {
 		r, _ := progressRig(t, t0, t.TempDir(), tuesdayOnly)
 		r.loop.Start()
+		stop := r.meter(time.Second)
 		registerAt(r, 0)
 		r.clock.Advance(10 * time.Second)
 		now := r.clock.Now()
@@ -121,6 +122,7 @@ func TestAPreviewedTargetNeedsGridImportFromItsLatestStartAndNotBefore(t *testin
 		if !c.grid && !p.GridFrom.Equal(now.Add(time.Second)) {
 			t.Errorf("%s: grid from %s, want %s", c.name, p.GridFrom, now.Add(time.Second))
 		}
+		stop()
 		r.loop.Stop()
 	}
 }

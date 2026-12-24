@@ -321,6 +321,8 @@ func (p *requestProgram) heldNow(kind string) bool {
 // real one is.
 func TestAPolicyPreviewGivesTodaysPlanUnderItAndChangesNothing(t *testing.T) {
 	p := startProgram(t, t0, mixedPolicy, true)
+	p.t.Cleanup(p.r.meter(time.Second))
+	p.open()
 	planBefore, stateBefore := p.plan(func(planAttrs) bool { return true })
 	before := p.get(policyDocTop)
 	doc := jsonPolicy(jsonDemand("by evening", `,"target_kwh":40,"deadline":"18:00"`), jsonPlace("by evening"))
@@ -422,21 +424,24 @@ func asDemands(t *testing.T, v any) []map[string]any {
 	return out
 }
 
-// OBL-USABILITY-001.C3: a target previewed against a load that can deliver
-// nothing (a site import cap so low that no target is ever reached) says it is
-// not expected to be reached, with no deadline and with one.
+// OBL-USABILITY-001.C3: a target previewed where a site import cap leaves no
+// room for the load's lowest level says it does not run and names the limit,
+// and states no verdict, with no deadline and with one.
 func TestAPreviewedTargetOfALoadThatCanDeliverNothingIsNotExpectedToBeReached(t *testing.T) {
 	site := strings.Replace(fixture, "import_limit_w: 0", "import_limit_w: 0.0001", 1)
 	p := startProgramOn(t, t0, "", true, site)
+	p.t.Cleanup(p.r.meter(time.Second))
 	p.open()
 	by := t0.Add(8 * time.Hour).Format(time.RFC3339)
-	for _, c := range []struct{ name, body, want string }{
-		{"no deadline", `{"command":"target","kwh":3,"preview":true}`, "Target of 3 kWh not expected. The load can deliver nothing."},
-		{"with a deadline", fmt.Sprintf(`{"command":"target","kwh":3,"by":%q,"preview":true}`, by), "3 kWh not expected."},
+	const want = "Does not run now. The site's import limit leaves no room for it. It starts when room returns."
+	for _, c := range []struct{ name, body string }{
+		{"no deadline", `{"command":"target","kwh":3,"preview":true}`},
+		{"with a deadline", fmt.Sprintf(`{"command":"target","kwh":3,"by":%q,"preview":true}`, by)},
 	} {
 		a := p.send(carTopic+"command", "nd-"+c.name, c.body)
-		if a["accepted"] != true || !strings.Contains(fmt.Sprint(a["words"]), c.want) {
-			t.Errorf("%s: answered %v, want %q", c.name, a, c.want)
+		exp, _ := a["expected"].(map[string]any)
+		if _, met := exp["met"]; met || a["accepted"] != true || a["words"] != want || exp["limited_by"] != "the site's import limit" {
+			t.Errorf("%s: answered %v, want %q", c.name, a, want)
 		}
 	}
 }

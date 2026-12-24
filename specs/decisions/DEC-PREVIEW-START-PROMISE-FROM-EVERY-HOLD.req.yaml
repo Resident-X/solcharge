@@ -1,0 +1,20 @@
+id: DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD
+type: decision
+category: tactical
+title: What a preview says about when a load starts is built from every hold together, never from one of them
+status: active
+version: 1
+decided_by: david
+text: |-
+  A preview of a load that will not do what was asked names one reason first, but when it may start is computed once from every hold that applies: the earliest time is the latest end of every timed hold (a device protection time, a restart wait, a stop in force), every condition that has to clear is kept alongside it (a fault, a lost link, unavailability, a reading out of date, room under the limits), and a hold with no end (restarts spent, no passing commissioning check) removes the promise altogether. No wording path reads a single hold's time.
+rationale: |-
+  Choosing words per hold let one hold's time or condition promise a start that another hold blocked, on a new pair of holds each time.
+options_considered:
+  - option: One computation over every hold
+    reason_rejected: ""
+  - option: Each wording path adds the holds it knows to be relevant
+    reason_rejected: every new pair of holds is a new defect
+chosen: One computation over every hold
+links:
+  - target: OBL-USABILITY-001.C3
+    type: addresses

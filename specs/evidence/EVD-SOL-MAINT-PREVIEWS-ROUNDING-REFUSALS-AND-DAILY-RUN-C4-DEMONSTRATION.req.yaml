@@ -1,0 +1,17 @@
+id: EVD-SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN-C4-DEMONSTRATION
+type: evidence
+title: The full run's parts finish well within the hard time limit on a hosted run
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-24"
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/51600263032
+  artifact_version: 4a1397496b5f41f977fa2bd2ecdc9eba468727af
+text: |-
+  Hosted daily run of the branch at 4a139749: all four jobs passed (packages and program, on linux/amd64 and darwin/arm64). On linux the longest part, cmd/solcharge[rest], took 11m32s and the longest package, internal/reqscenario, 5m21s, against a 20 minute limit; three quarters is 15 minutes. No part was cut off.
+links:
+  - target: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C4
+    type: satisfies

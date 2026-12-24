@@ -191,10 +191,10 @@ tasks:
       - go run ./internal/tools/checks round -build-target {{.BUILD_TARGET}} -suite-target {{.SUITE_TARGET}} -test-target {{.TEST_TARGET}} -test-timeout {{.TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}}
 
   check:full:
-    desc: Every test, slow ones included, with no cached result reused, and the whole module linted (the daily run on main runs this)
+    desc: Every test, slow ones included, with no cached result reused, and the whole module linted (the daily run on main runs this, a share of it per runner as FULL_SHARE names it)
     deps: [lint:install]
     cmds:
-      - go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}}
+      - go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}} -share "{{.FULL_SHARE}}"
 
   check:daily:
     desc: The latest full run's verdict on main, scheduled or started by hand — first line green, red, none or unknown

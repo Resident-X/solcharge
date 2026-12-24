@@ -642,8 +642,8 @@ func TestUnavailableLoadIsNotHeldAndItsStopCounts(t *testing.T) {
 // REQ-OBSERVED-ONLY-TIGHTENS-001: once the load is seen to apply its
 // commands at a coarser resolution than configured, here whole 230 W steps
 // for a configured 100 W, it is commanded only at whole steps of it, rounded
-// down, at or below what the configured resolution would give, from then on,
-// though it is observed only once.
+// down, at or below what the configured resolution would give, at every
+// decision whose inputs carry the observation.
 // REQ-OBSERVED-ONLY-TIGHTENS-001.C1
 func TestCoarserResolutionIsCommandedCoarsely(t *testing.T) {
 	plain, coarse := coretest.NewLoop(t, coretest.Cfg), coretest.NewLoop(t, coretest.Cfg)
@@ -651,7 +651,6 @@ func TestCoarserResolutionIsCommandedCoarsely(t *testing.T) {
 	coarse.In.Observed.StepW = 230
 	for k := range 72 {
 		p, d := plain.Tick(), coarse.Tick()
-		coarse.In.Observed = core.Observed{}
 		if w := d.Command.W(); w > 0 && w != coretest.Cfg.Load.FloorW && math.Mod(w, 230) != 0 {
 			t.Fatalf("tick %d: commanded %v W, not a whole number of 230 W steps", k, w)
 		}
