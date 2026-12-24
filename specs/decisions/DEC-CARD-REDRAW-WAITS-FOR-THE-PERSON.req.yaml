@@ -1,0 +1,22 @@
+id: DEC-CARD-REDRAW-WAITS-FOR-THE-PERSON
+type: decision
+category: tactical
+title: A card redraw the person did not cause waits while they are typing or pressing
+status: active
+version: 1
+decided_by: david
+text: |-
+  A redraw of the card that the person did not cause waits while a field has focus or a press is under way, and is drawn once both are over.
+rationale: |-
+  Records behaviour the card already ships, so its code can cite the rule it implements.
+options_considered:
+  - option: Hold the redraw until the field and the press are done
+    reason_rejected: ""
+  - option: Redraw on every reading
+    reason_rejected: it drops the typed value or the press
+chosen: Hold the redraw until the field and the press are done
+links:
+  - target: OBL-USABILITY-001.C3
+    type: addresses
+  - target: PER-MAINTAINER-001.C7
+    type: addresses

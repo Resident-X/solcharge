@@ -1,0 +1,22 @@
+id: DEC-CARD-SHOWS-SENTENCES-ONE-PER-LINE
+type: decision
+category: tactical
+title: The card shows the program's sentences one per line
+status: active
+version: 1
+decided_by: david
+text: |-
+  The dashboard card shows the program's sentences one per line, breaking long ones at clauses. It changes only line breaks, the first letter and the closing punctuation, never the words.
+rationale: |-
+  Records behaviour the card already ships, so its code can cite the rule it implements.
+options_considered:
+  - option: Break the program's own words into lines
+    reason_rejected: ""
+  - option: Rewrite the words in the card
+    reason_rejected: the card and the program would disagree
+chosen: Break the program's own words into lines
+links:
+  - target: OBL-USABILITY-001.C4
+    type: addresses
+  - target: PER-MAINTAINER-001.C7
+    type: addresses

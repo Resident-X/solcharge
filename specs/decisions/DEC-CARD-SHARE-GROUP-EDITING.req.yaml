@@ -1,0 +1,22 @@
+id: DEC-CARD-SHARE-GROUP-EDITING
+type: decision
+category: tactical
+title: The policy editor shows a share group as whole percents totalling 100
+status: active
+version: 1
+decided_by: david
+text: |-
+  The dashboard card's policy editor shows a share group as whole percents totalling 100, each at least 1. Changing one keeps the ratio among the others. A moved demand leaves its group.
+rationale: |-
+  Records behaviour the card already ships, so its code can cite the rule it implements.
+options_considered:
+  - option: Whole percents that always total 100
+    reason_rejected: ""
+  - option: Free weights
+    reason_rejected: a person cannot read the split from them
+chosen: Whole percents that always total 100
+links:
+  - target: JRN-SET-POLICY-001.C8
+    type: addresses
+  - target: PER-MAINTAINER-001.C7
+    type: addresses
