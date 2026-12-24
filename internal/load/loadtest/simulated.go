@@ -46,6 +46,12 @@ type Behaviour struct {
 	// whole steps of this many watt-hours, as a coarse meter does; zero is a
 	// register that moves continuously.
 	RegisterStepWh float64
+	// RegisterEvery makes the register be reported only that often, each
+	// reading keeping the time it was taken; zero reports it with every report.
+	RegisterEvery time.Duration
+	// RegisterOnMovement makes the register be reported only when it moves,
+	// the reading keeping the time of that report.
+	RegisterOnMovement bool
 }
 
 // cmdAt is the level the load follows from a moment on.
@@ -116,6 +122,10 @@ type body struct {
 	quietWh float64
 	garbled bool
 	regAge  time.Duration
+	// reportedWh is the register's latest reading, taken at reportedAt, for a
+	// register not reported with every report.
+	reportedWh float64
+	reportedAt time.Time
 }
 
 // Delivery is one command the load received, and when.
@@ -234,7 +244,8 @@ func (m *Simulated) Report() load.Report {
 	rep.Identity = m.identity
 	if m.b.EnergyMeter {
 		m.advanceEnergy(t)
-		rep.Energy = site.Reading{Value: m.registerNow(), Received: t.Add(-m.regAge)}
+		wh, at := m.reported(t)
+		rep.Energy = site.Reading{Value: wh, Received: at.Add(-m.regAge)}
 		if m.stuck {
 			rep.Energy.Value = m.stuckWh
 		}
@@ -323,6 +334,22 @@ func (m *Simulated) RestartRegister(t time.Time) {
 	defer m.mu.Unlock()
 	m.advanceEnergy(t)
 	m.energyWh = 0
+}
+
+// reported is the register reading a report made at t carries, and when it was
+// taken: the one now, or the latest taken at the register's own cadence or
+// when it last moved.
+func (m *body) reported(t time.Time) (float64, time.Time) {
+	now := m.registerNow()
+	switch {
+	case m.b.RegisterEvery <= 0 && !m.b.RegisterOnMovement:
+		return now, t
+	case m.reportedAt.IsZero(),
+		m.b.RegisterOnMovement && now != m.reportedWh,
+		m.b.RegisterEvery > 0 && t.Sub(m.reportedAt) >= m.b.RegisterEvery:
+		m.reportedWh, m.reportedAt = now, t
+	}
+	return m.reportedWh, m.reportedAt
 }
 
 // registerNow is the value the register shows, in its steps.

@@ -2,11 +2,12 @@ id: SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY.C1
 type: criterion
 title: A slower load is learned at its true rate, and smaller offers never walk it down
 status: active
-version: 1
+version: 4
 measurement_type: binary
 verification: test
 text: |
-  Against a simulated load whose true rate is below the expected one, after the configured number of runs the prediction is within the configured tolerance of the true time: for a load slower by more than the discard tolerance and offered its most, and for a load that draws a little under each offer. Repeated runs offering less than the most never take the prediction outside that tolerance, however many there are, including on a coarse, slow-reporting register. Each case has a near-miss and a boundary at the tolerance.
+  Against a simulated load whose true rate is below the expected one, after the configured number of runs the prediction is within the configured tolerance of the true time: for a load slower by more than the discard tolerance and offered its most, and for a load offered its most that draws a little under each offer. Both of these cases assume a register that reports on movement, or at least four times in the time one step takes at the expected rate. Repeated runs offering less than the most never take the prediction outside that tolerance, however many there are, including on a coarse, slow-reporting register. Each case has a near-miss and a boundary at the tolerance.
+  The prediction is judged with no run in progress, on runs long enough for the reading delay, as the rule counts it, to be within the tolerance. The reading delay is the latest gap between register readings, counted for a load offered its most as at most a quarter of the time one step takes at the expected rate, and whole when no step has been seen or the offer is smaller. The true rate is what the load delivers when offered its most, after the underdraw headroom rule has acted: the settled draw, never the load's share times its most.
   Out of scope: how urgency is judged from an overdue register, and how a load's prediction is used once learned.
 links:
   - target: SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY

@@ -23,9 +23,13 @@ type learnRig struct {
 	p rs.Params
 }
 
-func newLearnRig(t *testing.T, yield float64, persist bool) learnRig {
+func newLearnRig(t *testing.T, yield float64, persist bool, limitA ...string) learnRig {
 	t.Helper()
-	r := rs.New(t, rs.Setup{Persist: persist, Load: rs.LoadModel{EnergyMeter: true, Yield: yield},
+	var limit string
+	if len(limitA) > 0 {
+		limit = limitA[0]
+	}
+	r := rs.New(t, rs.Setup{Persist: persist, LoadHardLimitA: limit, Load: rs.LoadModel{EnergyMeter: true, Yield: yield},
 		StandingDemands: []rs.Window{{Days: allDaysList, From: "12:00", Until: "00:00", PowerW: learnW, TargetKWh: learnTargetWh / 1000, Deadline: "23:30"}}})
 	p := r.Params()
 	if p.StepW <= 0 || float64(int(learnW/p.StepW))*p.StepW != learnW || learnW < p.FloorW || learnW > p.MaxW {
@@ -228,7 +232,8 @@ func TestPredictionIsTheSameAfterARestart(t *testing.T) {
 	t.Run("boundary: a restart in the middle of a slow run keeps what the run showed", func(t *testing.T) {
 		const slow = 0.25
 		for _, persist := range []bool{true, false} {
-			l := newLearnRig(t, slow, persist)
+			// Held to 16 A, the draw: its earlier runs are offered the most.
+			l := newLearnRig(t, slow, persist, "16")
 			for i := 1; i < l.p.DeadlineRuns; i++ {
 				l.fullRun()
 			}
