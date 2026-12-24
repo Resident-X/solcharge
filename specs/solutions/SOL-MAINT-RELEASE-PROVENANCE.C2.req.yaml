@@ -2,11 +2,11 @@ id: SOL-MAINT-RELEASE-PROVENANCE.C2
 type: criterion
 title: The release workflow keeps building, signing and publishing in separate jobs
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |
-  A test reading the workflow files passes on the committed ones and fails on each of these changes. In the reusable release workflow: any permission grant at its top; a job whose permissions differ from its exact map (build reads contents only; attest holds id-token and attestations write only; publish holds contents write only); a job using an action outside its named set (attest: artifact download and attest; publish: artifact download); in attest or publish, run text holding the word go, task or git, or a ./ path; in build, a cache action, or a Go setup without an explicit cache: false; the attested subjects missing the archive, the checksum file or the program taken from the archive. In the release workflow: a write permission at its top; a plan job holding more than reading contents and Actions; a calling job granted more than the three write permissions its callee's jobs need. The publish job releases at the run's commit only after checking the files against the digests of what was attested. Other spellings of running repository code are not covered.
+  A test reading the workflow files passes on the committed ones and fails on each of these changes. In the reusable release workflow: any permission grant at its top; a job whose permissions differ from its exact map (build reads contents only; attest holds id-token and attestations write only; publish holds contents write only); a job not on a GitHub-hosted runner; an input other than the version; a checkout naming a ref or a repository, so the build takes only the run's own commit; a job using an action outside its named set (attest: artifact download and attest; publish: artifact download); in attest or publish, run text holding the word go, task or git, or a ./ path; in build, a cache action, or a Go setup without an explicit cache: false; the attested subjects missing the archive, the checksum file or the program taken from the archive. In the release workflow: a write permission at its top; a plan job holding more than reading contents and Actions; a calling job granted more than the three write permissions its callee's jobs need. The publish job releases at the run's commit only after checking the files against the digests of what was attested. Other spellings of running repository code are not covered.
 links:
   - target: SOL-MAINT-RELEASE-PROVENANCE
     type: criterion-of
