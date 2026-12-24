@@ -554,3 +554,57 @@ func TestACheckThatDidNotPassStillWaitsToSwitchTheLoadOff(t *testing.T) {
 		})
 	}
 }
+
+// JRN-CONFIGURE-SITE-001.C9, REQ-COMMISSIONING-CHECK-001.C3: a device
+// fail-safe below a continuous load's floor stops the load, so the check waits
+// out its minimum on time before it ceases to refresh it; one at the floor
+// stops nothing and is not waited for.
+func TestAContinuousLoadWaitsOnlyWhereItsFailSafeStopsIt(t *testing.T) {
+	const minOn = 10 * time.Minute
+	for _, c := range []struct {
+		name  string
+		level string
+		waits bool
+	}{
+		{"below the floor", "max_level: 800", true},
+		{"at the floor", "max_level: 1000", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var w *watched
+			var r *rig
+			r = newRigWrapping(t, func(n string, d load.Driver) load.Driver {
+				if n != "wa" {
+					return d
+				}
+				w = &watched{Driver: d, now: func() time.Time { return r.clk.Now() }}
+				return w
+			}, [3]string{"cont.yaml", "min_on: 0s", "min_on: 10m"}, [3]string{"cont.yaml", "max_level: 1000", c.level})
+			r.sleep(30 * time.Second)
+			var lines []string
+			var started time.Time
+			dev := r.fleet.Device("wa")
+			rec := commission.Run(context.Background(), commission.Env{Path: r.paths.Commissioning, Load: "wa",
+				Sleep: func(d time.Duration) {
+					r.a.Quiesce()
+					if started.IsZero() && len(dev.Commands()) > 0 {
+						started = r.clk.Now()
+					}
+					r.sleep(d)
+				},
+				Notify: func(l string) { lines = append(lines, l) }})
+			if !rec.Passed {
+				t.Fatalf("the check did not pass: %v\n%s", kinds(rec), commission.Report("wa", rec, "site.yaml"))
+			}
+			ceased := w.refreshStops()
+			if len(ceased) != 1 || started.IsZero() {
+				t.Fatalf("started %v, refresh stops %v", started, ceased)
+			}
+			waited := len(lines) == 1 && strings.Contains(lines[0], "minimum on time of 10 minutes before letting its device fail-safe stop it")
+			if got := ceased[0].Sub(started); c.waits && (got != minOn || !waited) {
+				t.Errorf("refreshing stopped %s after the start, want %s; lines %+v", got, minOn, lines)
+			} else if !c.waits && (got >= minOn || len(lines) != 0) {
+				t.Errorf("refreshing stopped %s after the start with lines %+v, want no wait", got, lines)
+			}
+		})
+	}
+}
