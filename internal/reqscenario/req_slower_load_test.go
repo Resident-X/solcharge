@@ -324,19 +324,19 @@ func TestSurplusAStepBelowTheHeadroomEndsTheOfferOfItsMost(t *testing.T) {
 	}
 }
 
-// REQ-LATEST-START-001.C2: a load offered its most that draws below what it was
-// sent by more than the tolerance moves its latest start earlier within the run
-// as its register shows the slow progress.
-//   - Positive: far below, its offer brought down to it by the underdraw
-//     headroom, alone or on a shared site; and just above the draw that counts
+// REQ-LATEST-START-001.C2: a load offered its most whose register shows it
+// progressing more slowly than predicted moves its latest start earlier within
+// the run. The move follows the register's progress, not the draw.
+//   - Positive: drawing far below what was sent, its offer brought down to it
+//     by the underdraw headroom, alone or on a shared site; drawing 0.93 of the
+//     expected rate with an honest register; and just above the draw that counts
 //     as none.
-//   - Near-miss: drawing as sent, or below by no more than the tolerance while
-//     the register keeps up with the expected rate, does not move it.
-//   - Boundary: below what was sent by exactly the tolerance while the
-//     register keeps up, it does not move it (the register decides that, so
-//     this row does not tell where the discard threshold lies); at the
-//     draw that counts as none it does not move it either, nor drawing
-//     nothing.
+//   - Register keeps up: drawing below what was sent, by exactly the tolerance
+//     or by less, with a register that keeps up with the expected rate does not
+//     move it. These two rows are not a tolerance boundary: the register decides
+//     them, not where the discard threshold lies.
+//   - Near-miss and boundary: drawing as sent does not move it; at the draw that
+//     counts as none it does not move it, nor drawing nothing.
 func TestSlowProgressOfALoadOfferedItsMostMovesItsLatestStartWithinTheRun(t *testing.T) {
 	probe := newSlowRig(t, promisedRegisters[0], 16).p
 	tolW := probe.ToleranceW
@@ -355,6 +355,7 @@ func TestSlowProgressOfALoadOfferedItsMostMovesItsLatestStartWithinTheRun(t *tes
 		{"just above the draw that counts as none", tolW + 10, 1, true, nil},
 		{"at the draw that counts as none", tolW, 1, false, nil},
 		{"nothing drawn", 0, 1, false, nil},
+		{"drawing 0.93 with an honest register", 0.93 * slowCautiousW, 1, true, nil},
 		{"as sent", slowMostW, slowCautiousW / slowMostW, false, nil},
 		{"below within the tolerance", 0.93 * slowCautiousW, 1 / 0.93, false, nil},
 	} {
