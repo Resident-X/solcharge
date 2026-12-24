@@ -1,0 +1,12 @@
+id: SOL-MAINT-RELEASE-PROVENANCE.C2
+type: criterion
+title: The release workflow keeps building, signing and publishing in separate jobs
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A test reading the workflow files passes on the committed ones and fails on each of these changes: the build job granted any permission beyond reading contents, or given a cache step or setup-go caching; the attest job given any permission beyond signing and recording attestations, or a checkout, a Go or task invocation, or another step running repository code; the publish job given any permission beyond writing releases, or a checkout; a permission grant wider than none at the reusable workflow's top; the attested subjects missing the archive, the checksum file or the program taken from the archive. The publish job releases at the run's commit only after checking the files against the digests of what was attested.
+links:
+  - target: SOL-MAINT-RELEASE-PROVENANCE
+    type: criterion-of

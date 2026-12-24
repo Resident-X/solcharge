@@ -1,0 +1,12 @@
+id: SOL-MAINT-RELEASE-PROVENANCE.C4
+type: criterion
+title: Known vulnerabilities the code can reach fail the checks on a patched Go
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  go.mod names a patched Go release; task vuln runs a pinned govulncheck over every package and exits non-zero on a reachable known vulnerability (shown by a run on the previous Go release failing and on the new one passing); the shared checks workflow runs it in the pull-request check and the daily full run, and a test fails when that step is removed.
+links:
+  - target: SOL-MAINT-RELEASE-PROVENANCE
+    type: criterion-of

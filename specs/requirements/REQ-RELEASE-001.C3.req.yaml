@@ -1,0 +1,12 @@
+id: REQ-RELEASE-001.C3
+type: criterion
+title: A downloader can verify that a released file was built by the project from the commit it names
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  Given a published release, a person who downloads it can verify, for the archive, the checksum file and the program inside the archive, that the file was produced by the project's release process from the project's main line, and the verified statement names the commit the file was built from (positive: each of the three verifies and names the released commit); a file that was altered, or was produced by anything other than the project's release process on its main line, does not verify (near-miss); and when the commit the latest full verification passed differs from the one the release was started from, even by a single commit, no release is made, so a statement never names a commit other than the built one (boundary: equal commits release, one commit apart refuses).
+links:
+  - target: REQ-RELEASE-001
+    type: criterion-of
