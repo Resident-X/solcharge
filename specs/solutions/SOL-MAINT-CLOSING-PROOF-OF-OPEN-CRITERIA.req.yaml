@@ -63,3 +63,7 @@ links:
     type: targets
   - target: JRN-TUNE-CONTROL-001.C4
     type: targets
+brief_confirmation:
+  confirmer: blind brief reviewer (claude-sonnet-5-6)
+  fingerprint: bb9e719176b7ca55f0838567d3bf99b5be55170918148061be1f2027ddcbb1cb
+  gating_profile: ""
