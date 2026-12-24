@@ -99,6 +99,21 @@ type tapped struct {
 	tap func() *relTap
 }
 
+// ObservedStepA and SetObservedStepA pass on what the driver underneath
+// observed of its device's resolution, none for one that observes none.
+func (d *tapped) ObservedStepA() (float64, float64) {
+	if r, ok := d.in.(load.Resolver); ok {
+		return r.ObservedStepA()
+	}
+	return 0, 0
+}
+
+func (d *tapped) SetObservedStepA(a float64) {
+	if r, ok := d.in.(load.Resolver); ok {
+		r.SetObservedStepA(a)
+	}
+}
+
 func (d *tapped) Send(p load.Passed) error {
 	t := d.tap()
 	err := d.in.Send(p)

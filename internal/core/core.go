@@ -639,8 +639,8 @@ const (
 // afresh, from its inputs or the clock, are Command (the decision's command),
 // Run and Window (the site measurements to now), Control and Protect (each
 // brought up to now by its own package's step), LimitCap (the import limit's
-// stretch as this tick judged it), StepW (the coarsest resolution seen so
-// far), CommandedAt (now), Available (as reported now), LostSince and
+// stretch as this tick judged it), StepW (the observed resolution
+// this tick applied), CommandedAt (now), Available (as reported now), LostSince and
 // LostCountedW (cleared: the load has reported) and SentAt (now, whenever a
 // command is sent as a change, a resume or the first after a lost stretch).
 // A lost tick sets afresh only LostSince, LimitCap and PeakCap (the over-cap
@@ -673,8 +673,8 @@ type State struct {
 	// AutoStoppedAt is when the core last stopped the load on its own, which
 	// the configured minimum off hold runs from.
 	AutoStoppedAt time.Time
-	// StepW is the coarsest resolution the load has been seen to apply its
-	// commands at; zero for none coarser than configured.
+	// StepW is the observed resolution this tick applied, coarser than the
+	// configured; zero for none.
 	StepW float64
 	// ByHeadroom is set when the command in force is not below the level the
 	// underdraw headroom sets for the load's draw, while that cap is in force:
@@ -924,18 +924,19 @@ func (cfg Config) advanceStretches(in Inputs, prev State, now time.Time) State {
 }
 
 // controlFor is the control configuration a tick works with: the configured
-// one with the load's floor and site, and the observed step only ever coarser
-// than the configured (REQ-OBSERVED-ONLY-TIGHTENS-001.C1: kept thereafter).
+// one with the load's floor and site, and the observed step only where coarser
+// than the configured (REQ-OBSERVED-ONLY-TIGHTENS-001.C1). The core keeps no
+// memory of it: the inputs carry it at every decision, in watts at the voltage
+// then in use (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
 func (cfg Config) controlFor(prev State, observedStepW float64) continuous.Config {
 	ctl := cfg.engine(prev)
 	if cfg.Kind != KindContinuous {
 		return ctl // one level: no resolution to observe
 	}
-	stepW := prev.StepW
-	if o := observedStepW; o > ctl.StepW && o > stepW {
-		stepW = o
-	}
-	ctl.AppliedStepW = stepW // only ever lowers a command (continuous.Config.Applied)
+	ctl.AppliedStepW = 0
+	if observedStepW > ctl.StepW {
+		ctl.AppliedStepW = observedStepW
+	} // only ever lowers a command (continuous.Config.Applied)
 	return ctl
 }
 

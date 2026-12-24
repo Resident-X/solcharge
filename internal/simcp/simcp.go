@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -187,6 +188,10 @@ type ChargePoint struct {
 	// what it draws, and a fail-safe that never engages (holdLast).
 	delay       time.Duration
 	coarse      float64
+	nearest     bool    // it rounds to the nearest step, not down
+	refuseFiner float64 // it rejects a limit that is no multiple of this
+	noOffered   bool    // it reports no offered current, and refuses to
+	vehicleA    float64 // the most the vehicle draws of what is offered, zero for all
 	drawShare   float64
 	energyShare float64
 	holdLast    bool
@@ -318,6 +323,49 @@ func (cp *ChargePoint) SetCoarserResolution(step float64) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 	cp.coarse = step
+}
+
+// SetVehicleDraws makes the vehicle draw at most a amps of what it is offered, as
+// one charging slowly does; zero takes all it is offered.
+func (cp *ChargePoint) SetVehicleDraws(a float64) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.vehicleA = a
+}
+
+// SetRoundNearest makes the coarser resolution ([ChargePoint.SetCoarserResolution])
+// round to the nearest step, a half upwards, instead of down.
+func (cp *ChargePoint) SetRoundNearest(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.nearest = on
+}
+
+// SetRefuseFiner makes it reject every charging profile with a limit that is no
+// whole multiple of step amps. Zero accepts any.
+func (cp *ChargePoint) SetRefuseFiner(step float64) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.refuseFiner = step
+}
+
+// SetNoOffered makes it a charger that does not report its offered current: it
+// rejects a list of sampled values naming it and never samples it.
+func (cp *ChargePoint) SetNoOffered(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.noOffered = on
+}
+
+// appliedA is a limit as it applies it: at its coarser resolution.
+func (cp *ChargePoint) appliedA(a float64) float64 {
+	switch {
+	case !(cp.coarse > 0):
+		return a
+	case cp.nearest:
+		return math.Floor(a/cp.coarse+0.5+1e-9) * cp.coarse
+	}
+	return math.Floor(a/cp.coarse+1e-9) * cp.coarse
 }
 
 // SetDrawAtSite makes the draw the site's meter counts share times the draw it
@@ -736,11 +784,12 @@ func (cp *ChargePoint) drawingA(at time.Time) float64 {
 		return cp.leakA
 	}
 	a := math.Min(cp.limitLocked(at), cp.o.MaxA)
-	if cp.coarse > 0 {
-		a = math.Floor(a/cp.coarse) * cp.coarse
-	}
+	a = cp.appliedA(a)
 	if a < cp.o.MinA {
 		return 0
+	}
+	if cp.vehicleA > 0 {
+		a = math.Min(a, cp.vehicleA)
 	}
 	return math.Min(a, cp.acceptA())
 }
@@ -936,6 +985,10 @@ func (cp *ChargePoint) meterLocked() {
 			ocppj.SampledValue{Value: current, Measurand: ocppj.Current, Unit: "A"},
 			ocppj.SampledValue{Value: volts, Measurand: ocppj.Voltage, Unit: "V"})
 	}
+	if !cp.noOffered {
+		offered := cp.appliedA(math.Min(cp.limitLocked(at), cp.o.MaxA))
+		sampled = append(sampled, ocppj.SampledValue{Value: ocppj.V(offered), Measurand: ocppj.Offered, Unit: "A"})
+	}
 	sampled = append(sampled, ocppj.SampledValue{Value: ocppj.V(math.Round(cp.energyWh)), Measurand: ocppj.Energy, Unit: "Wh"})
 	req := ocppj.MeterValuesReq{ConnectorID: 1, MeterValue: []ocppj.MeterValue{{Timestamp: cp.stampLocked(at),
 		SampledValue: sampled}}}
@@ -1111,6 +1164,9 @@ func (cp *ChargePoint) answerLocked(m ocppj.Message) ([]byte, func()) {
 			}
 			return status(m, "Accepted"), nil
 		case ocppj.MeterValuesSampledData:
+			if cp.noOffered && strings.Contains(req.Value, ocppj.Offered) {
+				return status(m, "Rejected"), nil
+			}
 			return status(m, "Accepted"), nil
 		}
 		return status(m, "NotSupported"), nil
@@ -1180,6 +1236,11 @@ func (cp *ChargePoint) profileLocked(m ocppj.Message) ([]byte, func()) {
 		if ocppj.Decode(m.Payload, &req) != nil || cp.refuse ||
 			cp.o.MaxStackLevel >= 0 && req.CsChargingProfiles.StackLevel > cp.o.MaxStackLevel {
 			return status(m, "Rejected"), nil
+		}
+		for _, per := range req.CsChargingProfiles.ChargingSchedule.ChargingSchedulePeriod {
+			if st := cp.refuseFiner; st > 0 && math.Abs(per.Limit/st-math.Round(per.Limit/st)) > 1e-9 {
+				return status(m, "Rejected"), nil
+			}
 		}
 		if cp.delay > 0 {
 			cp.o.Clock.AfterFunc(cp.delay, func() {

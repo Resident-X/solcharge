@@ -399,6 +399,12 @@ func control(path string, inst *config.Installation, stderr io.Writer) int {
 		Keep:       func(sec commission.Section) error { return l.Keep(commission.SectionName, sec) },
 		ConfigPath: path, Ended: func(name, failure string) { l.CheckEnded(name, failure) }})
 	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(pub.Observe, record), Passes: passes, ConfigFile: path, Passed: fin.Passed,
+		CheckedAt: func(name string) time.Time {
+			if r, ok := passes.Get(name); ok && r.Passed {
+				return r.CheckedAt
+			}
+			return time.Time{}
+		},
 		StateDir: inst.StateDir(), WriteInterval: inst.Tuning().StateWriteInterval, MaxUnaccounted: inst.Tuning().UnaccountedListLen, MaxSessions: inst.Tuning().SessionHistoryLen, MaxAlerts: inst.Tuning().AlertHistoryLen, Write: stateWrite, Policy: &start})
 	if unfit != "" {
 		l.KeptPolicyUnusable(unfit)
@@ -1194,6 +1200,10 @@ func (c *commissioner) commission(ctx context.Context, req ctlchan.Request, send
 		sec := c.passes.Record(name, rec)
 		if err := c.loop.Keep(commission.SectionName, sec); err != nil {
 			send(ctlchan.Message{Type: ctlchan.Report, Text: fmt.Sprintf("load %s: the result could not be kept: %v\n", name, err)})
+		}
+		if rec.Passed {
+			// The pass measured the charger at the configured step.
+			c.loop.ForgetObservedStep(name)
 		}
 		release()
 		c.loop.CheckEnded(name, rec.FailureWith(c.path))

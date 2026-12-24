@@ -72,6 +72,10 @@ type Options struct {
 	Log io.Writer
 	// Steps gives a load's decision step; nil gives the core for every load.
 	Steps func(load string) Step
+	// CheckedAt, where set, is when the named load's latest passed
+	// commissioning check ended, zero for none: an observed step kept from
+	// before it is not restored.
+	CheckedAt func(load string) time.Time
 	// Passes judges, at each decision, whether a load has a commissioning pass
 	// that covers its current device and configuration
 	// (REQ-COMMISSIONING-VALIDITY-001). Nil covers none, so no load is
@@ -259,6 +263,8 @@ type Loop struct {
 	// read once at the start; learnedNow is what is kept now, by load.
 	saved      map[string]onoff.Saved
 	learnedNow map[string]onoff.Saved
+	// observed is each load's observed step as kept now.
+	observed map[string]observedStep
 
 	saver   *state.Writer // writes the energy section; nil keeps totals for the run only
 	lastPut time.Time     // when the energy section was last handed to the saver
@@ -292,7 +298,8 @@ func New(o Options) *Loop {
 		offeredMost: map[string]bool{},
 		reqs:        map[string]request.Book{},
 		holds:       map[string][]request.Kind{},
-		learnedNow:  map[string]onoff.Saved{}}
+		learnedNow:  map[string]onoff.Saved{},
+		observed:    map[string]observedStep{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	l.alerts.max = o.MaxAlerts
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
@@ -771,6 +778,7 @@ func (l *Loop) decide() {
 		l.stalled(l.o.Clock.Now())
 		return
 	}
+	l.keepObserved(now)
 	l.current(now)
 }
 
@@ -1217,6 +1225,12 @@ func (l *Loop) restore() {
 			if sv, kept := l.saved[n]; kept {
 				l.o.Loads.SetLearned(n, onoff.Restore(sv, l.o.Loads.OnOffConfig(n)).Learned)
 			}
+		}
+		var steps map[string]observedStep
+		if _, derr := f.Get(ObservedStepSection, &steps); derr != nil {
+			l.log.say("the observed steps are lost: %v", derr)
+		} else {
+			l.restoreObserved(steps)
 		}
 		ok, err = f.Get(EnergySection, &saved)
 		if err == nil && !ok {
