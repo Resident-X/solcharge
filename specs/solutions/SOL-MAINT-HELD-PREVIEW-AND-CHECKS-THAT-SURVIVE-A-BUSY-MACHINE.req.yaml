@@ -1,0 +1,31 @@
+id: SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE
+type: deliverable
+category: solution
+title: A held load previews as held, and a slow machine does not fail the checks
+status: active
+version: 1
+text: |-
+  Three upkeep repairs, built together.
+
+  Preview: with site readings out of date, a forced-run preview says the load will run at the asked power, and after Confirm it draws nothing until the readings return. The preview judges the configured limits but not the holds that outrank them. It says what the load will actually do while it is held.
+
+  Cut-off packages: a check round on a busy or slower machine stops some test packages at the configured package time limit, and the tests then pass alone. Seen on darwin/arm64 with other builds running: internal/reqscenario cut off at 5 minutes while running TestShareGroupMemberThatCannotStartHoldsALaterCheaperMemberOff, and earlier listing TestACutGoesAheadWhileTheLoadIsMidChange; internal/loop listing TestForcedRunForAnAmountOfEnergyEndsWhenThatEnergyIsDelivered. On the hosted linux/amd64 runner internal/loop ran to about the limit, several times its usual length, listing TestAWindowEndingAtMidnightIsJudgedForToday; that one looks more like a stall than cost. A test listed with no message only names what was running. On a quiet 10-core machine the fast suite takes 1m41s of wall time, internal/reqscenario 86s of it, internal/loop 44s. The fast check of a build finishes each package inside the limit on a busy machine, and a stall found on the way is removed; the choice of remedy is internal, the preference being cheaper tests or running a package in parts with the limit unchanged.
+
+  Energy edge: the daily full run failed the commissioning energy-agreement case at exactly the tolerance, because the measurement it was pinned to did not repeat. The simulated charger reports whole watt-hours and begins drawing either at once or a second later, depending on whether the start-up frames were exchanged before the test first moved its clock.
+rationale: |-
+  One build for the remaining upkeep, so that it is reviewed and gated once.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by
+  - target: SOL-MAINT-FORCED-RUN-PREVIEW-SAYS-WHEN-THE-LOAD-IS-HELD
+    type: supersedes
+  - target: SOL-MAINT-PACKAGES-ARE-NOT-CUT-OFF-ON-A-BUSY-MACHINE
+    type: supersedes

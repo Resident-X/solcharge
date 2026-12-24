@@ -1,0 +1,12 @@
+id: SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE.C3
+type: criterion
+title: The energy-agreement edge measures the same on a slow machine
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The commissioning energy-agreement case of the daily full run measures the same reported and integrated energy on every run, however late the simulated charger's start-up frames are exchanged, so its cases inside, exactly at and just past the tolerance give the same verdict every time. Proven by running it with those frames delayed.
+links:
+  - target: SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE
+    type: criterion-of

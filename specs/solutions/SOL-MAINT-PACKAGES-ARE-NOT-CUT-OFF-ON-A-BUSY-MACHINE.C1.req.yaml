@@ -1,7 +1,7 @@
 id: SOL-MAINT-PACKAGES-ARE-NOT-CUT-OFF-ON-A-BUSY-MACHINE.C1
 type: criterion
 title: A busy machine does not get a package cut off
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
