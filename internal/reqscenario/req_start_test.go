@@ -159,3 +159,36 @@ func TestSurplusBeforeAvailabilityCounts(t *testing.T) {
 		}
 	})
 }
+
+// REQ-START-SUSTAINED-001.C2, JRN-SESSION-TARGET-001.C6: surplus of just what
+// a start needs, held while the load is unavailable, starts it at the first
+// decision after it becomes available; surplus one watt short of that does not.
+func TestOnlySurplusOfWhatAStartNeedsCountsBeforeAvailability(t *testing.T) {
+	t.Parallel()
+	p := rs.New(t, rs.Setup{}).Params()
+	needs := p.FloorW + p.ExportMarginW + p.HysteresisW
+	at := every + p.StartTime + time.Minute // the start time well sustained
+	held := func(t *testing.T, surplusW float64) (*rs.Rig, time.Duration, bool) {
+		r := rs.New(t, rs.Setup{Unplugged: true})
+		r.SetSurplus(surplusW)
+		r.Run(at)
+		if _, ok := startedAt(r); ok {
+			t.Fatal("started before it was available")
+		}
+		r.Plug(true)
+		r.Run(5 * time.Minute)
+		got, ok := startedAt(r)
+		return r, got, ok
+	}
+	t.Run("just what a start needs", func(t *testing.T) {
+		r, got, ok := held(t, needs)
+		if want := nextDecision(r, at); !ok || got != want {
+			t.Errorf("with %v W surplus the load started at %v (%v), want at the first decision after plugging in, %v", needs, got, ok, want)
+		}
+	})
+	t.Run("one watt short", func(t *testing.T) {
+		if _, got, ok := held(t, needs-1); ok {
+			t.Errorf("with %v W surplus, a watt short of %v W, the load started at %v, want no start", needs-1, needs, got)
+		}
+	})
+}
