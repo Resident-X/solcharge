@@ -2,11 +2,11 @@ id: SOL-MAINT-RELEASE-PROVENANCE.C3
 type: criterion
 title: Every action is locked to a commit and kept current by Dependabot
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  A test passes on the committed files and fails when a workflow names an action of another repository by anything but a full vMAJOR.MINOR.PATCH version, or names one the lockfile does not list for that workflow, or when .github/dependabot.yml stops covering the github-actions or gomod ecosystem. The hosted check of the pull request runs with the lockfile. Out of scope: judging whether a locked action is safe.
+  A test passes on the committed files and fails when a workflow names an action of another repository by anything but a full vMAJOR.MINOR.PATCH version, names one the lockfile does not list for that workflow, or lists one with no dependency entry holding a commit, or when .github/dependabot.yml stops covering the github-actions or gomod ecosystem. The lockfile tool's verify mode exits 0 on the committed files, and the pull request's hosted check passes with the lockfile present. Out of scope: judging whether a locked action is safe.
 links:
   - target: SOL-MAINT-RELEASE-PROVENANCE
     type: criterion-of
