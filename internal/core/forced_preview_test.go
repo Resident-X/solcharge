@@ -234,3 +234,14 @@ func TestALostFaultedOrUnavailableLoadsForcedRunIsSaidNotToRun(t *testing.T) {
 		}
 	}
 }
+
+// OBL-USABILITY-001.C3, REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a load seen to
+// apply only coarser steps is said to run at whole steps of them.
+func TestAForcedRunIsSaidAtTheCoarserStepTheLoadApplies(t *testing.T) {
+	in := forced(coretest.T0, core.State{}, 2900, 2400)
+	in.Observed.StepW = 500
+	got := coretest.Cfg.ForcedRunNow(in, core.State{}, coretest.T0)
+	if got.PowerW != 2500 || got.Limit.LevelW != 2000 {
+		t.Errorf("said %g W held at %g W, want 2500 W held at 2000 W", got.PowerW, got.Limit.LevelW)
+	}
+}
