@@ -1,0 +1,29 @@
+id: EVD-JRN-SET-POLICY-001.C1-ATTEST-2
+type: evidence
+title: Attestation of JRN-SET-POLICY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:39Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SET-POLICY-001.C1","synthesised_at":"2026-12-24T05:25:39.099307Z","entries":[{"input_id":"SOL-ACCT-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"bcc02417bac557c53386dda9894de06bec275fdd"},{"input_id":"SOL-ACCT-SESSIONS-COST-AND-PARITY","kind":"solution","state":"satisfied","status":"active","artifact_version":"28d06aeda8e0211d60ba4c44bdd97a7682328160"},{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-MAINT-ACCOUNTING-DAY-REFERENCE-EXACT","kind":"solution","state":"satisfied","status":"active","artifact_version":"5a4b9d7893f21868d974e562189b1b4ce6d22781"},{"input_id":"SOL-MAINT-ONOFF-LOAD-MINIMUM-POWER-ALLOWANCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"8a1812423cb0db32991f34e2fc7a6b03e598ab49"},{"input_id":"SOL-MAINT-POLICY-WALK-AWAITS-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"7ffe5d614bd67a3b0ccafb5942740c9fe7448b09"},{"input_id":"SOL-MAINT-SCENARIOS-STALL-CLOCK-AND-STORAGE","kind":"solution","state":"satisfied","status":"active","artifact_version":"8b5fd4dc6ecfa3f92d431501775e0b872a124c6f"},{"input_id":"SOL-MAINT-SCENARIOS-WINDOW-EDGE-IN-CHANGED-HOUR","kind":"solution","state":"satisfied","status":"active","artifact_version":"98395a69d7627c17fba2f3746e2826ec29df5469"},{"input_id":"SOL-MAINT-SCENARIOS-WINDOW-SPANNING-CLOCK-CHANGE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0325e24d60ab84dfa3861b6e7e164cea9a74364c"},{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"SOL-RUN-CONTROL-LOOP","kind":"solution","state":"satisfied","status":"active","artifact_version":"ee0d0899e47a2d89feb2811cd245d2d28962d888"},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-SET-POLICY-001.C1.
+
+  Final-state intent: A valid change to the standing policy takes effect in the system's next decisions, without restarting it, and persists across restarts.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 19508187, slow ones on the daily run's platforms where this host cannot run them):
+  No threshold. Applies without restart from the next decision: TestPolicyChangeIsCheckedAnsweredAndPublished, TestAnyOtherPartOfAPolicyChangeGovernsFromTheNextDecision (window boundary at now), TestAChangedBatteryThresholdChangesWhetherTheBatteryServesADemand. Persists across restart: TestAcceptedPolicySurvivesARestart, release walk walkOwnerSetsPolicy.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-SET-POLICY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
