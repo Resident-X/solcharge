@@ -69,5 +69,5 @@ links:
     type: justified-by
 brief_confirmation:
   confirmer: claude-sonnet-5-6 fresh brief reviewer
-  fingerprint: c3e15e2b8ebf8b384534fb22ef7ef6b1b92f8d6b001c4b8f7e52c4530eedc4c8
+  fingerprint: 18e62b40ba201ebd3713f20159dd9a77b61e0db0bb81b8d8beae20a50b4b1bd4
   gating_profile: ""
