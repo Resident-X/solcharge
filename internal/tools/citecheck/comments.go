@@ -32,112 +32,152 @@ func goComments(fset *token.FileSet, f *ast.File) [][]commentText {
 // where they stand on adjoining lines. Strings, template literals (their
 // substitutions read as code) and regular expression literals are not comments.
 func scriptComments(src string) [][]commentText {
-	var out [][]commentText
-	line, lastLine := 1, -2
-	add := func(start int, text string) {
-		if start > lastLine+1 {
-			out = append(out, nil)
+	r := &scriptReader{src: src, line: 1, lastLine: -2}
+	for r.i < len(r.src) {
+		if !r.comment() {
+			r.code()
 		}
-		out[len(out)-1] = append(out[len(out)-1], commentText{start, text})
-		lastLine = start + strings.Count(text, "\n")
 	}
+	return r.out
+}
+
+// scriptReader is scriptComments' place in the source.
+type scriptReader struct {
+	src string
+	i   int
+	// line is the line at i, lastLine the line the last comment ended on.
+	line, lastLine int
 	// before is the last character of code, which tells a regular expression
 	// from a division; braces holds, for each open substitution of a template
 	// literal, how many braces are open inside it.
-	before := byte(0)
-	var braces []int
-	i := 0
-	// skip moves past a literal closed by end, and reports whether it opened a
-	// template substitution instead.
-	skip := func(end byte) bool {
-		class := false
-		for ; i < len(src); i++ {
-			switch c := src[i]; {
-			case c == '\\':
-				i++
-			case c == '\n':
-				line++
-			case end == '/' && c == '[':
-				class = true
-			case end == '/' && c == ']':
-				class = false
-			case end == '`' && c == '$' && i+1 < len(src) && src[i+1] == '{':
-				i += 2
-				return true
-			case c == end && !class:
-				i++
-				return false
-			}
+	before byte
+	braces []int
+	out    [][]commentText
+}
+
+// comment reads the comment that starts at i, and reports whether one did.
+func (r *scriptReader) comment() bool {
+	rest := r.src[r.i:]
+	var n int
+	switch {
+	case strings.HasPrefix(rest, "//"):
+		if n = strings.IndexByte(rest, '\n'); n < 0 {
+			n = len(rest)
 		}
+	case strings.HasPrefix(rest, "/*"):
+		if n = strings.Index(rest[2:], "*/"); n < 0 {
+			n = len(rest)
+		} else {
+			n += 4
+		}
+	default:
 		return false
 	}
-	template := func() {
-		if skip('`') {
-			braces = append(braces, 0)
-			before = '{'
-		} else {
-			before = '`'
+	r.add(rest[:n])
+	r.line += strings.Count(rest[:n], "\n")
+	r.i += n
+	return true
+}
+
+// add records a comment starting on the current line, in a new group unless it
+// adjoins the last one.
+func (r *scriptReader) add(text string) {
+	if r.line > r.lastLine+1 {
+		r.out = append(r.out, nil)
+	}
+	r.out[len(r.out)-1] = append(r.out[len(r.out)-1], commentText{r.line, text})
+	r.lastLine = r.line + strings.Count(text, "\n")
+}
+
+// code reads the next character of code, and the whole of any literal it opens.
+func (r *scriptReader) code() {
+	c := r.src[r.i]
+	r.i++
+	switch c {
+	case '\n':
+		r.line++
+	case ' ', '\t', '\r':
+	case '"', '\'':
+		r.skip(c)
+		r.before = c
+	case '`':
+		r.template()
+	case '/':
+		r.slash()
+	case '{':
+		r.openBrace()
+	case '}':
+		r.closeBrace()
+	default:
+		r.before = c
+	}
+}
+
+// skip moves past a literal closed by end, and reports whether it opened a
+// template substitution instead.
+func (r *scriptReader) skip(end byte) bool {
+	class := false
+	for ; r.i < len(r.src); r.i++ {
+		switch c := r.src[r.i]; {
+		case c == '\\':
+			r.i++
+		case c == '\n':
+			r.line++
+		case end == '/' && c == '[':
+			class = true
+		case end == '/' && c == ']':
+			class = false
+		case end == '`' && strings.HasPrefix(r.src[r.i:], "${"):
+			r.i += 2
+			return true
+		case c == end && !class:
+			r.i++
+			return false
 		}
 	}
-	for i < len(src) {
-		c := src[i]
-		switch {
-		case strings.HasPrefix(src[i:], "//"):
-			n := strings.IndexByte(src[i:], '\n')
-			if n < 0 {
-				n = len(src) - i
-			}
-			add(line, src[i:i+n])
-			i += n
-			continue
-		case strings.HasPrefix(src[i:], "/*"):
-			n := strings.Index(src[i+2:], "*/")
-			if n < 0 {
-				n = len(src) - i
-			} else {
-				n += 4
-			}
-			add(line, src[i:i+n])
-			line += strings.Count(src[i:i+n], "\n")
-			i += n
-			continue
-		}
-		i++
-		switch c {
-		case '\n':
-			line++
-		case ' ', '\t', '\r':
-		case '"', '\'':
-			skip(c)
-			before = c
-		case '`':
-			template()
-		case '/':
-			code := strings.TrimRight(src[:i-1], " \t")
-			if before == 0 || strings.IndexByte("(,=:[!&|?{};+-*%<>~^", before) >= 0 || strings.HasSuffix(code, "return") {
-				skip('/')
-			}
-			before = '/'
-		case '{':
-			if n := len(braces); n > 0 {
-				braces[n-1]++
-			}
-			before = c
-		case '}':
-			if n := len(braces); n > 0 {
-				if braces[n-1] == 0 {
-					braces = braces[:n-1]
-					template()
-					continue
-				}
-				braces[n-1]--
-			}
-			before = c
-		default:
-			before = c
-		}
+	return false
+}
+
+// template reads template literal text up to its end or its next substitution.
+func (r *scriptReader) template() {
+	if r.skip('`') {
+		r.braces = append(r.braces, 0)
+		r.before = '{'
+	} else {
+		r.before = '`'
 	}
-	return out
+}
+
+// slash reads what follows a `/` that opens no comment: a regular expression
+// literal, or nothing after a division.
+func (r *scriptReader) slash() {
+	code := strings.TrimRight(r.src[:r.i-1], " \t")
+	if r.before == 0 || strings.IndexByte("(,=:[!&|?{};+-*%<>~^", r.before) >= 0 || strings.HasSuffix(code, "return") {
+		r.skip('/')
+	}
+	r.before = '/'
+}
+
+// openBrace counts a brace opened inside a template substitution.
+func (r *scriptReader) openBrace() {
+	if n := len(r.braces); n > 0 {
+		r.braces[n-1]++
+	}
+	r.before = '{'
+}
+
+// closeBrace closes a brace, going back to the template literal when it ends a
+// substitution.
+func (r *scriptReader) closeBrace() {
+	if n := len(r.braces); n > 0 {
+		if r.braces[n-1] == 0 {
+			r.braces = r.braces[:n-1]
+			r.template()
+			return
+		}
+		r.braces[n-1]--
+	}
+	r.before = '}'
 }
 
 // testsCitingNothing are the top-level test and fuzz functions of f whose doc
