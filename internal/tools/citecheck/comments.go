@@ -1,5 +1,8 @@
 package citecheck
 
+// This file reads the comments the citation gate judges, the card's included
+// (DEC-CODE-CITES-LIVING-NODES, PER-MAINTAINER-001.C7).
+
 import (
 	"go/ast"
 	"go/token"
