@@ -127,26 +127,45 @@ type priorityKey struct{ load, name string }
 // needing it is skipped rather than adding a second, false problem
 // (JRN-SET-POLICY-001.C2).
 type blind struct {
-	loads, names map[string]bool
-	all          bool
+	// loads, names and anyone count the unread ones by what of them is known.
+	loads, names map[string]int
+	anyone       int
+	// all says the whole list, or a group of it, could not be read at all.
+	all bool
 }
 
 // add records an unread one by whichever of its load and name is known.
 func (b *blind) add(load, name string) {
 	if b.loads == nil {
-		b.loads, b.names = map[string]bool{}, map[string]bool{}
+		b.loads, b.names = map[string]int{}, map[string]int{}
 	}
 	switch {
 	case load != "":
-		b.loads[load] = true
+		b.loads[load]++
 	case name != "":
-		b.names[name] = true
+		b.names[name]++
 	default:
-		b.all = true
+		b.anyone++
 	}
 }
 
-func (b blind) covers(load, name string) bool { return b.all || b.loads[load] || b.names[name] }
+func (b blind) covers(load, name string) bool {
+	return b.all || b.anyone > 0 || b.loads[load] > 0 || b.names[name] > 0
+}
+
+// explains says the unread ones could be all of the n that may be theirs: a
+// group not read at all could hold any number, each other one only one.
+func (b blind) explains(load, name string, n map[string]int) bool {
+	switch {
+	case b.all:
+		return true
+	case b.loads[load] > 0:
+		return n["load "+load] <= b.loads[load]+b.anyone
+	case b.names[name] > 0:
+		return n["name "+name] <= b.names[name]+b.anyone
+	}
+	return b.anyone > 0 && n[""] <= b.anyone
+}
 
 // priorityReader holds one reading of the priority list.
 type priorityReader struct {
@@ -347,8 +366,25 @@ func (pr *priorityReader) reportUnlisted() {
 		keys = append(keys, k)
 	}
 	slices.SortFunc(keys, func(a, b priorityKey) int { return cmp.Compare(a.load+"/"+a.name, b.load+"/"+b.name) })
+	// How many entries left out each unread place could be for: where there
+	// are more of them than places, at least one is left out besides, so all
+	// are named.
+	open := map[string]int{}
 	for _, k := range keys {
-		if pr.listed[k] == 0 && !pr.unplaced.covers(k.load, k.name) {
+		if pr.listed[k] > 0 {
+			continue
+		}
+		switch {
+		case pr.unplaced.loads[k.load] > 0:
+			open["load "+k.load]++
+		case pr.unplaced.names[k.name] > 0:
+			open["name "+k.name]++
+		case pr.unplaced.covers(k.load, k.name):
+			open[""]++
+		}
+	}
+	for _, k := range keys {
+		if pr.listed[k] == 0 && !pr.unplaced.explains(k.load, k.name, open) {
 			pr.s.r.add(pr.s.at, join(pr.s.path, "priority"), "%q of %q is not listed: list every demand and forced run once, highest first", k.name, k.load)
 		}
 	}

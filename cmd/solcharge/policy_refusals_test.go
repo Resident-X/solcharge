@@ -81,6 +81,13 @@ func TestARefusedPolicyChangeNamesEveryIndependentProblem(t *testing.T) {
 		{"two bad threshold points", threshold(point(150) + "," + point(-1)), []string{"150 is out of range", "-1 is out of range", onePoint}},
 		{"two bad day names", withCharge(`"days":["monday","tuesday","monday"],"from":"00:00","until":"00:00"`, ""), []string{monday, `day "tuesday"`}},
 
+		// JRN-SET-POLICY-001.C2: an incomplete place can be for one demand
+		// only, so two left out are named beside it.
+		{"two demands left out beside one incomplete place", doc(charge+","+entry("second", "charger", whole)+","+hot, `{"load":"charger"},`+hotPlace, ""), []string{"demand: missing", `"charge" of "charger" is not listed`, `"second" of "charger" is not listed`}},
+		{"two demands left out beside one empty place", doc(charge+","+entry("second", "charger", whole)+","+hot, `{},`+hotPlace, ""), []string{"demand: missing", "load: missing", `"charge" of "charger" is not listed`, `"second" of "charger" is not listed`}},
+		{"as many demands left out as incomplete places", doc(charge+","+hot, `{"load":"charger"},`+hotPlace, ""), []string{"demand: missing"}},
+		{"two left out beside two incomplete places", doc(charge+","+entry("second", "charger", whole)+","+hot, `{"load":"charger"},{"load":"charger","weight":2},`+hotPlace, ""), []string{"Place 1 in the priority list, demand: missing", "Place 2 in the priority list, demand: missing", groupWeight}},
+
 		// Near-miss: one fault, named once.
 		{"a negative cap", withCharge(whole, badCap), []string{capWords}},
 		{"a bad day", withCharge(badDays, ""), []string{monday}},
