@@ -168,7 +168,9 @@ type view struct {
 	// plausible draw, fresh or not, as the hard limits count it.
 	drawW, countW float64
 	measured      bool // countW is a plausible reading
-	countedA      float64
+	// stepA is the observed step it is commanded in, zero for none.
+	stepA    float64
+	countedA float64
 }
 
 // pass is one pass's shared judgement: the site's freshness and what earlier
@@ -320,7 +322,7 @@ func (f *Interface) view(snap Snapshot, now time.Time, gate []gateState) *pass {
 		v := view{rep: snap.reps[i]}
 		v.cfg = f.coreConfig(i, v.rep.Voltage, now)
 		if snap.stepW != nil {
-			v.cfg = coarsened(v.cfg, snap.stepW[i])
+			v.cfg, v.stepA = coarsened(v.cfg, snap.stepW[i]), snap.stepA[i]
 		}
 		if f.shaped != nil {
 			v.cfg = f.shaped(v.cfg)
@@ -552,7 +554,7 @@ func (p *pass) holdAtFloor(i int, pd *Passed, running bool) {
 		!v.rep.FailSafeConfirmed() || !v.drawFresh || p.siteBreach(i, floorW) {
 		return
 	}
-	pd.hold, pd.floor = true, p.f.in().DeviceLevel(i, floorW, v.rep.Voltage, p.now)
+	pd.hold, pd.floor = true, p.f.in().DeviceLevel(i, floorW, v.stepA, v.rep.Voltage, p.now)
 	p.count(i, floorW)
 }
 
@@ -646,7 +648,7 @@ func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view
 		p.command, p.reason, p.hold = st.inForce, ReasonLate, false
 		return p
 	}
-	p.level = f.in().DeviceLevel(i, p.command.draw(), v.rep.Voltage, now)
+	p.level = f.in().DeviceLevel(i, p.command.draw(), v.stepA, v.rep.Voltage, now)
 	if err := f.drv[i].Send(p); err != nil {
 		// A driver that refused the command as past its deadline, time spent
 		// inside the send included, sent nothing: held back as too late.

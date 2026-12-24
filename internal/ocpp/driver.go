@@ -73,8 +73,14 @@ type Driver struct {
 	// repeating the limit it last sent, so the charger's own fail-safe can be
 	// seen to engage (DEC-DEVICES-OWN-THEIR-FAIL-SAFE).
 	unrefreshed bool
-	// res is the resolution the charger has been observed to apply.
-	res resolution
+	// statable reports whether the configuration accepts the load stated as
+	// commanded in whole amps from a floor of floorA amps.
+	statable func(floorA float64) bool
+	// ceilingA is the most current the load may be commanded.
+	ceilingA float64
+	// whole is set once the charger has disagreed with a command, so it is
+	// commanded in whole amps.
+	whole bool
 	// in and out count the frames received and sent, busy the calls under
 	// way and those queued, for tests that wait for the link to settle.
 	in, out, busy int

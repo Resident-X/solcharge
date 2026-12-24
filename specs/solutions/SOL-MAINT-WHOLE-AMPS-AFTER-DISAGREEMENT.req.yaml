@@ -1,0 +1,29 @@
+id: SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT
+type: deliverable
+category: solution
+title: A charger that disagrees with a command is commanded in whole amps
+status: active
+version: 1
+text: |
+  A charger that rejects a current command, or reports offering another current than it was sent, is from then on commanded in whole amps. Extend the existing observed-step seam and simplify it: the working out of a step from the offered current, the 2 A gap bound, the agreement of the two readings and the trial of whole amps are removed, leaving one observation of whole amps (any kept record restores as 1 A).
+
+  Locus: internal/ocpp/resolution.go and its callers in internal/ocpp/link.go; internal/load (the kept and in-force pair becomes one value); internal/config/watts.go DeviceLevel and both its callers in internal/load/gate.go, which round the amps sent to the configured step and would otherwise undo whole amps for a configured step that does not divide 1 A, so they round to the observed step when one is in force; the program's log line and docs/STATE.md, which must no longer say the charger applies current in a worked-out step; internal/tools/checks/parts.go where a walk is renamed. internal/loop/observed.go keeps the record across restarts and is unchanged.
+
+  The observed step reaches DeviceLevel from the decision snapshot (zero while a commissioning check holds the load), never straight from the driver.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-CHARGER-CURRENT-STEPS-OF-ONE-AMP-OR-FINER
+    type: justified-by
+  - target: DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+    type: targets
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: 0fb0589263baede1ea22d4392e79416381ba05de956842355de4f40f1c1527f9
+  gating_profile: ""
