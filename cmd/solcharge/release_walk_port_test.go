@@ -23,6 +23,7 @@ const (
 // a picked port before the program binds it. The boundary is the draw's last
 // step: the draw that gives the highest port, and the draw one past it.
 func TestFreePortRangeLiesBelowEveryEphemeralRange(t *testing.T) {
+	ports := &givenPorts{used: map[int]bool{}}
 	var top, bottom int
 	got := func(want *int) func(int) int {
 		return func(n int) int {
@@ -33,11 +34,11 @@ func TestFreePortRangeLiesBelowEveryEphemeralRange(t *testing.T) {
 		}
 	}
 	var err error
-	top, err = pickPort(freePortLow, freePortHigh, got(&top), func(int) bool { return true })
+	top, err = ports.pick(freePortLow, freePortHigh, got(&top), func(int) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}
-	bottom, err = pickPort(freePortLow, freePortHigh, got(&bottom), func(int) bool { return true })
+	bottom, err = ports.pick(freePortLow, freePortHigh, got(&bottom), func(int) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,18 +56,19 @@ func TestFreePortRangeLiesBelowEveryEphemeralRange(t *testing.T) {
 // PER-MAINTAINER-001.C2: a pick skips a port already handed out and a port
 // that is not free, and gives up with an error rather than a held port.
 func TestFreePortSkipsHeldAndGivenPorts(t *testing.T) {
+	ports := &givenPorts{used: map[int]bool{}}
 	next := 0
 	draw := func(int) int { next++; return next }
 	held := freePortLow + 1
-	p, err := pickPort(freePortLow, freePortHigh, draw, func(port int) bool { return port != held })
+	p, err := ports.pick(freePortLow, freePortHigh, draw, func(port int) bool { return port != held })
 	if err != nil || p != freePortLow+2 {
 		t.Fatalf("the picker returned %d (%v), want the port after the held one, %d", p, err, freePortLow+2)
 	}
 	next = 1 // draws the port just given again
-	if q, _ := pickPort(freePortLow, freePortHigh, draw, func(int) bool { return true }); q == p {
+	if q, _ := ports.pick(freePortLow, freePortHigh, draw, func(int) bool { return true }); q == p {
 		t.Errorf("the picker gave %d twice", p)
 	}
-	if _, err := pickPort(freePortLow, freePortHigh, func(int) int { return 7 }, func(int) bool { return false }); err == nil {
+	if _, err := ports.pick(freePortLow, freePortHigh, func(int) int { return 7 }, func(int) bool { return false }); err == nil {
 		t.Error("the picker returned a port when none was free")
 	}
 	// A real pick is in range and free.

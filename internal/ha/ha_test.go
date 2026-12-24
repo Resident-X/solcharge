@@ -2,6 +2,7 @@ package ha_test
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -118,6 +119,30 @@ type rig struct {
 	link *broker.Link
 	w    *watcher
 	net  *brokertest.Proxy // the link's network path, which a test can cut
+	// connected is closed once the publisher has been told of the first
+	// connection, and so has its announcement asked for.
+	connected chan struct{}
+	marks     int
+}
+
+// settled waits until the publisher has been told of the connection, has no
+// round asked for or under way, and the watcher has received what the link
+// published: a marker sent on the same link arrives behind it
+// (PER-MAINTAINER-001.C2).
+func (r *rig) settled(t *testing.T) {
+	t.Helper()
+	select {
+	case <-r.connected:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the link never connected")
+	}
+	eventually(t, "the publishing round to end", func() bool { return !r.pub.RoundPending() })
+	r.marks++
+	mark := strconv.Itoa(r.marks)
+	if err := r.link.Publish("test/marker", []byte(mark), false, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	r.w.expect(t, "test/marker", mark)
 }
 
 func newRig(t *testing.T) *rig { return newRigEvery(t, interval) }
@@ -129,8 +154,13 @@ func newRigEvery(t *testing.T, every time.Duration) *rig {
 	r := &rig{b: b, clk: simsite.NewVirtual(t0), w: watch(t, b), net: brokertest.NewProxy(t, b)}
 	r.pub = ha.New(ha.Options{Clock: r.clk, Names: names, Interval: every, Wait: 2 * time.Second,
 		Solar: site.Bounds{MaxAge: 50 * time.Second, Min: 0, Max: 20000}, HasSolar: true})
+	r.connected = make(chan struct{})
+	var once sync.Once
 	l, err := broker.Connect(broker.Options{URL: r.net.URL, ClientID: clientID, Topics: r.pub.Topics(), Retry: 20 * time.Millisecond,
-		Will: r.pub.Will(), OnConnect: r.pub.Connected}, r.pub.Receive)
+		Will: r.pub.Will(), OnConnect: func() {
+			r.pub.Connected()
+			once.Do(func() { close(r.connected) })
+		}}, r.pub.Receive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +323,22 @@ func TestAbruptEndOrLostLinkFiresTheWill(t *testing.T) {
 	r := newRig(t)
 	r.observe(-3000, 4500, up("car"))
 	r.w.expect(t, "solcharge/status", "online")
-	r.net.Cut()
+	// The broker is still handling the link's last message as the path is lost,
+	// as on a busy machine. A client let back in by then takes the session over
+	// and the broker sends no will, so the path is taken down, not cut; the
+	// message is held longer than the link takes to try again
+	// (PER-MAINTAINER-001.C2).
+	r.settled(t)
+	hold := r.b.HoldAfterAck(t, clientID, siteTopic("surplus_w"))
+	r.observe(-1000, 4500, up("car"))
+	select {
+	case <-hold.Entered():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the broker never held the link's message")
+	}
+	r.net.Down()
+	time.Sleep(500 * time.Millisecond)
+	hold.Release()
 	eventually(t, "the will", func() bool {
 		for _, m := range r.w.seen() {
 			if m.topic == "solcharge/status" && m.payload == "offline" {
@@ -411,14 +456,14 @@ func TestHomeAutomationRestartAnnouncesAgain(t *testing.T) {
 	eventually(t, "the car's config", func() bool { return r.w.get(cfg) != "" })
 	want := r.w.get(cfg)
 	// The home-automation system lost its devices and restarts.
-	time.Sleep(100 * time.Millisecond) // the connection's own announcement settles
+	r.settled(t) // the connection's own announcement, which would overwrite "lost"
 	r.w.publish(t, cfg, "lost", true)
 	r.w.expect(t, cfg, "lost")
 	n := r.w.count(cfg)
 
 	r.pub.Receive(broker.Message{Topic: "homeassistant/status", Payload: []byte("online"), Replayed: true})
 	r.pub.Receive(broker.Message{Topic: "homeassistant/status", Payload: []byte("offline")})
-	time.Sleep(100 * time.Millisecond)
+	r.settled(t)
 	if r.w.count(cfg) != n {
 		t.Fatal("a retained or an \"offline\" birth message announced again")
 	}

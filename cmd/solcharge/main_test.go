@@ -413,12 +413,17 @@ const (
 	freePortHigh = 32000
 )
 
-// portsGiven are the ports freePort has returned in this test process, so two
-// tests running at once are never handed the same one.
-var portsGiven = struct {
+// givenPorts are ports already handed out, never to be handed out again.
+type givenPorts struct {
 	sync.Mutex
 	used map[int]bool
-}{used: map[int]bool{}}
+}
+
+// portsGiven are the ports freePort has returned in this test process, so two
+// tests running at once are never handed the same one. A check of the picker
+// takes a set of its own, or its verdict would depend on which ports the
+// process drew before it (PER-MAINTAINER-001.C2).
+var portsGiven = &givenPorts{used: map[int]bool{}}
 
 // freePort is a port on the loopback address nothing listens on, picked at
 // random below every platform's ephemeral range and confirmed free by a bind
@@ -426,24 +431,24 @@ var portsGiven = struct {
 // either).
 func freePort(t *testing.T) string {
 	t.Helper()
-	port, err := pickPort(freePortLow, freePortHigh, rand.IntN, bindFree)
+	port, err := portsGiven.pick(freePortLow, freePortHigh, rand.IntN, bindFree)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return strconv.Itoa(port)
 }
 
-// pickPort draws ports in [lo, hi] with draw until one has not been given and
-// is free.
-func pickPort(lo, hi int, draw func(n int) int, free func(port int) bool) (int, error) {
-	portsGiven.Lock()
-	defer portsGiven.Unlock()
+// pick draws ports in [lo, hi] with draw until one has not been given and is
+// free.
+func (g *givenPorts) pick(lo, hi int, draw func(n int) int, free func(port int) bool) (int, error) {
+	g.Lock()
+	defer g.Unlock()
 	for range 1000 {
 		p := lo + draw(hi-lo+1)
-		if portsGiven.used[p] || !free(p) {
+		if g.used[p] || !free(p) {
 			continue
 		}
-		portsGiven.used[p] = true
+		g.used[p] = true
 		return p, nil
 	}
 	return 0, fmt.Errorf("no free port found in %d-%d", lo, hi)
