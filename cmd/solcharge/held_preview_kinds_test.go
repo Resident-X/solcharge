@@ -187,6 +187,18 @@ func TestPreviewsSayAMinimumOffTimeHoldsTheStart(t *testing.T) {
 			}
 		}
 		held("the forced run")
+		// Another hold is named ahead of the protection, whose time is added
+		// while it runs.
+		added := "It is not started before " + minuteFrom(end) + "."
+		l.heater().SetFault(true)
+		l.heater().Report()
+		l.r.settle()
+		if pv := l.previewOf("heater", kindsShort); !strings.HasPrefix(pv.Words, "Does not run now. The load reports a fault") || !strings.HasSuffix(pv.Words, added) {
+			t.Errorf("faulted inside its minimum off time, the preview says %q, want %q last", pv.Words, added)
+		}
+		l.heater().SetFault(false)
+		l.heater().Report()
+		l.r.settle()
 		l.r.advance(end.Add(-time.Nanosecond).Sub(l.r.vclk.Now()))
 		held("a nanosecond before the time ends")
 		l.r.advance(time.Nanosecond)
@@ -497,5 +509,22 @@ func TestAPolicyPreviewIsJudgedWithItsOwnImportCap(t *testing.T) {
 		if got := l.rows(policyJSON(chargerFirst, ""))["charge"]; strings.HasPrefix(got, "Does not run") {
 			t.Errorf("a candidate without the cap in force reads %q", got)
 		}
+	})
+}
+
+// OBL-USABILITY-001.C3, REQ-SELF-STOPPED-LOAD-001.C3: a self-stopped load with
+// its restarts spent is previewed as not restarted again.
+func TestPreviewsSayASpentLoadIsNotRestarted(t *testing.T) {
+	l := heldWalkOf(t, nil, []string{"\ntuning:\n", "\ntuning:\n  retry_count: 1\n  retry_interval: 1m\n"})
+	l.run(func() {
+		l.start()
+		l.done("heater", kindsRun)
+		l.drawsAfter(2 * time.Minute)
+		for range 2 {
+			l.heater().ChangeByItself(false)
+			l.heater().Report()
+			l.drawsAfter(3 * time.Minute)
+		}
+		l.says("the forced run", l.previewOf("heater", kindsShort), "Does not run now. The load stopped by itself. It is not restarted again.")
 	})
 }

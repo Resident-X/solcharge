@@ -546,11 +546,6 @@ func stopWords(p loop.RequestPreview, d detail) (string, any) {
 	case h.Stopping:
 		level := math.Round(h.LevelW)
 		d.Outcome, d.PowerW, d.HeldBy = "stops later", &level, h.ProtectionWords()
-		if !h.StopEndsAt.IsZero() && !h.StopEndsAt.After(h.Protection.Ends) {
-			d.Outcome = "does not stop"
-			return sentences("Does not stop the load.", d.HeldBy,
-				fmt.Sprintf("The stop ends before %s, so the load goes on at %s.", notBefore(h.Protection.Ends, p.Now), watt(level))), d
-		}
 		return sentences(fmt.Sprintf("Stops no earlier than %s.", notBefore(h.Protection.Ends, p.Now)),
 			fmt.Sprintf("Runs at %s until then.", watt(level)), d.HeldBy), d
 	}
