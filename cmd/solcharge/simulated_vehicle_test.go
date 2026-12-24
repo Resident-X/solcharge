@@ -77,7 +77,7 @@ func simulatedCharge(t *testing.T, settings string, fromPct float64) (drawW, gai
 	return drawW, gainedPct
 }
 
-// REQ-DEVICE-SIMULATOR-001.C1: the configured simulated vehicle's battery size
+// REQ-LIVE-SIMULATION-001.C8: the configured simulated vehicle's battery size
 // and the state of charge its taper starts at change what the running simulated
 // vehicle does.
 func TestTheConfiguredSimulatedVehicleIsTheOneThatCharges(t *testing.T) {
