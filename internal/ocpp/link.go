@@ -828,6 +828,18 @@ func (l *link) arm(gen int) {
 	for c := 1; c <= connectors; c++ {
 		clears = append(clears, ocppj.ClearChargingProfileReq{ConnectorID: &c, ChargingProfilePurpose: ocppj.TxDefaultProfile, StackLevel: &zero})
 	}
+	// The clears take the command in force with them, however far they get, so
+	// none is taken as sent afterwards: it is sent again, and no reading of the
+	// fail-safe in its place counts against it
+	// (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+	defer func() {
+		d.mu.Lock()
+		if l.gen == gen {
+			l.sent = false
+		}
+		d.mu.Unlock()
+		l.kick()
+	}()
 	for _, req := range clears {
 		var conf ocppj.StatusConf
 		if err := l.call(ocppj.ClearChargingProfile, req, &conf, same); err != nil {

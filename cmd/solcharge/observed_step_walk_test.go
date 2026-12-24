@@ -644,6 +644,40 @@ func (w *policyWalk) lastSent() time.Time {
 	return at
 }
 
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1, REQ-LINK-ESTABLISHMENT-001.C2: arming the
+// fail-safe again clears the command in force, so it is sent again, and the
+// charger's fail-safe offered in its place is not a disagreement.
+func TestACommandClearedByArmingAgainIsNotJudged(t *testing.T) {
+	w := coarseWalk(t, func(*simcp.ChargePoint) {})
+	cp := w.r.cp
+	seen := watchObservation(w)
+	w.run(func() {
+		w.r.pubOn = true
+		w.surplusFor(3400, 5*time.Minute)
+		var clears atomic.Int64
+		cp.React(func(c simcp.Call) simcp.Reaction {
+			if c.Action == "ClearChargingProfile" && clears.Add(1) == 1 {
+				return simcp.Refuse
+			}
+			return simcp.Answer
+		})
+		w.surplusFor(0, 15*time.Minute) // paused
+		cp.DropLink()                   // its first arm on the new link fails
+		w.r.settle()
+		w.r.step = 2 * time.Second
+		w.surplusFor(0, 5*time.Minute)
+		if clears.Load() < 2 {
+			t.Fatal("the fail-safe was not armed again")
+		}
+		if got := cp.DrawW(w.r.vclk.Now()); got != 0 {
+			t.Errorf("after arming again the paused charger draws %v W", got)
+		}
+	})
+	if seen.calls.Load() >= 0 || observedKept(t, w) {
+		t.Error("the fail-safe offered for a cleared command was judged")
+	}
+}
+
 // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a configured step that does not divide 1 A
 // is commanded in whole amps too, and one of 1 A or coarser is kept, with
 // nothing logged or recorded.
