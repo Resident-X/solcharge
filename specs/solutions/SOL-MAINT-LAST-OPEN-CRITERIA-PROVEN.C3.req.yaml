@@ -1,0 +1,12 @@
+id: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN.C3
+type: criterion
+title: Every rule of the dashboard card cites what it implements
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every card method that states a behaviour carries a living requirement or decision citation, a behaviour no requirement settles being recorded as a decision first, and the citation gate fails on a card method with none other than the helpers it names as holding no rule.
+links:
+  - target: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN
+    type: criterion-of

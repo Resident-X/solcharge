@@ -1,0 +1,12 @@
+id: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN.C2
+type: criterion
+title: Losing something that acted through the bounded entry removes only what it added
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  In a run of the whole program, a client of the home-automation entry, standing for an off-site feature, adds a one-off request and then is lost; the program keeps deciding, the request lasts to its own bound, and from then on every command equals that of a run without the client.
+links:
+  - target: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN
+    type: criterion-of
