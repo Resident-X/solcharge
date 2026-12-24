@@ -837,11 +837,23 @@ func TestACheckStoppedBeforeItsFirstCommandEndsAtTheFloor(t *testing.T) {
 		name            string
 		runsAt, endsAt  float64
 		commandedByStop bool
+		// silent stops a readable draw arriving, so it is stale when the
+		// check ends; stopping commands the load to stop just before it.
+		silent, stopping bool
+		// raising commands the load higher just before the check ends, so the
+		// command in force is above the floor and the draw is not yet.
+		raising bool
+		// alone has the load go to its top draw with no command.
+		alone bool
 	}{
-		{"well above the floor", 3000, 1000, true},
-		{"one step above the floor", 1100, 1000, true},
-		{"at the floor", 1000, 1000, false},
-		{"stopped", 0, 0, false},
+		{"well above the floor", 3000, 1000, true, false, false, false, false},
+		{"one step above the floor", 1100, 1000, true, false, false, false, false},
+		{"at the floor", 1000, 1000, false, false, false, false, false},
+		{"stopped", 0, 0, false, false, false, false, false},
+		{"running with a stale draw reading", 3000, 1000, true, true, false, false, false},
+		{"just commanded to stop, its draw not yet fallen", 3000, 0, false, false, true, false, false},
+		{"just commanded higher, its draw not yet risen", 1000, 1000, true, false, false, true, false},
+		{"drawing by itself, commanded its floor", 1000, 1000, true, false, false, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t)
@@ -860,6 +872,33 @@ func TestACheckStoppedBeforeItsFirstCommandEndsAtTheFloor(t *testing.T) {
 			if w := dev.DrawW(r.clk.Now()); w != c.runsAt {
 				t.Fatalf("the load draws %.0f W before the check, want %.0f W", w, c.runsAt)
 			}
+			if c.silent {
+				dev.Garble("draw", true)
+				r.sleep(5 * time.Minute)
+			}
+			if c.alone {
+				dev.ChangeByItself(true)
+				r.sleep(30 * time.Second)
+				if w := dev.DrawW(r.clk.Now()); w <= c.runsAt {
+					t.Fatalf("the load draws %.0f W by itself, want more than %.0f W", w, c.runsAt)
+				}
+			}
+			if c.raising {
+				p := r.paths.Commissioning.Pass([]load.Issued{{Load: "wa", Command: load.Command{Kind: load.Level, W: 3000}}},
+					r.paths.Commissioning.Snapshot(), nil)[0]
+				if p.Held() || p.Command().W != 3000 {
+					t.Fatalf("the setup raise was not passed: %v %q", p.Command(), p.Reason())
+				}
+				r.a.Quiesce()
+			}
+			if c.stopping {
+				p := r.paths.Commissioning.Pass([]load.Issued{{Load: "wa", Command: load.Command{Kind: load.Level}}},
+					r.paths.Commissioning.Snapshot(), nil)[0]
+				if p.Held() || p.Command().W != 0 {
+					t.Fatalf("the setup stop was not passed: %v %q", p.Command(), p.Reason())
+				}
+				r.a.Quiesce()
+			}
 			before := len(dev.Commands())
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
@@ -876,7 +915,7 @@ func TestACheckStoppedBeforeItsFirstCommandEndsAtTheFloor(t *testing.T) {
 			for _, s := range dev.Commands()[before:] {
 				lowered = lowered || s == `{"level":1000}`
 			}
-			if c.runsAt == 0 && len(dev.Commands()) > before && dev.DrawW(r.clk.Now()) > 0 {
+			if c.endsAt == 0 && lowered {
 				t.Errorf("a stopped load was started: %v", dev.Commands()[before:])
 			}
 			if c.commandedByStop && !lowered {

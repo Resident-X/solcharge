@@ -405,6 +405,23 @@ func (h *Path) Hold(name string, snap Snapshot, start bool) (protect.Hold, bool)
 	return protect.Hold{}, false
 }
 
+// Running reports whether the gate's record of the named load, brought to the
+// snapshot as [Path.Hold] brings it, holds it running, so that a command of a
+// level no higher than it runs at starts nothing, and the watts of the command
+// in force on it (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). It is the
+// commissioning check's.
+func (h *Path) Running(name string, snap Snapshot) (running bool, inForceW float64) {
+	f := h.Interface
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, ok := f.byKey[name]
+	if !ok || !h.commissioning || snap.by != f {
+		return false, 0
+	}
+	f.view(snap, f.clock.Now(), f.gate)
+	return f.gate[i].rec.Held(), f.gate[i].inForce.draw()
+}
+
 // siteRooms is each load's room under the site's hard limit on the snapshot:
 // the watts it could be counted at beside every other load as a pass would
 // count it, none of them lowered for it. It is the gate's own counting
