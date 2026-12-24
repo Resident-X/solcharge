@@ -2,11 +2,11 @@ id: EVD-OBL-USABILITY-001.C3-ATTEST-WITHDRAWN
 type: evidence
 title: Attestation of OBL-USABILITY-001.C3 withdrawn
 status: active
-version: 1
+version: 2
 result: fail
 method: analysis
 observed_at: "2026-12-23T08:37:58Z"
-valid_until: until-superseded
+valid_until: "2026-12-24T14:01:09Z"
 artifact:
   kind: external
   reference: 'refute pass, checked against the code: the forced-run preview repeats the requested power; the card shows only a policy preview''s words; a cleared forced-run power field sends the policy''s limit'
