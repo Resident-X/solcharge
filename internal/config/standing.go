@@ -127,44 +127,74 @@ type priorityKey struct{ load, name string }
 // needing it is skipped rather than adding a second, false problem
 // (JRN-SET-POLICY-001.C2).
 type blind struct {
-	// loads, names and anyone count the unread ones by what of them is known.
-	loads, names map[string]int
-	anyone       int
+	// places are the unread ones, each by what of it is known.
+	places []priorityKey
 	// all says the whole list, or a group of it, could not be read at all.
 	all bool
 }
 
 // add records an unread one by whichever of its load and name is known.
 func (b *blind) add(load, name string) {
-	if b.loads == nil {
-		b.loads, b.names = map[string]int{}, map[string]int{}
+	if load != "" {
+		name = ""
 	}
-	switch {
-	case load != "":
-		b.loads[load]++
-	case name != "":
-		b.names[name]++
-	default:
-		b.anyone++
-	}
+	b.places = append(b.places, priorityKey{load, name})
+}
+
+// fits says the unread one could be this entry.
+func (p priorityKey) fits(k priorityKey) bool {
+	return (p.load == "" || p.load == k.load) && (p.name == "" || p.name == k.name)
 }
 
 func (b blind) covers(load, name string) bool {
-	return b.all || b.anyone > 0 || b.loads[load] > 0 || b.names[name] > 0
+	return b.all || slices.ContainsFunc(b.places, func(p priorityKey) bool { return p.fits(priorityKey{load, name}) })
 }
 
-// explains says the unread ones could be all of the n that may be theirs: a
-// group not read at all could hold any number, each other one only one.
-func (b blind) explains(load, name string, n map[string]int) bool {
-	switch {
-	case b.all:
-		return true
-	case b.loads[load] > 0:
-		return n["load "+load] <= b.loads[load]+b.anyone
-	case b.names[name] > 0:
-		return n["name "+name] <= b.names[name]+b.anyone
+// unexplained are the entries left out that the unread places cannot all be,
+// each place being one entry at most: of each set of entries that share places,
+// all where they cannot all be placed, since which of them is left out is not
+// known.
+func (b blind) unexplained(keys []priorityKey) map[priorityKey]bool {
+	named := map[priorityKey]bool{}
+	if b.all {
+		return named
 	}
-	return b.anyone > 0 && n[""] <= b.anyone
+	taken := make([]int, len(b.places)) // the entry of each place, from 1
+	var place func(i int, tried []bool) bool
+	place = func(i int, tried []bool) bool {
+		for p, at := range b.places {
+			if tried[p] || !at.fits(keys[i]) {
+				continue
+			}
+			tried[p] = true
+			if taken[p] == 0 || place(taken[p]-1, tried) {
+				taken[p] = i + 1
+				return true
+			}
+		}
+		return false
+	}
+	var left []int
+	for i := range keys {
+		if !place(i, make([]bool, len(b.places))) {
+			left = append(left, i)
+		}
+	}
+	// Every entry that could take another's place shares in what is left out.
+	for len(left) > 0 {
+		k := keys[left[0]]
+		left = left[1:]
+		if named[k] {
+			continue
+		}
+		named[k] = true
+		for p, at := range b.places {
+			if taken[p] > 0 && at.fits(k) {
+				left = append(left, taken[p]-1)
+			}
+		}
+	}
+	return named
 }
 
 // priorityReader holds one reading of the priority list.
@@ -366,25 +396,10 @@ func (pr *priorityReader) reportUnlisted() {
 		keys = append(keys, k)
 	}
 	slices.SortFunc(keys, func(a, b priorityKey) int { return cmp.Compare(a.load+"/"+a.name, b.load+"/"+b.name) })
-	// How many entries left out each unread place could be for: where there
-	// are more of them than places, at least one is left out besides, so all
-	// are named.
-	open := map[string]int{}
-	for _, k := range keys {
-		if pr.listed[k] > 0 {
-			continue
-		}
-		switch {
-		case pr.unplaced.loads[k.load] > 0:
-			open["load "+k.load]++
-		case pr.unplaced.names[k.name] > 0:
-			open["name "+k.name]++
-		case pr.unplaced.covers(k.load, k.name):
-			open[""]++
-		}
-	}
-	for _, k := range keys {
-		if pr.listed[k] == 0 && !pr.unplaced.explains(k.load, k.name, open) {
+	omitted := slices.DeleteFunc(keys, func(k priorityKey) bool { return pr.listed[k] > 0 })
+	named := pr.unplaced.unexplained(omitted)
+	for _, k := range omitted {
+		if named[k] {
 			pr.s.r.add(pr.s.at, join(pr.s.path, "priority"), "%q of %q is not listed: list every demand and forced run once, highest first", k.name, k.load)
 		}
 	}
