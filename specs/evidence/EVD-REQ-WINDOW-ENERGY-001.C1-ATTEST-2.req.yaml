@@ -1,0 +1,30 @@
+id: EVD-REQ-WINDOW-ENERGY-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-WINDOW-ENERGY-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:05Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-WINDOW-ENERGY-001.C1","synthesised_at":"2026-12-24T05:25:05.249989Z","entries":[{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-WINDOW-ENERGY-001.C1.
+
+  Final-state intent: Energy drawn in several sessions within one occurrence of a window counts toward that occurrence's target.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 469d9f82, slow ones on the daily run's platforms where this host cannot run them):
+  Two sessions add up, 999 Wh draws, 1000 Wh stops: loop:TestWindowEnergyAddsAcrossSessionsWhoseRegisterRestarts.
+  Caveat: proven for a standing demand only. The parent statement also names a scheduled forced run; no through test adds sessions for an energy-bounded scheduled run (the criterion itself names no kind).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-WINDOW-ENERGY-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

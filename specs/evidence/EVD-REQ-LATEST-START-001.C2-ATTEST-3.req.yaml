@@ -1,0 +1,29 @@
+id: EVD-REQ-LATEST-START-001.C2-ATTEST-3
+type: evidence
+title: Attestation of REQ-LATEST-START-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:03Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LATEST-START-001.C2","synthesised_at":"2026-12-24T05:25:03.734154Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"3fd46a44e1c43e97ddaa836019d400402aee99aa"},{"input_id":"SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"738da0a0bcdbf350729a28c7db5a18513416379e"},{"input_id":"SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY","kind":"solution","state":"satisfied","status":"active","artifact_version":"cccbc19086b707ccf1a3ea0f30c962ec69e8832d"},{"input_id":"SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE","kind":"solution","state":"satisfied","status":"active","artifact_version":"78529808c6b53d5fda313dd70279b62be88d4b71"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LATEST-START-001.C2.
+
+  Final-state intent: When the load progresses more slowly than predicted, as its energy register shows, the latest start moves earlier and the demand becomes urgent no later than the new latest start.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 469d9f82, slow ones on the daily run's platforms where this host cannot run them):
+  Slow positive, at-rate near-miss, urgent exactly at/half a step either side of the new latest start: reqscenario:TestASlowerThanPredictedLoadTurnsUrgentEarlier, TestASlowLoadStillRunningTurnsUrgentAtThePaceBasedLatestStart, TestSlowProgressOnACoarseRegisterMovesTheLatestStartEarlier, TestSlowProgressOfALoadOfferedItsMostMovesItsLatestStartWithinTheRun.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-LATEST-START-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

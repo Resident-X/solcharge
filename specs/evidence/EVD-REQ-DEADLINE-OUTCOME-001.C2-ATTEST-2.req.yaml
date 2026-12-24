@@ -1,0 +1,29 @@
+id: EVD-REQ-DEADLINE-OUTCOME-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-DEADLINE-OUTCOME-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:01Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEADLINE-OUTCOME-001.C2","synthesised_at":"2026-12-24T05:25:01.851715Z","entries":[{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEADLINE-OUTCOME-001.C2.
+
+  Final-state intent: A missed record names the binding constraint that prevented it.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 469d9f82, slow ones on the daily run's platforms where this host cannot run them):
+  No threshold. Named cause read from the persisted record and from the published outcome: loop:TestADeadlineTheLimitsCannotAllowIsMissedAndOneTheyJustAllowIsMet (load maximum), loop:TestAMissThatTheImportCapCausedNamesTheImportCap, cmd:TestACapThatLeavesADeadlineShortIsNamedInTheMissedRecord (cap named; met record names none).
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-DEADLINE-OUTCOME-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
