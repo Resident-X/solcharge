@@ -1,0 +1,27 @@
+id: EVD-SOL-MAINT-RELEASE-PROVENANCE-C4-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-RELEASE-PROVENANCE.C4
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-24T23:45:48.990911Z"
+artifact:
+  kind: inline
+  artifact_version: 5b1fc061ead98a4e1b5ebadcdb6ee862f3a6a78e
+attested_by: crun-80148a812e5a6baa
+text: |-
+  Command demonstration of the toolchain clause of the criterion. Not blind and with no validator: the result is the command's exit status.
+
+  Tool: golang.org/x/vuln/cmd/govulncheck@v1.11.0 over ./... on darwin/arm64.
+
+  Run 1 (near-miss), with go.mod still at go 1.26.1, before the change: GOTOOLCHAIN=go1.26.11 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  Result: exit 1 (govulncheck exit status 3). Reachable: GO-2026-7052, GO-2026-7051, GO-2026-7049, all in net/http@go1.26.11, fixed in go1.26.12. "Your code is affected by 3 vulnerabilities from the Go standard library."
+
+  Run 2 (positive), after go.mod was set to go 1.26.12: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  Result: exit 0. "No vulnerabilities found." 11 vulnerabilities remain in required modules that the code does not call.
+
+  Run 3: task vuln on the changed tree: "Your code is affected by 0 vulnerabilities."
+links:
+  - target: SOL-MAINT-RELEASE-PROVENANCE.C4
+    type: satisfies
