@@ -112,7 +112,10 @@ func TestDeferredSlowResponseIsProposedAndACleanStepProposesNothing(t *testing.T
 	log = f2.withEnded()
 	f2.cp.SetSlowResponse(25 * time.Second)
 	f2.steady()
-	f2.hold(f2.now().Unreached.FromW+2*volts, 120*time.Second)
+	// A charger this slow offers other than it was sent for longer than its
+	// response time, so it is commanded in whole amps: hold a whole one.
+	// DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS.
+	f2.hold(f2.now().Unreached.FromW+2.5*volts, 120*time.Second)
 	got := f2.now()
 	if got.Proposal == nil {
 		t.Fatalf("a slow charger found later has no proposal: findings %v faults %+v", kinds(got), got.Faults)

@@ -382,6 +382,7 @@ func TestStartWithheldWithItsCommand(t *testing.T) {
 		t.Fatal("the pause's fallback did not stop the transaction")
 	}
 	r.cp.RefuseProfiles(false)
+	r.d.SetObservedStepA(0)                         // the rejected pause was a disagreement
 	r.pass(amps(0), core.BindingNoSustainedSurplus) // the gate sees it stopped
 	r.site.Measure()
 	snap := r.paths.Control.Snapshot()
@@ -407,5 +408,10 @@ func TestStartWithheldWithItsCommand(t *testing.T) {
 	}
 	if rep := r.d.Report(); !rep.Refused {
 		t.Errorf("a command not sent: %+v, want it reported not delivered", rep)
+	}
+	// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: nor is it taken for the charger
+	// disagreeing.
+	if a := r.d.ObservedStepA(); a != 0 {
+		t.Errorf("a withheld command was observed: step %g A", a)
 	}
 }

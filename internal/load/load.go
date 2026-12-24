@@ -282,13 +282,14 @@ type Refresher interface {
 	SetRefreshing(on bool)
 }
 
-// Resolver is a driver that observes, from its device's own reports, the step
-// it applies a current at (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
-// It holds the one record of it, in amps.
+// Resolver is a driver that observes, from its device's own reports, that it
+// is to be commanded in a coarser step than configured
+// (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS). It holds the one
+// record of it, in amps.
 type Resolver interface {
-	// ObservedStepA is the step to keep and the one in force, zero for none.
-	ObservedStepA() (kept, inForce float64)
-	// SetObservedStepA restores the kept step, or clears it at zero.
+	// ObservedStepA is the step it is commanded in, zero for none.
+	ObservedStepA() float64
+	// SetObservedStepA restores a kept step, or clears it at zero.
 	SetObservedStepA(float64)
 }
 
@@ -300,8 +301,7 @@ func (f *Interface) ObservedStepA(name string) float64 {
 		return 0
 	}
 	if r, ok := f.drv[i].(Resolver); ok {
-		kept, _ := r.ObservedStepA()
-		return kept
+		return r.ObservedStepA()
 	}
 	return 0
 }
@@ -318,22 +318,20 @@ func (f *Interface) SetObservedStepA(name string, a float64) {
 	}
 }
 
-// observedStepW is the observed step of load i in watts at the voltage cfg was
-// built with, where it is coarser than the configured; zero for none, and none
-// for a load a commissioning check holds, so the check's own commands are never
-// coarsened (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
-func (f *Interface) observedStepW(i int, cfg core.Config) float64 {
+// observedStep is the observed step of load i, in amps and in watts at the
+// voltage cfg was built with; zero for none, and none for a load a
+// commissioning check holds, so the check's own commands are never coarsened
+// (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+func (f *Interface) observedStep(i int, cfg core.Config) (a, w float64) {
 	r, ok := f.drv[i].(Resolver)
 	if !ok || cfg.Kind != core.KindContinuous || f.checking[i].Load() {
-		return 0
+		return 0, 0
 	}
-	_, a := r.ObservedStepA()
-	if stepA := f.in().Load(i).StepA; stepA > 0 {
-		if w := a / stepA * cfg.StepW(); w > cfg.StepW()*(1+1e-9) {
-			return w
-		}
+	a = r.ObservedStepA()
+	if stepA := f.in().Load(i).StepA; stepA > 0 && a > 0 {
+		return a, a / stepA * cfg.StepW()
 	}
-	return 0
+	return 0, 0
 }
 
 // coarsened is cfg with the lowest running level at the first whole observed
@@ -714,8 +712,9 @@ type Snapshot struct {
 	sent []float64
 	// room is each load's room under the site's hard limit.
 	room []core.Room
-	// stepW is each load's observed step in watts, zero for none.
-	stepW []float64
+	// stepA and stepW are each load's observed step in amps and in watts,
+	// zero for none.
+	stepA, stepW []float64
 }
 
 // Checked is a command the commissioning check's handle delivered to a load,
@@ -794,7 +793,7 @@ func (s Snapshot) Checked(name string) []Checked {
 // report is taken as unconfirmed, whatever its driver gives
 // (REQ-DEVICE-DECLARATION-001.C2).
 func (f *Interface) Snapshot() Snapshot {
-	s := Snapshot{by: f, reps: make([]Report, len(f.drv)), stepW: make([]float64, len(f.drv))}
+	s := Snapshot{by: f, reps: make([]Report, len(f.drv)), stepA: make([]float64, len(f.drv)), stepW: make([]float64, len(f.drv))}
 	for i, d := range f.drv {
 		s.reps[i] = f.unreported[i].confirmed(d.Report())
 	}
@@ -818,7 +817,7 @@ func (f *Interface) Snapshot() Snapshot {
 	f.mu.Unlock()
 	s.at = f.clock.Now()
 	for i := range f.drv {
-		s.stepW[i] = f.observedStepW(i, f.coreConfig(i, s.reps[i].Voltage, s.at))
+		s.stepA[i], s.stepW[i] = f.observedStep(i, f.coreConfig(i, s.reps[i].Voltage, s.at))
 	}
 	s.room = f.siteRooms(s)
 	return s

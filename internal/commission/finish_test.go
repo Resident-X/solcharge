@@ -180,7 +180,10 @@ func TestMismatchFoundLaterIsAFindingAndFailsThePass(t *testing.T) {
 	f.cp.SetSlowResponse(25 * time.Second)
 	was := f.now()
 	f.steady()
-	f.hold(was.Unreached.FromW+2*volts, 120*time.Second)
+	// A charger this slow offers other than it was sent for longer than its
+	// response time, so it is commanded in whole amps: hold a whole one.
+	// DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS.
+	f.hold(was.Unreached.FromW+2.5*volts, 120*time.Second)
 	got := f.now()
 	if got.Passed || len(got.Findings) == 0 {
 		t.Fatalf("a step the load did not follow left the pass: passed %v findings %v", got.Passed, kinds(got))

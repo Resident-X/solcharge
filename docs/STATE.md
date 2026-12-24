@@ -86,10 +86,12 @@ starts every occurrence from zero.
 
 ## The observed-step section
 
-`sections.observed-step.<load>` is the resolution the load's charger has been seen to apply current at, from
-what it reports of the current it offers or a fraction of an amp it rejected: `step_a` the step in amps, and `at`
-when it was last coarsened. The load is commanded only at whole steps of it, after a restart too. A commissioning
-check passed after `at` clears it. It is written when it changes; a missing or unreadable record starts with none.
+`sections.observed-step.<load>` records that the load's charger has disagreed with a current it was commanded:
+it rejected the command, or, while charging and later than its response time, reported offering another current
+than it was sent on two readings in a row. `step_a` is the step in amps, always 1, and `at` when it was recorded.
+The load is commanded only in whole amps, after a restart too; a record with a larger `step_a` is treated the
+same. A load whose configured step is 1 A or coarser keeps it and has no record. A commissioning check passed
+after `at` clears it. It is written when it changes; a missing or unreadable record starts with none.
 
 ## The time-to-target section
 

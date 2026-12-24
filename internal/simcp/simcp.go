@@ -188,10 +188,11 @@ type ChargePoint struct {
 	// what it draws, and a fail-safe that never engages (holdLast).
 	delay       time.Duration
 	coarse      float64
-	nearest     bool    // it rounds to the nearest step, not down
-	refuseFiner float64 // it rejects a limit that is no multiple of this
-	noOffered   bool    // it reports no offered current, and refuses to
-	vehicleA    float64 // the most the vehicle draws of what is offered, zero for all
+	nearest     bool     // it rounds to the nearest step, not down
+	refuseFiner float64  // it rejects a limit that is no multiple of this
+	noOffered   bool     // it reports no offered current, and refuses to
+	offeredA    *float64 // what it reports as offered in place of what it applies
+	vehicleA    float64  // the most the vehicle draws of what is offered, zero for all
 	drawShare   float64
 	energyShare float64
 	holdLast    bool
@@ -355,6 +356,15 @@ func (cp *ChargePoint) SetNoOffered(on bool) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 	cp.noOffered = on
+}
+
+// SetReportedOffered makes it report a amps as its offered current, whatever it
+// applies, as a charger whose report disagrees with a command; nil reports what
+// it applies.
+func (cp *ChargePoint) SetReportedOffered(a *float64) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.offeredA = a
 }
 
 // appliedA is a limit as it applies it: at its coarser resolution.
@@ -987,6 +997,9 @@ func (cp *ChargePoint) meterLocked() {
 	}
 	if !cp.noOffered {
 		offered := cp.appliedA(math.Min(cp.limitLocked(at), cp.o.MaxA))
+		if cp.offeredA != nil {
+			offered = *cp.offeredA
+		}
 		sampled = append(sampled, ocppj.SampledValue{Value: ocppj.V(offered), Measurand: ocppj.Offered, Unit: "A"})
 	}
 	sampled = append(sampled, ocppj.SampledValue{Value: ocppj.V(math.Round(cp.energyWh)), Measurand: ocppj.Energy, Unit: "Wh"})

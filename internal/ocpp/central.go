@@ -65,11 +65,14 @@ type Central struct {
 // and refuses to log.
 func New(inst *config.Installation, clk clock.Clock, log io.Writer) *Central {
 	c := &Central{clk: clk, tuning: inst.Tuning(), byID: map[string]*Driver{}, byName: map[string]load.Driver{}, log: log}
-	for _, l := range inst.Loads() {
+	for i, l := range inst.Loads() {
 		if l.Declaration.Protocol != device.OCPP16 {
 			continue
 		}
 		d := newDriver(c, l)
+		d.statable = func(floorA float64) bool {
+			return inst.RefusalOf(i, func(e *config.Load) { e.Resolution, e.StepA, e.Floor = wholeA, wholeA, floorA }) == ""
+		}
 		c.byID[l.ChargePointID] = d
 		c.byName[l.Name] = d
 	}

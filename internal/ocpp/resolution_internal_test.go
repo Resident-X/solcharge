@@ -12,22 +12,21 @@ import (
 // offeredRig is a driver of a charger on a link with a limit in force, so each
 // offered reading is judged at an exact instant.
 type offeredRig struct {
-	d   *Driver
-	l   *link
-	log *strings.Builder
-	t0  time.Time
-	n   int
+	d  *Driver
+	l  *link
+	t0 time.Time
+	n  int
 }
 
 const respond = 10 * time.Second
 
 func newOfferedRig(stepA, sentA float64) *offeredRig {
-	log := &strings.Builder{}
-	d := &Driver{c: &Central{log: log}, cfg: config.Load{StepA: stepA, ResponseTime: respond}}
+	d := &Driver{c: &Central{log: &strings.Builder{}}, cfg: config.Load{StepA: stepA, ResponseTime: respond},
+		statable: func(float64) bool { return true }}
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	l := &link{d: d, status: "Charging", sent: true, sentA: sentA, changedAt: t0}
 	d.cur = l
-	return &offeredRig{d: d, l: l, log: log, t0: t0}
+	return &offeredRig{d: d, l: l, t0: t0}
 }
 
 // read is a reading of a amps offered, after the response time.
@@ -36,30 +35,26 @@ func (r *offeredRig) read(a float64) {
 	r.l.offered(a, r.t0.Add(respond+time.Duration(r.n)*time.Second))
 }
 
-// send puts a new limit in force.
-func (r *offeredRig) send(a float64) { r.l.sentA, r.l.pairA, r.l.changedAt = a, 0, r.t0 }
-
 func (r *offeredRig) step(t *testing.T, what string, want float64) {
 	t.Helper()
-	if kept, _ := r.d.ObservedStepA(); kept != want {
-		t.Errorf("%s: observed step %g A, want %g A", what, kept, want)
+	if got := r.d.ObservedStepA(); got != want {
+		t.Errorf("%s: observed step %g A, want %g A", what, got, want)
 	}
 }
 
 // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: the boundaries of what a charger's offered
-// current shows. Two readings in a row, later than the response time, each in
-// one pair, under 2 A from the limit, give the smallest whole multiple of the
-// configured step that divides the current offered and is coarser than both the
-// gap and any step already observed.
-func TestTheOfferedCurrentShowsAStepAtItsBoundaries(t *testing.T) {
+// current shows: two readings in a row, later than the response time, each
+// differing from the limit by any amount.
+func TestTheOfferedCurrentShowsADisagreementAtItsBoundaries(t *testing.T) {
 	r := newOfferedRig(0.5, 13.5)
 	r.read(13)
-	r.step(t, "a single disagreeing reading", 0)
-	r.read(12)
-	r.step(t, "two readings that do not agree", 0)
+	r.step(t, "a single differing reading", 0)
 	r.read(13.5)
-	r.read(12)
-	r.step(t, "an agreeing reading between", 0)
+	r.read(13)
+	r.step(t, "a matching reading between", 0)
+	r.read(0)
+	r.read(13)
+	r.step(t, "a zero reading between", 0)
 
 	r = newOfferedRig(0.5, 13.5)
 	r.l.offered(13, r.t0.Add(respond))
@@ -68,48 +63,43 @@ func TestTheOfferedCurrentShowsAStepAtItsBoundaries(t *testing.T) {
 	r.read(13)
 	r.step(t, "the next after it", 1)
 
-	// A gap of one configured step is observed.
-	r = newOfferedRig(0.5, 13.5)
-	r.read(13)
-	r.read(13)
-	r.step(t, "a gap of one configured step", 1)
-	// Each reading counts in one pair only.
-	r.send(14.5)
-	r.read(13)
-	r.step(t, "one reading of a new pair", 1)
-
-	// A charger of 2 A steps first read as 1.5 A.
-	r = newOfferedRig(0.5, 7)
-	r.read(6)
-	r.read(6)
-	r.step(t, "first read", 1.5)
-	r.send(7.5)
-	r.read(6)
-	r.read(6)
-	r.step(t, "the next disagreement", 2)
+	for _, c := range []struct {
+		name string
+		a, b float64
+		want float64
+	}{
+		{"a difference of float error", 13.5 + 1e-7, 13.5 + 1e-7, 0},
+		{"a small difference", 13.5 - 1e-3, 13.5 - 1e-3, 1},
+		{"a large difference", 6, 6, 1},
+		{"unequal differences", 13, 8, 1},
+		{"offered above the limit", 14, 14, 1},
+		{"zero offered", 0, 0, 0},
+	} {
+		r = newOfferedRig(0.5, 13.5)
+		r.read(c.a)
+		r.read(c.b)
+		r.step(t, c.name, c.want)
+	}
 
 	r = newOfferedRig(0.5, 13.5)
+	r.l.status = "SuspendedEVSE"
 	r.read(13)
-	r.send(13.5)
 	r.read(13)
-	r.step(t, "a new limit starts the pair again", 0)
+	r.step(t, "not charging", 0)
+}
 
-	// The gap just under 2 A, and at it.
-	r = newOfferedRig(0.1, 13.5)
-	r.read(11.6)
-	r.read(11.6)
-	r.step(t, "a gap of 1.9 A", 2.9)
-	r = newOfferedRig(0.1, 13.6)
-	r.read(11.6)
-	r.read(11.6)
-	r.step(t, "a gap of 2 A", 0)
-	// Offered above the limit by rounding to nearest counts by its size.
-	r = newOfferedRig(0.5, 13.5)
-	r.read(14)
-	r.read(14)
-	r.step(t, "offered above the limit", 1)
-	if got := strings.Count(r.log.String(), "step_a: 1\n"); got != 1 {
-		t.Errorf("logged %d times:\n%s", got, r.log)
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a configured step of 1 A or coarser is
+// kept, and a kept record of any step restores as whole amps.
+func TestAConfiguredStepOfAnAmpIsKeptAndAKeptRecordIsWholeAmps(t *testing.T) {
+	for _, c := range []struct{ step, want float64 }{{0.99, 1}, {1, 0}, {2, 0}} {
+		r := newOfferedRig(c.step, 13)
+		r.read(12)
+		r.read(12)
+		r.step(t, "observed", c.want)
+		r.d.SetObservedStepA(2)
+		r.step(t, "restored", c.want)
+		r.d.SetObservedStepA(0)
+		r.step(t, "cleared", 0)
 	}
 }
 

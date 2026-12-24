@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
+	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,9 +16,8 @@ import (
 	"github.com/Resident-X/solcharge/internal/state"
 )
 
-// A charger that applies current more coarsely than configured, through the
-// whole program against the simulated charger
-// (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
+// A charger that disagrees with a command, through the whole program against
+// the simulated charger (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
 
 const chargerOnlyPolicy = `
 standing_policy:
@@ -29,7 +31,7 @@ standing_policy:
     - {load: charger, demand: charge}
 `
 
-const coarseLogged = "its charger applies current in steps of"
+const wholeLogged = "so it is commanded in whole amps"
 
 // limitsSince are the current limits above zero the program has sent the
 // charger since the first n of its calls.
@@ -67,14 +69,14 @@ func limitOf(t *testing.T, c simcp.Call) (float64, bool) {
 }
 
 // observation is how many calls the charger had had when the program logged
-// that it observed the step: every command after those is judged.
+// that it observed a disagreement: every command after those is judged.
 type observation struct{ calls atomic.Int64 }
 
-func watchObservation(w *policyWalk, step float64) *observation {
+func watchObservation(w *policyWalk) *observation {
 	o := &observation{}
 	o.calls.Store(-1)
 	w.r.said = func(line string) {
-		if strings.Contains(line, coarseLogged+" "+trim(step)+" A") {
+		if strings.Contains(line, wholeLogged) {
 			o.calls.CompareAndSwap(-1, int64(len(w.r.cp.Calls())))
 		}
 	}
@@ -82,11 +84,11 @@ func watchObservation(w *policyWalk, step float64) *observation {
 }
 
 // wholeSinceObserved checks every command sent since the observation was
-// logged is a whole number of step amps at or below the surplus: the most the
-// simulated site had in the 10 s up to the command, within which the site is
-// measured twice and so a command still answers the surplus before a change.
-// voltsAt is the site's voltage at a time.
-func wholeSinceObserved(t *testing.T, w *policyWalk, o *observation, step float64, voltsAt func(time.Time) float64) {
+// logged is a whole amp at or below the surplus: the most the simulated site
+// had in the 10 s up to the command, within which the site is measured twice
+// and so a command still answers the surplus before a change. voltsAt is the
+// site's voltage at a time.
+func wholeSinceObserved(t *testing.T, w *policyWalk, o *observation, voltsAt func(time.Time) float64) {
 	t.Helper()
 	n := int(o.calls.Load())
 	if n < 0 {
@@ -106,8 +108,8 @@ func wholeSinceObserved(t *testing.T, w *policyWalk, o *observation, step float6
 				most = max(most, s.surplusW)
 			}
 		}
-		if !wholeMultiple(a, step) || a*voltsAt(c.At) > most+1e-6 {
-			t.Errorf("after the observation a limit of %v A was sent at %v, want a whole step of %g A within %g W", a, c.At.Format(time.TimeOnly), step, most)
+		if !wholeMultiple(a, 1) || a*voltsAt(c.At) > most+1e-6 {
+			t.Errorf("after the observation a limit of %v A was sent at %v, want whole amps within %g W", a, c.At.Format(time.TimeOnly), most)
 			return
 		}
 	}
@@ -116,18 +118,23 @@ func wholeSinceObserved(t *testing.T, w *policyWalk, o *observation, step float6
 	}
 }
 
+func at230(time.Time) float64 { return 230 }
+
 func wholeMultiple(a, step float64) bool { return math.Abs(a/step-math.Round(a/step)) < 1e-9 }
 
-// wholeAt checks every limit sent since call n is a whole number of step, and
-// that there is at least one, none above what the surplus allows at volts.
+// wholeAt checks every limit sent since call n is a whole number of step, that
+// there is at least one, and that the last is within what the surplus allows at
+// volts.
 func wholeAt(t *testing.T, what string, cp *simcp.ChargePoint, n int, step, surplusW, volts float64) {
 	t.Helper()
 	got := limitsSince(t, cp, n)
 	if len(got) == 0 {
 		t.Errorf("%s: no limit was sent", what)
 	}
-	for _, a := range got {
-		if !wholeMultiple(a, step) || a*volts > surplusW+1e-6 {
+	for i, a := range got {
+		// Only the last is judged against the surplus: the ones before it
+		// follow the change down.
+		if !wholeMultiple(a, step) || i == len(got)-1 && a*volts > surplusW+1e-6 {
 			t.Errorf("%s: limits of %v A sent, want whole steps of %g A within %g W", what, got, step, surplusW)
 			return
 		}
@@ -147,26 +154,74 @@ func coarseWalk(t *testing.T, sim func(*simcp.ChargePoint)) *policyWalk {
 	return w
 }
 
+// offers has the charger report each current in turn as offered, one sample
+// each. Its other samples carry none, so what follows one reading is the next.
+func (w *policyWalk) offers(amps ...float64) {
+	cp := w.r.cp
+	for _, a := range amps {
+		cp.SetReportedOffered(&a)
+		cp.SetNoOffered(false)
+		cp.SampleNow()
+		w.r.settle()
+		cp.SetNoOffered(true)
+	}
+}
+
+// inForce is the last limit above zero sent to the charger.
+func (w *policyWalk) inForce() float64 {
+	got := limitsSince(w.t, w.r.cp, 0)
+	if len(got) == 0 {
+		w.t.Fatal("no limit was sent")
+	}
+	return got[len(got)-1]
+}
+
+// someFraction is whether a limit sent since call n is no whole amp.
+func someFraction(t *testing.T, cp *simcp.ChargePoint, n int) bool {
+	t.Helper()
+	for _, a := range limitsSince(t, cp, n) {
+		if !wholeMultiple(a, 1) {
+			return true
+		}
+	}
+	return false
+}
+
+// restate replaces the text old of the configuration file with new.
+func restate(t *testing.T, w *policyWalk, old, new string) {
+	t.Helper()
+	b, err := os.ReadFile(w.r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), old) {
+		t.Fatalf("the configuration has no %q", old)
+	}
+	if err := os.WriteFile(w.r.path, []byte(strings.Replace(string(b), old, new, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const chargePoint = "    charge_point_id: wallbox\n"
+
 // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a charger that rounds down or to the
-// nearest step of 1 A or 2 A is commanded more coarsely from what it reports it
-// offers, and then only at whole steps it applies, at or below the surplus:
-// after surplus rises and falls, a relink, an unplug, a voltage change and a
-// restart. The observation is logged and kept.
-func TestARoundingChargerIsCommandedInItsOwnSteps(t *testing.T) {
+// nearest step is from what it reports it offers commanded only in whole amps
+// at or below the surplus: after surplus rises and falls, a relink, an unplug, a
+// voltage change and a restart, on which a kept record of a coarser step is
+// whole amps too. It is logged once, with what the installer can state.
+func TestARoundingChargerIsCommandedInWholeAmps(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		step    float64
 		nearest bool
-	}{
-		{"1 A down", 1, false}, {"1 A nearest", 1, true}, {"2 A down", 2, false}, {"2 A nearest", 2, true},
-	} {
+	}{{"1 A down", 1, false}, {"1 A nearest", 1, true}, {"2 A down", 2, false}} {
 		t.Run(c.name, func(t *testing.T) {
 			w := coarseWalk(t, func(cp *simcp.ChargePoint) {
 				cp.SetCoarserResolution(c.step)
 				cp.SetRoundNearest(c.nearest)
 			})
 			cp := w.r.cp
-			seen := watchObservation(w, c.step)
+			seen := watchObservation(w)
 			var raised time.Time // when the site's voltage rose
 			voltsAt := func(at time.Time) float64 {
 				if raised.IsZero() || at.Before(raised.Add(10*time.Second)) {
@@ -184,7 +239,7 @@ func TestARoundingChargerIsCommandedInItsOwnSteps(t *testing.T) {
 					n := len(cp.Calls())
 					do()
 					w.surplusFor(surplusW, 4*time.Minute)
-					wholeAt(t, what, cp, n, c.step, surplusW, volts)
+					wholeAt(t, what, cp, n, 1, surplusW, volts)
 				}
 				after("surplus rises", 6100, 230, func() {})
 				after("surplus falls", 2700, 230, func() {})
@@ -200,74 +255,167 @@ func TestARoundingChargerIsCommandedInItsOwnSteps(t *testing.T) {
 					cp.SetVoltage(241)
 				})
 			})
-			wholeSinceObserved(t, w, seen, c.step, voltsAt)
-			if !strings.Contains(log, coarseLogged) || !strings.Contains(log, "step_a: ") {
-				t.Errorf("the observed step was not logged with what to state:\n%s", log)
+			wholeSinceObserved(t, w, seen, voltsAt)
+			if strings.Count(log, wholeLogged) != 1 || !strings.Contains(log, "resolution_a: 1 and step_a: 1\n") {
+				t.Errorf("want whole amps logged once, with what to state:\n%s", log)
 			}
-			if strings.Count(log, coarseLogged+" "+trim(c.step)+" A") != 1 {
-				t.Errorf("the step of %g A was not logged once:\n%s", c.step, log)
+			b, err := os.ReadFile(state.Path(w.r.dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			coarser := regexp.MustCompile(`("step_a":\s*)1\b`).ReplaceAll(b, []byte("${1}2"))
+			if string(coarser) == string(b) {
+				t.Fatalf("no record of whole amps was kept:\n%s", b)
+			}
+			if err := os.WriteFile(state.Path(w.r.dir), coarser, 0o600); err != nil {
+				t.Fatal(err)
 			}
 			n := len(cp.Calls())
 			log = w.run(func() {
 				w.r.pubOn = true
 				w.surplusFor(3150, 5*time.Minute)
 				w.surplusFor(5000, 3*time.Minute)
-				wholeAt(t, "a restart", cp, n, c.step, 5000, 241)
+				wholeAt(t, "a restart", cp, n, 1, 5000, 241)
+				// 5000 W is 20 A at 241 V, 4600 W is 18 A and 4400 W 17 A: an
+				// odd level shows the step is 1 A and not the 2 A written.
+				m := len(cp.Calls())
+				w.surplusFor(4400, 4*time.Minute)
+				odd := false
+				for _, a := range limitsSince(t, cp, m) {
+					odd = odd || !wholeMultiple(a, 2)
+				}
+				if !odd {
+					t.Errorf("a kept record of 2 A is commanded in 2 A steps: %v", limitsSince(t, cp, m))
+				}
 			})
-			if strings.Contains(log, coarseLogged) {
-				t.Errorf("after a restart the kept step was observed afresh:\n%s", log)
+			if strings.Contains(log, wholeLogged) {
+				t.Errorf("after a restart the kept record was observed afresh:\n%s", log)
 			}
 		})
 	}
 }
 
-func trim(v float64) string {
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
 // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a charger that rejects a fraction of an
-// amp is commanded in whole amps, which it accepts and which is kept.
-func TestAChargerRefusingFractionsIsCommandedInWholeAmps(t *testing.T) {
-	w := coarseWalk(t, func(cp *simcp.ChargePoint) { cp.SetRefuseFiner(1) })
-	cp := w.r.cp
-	seen := watchObservation(w, 1)
-	log := w.run(func() {
-		w.r.pubOn = true
-		w.surplusFor(3150, 5*time.Minute)
-		n := len(cp.Calls())
-		w.surplusFor(4550, 4*time.Minute)
-		wholeAt(t, "after the refusal", cp, n, 1, 4550, 230)
-		if d := cp.DrawW(w.r.vclk.Now()); d < 4000 {
-			t.Errorf("the charger draws %.0f W of 4550 W surplus", d)
+// amp, a whole number or a zero pause limit, or offers other than it was sent
+// on two readings in a row, by a little or a lot, by equal or unequal amounts,
+// is from then on commanded in whole amps.
+func TestAnyDisagreementLeadsToWholeAmps(t *testing.T) {
+	// refuseOnce rejects the first limit sent that match holds for.
+	refuseOnce := func(match func(a float64) bool) func(*testing.T, *policyWalk) {
+		return func(t *testing.T, w *policyWalk) {
+			var done atomic.Bool
+			w.r.cp.React(func(c simcp.Call) simcp.Reaction {
+				if a, ok := limitOf(t, c); ok && match(a) && done.CompareAndSwap(false, true) {
+					return simcp.Refuse
+				}
+				return simcp.Answer
+			})
 		}
-	})
-	wholeSinceObserved(t, w, seen, 1, func(time.Time) float64 { return 230 })
-	if strings.Count(log, coarseLogged+" 1 A") != 1 {
-		t.Errorf("whole amps were not logged once:\n%s", log)
+	}
+	offered := func(by ...float64) func(*testing.T, *policyWalk) {
+		return func(t *testing.T, w *policyWalk) {
+			a := w.inForce()
+			var read []float64
+			for _, d := range by {
+				read = append(read, a-d)
+			}
+			w.offers(read...)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		do   func(*testing.T, *policyWalk)
+		// pause is whether the surplus then goes, so a zero limit is sent.
+		pause bool
+	}{
+		{"a fraction rejected", func(_ *testing.T, w *policyWalk) { w.r.cp.SetRefuseFiner(1) }, false},
+		{"a whole number rejected", refuseOnce(func(a float64) bool { return a > 0 && wholeMultiple(a, 1) }), false},
+		{"a zero limit rejected", refuseOnce(func(a float64) bool { return a == 0 }), true},
+		{"a little less offered", offered(0.1, 0.1), false},
+		{"a lot less offered", offered(8, 8), false},
+		{"unequal amounts offered", offered(0.5, 4), false},
+		{"more offered", offered(-0.5, -0.5), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := coarseWalk(t, func(cp *simcp.ChargePoint) { cp.SetNoOffered(true) })
+			cp := w.r.cp
+			seen := watchObservation(w)
+			log := w.run(func() {
+				w.r.pubOn = true
+				w.surplusFor(3400, 5*time.Minute) // 14 A
+				c.do(t, w)
+				if c.pause {
+					w.surplusFor(0, 10*time.Minute)
+				}
+				for _, s := range []float64{3300, 4550, 3150} {
+					w.surplusFor(s, 4*time.Minute)
+				}
+				if d := cp.DrawW(w.r.vclk.Now()); d < 2500 {
+					t.Errorf("the charger draws %.0f W of 3150 W surplus", d)
+				}
+			})
+			wholeSinceObserved(t, w, seen, at230)
+			if strings.Count(log, wholeLogged) != 1 || !observedKept(t, w) {
+				t.Errorf("want whole amps logged once and kept:\n%s", log)
+			}
+		})
 	}
 }
 
-// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: nothing is coarsened for a 0.5 A charger
-// at the default step of 0.5 A, a vehicle drawing
-// less than it is offered, a charger whose offered current is the limit, one
-// that reports no offered current (whose draw is still read), or one that
-// refuses every limit (which stays reported as refused).
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: nothing is coarsened for a charger that
+// offers what it was sent or applies it within its response time, one differing
+// reading with a matching one after it, readings differing while it is not
+// charging or of zero, one of an earlier limit or link beside one of the
+// current limit, a vehicle drawing less than it is offered, or a charger that
+// reports no offered current.
 func TestNothingElseCoarsensACharger(t *testing.T) {
+	lower := func(w *policyWalk) { w.offers(w.inForce() - 0.5) }
 	for _, c := range []struct {
 		name string
 		sim  func(*simcp.ChargePoint)
-		// fine is whether limits of half amps are still sent.
-		fine bool
+		do   func(*testing.T, *policyWalk)
 	}{
-		{"a vehicle drawing less", func(cp *simcp.ChargePoint) { cp.SetVehicleDraws(9) }, false},
-		{"offered equals the limit", func(*simcp.ChargePoint) {}, true},
-		{"a charger of 0.5 A steps", func(cp *simcp.ChargePoint) { cp.SetCoarserResolution(0.5) }, true},
-		{"no offered current", func(cp *simcp.ChargePoint) { cp.SetNoOffered(true); cp.SetCoarserResolution(2) }, true},
-		{"every limit refused", func(cp *simcp.ChargePoint) { cp.RefuseProfiles(true) }, false},
+		{"offered equals the limit", func(*simcp.ChargePoint) {}, nil},
+		{"a limit applied within the response time", func(cp *simcp.ChargePoint) { cp.SetSlowResponse(8 * time.Second) }, nil},
+		{"a charger of 0.5 A steps", func(cp *simcp.ChargePoint) { cp.SetCoarserResolution(0.5) }, nil},
+		{"a vehicle drawing less", func(cp *simcp.ChargePoint) { cp.SetVehicleDraws(9) }, nil},
+		{"no offered current", func(cp *simcp.ChargePoint) { cp.SetNoOffered(true); cp.SetCoarserResolution(2) }, nil},
+		{"one differing reading, then a matching one", nil, func(_ *testing.T, w *policyWalk) {
+			a := w.inForce()
+			w.offers(a-0.5, a, a-0.5, a)
+		}},
+		{"differing while not charging", nil, func(_ *testing.T, w *policyWalk) {
+			w.r.cp.Suspend(true)
+			w.r.settle()
+			lower(w)
+			lower(w)
+			w.r.cp.Suspend(false)
+			w.r.settle()
+		}},
+		{"zero offered", nil, func(_ *testing.T, w *policyWalk) { w.offers(0, 0, 0) }},
+		{"one reading of an earlier limit", nil, func(t *testing.T, w *policyWalk) {
+			lower(w)
+			was := w.inForce()
+			w.surplusFor(4550, 4*time.Minute)
+			if w.inForce() == was {
+				t.Fatalf("the limit stayed at %v A", was)
+			}
+			lower(w)
+		}},
+		{"one reading of an earlier link", nil, func(_ *testing.T, w *policyWalk) {
+			lower(w)
+			w.r.cp.DropLink()
+			w.r.settle()
+			w.surplusFor(3400, 4*time.Minute)
+			lower(w)
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w := coarseWalk(t, c.sim)
+			sim := c.sim
+			if sim == nil {
+				sim = func(cp *simcp.ChargePoint) { cp.SetNoOffered(true) }
+			}
+			w := coarseWalk(t, sim)
 			cp := w.r.cp
 			if c.name == "no offered current" {
 				cp.DropLink() // so the program asks it for its readings again
@@ -275,114 +423,219 @@ func TestNothingElseCoarsensACharger(t *testing.T) {
 			n := len(cp.Calls())
 			log := w.run(func() {
 				w.r.pubOn = true
-				for _, s := range []float64{3150, 3850, 4550, 3150} {
+				w.surplusFor(3400, 5*time.Minute)
+				if c.do != nil {
+					c.do(t, w)
+				}
+				for _, s := range []float64{3150, 3850, 4550, 3400} {
 					w.surplusFor(s, 3*time.Minute)
 				}
-				if c.name == "no offered current" && cp.DrawW(w.r.vclk.Now()) == 0 {
+				if cp.DrawW(w.r.vclk.Now()) == 0 {
 					t.Error("the charger does not charge")
 				}
 			})
-			if strings.Contains(log, coarseLogged) {
+			if strings.Contains(log, wholeLogged) || observedKept(t, w) {
 				t.Errorf("coarsened:\n%s", log)
 			}
-			fine := false
-			for _, a := range limitsSince(t, cp, n) {
-				fine = fine || !wholeMultiple(a, 1)
-			}
-			if c.fine && !fine {
+			if !someFraction(t, cp, n) {
 				t.Errorf("no limit of half amps was sent: %v", limitsSince(t, cp, n))
-			}
-			b, _ := os.ReadFile(state.Path(w.r.dir))
-			if strings.Contains(string(b), "observed-step") {
-				t.Error("an observed step was kept")
 			}
 		})
 	}
 }
 
-// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: the commissioning check of a charger read
-// as rounding is judged on commands at the configured step, so it fails on a
-// charger that still rounds; a passed one clears the observation without a
-// restart.
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a configured step that does not divide 1 A
+// is commanded in whole amps too, and one of 1 A or coarser is kept, with
+// nothing logged or recorded.
+func TestTheConfiguredStepUnderAndFromAnAmp(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		state string
+		step  float64
+		whole bool
+		// held is whether a surplus too low for the floor then holds it there.
+		held bool
+	}{
+		{"0.4 A", "    resolution_a: 0.4\n    step_a: 0.4\n", 0.4, true, false},
+		{"0.4 A held at its floor", "    resolution_a: 0.4\n    step_a: 0.4\n    floor_a: 6.8\n", 0.4, true, true},
+		{"1 A", "    step_a: 1\n", 1, false, false},
+		{"1.5 A", "    step_a: 1.5\n", 1.5, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := coarseWalk(t, func(*simcp.ChargePoint) {})
+			cp := w.r.cp
+			restate(t, w, chargePoint, chargePoint+c.state)
+			if c.held {
+				restate(t, w, "pause_method: zero-limit", "pause_method: hold-floor")
+			}
+			cp.SetNoOffered(true)
+			seen := watchObservation(w)
+			log := w.run(func() {
+				w.r.pubOn = true
+				// The restated characteristics need their own passed check.
+				cp.SetNoOffered(false)
+				if code, out := w.r.client("commission", "charger"); code != exitOK {
+					t.Fatalf("the check did not pass: exit %d\n%s", code, out)
+				}
+				cp.SetNoOffered(true)
+				w.surplusFor(3400, 5*time.Minute)
+				a := w.inForce()
+				w.offers(a-0.2, a-0.2)
+				n := len(cp.Calls())
+				for _, s := range []float64{4550, 3150, 3850} {
+					w.surplusFor(s, 4*time.Minute)
+				}
+				step := c.step
+				if c.whole {
+					step = 1
+				}
+				if c.held {
+					w.surplusFor(500, 2*time.Minute)
+					if cp.DrawW(w.r.vclk.Now()) == 0 {
+						t.Error("the charger is not held at its floor")
+					}
+				}
+				got := limitsSince(t, cp, n)
+				for _, a := range got {
+					if !wholeMultiple(a, step) {
+						t.Errorf("limits of %v A sent, want steps of %g A", got, step)
+						break
+					}
+				}
+				if len(got) == 0 {
+					t.Error("no limit was sent")
+				}
+			})
+			if c.held {
+				// Held, it draws above the surplus by design.
+			} else if c.whole {
+				wholeSinceObserved(t, w, seen, at230)
+			} else if strings.Contains(log, wholeLogged) || observedKept(t, w) {
+				t.Errorf("a step of %g A was not kept:\n%s", c.step, log)
+			}
+		})
+	}
+}
+
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a commissioning check's own commands are
+// never coarsened and what the charger does with them is not observed, so it
+// fails on a charger that still rounds; a passed one clears the observation
+// without a restart.
 func TestAPassedCommissioningCheckClearsTheObservedStep(t *testing.T) {
-	w := coarseWalk(t, func(cp *simcp.ChargePoint) { cp.SetCoarserResolution(2) })
+	w := coarseWalk(t, func(cp *simcp.ChargePoint) { cp.SetNoOffered(true) })
 	cp := w.r.cp
-	w.run(func() {
-		w.r.pubOn = true
-		for _, s := range []float64{3150, 3850, 3150} {
-			w.surplusFor(s, 3*time.Minute)
-		}
-		n := len(cp.Calls())
+	seen := watchObservation(w)
+	check := func() (int, string) {
+		cp.SetNoOffered(false)
+		cp.SetCoarserResolution(2)
+		cp.SetRefuseFiner(1)
 		code, out := w.r.client("commission", "charger")
-		if code == exitOK {
-			t.Fatalf("the check of a rounding charger passed:\n%s", out)
-		}
-		fine := false
-		for _, a := range limitsSince(t, cp, n) {
-			fine = fine || !wholeMultiple(a, 2)
-		}
-		if !fine {
-			t.Errorf("the check's commands were coarsened: %v", limitsSince(t, cp, n))
-		}
+		cp.SetNoOffered(true)
 		cp.SetCoarserResolution(0)
+		cp.SetRefuseFiner(0)
+		return code, out
+	}
+	pass := func() {
 		if code, out := w.r.client("commission", "charger"); code != exitOK {
 			t.Fatalf("the check did not pass: exit %d\n%s", code, out)
 		}
+	}
+	w.run(func() {
+		w.r.pubOn = true
+		// The control path has the load off, so nothing it sent is read while
+		// the check is yet to take the load.
+		w.surplusFor(0, 10*time.Minute)
+		if code, out := check(); code == exitOK {
+			t.Fatalf("the check of a rounding charger passed:\n%s", out)
+		}
+		if seen.calls.Load() >= 0 || observedKept(t, w) {
+			t.Fatal("the check's own readings and rejections were observed")
+		}
+		pass()
+		w.surplusFor(3400, 5*time.Minute)
+		a := w.inForce()
+		w.offers(a-0.5, a-0.5)
+		n := len(cp.Calls())
+		w.surplusFor(3850, 4*time.Minute)
+		if seen.calls.Load() < 0 || someFraction(t, cp, n) {
+			t.Fatalf("not commanded in whole amps: %v", limitsSince(t, cp, n))
+		}
+		w.surplusFor(0, 10*time.Minute)
+		n = len(cp.Calls())
+		if code, out := check(); code == exitOK {
+			t.Fatalf("the check of a rounding charger passed:\n%s", out)
+		}
+		if !someFraction(t, cp, n) {
+			t.Fatalf("the check's commands were coarsened: %v", limitsSince(t, cp, n))
+		}
+		pass()
 		n = len(cp.Calls())
 		for _, s := range []float64{3150, 3850, 4550} {
 			w.surplusFor(s, 3*time.Minute)
 		}
-		fine = false
-		for _, a := range limitsSince(t, cp, n) {
-			fine = fine || !wholeMultiple(a, 1)
-		}
-		if !fine {
+		if !someFraction(t, cp, n) || observedKept(t, w) {
 			t.Errorf("after the pass the limits are still coarse: %v", limitsSince(t, cp, n))
 		}
 	})
 }
 
-// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: where the floor is not a whole observed
-// step the lowest level commanded is the first whole step above it, and the
-// load is off where that is more than it may draw.
-func TestAFloorBetweenObservedStepsRisesToTheNextOne(t *testing.T) {
+// observedKept is whether the state file's observed-step section holds any
+// load's record.
+func observedKept(t *testing.T, w *policyWalk) bool {
+	t.Helper()
+	b, err := os.ReadFile(state.Path(w.r.dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Sections map[string]map[string]any `json:"sections"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		var serr *json.UnmarshalTypeError
+		if !errors.As(err, &serr) {
+			t.Fatal(err)
+		}
+	}
+	return len(f.Sections["observed-step"]) > 0
+}
+
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a fractional floor is commanded from the
+// next whole amp, which the log states and the configuration accepts; where
+// that is more than the load may draw it is off, and no floor is advised.
+func TestAFractionalFloorRisesToTheNextWholeAmp(t *testing.T) {
 	for _, c := range []struct {
-		name    string
-		limits  string
-		allowed bool
+		name, hard string
+		allowed    bool
 	}{
-		{"within the most it may draw", "    floor_a: 7\n", true},
-		{"above the most it may draw", "    floor_a: 7\n    hard_limit_a: 7\n", false},
+		{"the next whole amp within the limit", "32", true},
+		{"the next whole amp at the limit", "7", true},
+		{"the next whole amp above the limit", "6.9", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			w := coarseWalk(t, func(cp *simcp.ChargePoint) { cp.SetCoarserResolution(2) })
+			w := coarseWalk(t, func(*simcp.ChargePoint) {})
 			cp := w.r.cp
-			b, err := os.ReadFile(w.r.path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			text := string(b)
-			if !c.allowed {
-				text = strings.Replace(text, "    hard_limit_a: 32\n", "", 1)
-			}
-			text = strings.Replace(text, "    charge_point_id: wallbox\n", "    charge_point_id: wallbox\n"+c.limits, 1)
-			if err := os.WriteFile(w.r.path, []byte(text), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			w.run(func() {
+			restate(t, w, "    hard_limit_a: 32\n", "")
+			restate(t, w, chargePoint, chargePoint+"    floor_a: 6.5\n    hard_limit_a: "+c.hard+"\n")
+			seen := watchObservation(w)
+			log := w.run(func() {
 				w.r.pubOn = true
-				for _, s := range []float64{2400, 2000, 2400, 2000} {
-					w.surplusFor(s, 4*time.Minute)
+				w.surplusFor(2000, 5*time.Minute) // above 6.5 A
+				a := 1.0
+				cp.SetReportedOffered(&a)
+				w.surplusFor(2000, 2*time.Minute)
+				if seen.calls.Load() < 0 {
+					t.Fatal("no observation was logged")
 				}
-				n := len(cp.Calls())
-				w.surplusFor(3000, 4*time.Minute)
-				w.surplusFor(2000, 4*time.Minute) // between 7 A and 9 A
+				n := int(seen.calls.Load())
+				for _, s := range []float64{1680, 3000} { // under and over 7 A
+					w.surplusFor(s, 6*time.Minute)
+				}
 				got := limitsSince(t, cp, n)
 				if c.allowed && len(got) == 0 {
 					t.Error("no limit was sent")
 				}
 				for _, a := range got {
-					if a < 8 || !wholeMultiple(a, 2) || !c.allowed {
+					if a < 7 || !wholeMultiple(a, 1) || !c.allowed {
 						t.Errorf("limits of %v A sent", got)
 						break
 					}
@@ -391,6 +644,53 @@ func TestAFloorBetweenObservedStepsRisesToTheNextOne(t *testing.T) {
 					t.Errorf("the charger draws %.0f W", d)
 				}
 			})
+			if !c.allowed {
+				if !strings.Contains(log, wholeLogged) || strings.Contains(log, "step_a: 1") || strings.Contains(log, "floor_a: 7") {
+					t.Errorf("want nothing advised:\n%s", log)
+				}
+				return
+			}
+			if !strings.Contains(log, "resolution_a: 1 and step_a: 1 with floor_a: 7\n") {
+				t.Fatalf("what to state was not logged:\n%s", log)
+			}
+			restate(t, w, "    floor_a: 6.5\n", "    floor_a: 7\n    resolution_a: 1\n    step_a: 1\n")
+			if code, out := w.r.client("validate"); code != exitOK {
+				t.Errorf("the configuration refuses what was advised: exit %d\n%s", code, out)
+			}
 		})
+	}
+}
+
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a command the charger never answers is no
+// disagreement.
+func TestAnUnansweredCommandIsNotObserved(t *testing.T) {
+	w := coarseWalk(t, func(cp *simcp.ChargePoint) { cp.SetNoOffered(true) })
+	cp := w.r.cp
+	restate(t, w, "\ntuning:\n", "\ntuning:\n  call_timeout: 1s\n")
+	ignored := make(chan struct{})
+	log := w.run(func() {
+		w.r.pubOn = true
+		w.surplusFor(4550, 5*time.Minute)
+		var once sync.Once
+		cp.React(func(c simcp.Call) simcp.Reaction {
+			reaction := simcp.Answer
+			if _, ok := limitOf(t, c); ok {
+				once.Do(func() { reaction = simcp.Ignore; close(ignored) })
+			}
+			return reaction
+		})
+		w.solarOf(2500 + relHouseW) // cut at once, on the next measurement
+		w.r.publish()
+		select {
+		case <-ignored:
+		case <-time.After(10 * time.Second):
+			t.Fatal("no command went unanswered")
+		}
+		w.r.vclk.Advance(2 * time.Second) // past the call's time to answer
+		w.r.settle()
+		w.surplusFor(3400, 4*time.Minute)
+	})
+	if strings.Contains(log, wholeLogged) || observedKept(t, w) {
+		t.Errorf("coarsened:\n%s", log)
 	}
 }

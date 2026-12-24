@@ -98,11 +98,10 @@ type link struct {
 	refused bool
 	stopped bool
 
-	// changedAt is when the limit in force was first sent, and pairA the
-	// offered current of the one disagreeing reading waiting for its second,
-	// zero for none (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS).
+	// changedAt is when the limit in force was first sent, and pairing that
+	// one reading offered under it differed, awaiting a second.
 	changedAt time.Time
-	pairA     float64
+	pairing   bool
 	// probe: the commissioning check sent the limit in force.
 	probe bool
 
@@ -473,7 +472,7 @@ func (l *link) renewLocked() {
 	l.status, l.errorCode, l.statusSeen, l.fault0 = "", "", false, false
 	l.draw, l.voltage, l.energy, l.drawSeen, l.tx = site.Reading{}, site.Reading{}, site.Reading{}, false, 0
 	l.want, l.wanted, l.sentA, l.sentAt, l.sent, l.refused, l.stopped = load.Passed{}, false, 0, time.Time{}, false, false, false
-	l.changedAt, l.pairA, l.probe = time.Time{}, 0, false
+	l.changedAt, l.pairing, l.probe = time.Time{}, false, false
 	l.kick()
 }
 
@@ -661,7 +660,7 @@ func (l *link) establish() {
 	}
 	interval := strconv.Itoa(max(1, int(d.c.tuning.ReportInterval/time.Second)))
 	_ = l.call(ocppj.ChangeConfiguration, ocppj.ChangeConfigurationReq{Key: ocppj.MeterValueSampleInterval, Value: interval}, nil, same)
-	// The offered current is what a coarser resolution is observed from
+	// The offered current is what a disagreeing charger is observed from
 	// (DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS); a charger that
 	// does not take the longer list is asked again without it.
 	readings := ocppj.Power + "," + ocppj.Current + "," + ocppj.Voltage + "," + ocppj.Energy
@@ -985,17 +984,14 @@ func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool 
 	}
 	if !l.sent || l.sentA != a || l.refused {
 		// A new limit starts the pair of offered readings again.
-		l.changedAt, l.pairA = now, 0
+		l.changedAt, l.pairing = now, false
 	}
 	l.sent, l.sentA, l.sentAt = true, a, now
 	l.refused = err != nil || conf.Status != "Accepted"
 	var ce *callError
-	switch {
-	case l.probe:
-	case !l.refused:
-		d.acceptedLocked(a)
-	case err == nil || errors.As(err, &ce):
-		d.rejectedLocked(a) // only the charger's own rejection counts
+	// Only the charger's own rejection counts, not a call left unanswered.
+	if !l.probe && l.refused && (err == nil || errors.As(err, &ce)) {
+		d.disagreedLocked()
 	}
 	return !l.refused
 }

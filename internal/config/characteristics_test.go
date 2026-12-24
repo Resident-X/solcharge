@@ -73,7 +73,7 @@ func TestStatedResponseTimeAndResolutionReachCore(t *testing.T) {
 // the stated resolution, and a step is a multiple of it.
 func TestStatedResolutionRoundsCommandsAndBoundsStep(t *testing.T) {
 	in := accepted(t, loadKeysFile(t, "    resolution_a: 1\n"))
-	if got := in.DeviceLevel(0, 7.6*230, nominal, t0); got != 7 {
+	if got := in.DeviceLevel(0, 7.6*230, 0, nominal, t0); got != 7 {
 		t.Errorf("7.6 A rounded to %g A in a 1 A resolution, want 7", got)
 	}
 	if got := accepted(t, loadKeysFile(t, "    resolution_a: 1\n    step_a: 2\n")).CoreConfig(0, nominal, t0).Control.StepW; got != 2*230 {
@@ -89,7 +89,7 @@ func TestStatedResolutionRoundsCommandsAndBoundsStep(t *testing.T) {
 	if len(rep) > 0 {
 		t.Fatalf("refused:\n%s", rep.Error())
 	}
-	if got := h.DeviceLevel(0, 1275, nominal, t0); got != 1250 {
+	if got := h.DeviceLevel(0, 1275, 0, nominal, t0); got != 1250 {
 		t.Errorf("1275 W rounded to %g W in a 50 W resolution, want 1250", got)
 	}
 }

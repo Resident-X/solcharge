@@ -71,11 +71,13 @@ var splitTests = []struct {
 		"TestPreviewsAtTheLossBound",
 		"TestPreviewsDuringACommissioningCheck",
 		"TestPreviewsPromiseNoStartThatALastingHoldWouldStop",
-		"TestARoundingChargerIsCommandedInItsOwnSteps",
-		"TestAChargerRefusingFractionsIsCommandedInWholeAmps",
+		"TestARoundingChargerIsCommandedInWholeAmps",
+		"TestAnyDisagreementLeadsToWholeAmps",
 		"TestNothingElseCoarsensACharger",
 		"TestAPassedCommissioningCheckClearsTheObservedStep",
-		"TestAFloorBetweenObservedStepsRisesToTheNextOne",
+		"TestTheConfiguredStepUnderAndFromAnAmp",
+		"TestAFractionalFloorRisesToTheNextWholeAmp",
+		"TestAnUnansweredCommandIsNotObserved",
 	}},
 }
 
