@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T13:22:21.453081Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/observed_step_walk_test.go::TestARoundingChargerIsCommandedInItsOwnSteps,TestAChargerRefusingFractionsIsCommandedInWholeAmps,TestNothingElseCoarsensACharger,TestAPassedCommissioningCheckClearsTheObservedStep,TestAFloorBetweenObservedStepsRisesToTheNextOne
+    - internal/ocpp/resolution_internal_test.go::TestTheOfferedCurrentShowsAStepAtItsBoundaries,TestAQueuedReadingIsJudgedWhenItWasSampled
+  artifact_version: a61ef7df5bf487c7939f3a290bc1e734b9e10f29
+attested_by: crun-9d8d5ce8366757a3
+links:
+  - target: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C1
+    type: satisfies
