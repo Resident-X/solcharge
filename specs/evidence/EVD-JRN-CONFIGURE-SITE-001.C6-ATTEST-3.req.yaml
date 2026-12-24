@@ -1,0 +1,29 @@
+id: EVD-JRN-CONFIGURE-SITE-001.C6-ATTEST-3
+type: evidence
+title: Attestation of JRN-CONFIGURE-SITE-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:24Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-CONFIGURE-SITE-001.C6","synthesised_at":"2026-12-24T05:25:24.632236Z","entries":[{"input_id":"SOL-MAINT-BASELINE-WAIT-TEST-TIMES-THE-FAILING-WAIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"bc0577a4914e768959263d9a1d9d4870e20b59c0"},{"input_id":"SOL-MAINT-COMMISSION-BASELINE-AWAITS-REPORT","kind":"solution","state":"satisfied","status":"active","artifact_version":"61fccf1bdcd5948a6f299c5bf534c8b0dc64f482"},{"input_id":"SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF","kind":"solution","state":"satisfied","status":"active","artifact_version":"f369a679d708db3c61eec283467e5965f7f7d4c1"},{"input_id":"SOL-MAINT-CORE-NO-PROGRESS-ALERT-AND-REPORTED-CHARGE-LEVEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"f9f918ece48d25b45ac0c11853ad92428ad624b6"},{"input_id":"SOL-MAINT-JOURNEY-RIG-DELIVERS-COMMANDS-ON-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"2f70d362f6a409ec23a52bdabd650c6b88b725ed"},{"input_id":"SOL-MAINT-NEVER-STEADIES-TEST-TAKES-NO-BASELINE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0289907c504cec177e8494bc13a2d7a14b89d5c7"},{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"},{"input_id":"SOL-MAINT-PROVE-DEVICE-AND-COMMISSIONING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"51eecc099ec45c32e6b239f67061e86b4aa3403d"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM","kind":"solution","state":"satisfied","status":"active","artifact_version":"d0dc7c5177db2fa7f9f343ff139cd327f8819724"},{"input_id":"SOL-ONBOARD-HELD-BACK-RANGE-FINISHED","kind":"solution","state":"satisfied","status":"active","artifact_version":"a6dd58c5f8aae2e1efb62dd17e9978b9449c7d81"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"SOL-ONBOARD-PROPOSE-AND-ADOPT","kind":"solution","state":"satisfied","status":"active","artifact_version":"76417c0e43fdaed86e4a9ee25b602ef40d3f8b64"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-CONFIGURE-SITE-001.C6.
+
+  Final-state intent: A commissioning check's findings and proposed changes are produced in a documented, structured form as well as in a form an installer can read.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at f17c8d7f, slow ones on the daily run's platforms where this host cannot run them):
+  commission_record_walk_test.go: failed check leaves findings and proposal in the state file, fields checked against docs/STATE.md and matched to the printed report; passing check leaves none; fault with no proposal. No threshold.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: JRN-CONFIGURE-SITE-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
