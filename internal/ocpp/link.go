@@ -168,6 +168,16 @@ func (l *link) unconfirmedWhy() string {
 // driver's mutex.
 func (l *link) clockMismatched() bool { return l.armed && l.skewed }
 
+// judgeFrom restarts the judgement of offered readings where the fail-safe has
+// just become confirmed, was being whether it was: until then the charger may
+// hold its fail-safe in place of the limit in force, so it has its response time
+// from now to apply that limit. The caller holds the driver's mutex.
+func (l *link) judgeFrom(was bool, now time.Time) {
+	if !was && l.confirmed() {
+		l.changedAt, l.pairing = now, false
+	}
+}
+
 // current reports whether l is still its driver's link. The caller holds the
 // driver's mutex.
 func (l *link) current() bool { return l.d.cur == l && !l.replaced }
@@ -486,6 +496,8 @@ func (l *link) stamp(ts string, now time.Time) {
 	if !ok {
 		return
 	}
+	was := l.confirmed()
+	defer l.judgeFrom(was, now)
 	skew := t.Sub(now)
 	l.skewed = skew > l.d.skew || skew < -l.d.skew
 	l.skewSeen = l.skewSeen || !l.skewed && l.clockSet
@@ -819,7 +831,9 @@ func (l *link) arm(gen int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if l.gen == gen && l.current() {
+		was := l.confirmed()
 		l.armed = true
+		l.judgeFrom(was, d.c.clk.Now())
 	}
 }
 

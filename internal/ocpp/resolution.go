@@ -69,13 +69,15 @@ func (d *Driver) disagreedLocked() {
 
 // offered judges one reading of the current the charger offers, sampled at
 // now: only while charging, under an accepted limit that no commissioning check
-// sent (its probes are finer than the device on purpose), later than the load's
-// response time after that limit was first sent, and two in a row differing
+// sent (its probes are finer than the device on purpose), with the fail-safe
+// confirmed (an unconfirmed charger may be at its fail-safe, not at the limit),
+// later than the load's response time after that limit was first sent or the
+// fail-safe last became confirmed, and two in a row differing
 // from it. An offered current of zero is the charger suspending, so it is not
 // judged. The caller holds the driver's mutex.
 func (l *link) offered(a float64, now time.Time) {
 	d := l.d
-	if l.probe || d.unrefreshed || !l.sent || l.refused || l.status != "Charging" {
+	if !l.confirmed() || l.probe || d.unrefreshed || !l.sent || l.refused || l.status != "Charging" {
 		l.pairing = false
 		return
 	}

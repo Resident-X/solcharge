@@ -514,6 +514,68 @@ func TestAReadingAtTheResponseTimeIsNotJudged(t *testing.T) {
 	}
 }
 
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR:
+// while its fail-safe is unconfirmed a charger may offer what its fail-safe
+// says rather than what it was last commanded, which is not a disagreement.
+// Once confirmed it has its response time: a differing reading exactly that
+// long after is not judged, and the two after it are.
+func TestAChargerWithAnUnconfirmedFailSafeIsNotJudged(t *testing.T) {
+	const response = 10 * time.Second // the charger's default response time
+	slowLimited(t)
+	w := newPolicyWalk(t, filePolicy)
+	l := &limited{policyWalk: w}
+	cp := w.r.cp
+	cp.SetNoOffered(true)
+	cp.SetClockSkew(time.Hour) // the fail-safe is not confirmed
+	seen := watchObservation(w)
+	log := l.run(func() {
+		l.start()
+		l.drawsAfter(time.Minute)
+		// A forced run at the floor: one limit is in force before and after.
+		if _, a := l.c.ask("charger", forcedBody(floorW)); !a.Accepted {
+			t.Fatalf("the forced run was answered %+v", a)
+		}
+		l.draws("the fail-safe unconfirmed", floorW)
+		a := w.inForce()
+		w.r.step = time.Second
+		read := func() {
+			w.offers(a - 0.5)
+			cp.SetNoOffered(true)
+		}
+		for range 3 {
+			w.r.advance(response + time.Second)
+			read()
+		}
+		if seen.calls.Load() >= 0 || observedKept(t, w) {
+			t.Fatal("a reading was judged while the fail-safe was unconfirmed")
+		}
+		cp.SetClockSkew(0)
+		cp.SampleNow()
+		w.r.settle()
+		from := w.r.vclk.Now()
+		at := func(after time.Duration) {
+			w.r.advance(from.Add(after).Sub(w.r.vclk.Now()))
+			if w.inForce() != a {
+				t.Fatalf("the limit is %v A, want %v A still", w.inForce(), a)
+			}
+			read()
+		}
+		at(response)
+		at(response + time.Second)
+		if seen.calls.Load() >= 0 || observedKept(t, w) {
+			t.Fatal("the reading at the response time after confirmation was judged")
+		}
+		at(response + 2*time.Second)
+		if seen.calls.Load() < 0 {
+			t.Error("a charger that differs once confirmed was not observed")
+		}
+		w.r.advance(10 * time.Second)
+	})
+	if strings.Count(log, wholeLogged) != 1 {
+		t.Errorf("want whole amps logged once:\n%s", log)
+	}
+}
+
 // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a configured step that does not divide 1 A
 // is commanded in whole amps too, and one of 1 A or coarser is kept, with
 // nothing logged or recorded.
