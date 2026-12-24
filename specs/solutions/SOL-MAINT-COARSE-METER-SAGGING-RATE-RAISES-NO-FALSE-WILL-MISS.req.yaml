@@ -2,7 +2,7 @@ id: SOL-MAINT-COARSE-METER-SAGGING-RATE-RAISES-NO-FALSE-WILL-MISS
 type: deliverable
 category: solution
 title: A coarse meter does not raise a false will-miss alert
-status: active
+status: deprecated
 version: 2
 text: |
   The achieved rate divides the energy gained by all the time spent drawing (internal/core/deadline/achieved.go, Stretch.RateW). Between steps of a coarse meter it sags, and the deadline judgement treats it as a known prediction (internal/loop/progress.go), so a load on track is reported as going to miss its deadline, with a finish time later than it will be.
@@ -23,3 +23,5 @@ links:
     type: justified-by
   - target: SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE
     type: depends-on
+attributes:
+  deprecation_reason: Accepted as a known gap (DEC-GAP-COARSE-METER-FALSE-WILL-MISS); it does not meet the filing bar.

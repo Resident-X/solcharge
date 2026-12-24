@@ -1,0 +1,32 @@
+id: DEC-GAP-PLAN-LIST-OMITS-BATTERY
+type: decision
+category: tactical
+title: The plan of today leaving a sharing battery off its list is an accepted known gap
+status: active
+version: 1
+decided_by: david
+text: |
+  Known gap, accepted. Where a site battery shares a rank with loads, the card's policy preview counts and names the battery in that group, but the plan of today shown after Confirm does not list it, so the same group reads with different percents before and after. The decisions and the shares themselves are unaffected.
+
+  This limits OBL-USABILITY-001.C3 (the effect shown before committing does not read the same once committed).
+rationale: |
+  ## Context
+  What a person is shown before confirming is right, and nothing the system does changes.
+
+  ## Trade-offs
+  Only a site with a battery sharing a rank sees the difference, on one list of the card. It does not stop a journey step, so under the filing bar it is recorded once and not built.
+
+  ## Reversibility
+  Additive: a later fix removes the limit and retires this decision.
+
+  ## Consequences
+  The named criteria are read with this limit, and it is not filed again.
+options_considered:
+  - option: Accept it as a known gap
+    reason_rejected: ""
+  - option: Count and name the battery in the plan of today
+    reason_rejected: a display difference that changes no action a person takes is not worth its own build
+chosen: Accept it as a known gap
+links:
+  - target: OBL-USABILITY-001.C3
+    type: addresses
