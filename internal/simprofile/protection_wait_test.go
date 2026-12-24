@@ -843,7 +843,7 @@ func TestACancelInAStartWaitLowersALoadThatStartedItself(t *testing.T) {
 	rec := commission.Run(ctx, commission.Env{Path: r.paths.Commissioning, Load: "wa",
 		Sleep: func(d time.Duration) {
 			r.a.Quiesce()
-			if !started.IsZero() && r.clk.Now().Sub(started) >= time.Minute {
+			if !started.IsZero() && ctx.Err() == nil {
 				before = len(dev.Commands())
 				cancel()
 			}
@@ -852,15 +852,20 @@ func TestACancelInAStartWaitLowersALoadThatStartedItself(t *testing.T) {
 		Notify: func(l string) {
 			if started.IsZero() && strings.Contains(l, " before starting it;") {
 				dev.ChangeByItself(true)
+				dev.Report()
+				r.a.Quiesce()
 				started = r.clk.Now()
 			}
 		}})
 	if started.IsZero() || before == 0 {
 		t.Fatalf("the check was not cancelled in a wait for a start: %v", kinds(rec))
 	}
-	r.sleep(2 * time.Minute)
+	r.sleep(5 * time.Second)
 	if w := dev.DrawW(r.clk.Now()); w > 1000 {
 		t.Errorf("the load was left drawing %.0f W, want no more than 1000 W", w)
+	}
+	if got := dev.Commands()[before:]; len(got) == 0 || got[0] != `{"level":1000}` {
+		t.Errorf("the floor was not commanded: %v", got)
 	}
 }
 
