@@ -1,0 +1,12 @@
+id: SOL-MAINT-PACKAGES-ARE-NOT-CUT-OFF-ON-A-BUSY-MACHINE.C1
+type: criterion
+title: A busy machine does not get a package cut off
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  No test package of the fast check is stopped at the package time limit on a machine busy with other builds. Near-miss: a test that hangs is still stopped at the limit and named. Proven by the packages named in the solution run under forced load. Out of scope: the suite and build time targets.
+links:
+  - target: SOL-MAINT-PACKAGES-ARE-NOT-CUT-OFF-ON-A-BUSY-MACHINE
+    type: criterion-of

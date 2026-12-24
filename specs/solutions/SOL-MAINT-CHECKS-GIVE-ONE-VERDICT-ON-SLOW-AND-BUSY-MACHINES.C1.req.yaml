@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Every walk check in cmd/solcharge that expects a command to draw no answer fails when an answer to it is published late. Positive: an ignored command passes. Near-miss: an answer held back until after the current fixed sleep fails the check. Boundary: an answer published immediately also fails it. No sleep, longer wait, retry or weakened assertion decides that no answer came. Out of scope: program behaviour.
+  Every walk check in cmd/solcharge named in the solution as expecting no answer fails when an answer to the ignored command is published late, decided by the answer to a later refused command. Positive: an ignored command passes. Near-miss: an answer held back until after the old fixed sleep fails the check. Boundary: an answer published immediately also fails it. No sleep, longer wait, retry or weakened assertion decides that no answer came. Out of scope: program behaviour.
 links:
   - target: SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES
     type: criterion-of

@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Each listed failure is traced to a cause, and the test or package it lies in gives the same verdict on a busy machine as on a quiet one. Near-miss: a program that breaks the behaviour a test states still fails that test. Proven for each by its cause forced or loaded so that the check fails before the fix and passes after it. Out of scope: the times the checks take when they finish, and how the report prints a cut-off run.
+  Each failure the solution names in its third part is traced to a cause, and the test it lies in gives the same verdict on a busy machine as on a quiet one. Near-miss: a program that breaks the behaviour a test states still fails that test. Proven for each by its cause forced or loaded so that the check fails before the fix and passes after it. Out of scope: the times the checks take when they finish, packages cut off at the time limit, and how the report prints a cut-off run.
 links:
   - target: SOL-MAINT-CHECKS-GIVE-ONE-VERDICT-ON-SLOW-AND-BUSY-MACHINES
     type: criterion-of
