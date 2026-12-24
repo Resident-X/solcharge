@@ -66,12 +66,12 @@ func TestPolicyDocumentChecksAndRoundTrips(t *testing.T) {
 func TestPolicyDocumentRefusalsNameEveryProblem(t *testing.T) {
 	in := batteryInstallation(t)
 	for _, c := range []struct{ name, doc, want string }{
-		{"a negative cap", `{"peak_import_cap_w": -1}`, "peak_import_cap_w"},
+		{"a negative cap", `{"peak_import_cap_w": -1}`, "The import cap:"},
 		{"a weight of zero", strings.Replace(policyDoc, `"weight": 2`, `"weight": 0`, 1), "weight"},
 		{"a demand left out", strings.Replace(policyDoc, `,
   {"load": "car", "demand": "free"}`, ``, 1), "is not listed"},
 		{"an unknown load", strings.Replace(policyDoc, `"load": "car", "days": ["fri"]`, `"load": "kettle", "days": ["fri"]`, 1), "kettle"},
-		{"a battery setting unset", strings.Replace(policyDoc, `, "from_battery": true`, ``, 1), "from_battery"},
+		{"a battery setting unset", strings.Replace(policyDoc, `, "from_battery": true`, ``, 1), `The demand "night" of car, use of the battery:`},
 	} {
 		_, probs := in.CheckPolicy([]byte(c.doc))
 		if !slices.ContainsFunc(probs, func(s string) bool { return strings.Contains(s, c.want) }) {
@@ -120,7 +120,7 @@ func TestPolicyDocumentBatterySettingIsRequiredWhereGridDrawIsEntitled(t *testin
 	}
 	bat, plain := batteryInstallation(t), accepted(t, validFile)
 	_, probs := bat.CheckPolicy([]byte(demand(`,"minimum_power_w":1500`)))
-	if len(probs) == 0 || !strings.Contains(probs[0], `"keep"`) || !strings.Contains(probs[0], "from_battery") {
+	if len(probs) == 0 || !strings.Contains(probs[0], `"keep"`) || !strings.Contains(probs[0], "use of the battery") {
 		t.Errorf("an entitled demand with no battery setting gave %q, want it refused naming the demand", probs)
 	}
 	if _, probs := bat.CheckPolicy([]byte(demand(`,"minimum_power_w":1500,"from_battery":false`))); len(probs) > 0 {
@@ -190,6 +190,7 @@ func TestMQTTContractStatesThePolicyTopicsAndEveryRefusalReason(t *testing.T) {
 			// The words after the item's place, up to the first quoted name or number.
 			_, msg, _ := strings.Cut(p, ": ")
 			msg = strings.ReplaceAll(msg, "car", "<load>")
+			msg = strings.ReplaceAll(msg, "kettle", "<load>")
 			stem := strings.FieldsFunc(msg, func(r rune) bool { return r == '"' || r >= '0' && r <= '9' })[0]
 			stem = strings.TrimSpace(stem)
 			if len(stem) > 14 && !strings.Contains(doc, stem[:14]) {
@@ -342,7 +343,7 @@ func TestForcedRunLimitAboveTheHardLimitIsRefused(t *testing.T) {
 	}
 	p, probs := in.CheckPolicy([]byte(doc("4601")))
 	joined := strings.Join(probs, "|")
-	for _, want := range []string{"one_off_requests[0].forced_run_max_w", "car", "4601", "hard limit", "4600"} {
+	for _, want := range []string{"The one-off limits of car, most power for a forced run:", "car", "4601", "hard limit", "4600"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("a limit a watt over was refused as %q, which lacks %q", probs, want)
 		}
@@ -402,7 +403,7 @@ func TestForcedRunLimitOfAnOnOffLoadIsJudgedAgainstItsOnDraw(t *testing.T) {
 	}
 	p, probs := in.CheckPolicy([]byte(doc("2001")))
 	joined := strings.Join(probs, "|")
-	for _, want := range []string{"forced_run_max_w", "car", "2001", "hard limit", "2000"} {
+	for _, want := range []string{"most power for a forced run", "car", "2001", "hard limit", "2000"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("a limit a watt over the on draw was refused as %q, which lacks %q", probs, want)
 		}

@@ -94,6 +94,13 @@ func TestUnconfirmedFailSafeHoldsFloor(t *testing.T) {
 	if !has(r.d.Report(), load.FailSafeUnconfirmed) {
 		t.Errorf("not reported unconfirmed %s after its link was established", confirm)
 	}
+	// OBL-USABILITY-001.C1: an alert is given no cause but the time the wait
+	// began; the charger's own refusal stays in the cause.
+	for _, c := range r.d.Report().Conditions {
+		if c.Kind == load.FailSafeUnconfirmed && (c.Words != "" || c.Since.IsZero() || !strings.Contains(c.Cause, "Rejected")) {
+			t.Errorf("the condition is %+v", c)
+		}
+	}
 	r.cp.RefuseProfiles(false)
 	r.advance(r.inst.Tuning().CallTimeout+5*time.Second, 2500*time.Millisecond)
 	rep := r.d.Report()
@@ -139,6 +146,10 @@ func TestUnboundedClockSkewLeavesFailSafeUnconfirmed(t *testing.T) {
 	for _, c := range rep.Conditions {
 		if c.Kind == load.FailSafeUnconfirmed && !strings.Contains(c.Cause, "clock") {
 			t.Errorf("the cause %q does not name the clock", c.Cause)
+		}
+		// OBL-USABILITY-001.C1: the person is told of the clock and no more.
+		if c.Kind == load.FailSafeUnconfirmed && (c.Words != "Its clock does not match the system's" || c.Since.IsZero()) {
+			t.Errorf("the person is told %q, since %v", c.Words, c.Since)
 		}
 	}
 }

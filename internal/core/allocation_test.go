@@ -123,7 +123,7 @@ func TestRaiseHeldForTheOneChangeAStepKeepsTheCommandInForce(t *testing.T) {
 		t.Fatalf("setup: %+v", l.D)
 	}
 	d := core.HeldForOneChange(coretest.Cfg, l.D, prev, "car")
-	if d.Command != prev.Command || d.Binding != core.BindingOneChange || !strings.Contains(d.Reason, "Another load, car, is started or raised first this step.") {
+	if d.Command != prev.Command || d.Binding != core.BindingOneChange || !strings.Contains(d.Reason, "Another load, car, is started or raised first. This one waits its turn.") {
 		t.Errorf("held: %+v, want the command in force naming the one change of car", d)
 	}
 	// A load never commanded is held off.

@@ -211,7 +211,7 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 
 		// --- The owner orders, groups and weights demands (C3).
 		w.idle()
-		if pv, a := c.askPolicy(walkDoc(heaterFirst, "", "")); !pv.Accepted || !pv.Preview || !strings.HasPrefix(pv.Words, "With this standing policy, ") || !a.Accepted || a.Preview {
+		if pv, a := c.askPolicy(walkDoc(heaterFirst, "", "")); !pv.Accepted || !pv.Preview || pv.Words != "This is what the standing policy would do today." || !a.Accepted || a.Preview {
 			fail("heater first: preview %+v, change %+v", pv, a)
 		}
 		w.solarOf(3500)
@@ -255,7 +255,7 @@ func TestHomeAutomationJourneysAreWalkedThroughTheContract(t *testing.T) {
 		w.idle()
 		pv, a = c.askPolicy(walkDoc(heaterFirst, `"peak_import_cap_w":-1,`, ""))
 		for _, x := range []walkAnswer{pv, a} {
-			if x.Accepted || len(x.Reasons) != 1 || !strings.Contains(joined(x), "peak_import_cap_w") {
+			if x.Accepted || len(x.Reasons) != 1 || !strings.HasPrefix(joined(x), "The import cap: ") {
 				fail("a negative cap was answered %+v", x)
 			}
 		}

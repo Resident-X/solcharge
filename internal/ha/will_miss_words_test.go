@@ -58,7 +58,7 @@ func TestTodaysPlanCountsAnUnknownFinishNeitherOffTrackNorOnTrack(t *testing.T) 
 		{"unknown and missed", []loop.TodayDemand{unknown, miss}, "1 of 1 expected to miss, finish of 1 not yet known"},
 		{"met alone", []loop.TodayDemand{met}, "none of 1 expected to miss"},
 		{"missed alone", []loop.TodayDemand{miss}, "1 of 1 expected to miss"},
-		{"none", nil, "no demand is judged today"},
+		{"none", nil, "This is what the standing policy would do today."},
 	} {
 		if got, _ := ha.PolicyPreview(c.today, now); !strings.Contains(got, c.want) {
 			t.Errorf("%s: the summary reads %q, want it to say %q", c.name, got, c.want)

@@ -1,0 +1,13 @@
+id: SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS.C4
+type: criterion
+title: The listed messages read in the site's own terms
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each message listed in item 4 of the parent solution, read through what a person is shown (published alerts and reasons, the answer to a refused policy change, and the card in a browser set to a zone other than the site's), names the site's own loads, policy items and times and uses none of the system's internal names, identifiers, raw errors or machine formats. Out of scope: which alerts, reasons and refusals arise, and every command and decision; errors an installer reads about the configuration file itself; the word "rank", which is the owner's own term in the standing policy.
+  The messages include the missing-capability alert of a charger, which today quotes a raw error or setting key. A load whose required value is missing and whose reported-only value is also missing reads as unreadable; a missing reported-only value alone says the load is still controlled, never that no command is sent. The installer's log keeps the cause as it is today, with the load, the role and the topic. A refused policy change names each item by its kind and its own name (an unnamed one by its position) with a plain name for the field, and the body of the refusal names no configuration key either, though it may quote the sender's own unknown word. The card learns the site's time zone from what the system announces, shows and takes times in that zone, and with the zone unavailable shows no converted time and does not send a target with a ready-by time, saying why. A repeated time means its last occurrence and a skipped one the first instant after the gap.
+links:
+  - target: SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS
+    type: criterion-of

@@ -2,7 +2,7 @@ id: SOL-MAINT-FORCED-RUN-REFUSAL-NAMES-NO-COMMAND-FIELD
 type: deliverable
 category: solution
 title: A forced run refused for want of power is told so in plain words
-status: active
+status: deprecated
 version: 1
 text: |
   A forced run sent with no power is refused with words that name an internal command field ("power_w"), which a person using the card never sees. Already reachable on a load with no forced-run limit, and by clearing the power field once the card sends no power for a cleared field.

@@ -38,6 +38,11 @@ func TestUnreadableTimestampsLeaveFailSafeUnconfirmed(t *testing.T) {
 				if cd.Kind == load.FailSafeUnconfirmed && !strings.Contains(cd.Cause, "timestamp") {
 					t.Errorf("the cause %q does not name the timestamps", cd.Cause)
 				}
+				// OBL-USABILITY-001.C1: no mismatch was observed, so the person
+				// is told of no clock.
+				if cd.Kind == load.FailSafeUnconfirmed && (cd.Words != "" || cd.Since.IsZero()) {
+					t.Errorf("the person is told %q, since %v", cd.Words, cd.Since)
+				}
 			}
 			k := len(r.cp.Calls())
 			if p := r.pass(amps(16), core.BindingLatest); p.Command().W > floorA*volts {

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 )
 
 // PolicyBook holds the standing policy in force, which the owner can change
@@ -47,16 +49,142 @@ func (p Policy) clone() Policy {
 	return c
 }
 
+// fieldWords is the plain name of each key of a standing-policy document.
+var fieldWords = map[string]string{
+	"max_target_kwh": "largest target", "peak_import_cap_w": "import cap",
+	"demands": "demands", "forced_runs": "forced runs", "priority": "priority list", "one_off_requests": "one-off limits",
+	"load": "load", "demand": "demand", "weight": "share weight", "group": "share group",
+	"battery": "battery", "threshold": "charge level", "state_of_charge": "charge level",
+	"name": "name", "days": "days", "from": "start time", "until": "end time",
+	"minimum_power_w": "minimum power", "from_battery": "use of the battery", "target_kwh": "target energy", "deadline": "deadline",
+	"power_w": "power", "bound": "what ends the run", "duration": "run time", "energy_kwh": "energy",
+	"forced_runs_allowed": "whether forced runs are allowed", "forced_run_max_w": "most power for a forced run", "stops_allowed": "whether stops are allowed",
+}
+
+var ordinals = [...]string{"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"}
+
 // plainProblem is a problem in the words an owner reading a policy document,
-// not a file, can follow: the item's place in the document and what is wrong
-// with it, with no line or column.
-func plainProblem(p Problem) string {
-	path := strings.TrimPrefix(p.Path, "standing_policy")
-	path = strings.TrimPrefix(path, ".")
-	if path == "" {
-		return p.Message
+// not a file, can follow: the item it is in, by its kind and its own name (an
+// unnamed one by its position), a plain name for the field, and what is wrong
+// (OBL-USABILITY-001.C1). root is the document the problem was found in.
+func plainProblem(p Problem, root *yaml.Node) string {
+	message := p.Owner
+	if message == "" {
+		message = p.Message
 	}
-	return path + ": " + p.Message
+	path := strings.TrimPrefix(strings.TrimPrefix(p.Path, "standing_policy"), ".")
+	where := policyPlace(path, root)
+	if where == "" {
+		return plain.Sentence(message)
+	}
+	// A sentence opens the line, but the problem is not ended: it reads as the
+	// checker's words.
+	return strings.ToUpper(where[:1]) + where[1:] + ": " + message
+}
+
+// ordinal is the word for the item at an index.
+func ordinal(i int) string {
+	if i < len(ordinals) {
+		return ordinals[i]
+	}
+	return fmt.Sprintf("number %d", i+1)
+}
+
+// policyPlace names the item and field at a path of the policy document.
+func policyPlace(path string, node *yaml.Node) string {
+	var item string
+	var fields []string
+	for _, part := range strings.Split(path, ".") {
+		if part == "" {
+			continue
+		}
+		key, rest, listed := strings.Cut(part, "[")
+		node = child(node, key)
+		if !listed {
+			// A key the document may not have is the sender's own word, which
+			// the message already quotes.
+			if w, ok := fieldWords[key]; ok {
+				fields = append(fields, w)
+			}
+			continue
+		}
+		i, err := strconv.Atoi(strings.TrimSuffix(rest, "]"))
+		if err != nil {
+			continue
+		}
+		var list []*yaml.Node
+		if node != nil && node.Kind == yaml.SequenceNode && i < len(node.Content) {
+			list, node = node.Content, node.Content[i]
+		} else {
+			node = nil
+		}
+		switch key {
+		case "demands", "forced_runs":
+			kind := "demand"
+			if key == "forced_runs" {
+				kind = "forced run"
+			}
+			name, load := scalar(node, "name"), scalar(node, "load")
+			// An unnamed item is counted among its own load's, so the load
+			// named beside the count does not change which item it is.
+			at := i
+			if load != "" && list != nil {
+				at = 0
+				for _, other := range list[:i] {
+					if scalar(other, "load") == load {
+						at++
+					}
+				}
+			}
+			item = "the " + ordinal(at) + " " + kind
+			if name != "" {
+				item = fmt.Sprintf("the %s %q", kind, name)
+			}
+			if load != "" {
+				item += " of " + load
+			}
+		case "priority":
+			item = fmt.Sprintf("place %d in the priority list", i+1)
+		case "group":
+			item = fmt.Sprintf("member %d of %s", i+1, item)
+		case "one_off_requests":
+			item = "the " + ordinal(i) + " one-off limits"
+			if load := scalar(node, "load"); load != "" {
+				item = "the one-off limits of " + load
+			}
+		default:
+			continue // the one charge level of the battery, named as its field
+		}
+		fields = nil
+	}
+	// The charge level's list and its one value share a name.
+	fields = slices.Compact(fields)
+	if item != "" {
+		fields = append([]string{item}, fields...)
+	} else if len(fields) > 0 {
+		fields[0] = "the " + fields[0]
+	}
+	return strings.Join(fields, ", ")
+}
+
+// child is the value of a mapping's key.
+func child(n *yaml.Node, key string) *yaml.Node {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return n.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func scalar(n *yaml.Node, key string) string {
+	if v := child(n, key); v != nil && v.Kind == yaml.ScalarNode && v.Tag == "!!str" {
+		return v.Value
+	}
+	return ""
 }
 
 // CheckPolicy checks a standing-policy document, JSON or YAML, against this
@@ -69,7 +197,7 @@ func (in *Installation) CheckPolicy(doc []byte) (Policy, []string) {
 	r := &reader{}
 	root := decodeDocument(r, doc)
 	if root == nil {
-		return Policy{}, plainProblems(r.sorted())
+		return Policy{}, []string{"The policy could not be read. Send it as it is published."}
 	}
 	// The section is read where the file's own is: under the one key, so the
 	// same reader runs and each problem is named by its place in the document.
@@ -82,15 +210,15 @@ func (in *Installation) CheckPolicy(doc []byte) (Policy, []string) {
 	c.policy, f.policy = readPolicy(top, c.site)
 	f.readStanding(top, c)
 	if len(r.problems) > 0 {
-		return Policy{}, plainProblems(r.sorted())
+		return Policy{}, plainProblems(r.sorted(), root)
 	}
 	return c.policy.clone(), nil
 }
 
-func plainProblems(rep Report) []string {
+func plainProblems(rep Report, root *yaml.Node) []string {
 	out := make([]string, 0, len(rep))
 	for _, p := range rep {
-		out = append(out, plainProblem(p))
+		out = append(out, plainProblem(p, root))
 	}
 	return out
 }

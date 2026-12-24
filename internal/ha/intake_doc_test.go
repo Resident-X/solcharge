@@ -32,6 +32,8 @@ func TestDocumentationStatesEveryRequestCommandControlAndRefusal(t *testing.T) {
 	for _, c := range []struct{ load, fields, reason string }{
 		{"car", `"command":"forced_run","power_w":3001,"minutes":5`, "is above the car's 3 kW limit"},
 		{"car", `"command":"forced_run","power_w":1000,"minutes":5`, "lowest running power of"},
+		{"car", `"command":"forced_run","minutes":5`, "No power was given. Give the power the car is to run at."},
+		{"heater", `"command":"target"`, "No target amount was given. Give the energy or the charge level the heater is to reach."},
 		{"car", `"command":"stop"`, "Stop requests are not allowed for"},
 		{"heater", `"command":"target","kwh":81`, "is out of range. It must be above 0 and at most 80 kWh"},
 		{"heater", `"command":"forced_run","power_w":2000,"energy_kwh":81`, "Forced run energy 81 kWh is out of range"},
@@ -53,7 +55,8 @@ func TestDocumentationStatesEveryRequestCommandControlAndRefusal(t *testing.T) {
 	for _, phrase := range []string{"Forced runs are not allowed for", "is above the", "lowest running power of", "Stop requests are not allowed for",
 		"is out of range", "must be above 0 and at most 10080", "A forced run needs an end", "No session is open", "is being checked for commissioning",
 		"There is no load called", "must be a number", "is not a field of a", "is not a command", "must say what to withdraw", "Too many requests arrived at once",
-		"Set the minutes for the forced run first"} {
+		"Set the minutes for the forced run first",
+		"No power was given. Give the power", "No target amount was given. Give the energy or the charge level"} {
 		if !strings.Contains(doc, phrase) {
 			t.Errorf("docs/MQTT.md does not give the refusal reason %q", phrase)
 		}

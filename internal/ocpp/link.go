@@ -154,6 +154,13 @@ func (l *link) unconfirmedWhy() string {
 	}
 }
 
+// clockMismatched is whether a person can be told the charger's clock is why
+// its fail-safe is unconfirmed: it accepted its fail-safe, and a timestamp
+// outside the tolerated skew has arrived. A clock not yet set, or no readable
+// timestamp, shows no mismatch (OBL-USABILITY-001.C1). The caller holds the
+// driver's mutex.
+func (l *link) clockMismatched() bool { return l.armed && l.skewed }
+
 // current reports whether l is still its driver's link. The caller holds the
 // driver's mutex.
 func (l *link) current() bool { return l.d.cur == l && !l.replaced }

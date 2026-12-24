@@ -57,7 +57,7 @@ func newAnswerRigPolicy(t *testing.T, b *brokertest.Broker, sim, hasSolar bool, 
 			{Name: "car", FloorW: 1400, CeilingW: 7000, Policy: config.OneOffLimits{MaxForcedRunW: 3000, StopsSet: true, Stops: false}},
 			{Name: "heater", FloorW: 2000, CeilingW: 2000},
 		}, Changed: func() { r.pub.Refresh() }, Policy: po})
-	o := ha.Options{Clock: clk, Names: names, Interval: interval, Wait: 2 * time.Second,
+	o := ha.Options{Zone: time.UTC, Clock: clk, Names: names, Interval: interval, Wait: 2 * time.Second,
 		Solar: site.Bounds{MaxAge: 50 * time.Second, Max: 20000}, HasSolar: hasSolar, Requests: r.in, Policy: r.in}
 	if sim {
 		o.Simulation = &ha.Simulation{}

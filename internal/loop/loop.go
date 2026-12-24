@@ -1379,7 +1379,7 @@ func (l *Loop) written(err error) {
 		}
 		return
 	}
-	l.alerts.raise(l.o.Clock.Now(), "", AlertStateFile, plain.Sentences("The state file cannot be written", "Energy totals since the last write would be lost on a restart", fmt.Sprintf("The cause is %v", err)))
+	l.alerts.raise(l.o.Clock.Now(), "", AlertStateFile, plain.Sentences("Energy totals cannot be saved", "Those since the last save would be lost on a restart", "The system's log gives the cause"))
 	if !l.failing {
 		l.failing = true
 		l.log.say("the state file cannot be written, so energy totals since the last write would be lost on a restart: %v", err)

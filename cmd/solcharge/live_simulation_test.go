@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -287,6 +288,7 @@ func TestScriptedSimulationSaysScripted(t *testing.T) {
 			return v.get("solcharge/site/run_mode") == "simulated devices on scripted site measurements"
 		})
 		until(t, "the scripted figure is shown", func() bool { return v.get("solcharge/site/real_grid_w") != "" })
+		wantZoneAnnounced(t, v.get)
 	}
 	var out bytes.Buffer
 	errOut := &safeBuf{}
@@ -427,5 +429,26 @@ func TestShippedExampleAndDocsExplainTheLiveTrial(t *testing.T) {
 	}
 	if strings.Contains(string(setup), "It needs no broker and no real charger") {
 		t.Error("SETUP.md still says the simulation mode needs no broker")
+	}
+}
+
+// wantZoneAnnounced checks that the site's time zone is announced for the card,
+// which finds it by name (OBL-USABILITY-001.C1,
+// DEC-HA-CARD-AND-ANSWERED-COMMANDS).
+func wantZoneAnnounced(t *testing.T, get func(string) string) {
+	t.Helper()
+	const config, state = "homeassistant/sensor/solcharge/time_zone/config", "solcharge/site/time_zone"
+	until(t, "the time zone is announced", func() bool { return get(config) != "" && get(state) != "" })
+	var c struct {
+		Name  string              `json:"name"`
+		State string              `json:"state_topic"`
+		Avail []map[string]string `json:"availability"`
+	}
+	if err := json.Unmarshal([]byte(get(config)), &c); err != nil || c.Name != "Time zone" || c.State != state ||
+		len(c.Avail) != 1 || c.Avail[0]["topic"] != "solcharge/status" {
+		t.Errorf("the time zone is announced as %q: %v", get(config), err)
+	}
+	if got := get(state); got != "Europe/London" {
+		t.Errorf("the time zone is %q, want the configured Europe/London", got)
 	}
 }

@@ -10,13 +10,15 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/broker/brokertest"
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/core/calendar"
+	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/ha"
 	"github.com/Resident-X/solcharge/internal/loop"
 )
 
@@ -304,18 +306,6 @@ func apportionSpec(ws []float64, total int) []int {
 	return out
 }
 
-// nextAtSpec is the card's nextAt as this test states it: the next time the
-// local clock shows hh:mm strictly after now, written with its offset.
-func nextAtSpec(hhmm string, now time.Time) string {
-	h, _ := strconv.Atoi(hhmm[:2])
-	m, _ := strconv.Atoi(hhmm[3:])
-	d := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, now.Location())
-	if !d.After(now) {
-		d = d.AddDate(0, 0, 1)
-	}
-	return fmt.Sprintf("%04d-%02d-%02dT%02d:%02d:00%s", d.Year(), d.Month(), d.Day(), h, m, d.Format("-07:00"))
-}
-
 var apportionCases = []struct {
 	ws   []float64
 	want []int
@@ -328,37 +318,63 @@ var apportionCases = []struct {
 	{[]float64{1, 1000, 1000}, []int{1, 49, 50}},
 }
 
-// nextAtCases are ready-by times against a clock at 10:00:30 on 19 December,
-// and against 23:59:59: how many days on the answer falls, at the typed time.
-var nextAtCases = []struct {
-	now  [6]int // y, mo, d, h, mi, s
-	hhmm string
-	days int
-}{
-	{[6]int{2026, 12, 19, 10, 0, 0}, "10:00", 1},   // exactly now: tomorrow
-	{[6]int{2026, 12, 19, 10, 0, 30}, "10:00", 1},  // the same minute as now: tomorrow
-	{[6]int{2026, 12, 19, 10, 0, 30}, "10:01", 0},  // a minute later: today
-	{[6]int{2026, 12, 19, 10, 0, 30}, "09:59", 1},  // a minute earlier: tomorrow
-	{[6]int{2026, 12, 31, 23, 59, 59}, "00:00", 1}, // the clock rolls over the year
-	{[6]int{2026, 12, 19, 23, 59, 59}, "23:59", 1},
+// nextAtCases are ready-by times typed against the site's clock: the zone, the
+// instant now, what is typed and the deadline sent.
+var nextAtCases = []struct{ zone, now, hhmm, want string }{
+	{"Europe/London", "2026-12-19T10:00:00Z", "10:00", "2026-12-20T10:00:00+00:00"}, // exactly now: tomorrow
+	{"Europe/London", "2026-12-19T10:00:30Z", "10:00", "2026-12-20T10:00:00+00:00"}, // the minute under way
+	{"Europe/London", "2026-12-19T10:00:30Z", "10:01", "2026-12-19T10:01:00+00:00"},
+	{"Europe/London", "2026-12-19T10:00:30Z", "09:59", "2026-12-20T09:59:00+00:00"},
+	{"Europe/London", "2026-12-31T23:59:59Z", "00:00", "2027-01-01T00:00:00+00:00"},
+	{"Australia/Sydney", "2026-12-19T23:30:00Z", "11:00", "2026-12-20T11:00:00+11:00"}, // already tomorrow there
+	{"Australia/Sydney", "2026-12-19T23:30:00Z", "10:00", "2026-12-21T10:00:00+11:00"},
+	{"Asia/Kolkata", "2026-12-19T00:00:00Z", "07:00", "2026-12-19T07:00:00+05:30"},
+	{"America/New_York", "2026-12-19T12:00:00Z", "08:00", "2026-12-19T08:00:00-05:00"},
+	// The clock shows 01:00 to 01:59 twice on 25 October: the last is meant.
+	{"Europe/London", "2026-10-24T22:00:00Z", "00:59", "2026-10-25T00:59:00+01:00"},
+	{"Europe/London", "2026-10-24T22:00:00Z", "01:00", "2026-10-25T01:00:00+00:00"},
+	{"Europe/London", "2026-10-24T22:00:00Z", "01:30", "2026-10-25T01:30:00+00:00"},
+	{"Europe/London", "2026-10-25T00:45:00Z", "01:30", "2026-10-25T01:30:00+00:00"},
+	{"Europe/London", "2026-10-25T01:30:00Z", "01:30", "2026-10-26T01:30:00+00:00"},
+	{"Europe/London", "2026-10-24T22:00:00Z", "02:00", "2026-10-25T02:00:00+00:00"},
+	// It skips 01:00 to 01:59 on 29 March: the first instant after is meant.
+	{"Europe/London", "2026-03-28T23:00:00Z", "00:59", "2026-03-29T00:59:00+00:00"},
+	{"Europe/London", "2026-03-28T23:00:00Z", "01:00", "2026-03-29T02:00:00+01:00"},
+	{"Europe/London", "2026-03-28T23:00:00Z", "01:59", "2026-03-29T02:00:00+01:00"},
+	{"Europe/London", "2026-03-28T23:00:00Z", "02:00", "2026-03-29T02:00:00+01:00"},
+	{"Europe/London", "2026-03-29T01:00:00Z", "01:30", "2026-03-30T01:30:00+01:00"},
 }
 
-// nextAtWant is the deadline a ready-by case should give.
-func nextAtWant(c struct {
-	now  [6]int
-	hhmm string
-	days int
-}) string {
-	h, _ := strconv.Atoi(c.hhmm[:2])
-	m, _ := strconv.Atoi(c.hhmm[3:])
-	d := time.Date(c.now[0], time.Month(c.now[1]), c.now[2]+c.days, h, m, 0, 0, time.Local)
-	return d.Format("2006-01-02T15:04:05-07:00")
+// DEC-WINDOW-EDGE-IN-CHANGED-HOUR: the cases' deadlines are the ones the
+// program's own reading of a deadline gives.
+func TestCardReadyByCasesAreTheProgramsOwn(t *testing.T) {
+	for _, c := range nextAtCases {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := time.Parse(time.RFC3339, c.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clock, err := demand.ParseClock(c.hhmm)
+		if err != nil {
+			t.Fatal(err)
+		}
+		y, m, d := now.In(loc).Date()
+		got := clock.At(loc, y, m, d, calendar.EndEdge)
+		if !got.After(now) {
+			got = clock.At(loc, y, m, d+1, calendar.EndEdge)
+		}
+		if g := got.In(loc).Format("2006-01-02T15:04:05-07:00"); g != c.want {
+			t.Errorf("%s: ready by %s at %s is %s in the program, the case says %s", c.zone, c.hhmm, c.now, g, c.want)
+		}
+	}
 }
 
 // OBL-USABILITY-001.C2: a share group shows each member's share of the surplus
-// in whole percent that sum to 100 with no member at 0, and a ready-by time is
-// the next time the clock shows it, never the minute already under way.
-func TestCardPercentAndReadyByArithmetic(t *testing.T) {
+// in whole percent that sum to 100 with no member at 0.
+func TestCardPercentArithmetic(t *testing.T) {
 	for _, c := range apportionCases {
 		got := apportionSpec(c.ws, 100)
 		if !reflect.DeepEqual(got, c.want) {
@@ -382,12 +398,6 @@ func TestCardPercentAndReadyByArithmetic(t *testing.T) {
 			if sum != 100 {
 				t.Errorf("apportion of %d members, the last %v, sums to %d", n, big, sum)
 			}
-		}
-	}
-	for _, c := range nextAtCases {
-		now := time.Date(c.now[0], time.Month(c.now[1]), c.now[2], c.now[3], c.now[4], c.now[5], 0, time.Local)
-		if got := nextAtSpec(c.hhmm, now); got != nextAtWant(c) {
-			t.Errorf("ready by %s at %v = %s, want %s", c.hhmm, now, got, nextAtWant(c))
 		}
 	}
 }
@@ -420,18 +430,14 @@ func TestCardFunctionsRunAsStated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := cardFuncs(t, string(b), "apportion", "nextAt", "shareOf", "setShare", "runs", "editorOf", "priorityOf")
-	type nowCase struct {
-		Now  [6]int `json:"now"`
-		HHMM string `json:"hhmm"`
-	}
+	src := cardFuncs(t, string(b), "apportion", "wallAt", "timeAt", "nextAt", "shareOf", "setShare", "runs", "editorOf", "priorityOf")
 	var ws [][]float64
 	for _, c := range apportionCases {
 		ws = append(ws, c.ws)
 	}
-	var nows []nowCase
+	var nows []map[string]string
 	for _, c := range nextAtCases {
-		nows = append(nows, nowCase{c.now, c.hhmm})
+		nows = append(nows, map[string]string{"zone": c.zone, "now": c.now, "hhmm": c.hhmm})
 	}
 	in, _ := json.Marshal(map[string]any{"ws": ws, "nows": nows})
 	script := src + `
@@ -441,7 +447,7 @@ const w = (x, n) => ({ ...a(x), weight: n });
 const trip = (p, edit) => { const e = editorOf(p); if (edit) edit(e); return priorityOf(e.items, e.joins, e.opened); };
 JSON.stringify({
   apportion: IN.ws.map((x) => apportion(x, 100)),
-  nextAt: IN.nows.map((c) => nextAt(c.hhmm, new Date(c.now[0], c.now[1] - 1, c.now[2], c.now[3], c.now[4], c.now[5]))),
+  nextAt: IN.nows.map((c) => nextAt(c.hhmm, new Date(c.now), c.zone)),
   untouched: trip([{ group: [w(1, 1), w(2, 1), w(3, 1)] }, a(4)]),
   unweighted: trip([{ group: [a(1), a(2)] }, w(3, 5)]),
   reordered: trip([a(0), { group: [w(1, 1), w(2, 1), w(3, 1)] }, a(4)], (e) => { [e.items[0], e.items[4]] = [e.items[4], e.items[0]]; }),
@@ -474,8 +480,8 @@ JSON.stringify({
 		}
 	}
 	for i, c := range nextAtCases {
-		if got.NextAt[i] != nextAtWant(c) {
-			t.Errorf("the card's ready by %s at %v is %s, want %s", c.hhmm, c.now, got.NextAt[i], nextAtWant(c))
+		if got.NextAt[i] != c.want {
+			t.Errorf("%s: the card's ready by %s at %s is %s, want %s", c.zone, c.hhmm, c.now, got.NextAt[i], c.want)
 		}
 	}
 	for name, c := range map[string]struct{ got, want string }{
@@ -513,6 +519,8 @@ function scene(admin, cmdState, cmdMax) {
     c: { id: "c", identifiers: [["mqtt", "solcharge_car"]], via_device_id: "s", name: "car" } };
   const entities = { "sensor.p": { entity_id: "sensor.p", device_id: "s", name: "Standing policy" } };
   const states = { "sensor.p": { state: "configuration", attributes: { policy: { priority: [{ load: "car", demand: "d" }] } } } };
+  entities["sensor.z"] = { entity_id: "sensor.z", device_id: "s", name: "Time zone" };
+  states["sensor.z"] = { state: "Europe/London", attributes: {} };
   if (cmdState) {
     entities["text.c"] = { entity_id: "text.car_request_command", device_id: "c", name: "Request command" };
     states["text.car_request_command"] = { entity_id: "text.car_request_command", state: cmdState, attributes: cmdMax ? { max: cmdMax } : {} };
@@ -1385,6 +1393,7 @@ function start() {
   add("sensor.p", "s", "Standing policy", "configuration", { policy: { priority: [d("a"), d("b"), { group: [d("x", 60), d("y", 40)] }],
     one_off_requests: [{ load: "car", forced_run_max_w: 7000 }] } });
   add("sensor.a", "s", "Latest answers", "0", { answers: [] });
+  add("sensor.z", "s", "Time zone", "Europe/London", {});
   for (const l of ["c", "p"]) {
     add("text." + l, l, "Request command", "unknown", { max: 255 });
     add("sensor.t" + l, l, "Target", "none", {});
@@ -2095,4 +2104,195 @@ check("the forced run's end left as it was", () => {
 `, "an update while typing", "the reply timer", "on to the next field", "first press after typing", "first press of Save after a share",
 		"a touch", "released outside the card", "released outside the card with a click there", "cancelled", "a menu opened on it",
 		"released on what does nothing", "the forced run's end chosen", "the forced run's end left as it was")
+}
+
+// JRN-OVERRIDE-001.C6, OBL-USABILITY-001.C3: the duration a forced run is sent
+// with is the one its field shows: the 60 it shows untouched, or what is typed;
+// a field cleared, or half typed, stays blank and no duration is sent.
+func TestCardForcedRunSendsTheDurationItsFieldShows(t *testing.T) {
+	runCardPage(t, `
+const minutes = () => String(field("car.minutes").value);
+const press = () => { click(btn("forced")); return last(); };
+check("untouched", () => {
+  want(minutes() === "60", "the field shows " + minutes());
+  const c = press();
+  want(c.command === "forced_run" && c.preview === true && c.minutes === 60, "Start sent " + JSON.stringify(c));
+  accept();
+  click(btn("confirm"));
+  want(last().minutes === 60 && !("preview" in last()), "Confirm sent " + JSON.stringify(last()));
+});
+check("typed", () => {
+  enter(field("car.minutes"), "45");
+  want(press().minutes === 45, "Start sent " + JSON.stringify(last()));
+});
+const cleared = {
+  "typed then cleared": () => { enter(field("car.minutes"), "45"); type(field("car.minutes"), ""); },
+  "cleared without typing": () => enter(field("car.minutes"), ""),
+  "typed in part": () => { const el = field("car.minutes"); click(el); el.validity.badInput = true; type(el, ""); },
+};
+for (const [name, edit] of Object.entries(cleared)) check(name, () => {
+  edit();
+  const c = press();
+  want(minutes() === "", "the field shows " + minutes());
+  want(c.command === "forced_run" && !("minutes" in c) && !("energy_kwh" in c), "Start sent " + JSON.stringify(c));
+  answer(c.id, { accepted: false, preview: undefined, words: undefined, reasons: ["A forced run needs an end."] });
+  want(!confirmable() && page.shown.includes("A forced run needs an end."), "the refusal offers Confirm or is not shown");
+  update();
+  want(minutes() === "", "after a redraw the field shows " + minutes());
+});
+`, "untouched", "typed", "typed then cleared", "cleared without typing", "typed in part")
+}
+
+// OBL-USABILITY-001.C1, DEC-WINDOW-EDGE-IN-CHANGED-HOUR: in a browser set to
+// another zone the card shows and takes times in the site's: a time today there
+// with no day, one tomorrow there with its day, and a ready-by time sent as the
+// site's clock reads it. With the site's zone missing, unavailable or unknown
+// to the browser no time is shown, and a target with a ready-by time is not
+// sent and says why, while one without is.
+func TestCardShowsAndTakesTimesInTheSiteZone(t *testing.T) {
+	t.Setenv("TZ", "America/New_York")
+	runCardPage(t, `
+const zone = (state) => { world.states["sensor.z"] = { ...world.states["sensor.z"], state }; update(); };
+const HHMM = { hour: "2-digit", minute: "2-digit" };
+const inSite = (t, more) => new Date(t).toLocaleString([], { timeZone: "Asia/Kolkata", ...HHMM, ...more });
+// at is the instant the site's clock shows hh:mm, days from its today.
+const at = (days, h, m) => { const d = new Date(wallAt(new Date(), "Asia/Kolkata")); return new Date(timeAt(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + days, h, m), "Asia/Kolkata")).toISOString(); };
+function show(deadline, expected, cleared) {
+  zone("Asia/Kolkata");
+  const add = (id, d, name, state, attributes) => { world.entities[id] = { entity_id: id, device_id: d, name }; world.states[id] = { entity_id: id, state, attributes: attributes || {} }; };
+  add("sensor.pr", "c", "Progress", "50");
+  add("sensor.tg", "c", "Target", "9000");
+  add("sensor.dl", "c", "Deadline", deadline);
+  add("sensor.ex", "c", "Expected completion", expected);
+  add("sensor.h", "s", "Alert history", "1", { alerts: [{ words: "Old.", cleared }] });
+  update();
+  if (!page.shown.includes("cleared")) click(btn("history"));
+  return page.shown;
+}
+check("browser zone", () => want(new Date(Date.UTC(2026, 0, 1, 12)).getHours() === 7, "the browser is not set to another zone"));
+check("site zone", () => {
+  const d = at(0, 23, 59), e = at(1, 0, 0), x = at(0, 0, 0);
+  const s = show(d, e, x);
+  want(s.includes("by " + inSite(d)), "the deadline today is not " + inSite(d) + ": " + s);
+  want(s.includes("done about " + inSite(e, { weekday: "short" })), "the time tomorrow is not " + inSite(e, { weekday: "short" }) + ": " + s);
+  want(s.includes("cleared " + inSite(x)), "the cleared time is not " + inSite(x) + ": " + s);
+});
+for (const [name, state] of [["unavailable", "unavailable"], ["unknown", "unknown"], ["not a zone", "Nowhere/Town"], ["missing", null]]) {
+  const lose = () => { if (state === null) { delete world.entities["sensor.z"]; update(); } else zone(state); };
+  check("no times: " + name, () => {
+    const d = at(0, 23, 59);
+    show(d, d, d);
+    lose();
+    const s = page.shown;
+    want(!/done about|\d\d:\d\d|T\d\d|\bby \d/.test(s) && s.includes("cleared"), "a time is shown: " + s);
+  });
+  check("no ready-by: " + name, () => {
+    lose();
+    enter(field("car.kwh"), "5"); enter(field("car.by"), "07:00"); click(btn("target"));
+    want(calls.length === 0, "sent " + JSON.stringify(calls));
+    want(page.shown.includes("The site's time zone is not available"), "the card does not say why");
+    click(btn("cancel"));
+    enter(field("car.by"), ""); click(btn("target"));
+    want(calls.length === 1 && last().kwh === 5 && !("by" in last()), "a target with no ready-by time sent " + JSON.stringify(calls));
+  });
+}
+for (const [name, state] of [["unavailable", "unavailable"], ["unknown", "unknown"], ["not a zone", "Nowhere/Town"], ["missing", null]]) {
+  check("no confirm: " + name, () => {
+    enter(field("car.kwh"), "5"); enter(field("car.by"), "07:00"); click(btn("target"));
+    answer(last().id, {});
+    if (state === null) { delete world.entities["sensor.z"]; update(); } else zone(state);
+    click(btn("confirm"));
+    want(calls.length === 1, "sent on Confirm " + JSON.stringify(calls.slice(1)));
+    want(page.shown.includes("The site's time zone is not available"), "the card does not say why");
+  });
+}
+check("ready by", () => {
+  zone("Asia/Kolkata");
+  enter(field("car.kwh"), "5"); enter(field("car.by"), "07:00"); click(btn("target"));
+  want(/^\d{4}-\d\d-\d\dT07:00:00\+05:30$/.test(last().by), "sent " + last().by);
+});
+`, "browser zone", "site zone", "no times: unavailable", "no times: unknown", "no times: not a zone", "no times: missing",
+		"no ready-by: unavailable", "no ready-by: unknown", "no ready-by: not a zone", "no ready-by: missing",
+		"no confirm: unavailable", "no confirm: unknown", "no confirm: not a zone", "no confirm: missing", "ready by")
+}
+
+// OBL-USABILITY-001.C3: before Confirm, a policy change shows the program's
+// sentence and then a row for each entry of the priority list it sends, in
+// that order: a demand with its share of its group and what it is expected to
+// do today, in red when that is a miss, and the battery at its own place with
+// the charge level it holds that place up to. So changes with the same miss
+// count read differently when their plans do: another order, another share, the
+// battery moved past a demand, another battery split, or a demand that now does
+// something else. Near-miss: the same policy reads the same. The answer is the
+// program's own.
+func TestCardPolicyPreviewShowsWhatEachDemandIsExpectedToDoToday(t *testing.T) {
+	now := time.Date(2026, 12, 19, 11, 0, 0, 0, time.UTC)
+	dl := func(load, name string, met bool, expected time.Duration) loop.TodayDemand {
+		return loop.TodayDemand{Load: load, Entry: demand.Entry{Name: name, HasDeadline: true, TargetWh: 8000}, Applies: true, State: loop.TodayActive,
+			HasVerdict: true, Met: met, Deadline: now.Add(7 * time.Hour), RunFrom: now, Expected: now.Add(expected), NeedsGrid: true}
+	}
+	ended := loop.TodayDemand{Load: "pool", Entry: demand.Entry{Name: "morning", HasDeadline: true}, Applies: true, State: loop.TodayEnded,
+		HasOutcome: true, OutcomeWords: "Missed its 09:00 deadline.", End: now.Add(-2 * time.Hour)}
+	answers := map[string]any{}
+	for name, met := range map[string]time.Duration{"plan": 5 * time.Hour, "later": 6 * time.Hour} {
+		words, expected := ha.PolicyPreview([]loop.TodayDemand{dl("car", "night", false, 9*time.Hour), dl("tank", "showers", true, met), ended}, now)
+		answers[name] = map[string]any{"words": words, "expected": expected}
+	}
+	b, err := json.Marshal(answers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCardPage(t, `
+const ANSWERS = `+string(b)+`;
+const car = (w) => ({ load: "car", demand: "night", ...(w ? { weight: w } : {}) });
+const tank = (w) => ({ load: "tank", demand: "showers", ...(w ? { weight: w } : {}) });
+const pool = { load: "pool", demand: "morning" };
+const battery = (w) => ({ battery: { threshold: [{ state_of_charge: 80 }], ...(w ? { weight: w } : {}) } });
+const CAR = "Will miss its 18:00 deadline. 8 kWh expected by 20:00. Needs grid from 11:00.";
+const TANK = "Runs from 11:00. 8 kWh expected by 16:00. In time for its 18:00 deadline. Needs grid from 11:00.";
+const POOL = "Missed its 09:00 deadline.";
+const HEAD = "With this standing policy, 1 of 2 expected to miss today.";
+const tidy = (e) => e.shown.replace(/\s+/g, " ").trim();
+const rows = () => q('[data-answer="site"]').all.filter((e) => e.attrs.class === "pd");
+// preview is what a person reads between Save and Confirm, after the edit, when the standing policy has the priority.
+function preview(priority, edit, plan) {
+  start();
+  world.states["sensor.p"].attributes.policy.priority = priority;
+  update();
+  click(btn("edit"));
+  if (edit) edit();
+  leave();
+  click(btn("save"));
+  want(rows().length === 0, "rows are shown before the answer");
+  answer(last().id, ANSWERS[plan || "plan"]);
+  want(confirmable(), "no Confirm");
+  return tidy(q('[data-answer="site"]'));
+}
+const base = () => [car(), battery(), tank(), pool];
+const said = (...rows) => [HEAD, ...rows, "Cancel Confirm"].join(" ");
+const reads = (got, ...rows) => want(got === said(...rows), "reads " + got + ", want " + said(...rows));
+const BAT = "Home battery · charging to 80%";
+check("rows", () => {
+  reads(preview(base()), "car · night " + CAR, BAT, "tank · showers " + TANK, "pool · morning " + POOL);
+  const red = rows().map((r) => r.all.some((e) => e.attrs.class === "pt bad"));
+  want(JSON.stringify(red) === "[true,false,false,true]", "red rows are " + red);
+});
+check("same policy", () => want(preview(base()) === preview(base()), "the same policy reads differently"));
+check("reorder", () => reads(preview(base(), () => click(nth("down", 2))), "car · night " + CAR, BAT, "pool · morning " + POOL, "tank · showers " + TANK));
+check("battery moved past a demand", () => reads(preview(base(), () => click(nth("up", 1))), BAT, "car · night " + CAR, "tank · showers " + TANK, "pool · morning " + POOL));
+check("changed demand", () => {
+  const got = preview(base(), null, "later");
+  reads(got, "car · night " + CAR, BAT, "tank · showers " + TANK.replace("16:00", "17:00"), "pool · morning " + POOL);
+});
+check("share change", () => {
+  const shared = () => [{ group: [car(60), tank(40)] }, battery(), pool];
+  reads(preview(shared()), "car · night share group 60% " + CAR, "tank · showers share group 40% " + TANK, BAT, "pool · morning " + POOL);
+  reads(preview(shared(), () => enter(share(0), "70")), "car · night share group 70% " + CAR, "tank · showers share group 30% " + TANK, BAT, "pool · morning " + POOL);
+});
+check("battery split", () => {
+  const split = () => [{ group: [car(2), battery(1), tank()] }, pool];
+  reads(preview(split()), "car · night share group 50% " + CAR, BAT + " share group 25%", "tank · showers share group 25% " + TANK, "pool · morning " + POOL);
+  reads(preview(split(), () => enter(share(1), "40")), "car · night share group 40% " + CAR, BAT + " share group 40%", "tank · showers share group 20% " + TANK, "pool · morning " + POOL);
+});
+`, "rows", "same policy", "reorder", "battery moved past a demand", "changed demand", "share change", "battery split")
 }

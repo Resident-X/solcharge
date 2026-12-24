@@ -268,7 +268,7 @@ func TestTodaysPlanSummarySaysWhenNoDemandIsLeftToJudge(t *testing.T) {
 			clauseDemand("hot", "heater", planFrom),
 			clauseDemand("charge", "charger", planFrom+`,"target_kwh":1.38,"deadline":"23:00"`))
 		for _, k := range []struct{ name, doc, summary, preview string }{
-			{"none", none, "no demand to judge today", "With this standing policy, no demand is judged today."},
+			{"none", none, "no demand to judge today", "This is what the standing policy would do today."},
 			{"one", one, "none of 1 expected to miss", "With this standing policy, none of 1 expected to miss today."},
 		} {
 			pre := c.previewOnly(policyTopic, `"policy":`+k.doc)

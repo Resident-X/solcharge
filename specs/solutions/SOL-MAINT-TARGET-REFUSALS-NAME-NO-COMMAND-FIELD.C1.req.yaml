@@ -1,0 +1,12 @@
+id: SOL-MAINT-TARGET-REFUSALS-NAME-NO-COMMAND-FIELD.C1
+type: criterion
+title: No target refusal names a command field
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Every refusal of a charging target says what to give in words that name no command field and need no knowledge of the system's internals. What is accepted or refused is unchanged.
+links:
+  - target: SOL-MAINT-TARGET-REFUSALS-NAME-NO-COMMAND-FIELD
+    type: criterion-of
