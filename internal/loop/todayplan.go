@@ -425,6 +425,9 @@ type RequestPreview struct {
 	OwnMaximum bool
 	// Hold is what outranks the limits and keeps it lower.
 	Hold core.ForcedHold
+	// EndsWithSession says the run lapses when the load's session ends: it is
+	// a request's, on a load that has sessions.
+	EndsWithSession bool
 	// After is what the load does once a withdrawal has taken effect.
 	After After
 }
@@ -444,7 +447,10 @@ type After struct {
 	ForcedHold  core.ForcedHold
 	Scheduled   bool
 	Now, Until  time.Time
-	TargetText  string
+	// EndsWithSession says the remaining forced run lapses when the load's
+	// session ends; the standing policy's scheduled run does not.
+	EndsWithSession bool
+	TargetText      string
 	// Standing is the standing demand that governs, empty for none; Governed
 	// says the load has standing demands at all.
 	Standing string
@@ -516,6 +522,7 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 			}
 			run := cfg.ForcedRunNow(with, l.states[name], now)
 			p.After.ForcedLimit, p.After.ForcedHold = run.Limit, run.Hold
+			p.After.EndsWithSession = p.After.Forced && !cfg.Load.AlwaysAvailable
 			if !end.IsZero() {
 				p.After.Until = end.In(zone)
 			}
@@ -523,6 +530,7 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 	case p.Kind == request.Forced:
 		run := cfg.ForcedRunNow(requested(in, v1), l.states[name], now)
 		p.PowerW, p.Limit, p.OwnMaximum, p.Hold = run.PowerW, run.Limit, run.OwnMaximum, run.Hold
+		p.EndsWithSession = !cfg.Load.AlwaysAvailable
 		if !v1.EndsAt.IsZero() {
 			p.Until = v1.EndsAt.In(zone)
 		}

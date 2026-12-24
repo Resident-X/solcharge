@@ -460,7 +460,7 @@ func forcedWords(p loop.RequestPreview, d detail) (string, detail) {
 		if p.Hold.Lost {
 			not = "The run does not go ahead now."
 		}
-		return fmt.Sprintf("%s %s %s", not, d.HeldBy, holdClears(p.Hold, p.Until, p.Now)), d
+		return fmt.Sprintf("%s %s %s", not, d.HeldBy, holdClears(p.Hold, p.EndsWithSession, p.Until, p.Now)), d
 	}
 	if p.Limit.Holds() && !(level > 0) {
 		starts := "It starts when room returns."
@@ -480,7 +480,7 @@ func forcedWords(p loop.RequestPreview, d detail) (string, detail) {
 	}
 	switch {
 	case p.Hold.Holds():
-		words += fmt.Sprintf(" %s %s", d.HeldBy, holdClears(p.Hold, p.Until, p.Now))
+		words += fmt.Sprintf(" %s %s", d.HeldBy, holdClears(p.Hold, p.EndsWithSession, p.Until, p.Now))
 	case p.Limit.Holds():
 		words += fmt.Sprintf(" %s holds it below %s.", capitalised(p.Limit.By), watt(math.Round(p.PowerW)))
 		if !p.OwnMaximum {
@@ -499,8 +499,9 @@ func outcomeAt(level float64) string {
 }
 
 // holdClears says that a held run starts or rises once what holds it clears,
-// before its end, promising no level (OBL-USABILITY-001.C3).
-func holdClears(h core.ForcedHold, until, now time.Time) string {
+// before its end, and for a faulted or unavailable load before the session
+// the run lapses with ends, promising no level (OBL-USABILITY-001.C3).
+func holdClears(h core.ForcedHold, endsWithSession bool, until, now time.Time) string {
 	var once []string
 	if h.Lost {
 		once = append(once, "the load reports again")
@@ -525,8 +526,15 @@ func holdClears(h core.ForcedHold, until, now time.Time) string {
 		does = "goes up"
 	}
 	s := fmt.Sprintf("It %s once %s", does, strings.Join(once, " and "))
+	var before []string
 	if !until.IsZero() {
-		s += ", if that is before " + at(until, now)
+		before = append(before, at(until, now))
+	}
+	if endsWithSession && (h.Fault || h.Unavailable) {
+		before = append(before, "its session ends")
+	}
+	if len(before) > 0 {
+		s += ", if that is before " + strings.Join(before, " and before ")
 	}
 	return s + "."
 }
@@ -603,5 +611,5 @@ func heldWords(it string, a loop.After) string {
 	case a.ForcedHold.LevelW > 0:
 		level = fmt.Sprintf("%s is held at %s.", it, watt(math.Round(a.ForcedHold.LevelW)))
 	}
-	return fmt.Sprintf("%s %s %s", level, a.ForcedHold.Reason(), holdClears(a.ForcedHold, a.Until, a.Now))
+	return fmt.Sprintf("%s %s %s", level, a.ForcedHold.Reason(), holdClears(a.ForcedHold, a.EndsWithSession, a.Until, a.Now))
 }
