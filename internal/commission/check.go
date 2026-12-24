@@ -10,6 +10,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/clock"
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/plain"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -31,7 +32,7 @@ type Env struct {
 	// command; one second where zero.
 	Poll time.Duration
 	// Notify, where set, is given one line when the check begins to wait for
-	// a device protection to allow a start.
+	// a device protection to allow a start or a stop.
 	Notify func(line string)
 }
 
@@ -86,6 +87,17 @@ type check struct {
 	started    bool
 	reached    float64 // the highest level the check has commanded, for the record of the range not reached
 	energy0    site.Reading
+
+	// guard, where set, is judged on each poll after the load is read and
+	// before the held command is repeated, and ends the check where it says so.
+	guard func() error
+	// cancelled is that the finding saying the caller ended the check is
+	// recorded.
+	cancelled bool
+	// leftRunning and leftStopped are that the caller ended the check while it
+	// waited for a protection to allow a stop or a start: the change waited for
+	// is then not made.
+	leftRunning, leftStopped bool
 
 	// decl is what the load's device type declares it reports, and progMin and
 	// progMax the configured plausible rate of its progress per hour.
@@ -298,12 +310,17 @@ func (c *check) observe(snap load.Snapshot) error {
 // the check holds, so the load keeps following it.
 func (c *check) tick() error {
 	if err := c.ctx.Err(); err != nil {
-		return c.end(KindInterrupted, "the check was stopped: %v", err)
+		return c.cancel(err)
 	}
 	c.Sleep(c.poll)
 	snap := c.Path.Snapshot()
 	if err := c.observe(snap); err != nil {
 		return err
+	}
+	if c.guard != nil {
+		if err := c.guard(); err != nil {
+			return err
+		}
 	}
 	if c.refreshing && c.cur > 0 {
 		p := c.send(snap, c.cur)
@@ -312,6 +329,26 @@ func (c *check) tick() error {
 		}
 	}
 	return nil
+}
+
+// cancel records that the caller ended the check.
+func (c *check) cancel(err error) error {
+	c.cancelled = true
+	return c.end(KindInterrupted, "the check was stopped: %v", err)
+}
+
+// ended ends the check where its caller has ended it, recording that once. It
+// follows every wait that held, before the change waited for is made
+// (JRN-CONFIGURE-SITE-001.C9).
+func (c *check) ended() error {
+	switch err := c.ctx.Err(); {
+	case err == nil:
+		return nil
+	case c.cancelled:
+		return errEnded
+	default:
+		return c.cancel(err)
+	}
 }
 
 // send passes a level through the gate, on the snapshot given.
@@ -420,16 +457,18 @@ func limitName(r load.Reason) string {
 	return ""
 }
 
-// waitExpired is whether a load held off by its device protection has waited
-// longer than its minimum off time and two report intervals, the bound on the
-// wait for a start (REQ-COMMISSIONING-CHECK-001.C1).
-func waitExpired(waited, minOff, report time.Duration) bool {
-	return waited > waitBound(minOff, report)
+// waitExpired is whether a change held by a device protection has been waited
+// for longer than the protection's declared duration and two report
+// intervals, the bound on the wait (REQ-COMMISSIONING-CHECK-001.C1,
+// DEC-COMMISSIONING-WAITS-OUT-PROTECTIONS).
+func waitExpired(waited, declared, report time.Duration) bool {
+	return waited > waitBound(declared, report)
 }
 
-// waitBound is the longest a start may be waited for: the minimum off time and
-// two report intervals. A variable only so a test can shorten it.
-var waitBound = func(minOff, report time.Duration) time.Duration { return minOff + 2*report }
+// waitBound is the longest a change may be waited for: the protection's
+// declared duration and two report intervals. A variable only so a test can
+// shorten it.
+var waitBound = func(declared, report time.Duration) time.Duration { return declared + 2*report }
 
 // wholeStep is w rounded down to a whole number of steps.
 func wholeStep(w, step float64) float64 {
@@ -439,26 +478,98 @@ func wholeStep(w, step float64) float64 {
 	return math.Floor(w/step+eps) * step
 }
 
+// waitLeft is the time left of a wait as it is said: rounded up to whole
+// minutes from one minute up, and to whole seconds below it.
+func waitLeft(d time.Duration) string {
+	unit := time.Second
+	if d >= time.Minute {
+		unit = time.Minute
+	}
+	return plain.Duration((d + unit - 1).Truncate(unit))
+}
+
+// protectionOf is the protection that holds a change and its declared length,
+// as they are said.
+func protectionOf(h protect.Hold, d protect.Declared) string {
+	switch h.What {
+	case protect.HoldMinOff:
+		return fmt.Sprintf("%s of %s", h.What, plain.Duration(d.MinOff))
+	case protect.HoldMaxStops:
+		return fmt.Sprintf("%s (%d in %s)", h.What, d.MaxStops, plain.Duration(d.StopPeriod))
+	}
+	return fmt.Sprintf("%s of %s", h.What, plain.Duration(d.MinOn))
+}
+
+// announce gives the one line of a wait: the load, how long is left, the
+// protection and its declared length, and what interrupting does. A check its
+// caller has ended waits for nothing more, so none is said
+// (JRN-CONFIGURE-SITE-001.C9).
+func (c *check) announce(h protect.Hold, now time.Time, before, interrupted string) {
+	if c.Notify != nil && c.ctx.Err() == nil {
+		c.Notify(fmt.Sprintf("load %s: waiting %s for its %s before %s; interrupting the command cancels the check %s",
+			c.Load, waitLeft(h.Ends.Sub(now)), protectionOf(h, c.cfg.Load.Protections), before, interrupted))
+	}
+}
+
 // waitProtection handles a start the gate refused with the load's device
 // protection, which is the gate's own judgement that the load is stopped (at
 // the first start or after the fail-safe stop): it keeps the load off, lets
 // the next report arrive and has the caller offer the level again, until the
 // protection allows it, within the bound (REQ-PROTECTION-STATE-UNKNOWN-001.C2,
 // REQ-COMMISSIONING-CHECK-001.C1).
-func (c *check) waitProtection(waitFrom *time.Time, t0 time.Time) error {
-	minOff := time.Duration(c.rec.Entry.MinOff)
+func (c *check) waitProtection(waitFrom *time.Time, snap load.Snapshot) error {
+	minOff, t0 := c.cfg.Load.Protections.MinOff, snap.Time()
 	if waitFrom.IsZero() {
 		*waitFrom = t0
-		if c.Notify != nil {
-			c.Notify(fmt.Sprintf("load %s: waiting for its minimum off time of %s before starting it, for at most %s; interrupting the command ends the check without starting the load",
-				c.Load, minOff.Round(time.Second), waitBound(minOff, c.report).Round(time.Second)))
+		if h, held := c.Path.Hold(c.Load, snap, true); held {
+			c.announce(h, t0, "starting it", "without starting the load")
 		}
 	}
 	if waited := t0.Sub(*waitFrom); waitExpired(waited, minOff, c.report) {
 		return c.end(KindNotReady, "a device protection did not allow the load to start within %s (its minimum off time of %s and two report intervals)",
-			waited.Round(time.Second), minOff)
+			plain.Duration(waited.Round(time.Second)), plain.Duration(minOff))
 	}
 	return c.tick()
+}
+
+// waitStop waits while a device protection holds a stop of the load, polling
+// with poll, and reports whether it waited. before says the change that waits,
+// and left what becomes of the load where the bound ends the wait. A load
+// whose link is lost is passed nothing, so it is not waited for
+// (JRN-CONFIGURE-SITE-001.C9, REQ-COMMISSIONING-CHECK-001.C3,
+// OBL-SAFETY-001.C6).
+func (c *check) waitStop(before, left string, poll func() error) (waited bool, err error) {
+	var from time.Time
+	for {
+		snap := c.Path.Snapshot()
+		h, held := c.Path.Hold(c.Load, snap, false)
+		if rep, _ := snap.Report(c.Load); !held || rep.Link.IsZero() {
+			if from.IsZero() {
+				return false, nil
+			}
+			// A cancel that arrived in the last poll of the wait.
+			err := c.ended()
+			c.leftRunning = err != nil
+			return true, err
+		}
+		now, d := snap.Time(), c.cfg.Load.Protections
+		if from.IsZero() {
+			from = now
+			c.announce(h, now, before, "and leaves the load running")
+		}
+		declared := d.MinOn
+		if d.MaxStops > 0 {
+			declared = max(declared, d.StopPeriod)
+		}
+		if since := now.Sub(from); waitExpired(since, declared, c.report) {
+			return true, c.end(KindNotReady, "a device protection did not allow the load to stop within %s (its %s and two report intervals)%s",
+				plain.Duration(since.Round(time.Second)), protectionOf(h, d), left)
+		}
+		if err := poll(); err != nil {
+			c.leftRunning = c.cancelled
+			return true, err
+		}
+	}
 }
 
 // step commands one level and compares the load's response with its
@@ -475,6 +586,12 @@ func (c *check) step(w float64) (held bool, err error) {
 	var before, gridBefore site.Reading
 	var t0, since time.Time
 	var p load.Passed
+	offered := false // the level was passed, not refused by a protection
+	defer func() {
+		if c.cancelled && !waitFrom.IsZero() && !offered {
+			c.leftStopped = true
+		}
+	}()
 	for {
 		snap = c.Path.Snapshot()
 		if err := c.observe(snap); err != nil {
@@ -497,14 +614,21 @@ func (c *check) step(w float64) (held bool, err error) {
 			return false, err
 		}
 		t0 = snap.Time()
+		if !waitFrom.IsZero() {
+			// The start was waited for.
+			if err := c.ended(); err != nil {
+				return false, err
+			}
+		}
 		p = c.send(snap, w)
 		if p.Reason() != load.ReasonProtection {
 			break
 		}
-		if err := c.waitProtection(&waitFrom, t0); err != nil {
+		if err := c.waitProtection(&waitFrom, snap); err != nil {
 			return false, err
 		}
 	}
+	offered = true
 	n := len(c.rec.Steps) + 1
 	resp := c.cfg.ResponseTime()
 	st := Step{RequestedW: w, CommandedW: p.Command().W}
@@ -572,6 +696,9 @@ func (c *check) step(w float64) (held bool, err error) {
 // time has passed, is within the tolerance of zero, and the run state it
 // reports is stopped (REQ-COMMISSIONING-CHECK-001.C8).
 func (c *check) stepOff() error {
+	if _, err := c.waitStop("switching it off", "", c.tick); err != nil {
+		return err
+	}
 	snap := c.Path.Snapshot()
 	if err := c.observe(snap); err != nil {
 		return err
@@ -877,6 +1004,11 @@ func (c *check) failSafe() error {
 	if c.cur <= failSafeW+band {
 		return c.end(KindFailSafe, "the smallest step above the floor (%.0f W) is no higher than what the device draws under its fail-safe (%.0f W), so engaging cannot be seen", c.cur, failSafeW)
 	}
+	if failSafeW < cfg.Load.FloorW-eps {
+		if err := c.awaitFailSafeStop(failSafeW + band); err != nil {
+			return err
+		}
+	}
 	if err := c.Path.StopRefresh(c.Load, true); err != nil {
 		return c.end(KindInterrupted, "the check could not stop refreshing the load's control: %v", err)
 	}
@@ -904,6 +1036,46 @@ func (c *check) failSafe() error {
 			return errEnded
 		}
 	}
+}
+
+// awaitFailSafeStop waits, before the check ceases to refresh a load its
+// device fail-safe will stop, while a protection holds that stop. A load that
+// meanwhile stops by itself or reports it has all it needs is not ready: a
+// draw already at or below atW, or a stopped run state, would be taken for the
+// fail-safe engaging (REQ-COMMISSIONING-CHECK-001.C2).
+func (c *check) awaitFailSafeStop(atW float64) error {
+	// While it waits, what the load reports of itself counts; with no wait,
+	// only its draw does, so a run state that disagrees with a running load
+	// stays the finding it is.
+	stopped := func(waiting bool) error {
+		when := "before the check observed its fail-safe"
+		if waiting {
+			when = "while the check waited to observe its fail-safe"
+		}
+		switch {
+		case waiting && c.rep.Satisfied:
+			return c.end(KindNotReady, "the load reported it has all it needs %s", when)
+		case waiting && c.rep.RunState == protect.Stopped || c.rep.Draw.Value <= atW:
+			return c.end(KindNotReady, "the load stopped by itself %s", when)
+		}
+		return nil
+	}
+	c.guard = func() error { return stopped(true) }
+	defer func() { c.guard = nil }()
+	waited, err := c.waitStop("letting its device fail-safe stop it", "", c.tick)
+	if err != nil {
+		return err
+	}
+	// A load that followed its last step is read and judged without a wait
+	// too, as it may have stopped since. One that did not follow has stopped
+	// nothing by itself, and its deviation is already found.
+	if n := len(c.rec.Steps); !waited && (n == 0 || !c.rec.Steps[n-1].Followed) {
+		return nil
+	}
+	if err := c.observe(c.Path.Snapshot()); err != nil {
+		return err
+	}
+	return stopped(waited)
 }
 
 // freshEnergy is the load's cumulative energy reading, when it has a fresh one.
@@ -959,12 +1131,26 @@ func (c *check) checkEnergy() error {
 
 // finish leaves the load at no more than its floor, whichever way the check
 // ended: the refresh is resumed and the floor commanded through the gate, and
-// the load is given the time to follow where the check was not stopped.
+// the load is given the time to follow where the check was not stopped. An
+// on/off load is switched off only once no device protection holds the stop;
+// where the caller ends the check, or the wait outlasts its bound, it is left
+// running (JRN-CONFIGURE-SITE-001.C9, OBL-SAFETY-001.C6).
 func (c *check) finish() {
 	_ = c.Path.StopRefresh(c.Load, false)
 	c.refreshing = false
-	if !c.started {
+	if c.leftRunning && c.onOff() {
 		return
+	}
+	// A check that ended before it commanded anything, or in a wait for a
+	// start, has still to bring a running load down to its floor; a load that
+	// is not running is sent nothing, so the held start is not made.
+	if (!c.started || c.leftStopped) && !c.foundRunning() {
+		return
+	}
+	if c.onOff() {
+		if _, err := c.waitStop("switching it off", "; it is left running", c.pollAtEnd); err != nil {
+			return
+		}
 	}
 	snap := c.Path.Snapshot()
 	floor := snap.Config(c.Load).Load.FloorW
@@ -992,4 +1178,33 @@ func (c *check) finish() {
 			return
 		}
 	}
+}
+
+// foundRunning is whether a continuous load held running by the gate's record
+// may be above its floor, so that commanding the floor lowers it and starts
+// nothing (REQ-COMMISSIONING-CHECK-001.C3): the command in force on it is
+// above the floor, whatever its draw reads, or no fresh draw shows it at or
+// below the floor. A load the record holds stopped is commanded nothing. An
+// on/off load's floor is its on draw.
+func (c *check) foundRunning() bool {
+	snap := c.Path.Snapshot()
+	rep, ok := snap.Report(c.Load)
+	cfg := snap.Config(c.Load)
+	if !ok || cfg.Kind == core.KindOnOff {
+		return false
+	}
+	running, inForceW := c.Path.Running(c.Load, snap)
+	floor := cfg.Load.FloorW + eps
+	return running && (inForceW > floor || !cfg.DrawFresh(rep.Draw, snap.Time()) || rep.Draw.Value > floor)
+}
+
+// pollAtEnd waits one poll of the wait to switch the load off, the check
+// having reached its result: it reads nothing into the findings, and ends the
+// wait only where the caller ends the check.
+func (c *check) pollAtEnd() error {
+	if err := c.ended(); err != nil {
+		return err
+	}
+	c.Sleep(c.poll)
+	return nil
 }

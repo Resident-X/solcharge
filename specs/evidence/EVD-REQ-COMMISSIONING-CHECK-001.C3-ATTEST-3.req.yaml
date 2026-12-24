@@ -1,0 +1,20 @@
+id: EVD-REQ-COMMISSIONING-CHECK-001.C3-ATTEST-3
+type: evidence
+title: Attestation of REQ-COMMISSIONING-CHECK-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T17:20:32Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-COMMISSIONING-CHECK-001.C3","synthesised_at":"2026-12-24T17:20:32.277298Z","entries":[{"input_id":"SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"05bca3844b0f0065ef3c13f59ea9cdf869bd53ac"},{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MAINT-PROVE-UNPROVEN-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"78aae6daf899620c0eaa9f54b731e5045324fa40"},{"input_id":"SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM","kind":"solution","state":"satisfied","status":"active","artifact_version":"d0dc7c5177db2fa7f9f343ff139cd327f8819724"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-COMMISSIONING-CHECK-001.C3, replacing the withdrawn one. Final-state intent: every command of the check stays within hard limits, device protections and the site import limit, and however the check ends the load is left at no more than its floor. Composition: SOL-RUN-COMMISSIONING-CHECK, SOL-ONBOARD-COMMISSION-IN-RUNNING-SYSTEM, SOL-MAINT-PROVE-UNPROVEN-CLAUSES, SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA, SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS, TSK-DEVICE-ONBOARDING, TSK-RUNNING-SYSTEM. Intent fit: hard limit TestSweepNeverCommandsAboveTheHardLimit; import limit TestSweepStoppedByTheImportLimitStillPasses and TestSweepAtTheImportLimitBoundary; protections and every way of ending in internal/simprofile/protection_wait_test.go, including TestACheckStoppedBeforeItsFirstCommandEndsAtTheFloor and TestACancelInAStartWaitLowersALoadThatStartedItself, and TestCheckInterruptedEndsAtTheFloor. Five blind refute passes; the last did not refute. Scope boundary: a load whose link is down as the check ends cannot be commanded and is brought down by the running program once it returns; a hard limit outranks a device protection (OBL-SAFETY-001.C15). Decision: attest.
+links:
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

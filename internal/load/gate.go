@@ -372,6 +372,56 @@ func (f *Interface) view(snap Snapshot, now time.Time, gate []gateState) *pass {
 	return p
 }
 
+// Hold is the device protection that holds a start (start true) or a stop of
+// the named load at the snapshot's time, and when it ends; ok is false where
+// none does. It is the declared protections' own judgement
+// ([protect.Declared.StartHold], [protect.Declared.StopHold]) of the gate's
+// record of the load, brought to the snapshot by the run-state step a pass
+// takes, which the record keeps as after a pass of no command, so a load the
+// gate had not yet seen is taken as it is found once and not anew at every
+// read. A load that is lost is passed nothing, so nothing of it is held, and a
+// stop is held only while the load may be running
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING). It is the commissioning
+// check's: whether a start is allowed stays the pass's to judge
+// (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
+func (h *Path) Hold(name string, snap Snapshot, start bool) (protect.Hold, bool) {
+	f := h.Interface
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, ok := f.byKey[name]
+	if !ok || !h.commissioning || snap.by != f {
+		return protect.Hold{}, false
+	}
+	now := f.clock.Now()
+	p := f.view(snap, now, f.gate)
+	rec, decl := f.gate[i].rec, p.loads[i].cfg.Load.Protections
+	switch {
+	case rec.Lost:
+	case start:
+		return decl.StartHold(rec.Protect, now)
+	case rec.Protect.MayRun():
+		return decl.StopHold(rec.Protect, now)
+	}
+	return protect.Hold{}, false
+}
+
+// Running reports whether the gate's record of the named load, brought to the
+// snapshot as [Path.Hold] brings it, holds it running, so that a command of a
+// level no higher than it runs at starts nothing, and the watts of the command
+// in force on it (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE). It is the
+// commissioning check's.
+func (h *Path) Running(name string, snap Snapshot) (running bool, inForceW float64) {
+	f := h.Interface
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i, ok := f.byKey[name]
+	if !ok || !h.commissioning || snap.by != f {
+		return false, 0
+	}
+	f.view(snap, f.clock.Now(), f.gate)
+	return f.gate[i].rec.Held(), f.gate[i].inForce.draw()
+}
+
 // siteRooms is each load's room under the site's hard limit on the snapshot:
 // the watts it could be counted at beside every other load as a pass would
 // count it, none of them lowered for it. It is the gate's own counting

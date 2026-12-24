@@ -560,8 +560,8 @@ func TestCheckStartsNoSoonerThanTheMinimumOffTime(t *testing.T) {
 			}
 			if wait := c.after < minOff; wait != (len(lines) == 1) {
 				t.Errorf("%d waiting lines printed, want one exactly when the check waits (%v): %q", len(lines), wait, lines)
-			} else if wait && (!strings.Contains(lines[0], "load charger") || !strings.Contains(lines[0], "minimum off time of "+minOff.String()) || !strings.Contains(lines[0], "at most "+(minOff+20*time.Second).String())) {
-				t.Errorf("the waiting line %q does not name the load, its minimum off time of %s and the bound", lines[0], minOff)
+			} else if wait && (!strings.Contains(lines[0], "load charger") || !strings.Contains(lines[0], "minimum off time of 1 minute") || !strings.Contains(lines[0], "seconds for its") || !strings.Contains(lines[0], "interrupting the command cancels the check without starting the load")) {
+				t.Errorf("the waiting line %q does not name the load, how long is left, its minimum off time of %s and that interrupting cancels", lines[0], minOff)
 			}
 			sent := 0
 			var first time.Time
@@ -700,7 +700,7 @@ func TestCheckEndsNotReadyWhenTheProtectionNeverAllowsTheStart(t *testing.T) {
 		t.Fatalf("want one %s finding, got passed=%v %v", commission.KindNotReady, rec.Passed, rec.Findings)
 	}
 	m := rec.Findings[0].Message
-	if !strings.Contains(m, "device protection") || !strings.Contains(m, "within 6s") || !strings.Contains(m, "10m0s") {
+	if !strings.Contains(m, "device protection") || !strings.Contains(m, "within 6 seconds") || !strings.Contains(m, "10 minutes") {
 		t.Errorf("the finding %q does not name the device protection, the time waited (6s) and the minimum off time", m)
 	}
 	for _, x := range commandsAt(t, r.cp)[setup:] {

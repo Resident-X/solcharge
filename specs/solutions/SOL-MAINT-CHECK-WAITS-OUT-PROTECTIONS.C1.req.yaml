@@ -1,0 +1,12 @@
+id: SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS.C1
+type: criterion
+title: The check breaks no protection and a request in force can always be ended
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  On a load declaring device protections, the check makes no start or stop they hold: a stop of a running load, the fail-safe stop and the final switch-off wait for the minimum on time and the limit on stops, a start waits for the minimum off time; each wait says why and how long, the check then carries on and gives its result, and cancelling during a wait makes no held change; a load that stops by itself or reports itself satisfied while the fail-safe observation waits is not counted as the fail-safe engaging; a protection that outlasts its bound ends the check naming it. The card offers Cancel forced run, and Resume for a stop, whenever one is in force, whatever the policy now allows. Scope: the check's starts and stops, one read on the commissioning handle, the card's per-load actions, the setup guide's sentence on the wait, and their tests through the running program and the card harness.
+links:
+  - target: SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS
+    type: criterion-of

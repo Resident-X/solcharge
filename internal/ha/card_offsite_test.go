@@ -1102,13 +1102,13 @@ func TestShippedCardFailsWithAViolationInserted(t *testing.T) {
 		}
 		return 1 + strings.Count(before, "\n")
 	}
-	const method, style = "${lim.forced ? ", "const STYLE = `"
+	const method, style = "${lim.forced || forcedHeld ? ", "const STYLE = `"
 	for _, c := range []struct {
 		name, src string
 		want      []cardWant
 	}{
 		{"near the start", strings.Replace(card, "\n", "\nfetch(u);\n", 1), []cardWant{{2, refusedName, "fetch"}}},
-		{"in a template's expression within a method", strings.Replace(card, method, "${fetch(u) && lim.forced ? ", 1),
+		{"in a template's expression within a method", strings.Replace(card, method, "${fetch(u) && lim.forced || forcedHeld ? ", 1),
 			[]cardWant{{lineOf(t, method), refusedName, "fetch"}}},
 		{"in the style block", strings.Replace(card, style, style+"\n@import \"//example.org/a.css\";", 1),
 			[]cardWant{{lineOf(t, style) + 1, otherHost, `"//"`}, {lineOf(t, style) + 1, unfixedAddress, "@import address"}}},

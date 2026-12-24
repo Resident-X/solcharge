@@ -1,0 +1,21 @@
+id: EVD-SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T16:29:00.04783Z"
+artifact:
+  kind: external
+  references:
+    - internal/simprofile/protection_wait_test.go::TestTheOpeningStopWaitsOutTheMinimumOnTime,TestTheFailSafeStopAndTheFinalSwitchOffWaitOutTheMinimumOnTime,TestAShortMinimumOnTimeHoldsNoStop,TestTheLimitOnStopsHoldsTheFailSafeStop,TestCancellingAWaitMakesNoHeldChange,TestALoadThatStopsDuringTheWaitIsNotAFailSafeObserved,TestAWaitThatOutlastsItsBoundEndsTheCheck,TestACheckThatDidNotPassStillWaitsToSwitchTheLoadOff,TestAContinuousLoadWaitsOnlyWhereItsFailSafeStopsIt,TestCancellingInTheLastPollOfAWaitMakesNoHeldChange,TestNoWaitIsAnnouncedAfterACancel,TestAWaitForALimitOnStopsEndsAtItsBound,TestCancellingInTheLastPollOfAContinuousLoadsWait
+    - internal/simprofile/minimum_off_test.go::TestACheckOfAnOnOffLoadWaitsOutItsMinimumOffTime
+    - cmd/solcharge/commission_protection_walk_test.go::TestWalkHeaterCheckWaitsOutItsMinimumOnTime,TestWalkHeaterCheckInterruptedInAWaitLeavesItRunning
+    - internal/commission/check_test.go::TestCheckStartsNoSoonerThanTheMinimumOffTime,TestCheckEndsNotReadyWhenTheProtectionNeverAllowsTheStart
+    - internal/ha/card_logic_test.go::TestCardAlwaysOffersTheEndOfARequestInForce
+  artifact_version: 05bca3844b0f0065ef3c13f59ea9cdf869bd53ac
+attested_by: crun-8a0c45ba417aba65
+links:
+  - target: SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS.C1
+    type: satisfies

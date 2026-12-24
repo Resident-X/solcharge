@@ -1,0 +1,20 @@
+id: EVD-OBL-SAFETY-001.C6-ATTEST-3
+type: evidence
+title: Attestation of OBL-SAFETY-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T17:20:33Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C6","synthesised_at":"2026-12-24T17:20:33.000816Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"39ffa839a252ce7b0f191308f98c491dcdff0a34"},{"input_id":"SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"05bca3844b0f0065ef3c13f59ea9cdf869bd53ac"},{"input_id":"SOL-MAINT-COMMISSION-WAITS-FOR-MIN-OFF","kind":"solution","state":"satisfied","status":"active","artifact_version":"f369a679d708db3c61eec283467e5965f7f7d4c1"},{"input_id":"SOL-MAINT-CORE-STATE-AND-BOUNDARIES","kind":"solution","state":"satisfied","status":"active","artifact_version":"4c653a8d8501f53a26e7f9810f6a9feba0824a2c"},{"input_id":"SOL-MAINT-GATE-REFUSED-START-SENDS-NO-LEVEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"30183618fcacd7af9303d6a33bbca64c9ef65924"},{"input_id":"SOL-MAINT-SCENARIOS-CONTROL-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"1949dc2a5b63712975b9546d7e913f010866a50b"},{"input_id":"SOL-MAINT-SELF-STOPPED-LOAD-RESTARTS-UNDER-ITS-PROTECTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"0feec5080bb9499eac90cfff1c7048ff8612841d"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-SAFETY-001.C6. Final-state intent: commands respect device protections under every input sequence, including repeated restarts. Enforcement: gate - the seeded-sequence and restart tests (internal/reqscenario/req_protections_test.go, req_onoff_test.go, internal/load restart tests) and the commissioning protection tests (internal/simprofile/protection_wait_test.go) run in the pull-request and daily test gates. The commissioning check, the path that broke this, now waits out protections. Blind refute pass: not refuted. Scope boundary: a hard limit outranks a device protection (OBL-SAFETY-001.C15). Decision: attest.
+links:
+  - target: OBL-SAFETY-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

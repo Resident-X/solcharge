@@ -1,0 +1,20 @@
+id: EVD-JRN-OVERRIDE-001.C5-ATTEST-2
+type: evidence
+title: Attestation of JRN-OVERRIDE-001.C5
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T17:20:32Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-OVERRIDE-001.C5","synthesised_at":"2026-12-24T17:20:32.628983Z","entries":[{"input_id":"SOL-HA-POLICY-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"115acc77b61640ed25ab06a606c191bdc4344b1a"},{"input_id":"SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"05bca3844b0f0065ef3c13f59ea9cdf869bd53ac"},{"input_id":"SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"cd4fb118b271f460a134fd2792861ff9b5aa45ab"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-OVERRIDE-001.C5. Final-state intent: a forced run in force keeps running when a later policy change would no longer allow it, only new requests are judged by the change, the household member can still cancel it, and hard and site limits still bind. Composition: SOL-HA-POLICY-ENTRY, SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW, SOL-MAINT-CHECK-WAITS-OUT-PROTECTIONS. Intent fit: the program walks prove the run continues and the limits bind; the card now offers the end of a request in force (TestCardAlwaysOffersTheEndOfARequestInForce, with rendered checks in light and dark at phone and desktop width). Blind refute pass: not refuted. Scope boundary: a forced run with an energy amount across a policy change has no separate case. Decision: attest.
+links:
+  - target: JRN-OVERRIDE-001.C5
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
