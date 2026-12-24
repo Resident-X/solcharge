@@ -23,9 +23,10 @@ const respond = 10 * time.Second
 
 func newOfferedRig(stepA, sentA float64) *offeredRig {
 	d := &Driver{c: &Central{log: &strings.Builder{}}, cfg: config.Load{StepA: stepA, ResponseTime: respond},
-		statable: func(float64) bool { return true }}
+		statable:      func(float64) bool { return true },
+		failSafeAfter: 5 * time.Hour, skew: 2 * time.Hour} // queued readings carry old stamps
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	l := &link{d: d, status: "Charging", sent: true, sentA: sentA, changedAt: t0}
+	l := &link{d: d, armed: true, clockSet: true, skewSeen: true, status: "Charging", sent: true, sentA: sentA, sentAt: t0, changedAt: t0}
 	d.cur = l
 	return &offeredRig{d: d, l: l, t0: t0}
 }
@@ -41,6 +42,25 @@ func (r *offeredRig) step(t *testing.T, what string, want float64) {
 	if got := r.d.ObservedStepA(); got != want {
 		t.Errorf("%s: observed step %g A, want %g A", what, got, want)
 	}
+}
+
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: nothing is judged while the fail-safe is
+// unconfirmed, and once it is confirmed the charger has its response time to
+// apply the limit before a reading counts.
+func TestReadingsCountFromTheResponseTimeAfterTheFailSafeIsConfirmed(t *testing.T) {
+	r := newOfferedRig(0.5, 13.5)
+	r.l.skewed = true
+	r.read(13)
+	r.read(13)
+	r.step(t, "unconfirmed", 0)
+	from := r.t0.Add(time.Minute)
+	r.l.skewed = false
+	r.l.judgeFrom(false, from)
+	r.l.offered(13, from.Add(respond))
+	r.l.offered(13, from.Add(respond+time.Nanosecond))
+	r.step(t, "one reading at the response time and one after it", 0)
+	r.l.offered(13, from.Add(respond+time.Second))
+	r.step(t, "two after it", 1)
 }
 
 // REQ-OBSERVED-ONLY-TIGHTENS-001.C1: the boundaries of what a charger's offered
