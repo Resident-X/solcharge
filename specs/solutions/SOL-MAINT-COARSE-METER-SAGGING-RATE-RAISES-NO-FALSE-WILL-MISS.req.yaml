@@ -3,11 +3,17 @@ type: deliverable
 category: solution
 title: A coarse meter does not raise a false will-miss alert
 status: active
-version: 1
+version: 2
 text: |
-  The achieved rate divides the energy gained by all the time spent drawing (internal/core/deadline/achieved.go, Stretch.RateW). Between steps of a coarse meter it sags, and the deadline judgement treats it as a known prediction (internal/loop/progress.go), so a load on track can be reported as going to miss its deadline, with a finish time later than it will be.
+  The achieved rate divides the energy gained by all the time spent drawing (internal/core/deadline/achieved.go, Stretch.RateW). Between steps of a coarse meter it sags, and the deadline judgement treats it as a known prediction (internal/loop/progress.go), so a load on track is reported as going to miss its deadline, with a finish time later than it will be.
 
-  Work: the achieved rate reuses the measure from one register movement to a later one that the latest start uses. Found by reading the code; not yet reproduced or confirmed.
+  Reproduced: 8 kWh due in four hours, a true 3420 W draw, 1000 Wh register steps, one-second decisions. An alert is raised at 30 minutes, the shown finish runs as late as 4h41, and 307 of 5401 decisions alert; at 300 Wh steps, 93 do.
+
+  Correcting the rate alone is not enough: the energy taken since the last register step is not credited, so the finish still slides between steps (17.5 minutes at 1000 Wh).
+
+  A probed rule removes the false alerts: measure the rate from register movement to movement, credit the energy sent since the last movement up to one step, and take that credit back once the register is overdue. It reports a stalled or slightly slow load later.
+
+  Open, for the owner: on a coarse meter, a late warning or a false one. This can only be built once that is answered.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from

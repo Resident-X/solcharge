@@ -3,9 +3,9 @@ type: deliverable
 category: solution
 title: A load slower than expected is learned at its true rate
 status: active
-version: 1
-text: |-
-  A load slower than expected is not learned reliably, so predictions and latest starts built on the learned rate are wrong. Both faults are on the main line.
+version: 4
+text: |
+  A load slower than expected is not learned reliably, so the predictions the site owner reads, and the latest starts built on the learned rate, are wrong. Both faults are on the main line.
 
   (a) Repeated runs offering the load less than its most walk the learned rate far below the truth: the load draws a little under each offer and each result becomes the next expectation. A probe of a load taking a fixed share of each offer fell from about 6000 W to 1200-2300 W.
 
@@ -17,6 +17,41 @@ text: |-
   - Never lowering on a smaller offer regresses slow-load detection: a slow load offered less than its most no longer moves the rate or the latest start (a load at 70% of its rate under a smaller offer stayed at the old rate).
   - Scaling by the share of the offer taken creeps down on coarse, slow-reporting meters, which keep only the noisy-low readings (true 3420 W fell to about 2500-3100 W over 200 runs at 300 and 1000 Wh steps).
   A load capped below its offer and a load taking a fixed share look the same at a single offer level.
+
+  The settled rule.
+
+  Learned rate. Each span between register movements is one of:
+  - Full: commanded within a step of the most, or its offer came down from there by the underdraw headroom alone (any other limit that lowers it ends this until it is again commanded within a step of the most); and drawing as sent.
+  - Smaller: a step or more below the most, but at or above the expected rate, and drawing as sent.
+  - Low: offered as in Full, but drawing below the sent level (at most the expected rate) by more than the tolerance, and still above the draw the core treats as not drawing.
+  - Anything else: discarded or held back, as today, except that a load is not held back when its offer came down from there by the underdraw headroom alone, in the sense given for Full.
+
+  A run teaches from the first of Full, Smaller, Low that lasted the minimum run. Full or Low teaches its measured rate. Smaller teaches its measured rate only if that is at or above the expected rate, so it never lowers the rate. A kind counts only if its timing uncertainty is at most the tolerance of the time measured (equal counts). The uncertainty is the reading delay before each unbroken stretch of its spans. The reading delay is the latest gap between register readings; for Full and Low it is at most a quarter of the time one step takes at the expected rate, and it is the whole gap when no step has been seen. Smaller, which can only raise the prediction, uses the whole gap.
+
+  Pace of the run in progress (the latest start). As today, unscaled, but Low spans now count too. The overdue rule is unchanged, and Low spans accrue no expected energy.
+
+  True rate means what the load delivers when offered its most, after the headroom rule has acted: the settled draw under that rule, never the load's share times its most. Tests compare against the settled draw.
+
+  What is promised by register kind:
+  (a) A register that reports on movement, or at least four times in the time one step takes at the expected rate, with a step seen: a load offered its most is learned within the tolerance, on runs long enough for the reading delay.
+  (b) No step ever seen: the whole gap counts as the delay, so nothing is learned until a step is seen or runs are long enough.
+  (c) A register reporting less often than in (a): no accuracy is promised for a load offered its most. The learned rate may be off by up to the reading gap, as it can be today.
+  (d) On any register, a smaller offer never lowers the rate.
+  (e) A stale or unreadable register teaches nothing.
+
+  Code locus and placement (extend existing seams; nothing here is already built):
+  - The learner in internal/core/deadline/deadline.go: Learner.count, register and endRun. The quarter-step cap on the reading delay goes in register. New learner fields are optional additions to the existing state section.
+  - What was sent: two new Sent fields, set in sentTo in internal/loop/loop.go: whether the offer came down from within a step of the most by headroom alone (kept from decision to decision and cleared by a restart; the last decision's binding alone is not enough, since it names headroom even when another limit had already lowered the command) and the not-drawing threshold for the load's kind.
+  - The simulated load in internal/load/loadtest/simulated.go needs register options for slow reporting and for reporting on movement.
+  - docs/STATE.md and docs/MQTT.md are updated where learning is described.
+
+  Existing test fixtures that change on purpose:
+  - TestPredictionConvergesOnTheRealLoad: its simulator gives a most of 1 MW, so every run is a tiny offer; set the most to the draw.
+  - TestSamplesAreMeasuredBetweenRegisterMovements and TestRestartingTheTotalsKeepsTheSampleAndTheRun: offered half the most; set the most to 3600 W.
+  - TestTheMinimumRunBoundary: builds the learner's fields by hand and needs the new ones.
+  - TestPredictionIsTheSameAfterARestart: its last sample came from a smaller offer; set a 16 A limit.
+
+  These must pass unchanged: TestASpanBelowTheExpectedRateTeachesNothing, TestOnlyASpanNotHeldBackTeaches, TestRepeatedHeldRunsNeverLowerTheLearnedRate, TestALoadCommandedWithinAStepOfFullIsLearned.
 links:
   - target: DEL-MAINTENANCE.C1
     type: derives-from
@@ -30,3 +65,9 @@ links:
     type: justified-by
   - target: REQ-LATEST-START-001.C2
     type: targets
+  - target: DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 fresh brief reviewer
+  fingerprint: 18e62b40ba201ebd3713f20159dd9a77b61e0db0bb81b8d8beae20a50b4b1bd4
+  gating_profile: ""

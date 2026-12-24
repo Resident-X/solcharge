@@ -94,24 +94,47 @@ the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
 of `samples`.
 
 The run in progress is `in_run` and `run_for`, the time it has counted not held
-back and drawing what it was sent. It is held back when sent nothing, or commanded
-below its expected rate and also a whole step or more below the most it can be
-commanded to. A rate is measured only from one movement of
-the energy register to a later one: `moved_wh` and `moved_for` are what the run's
-pace has measured that way, `sample_wh` and `sample_for` what its sample has, and
-`over_wh` and `over_expected_wh` the energy measured and expected over every
-counted span, those it was held back in included. `span_for` and
-`span_wh` are the time and the energy expected since the register last moved (or
-since the run's first reading), `anchored` whether that span began at a movement,
-`discarded` whether it can no longer be measured, `below` whether the load was
-held back in some of it, and `recent` the intervals (`end`, `for`, `wh`,
-`discarded`, `below`) a later reading's receipt may fall inside. `unmoved_wh` is
-the energy expected up to the receipt of the latest new reading that showed no
-movement. `step_wh` is the largest single increase of the register seen while
-observing a run. `counted_wh`, `counted_expected_wh` and `counted_at` are the
-latest span counted whole. `last_at` is the last decision it was brought up to
-date at; `last_wh`, `have_wh`, `reg_at` and `run_read` are the last fresh register
-reading, when it was received and whether it was taken in the run in progress.
+back and not discarded. The load is offered its most when commanded less than a
+step short of the most it can be commanded to, or when its offer came down from
+there by the underdraw headroom alone. It is held back when sent nothing, or
+offered less than its most and below its expected rate.
+
+A rate is measured only from one movement of the energy register to a later one,
+and each such span is one of three kinds: Full (offered the most and drawing what
+it was sent), Smaller (offered less, at or above its expected rate, and drawing
+what it was sent) or Low (offered the most, drawing below what was sent by more
+than the tolerance, and still drawing). A span with any smaller offer in it is
+Smaller, and otherwise one with any Low time is Low. The run teaches from the
+first kind, in that order, that lasted `deadline_min_run` and whose timing
+uncertainty is at most the tolerance of the time measured. Smaller teaches only a
+rate at or above the expected one, so it never lowers it. The uncertainty adds,
+before each unbroken stretch of a kind, the reading delay: the time between
+register readings, for Full and Low at most a quarter of the time a step takes at
+the expected rate. So a run must be long enough for the delay to be small beside
+it, and a register that reports less often than four times a step promises no
+accuracy.
+
+`moved_wh` and `moved_for` are what the run's pace has measured, `sample_wh` and
+`sample_for` what its sample has, all kinds together; `full_for` and
+`full_unsure` are the Full time and uncertainty, and `smaller` and `low` (each
+`run_for`, `wh`, `for`, `unsure`) those kinds' time, measured energy, time and
+uncertainty. `last_kind` is the kind of the latest measured span, `anchor_gap`
+the time between the readings before the one that began the span in progress.
+`over_wh` and `over_expected_wh` are the energy measured and expected over every
+counted span, those it was held back in included and those with Low time not.
+`span_for` and `span_wh` are the time and the energy expected since the register
+last moved (or since the run's first reading), `anchored` whether that span
+began at a movement, `discarded` whether it can no longer be measured, `below`,
+`span_smaller` and `span_low` whether the load was held back, offered less or
+drawing Low in some of it, and `recent` the intervals (`end`, `for`, `wh`,
+`discarded`, `below`, `smaller`, `low`) a later reading's receipt may fall
+inside. `unmoved_wh` is the energy expected up to the receipt of the latest new
+reading that showed no movement. `step_wh` is the largest single increase of the
+register seen while observing a run. `counted_wh`, `counted_expected_wh` and
+`counted_at` are the latest span counted whole. `last_at` is the last decision it
+was brought up to date at; `last_wh`, `have_wh`, `reg_at` and `run_read` are the
+last fresh register reading, when it was received and whether it was taken in the
+run in progress.
 
 The energy expected over an interval is what was sent to the load for it (the
 level its driver accepted), never
