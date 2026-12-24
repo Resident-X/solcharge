@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -205,5 +206,52 @@ func TestAForcedRunPreviewSaysAnUnconfirmedFailSafeHoldsTheLoad(t *testing.T) {
 		l.r.cp.SetClockSkew(0)
 		l.r.cp.SampleNow()
 		l.draws("once the fail-safe is confirmed", runPowerW)
+	})
+}
+
+// OBL-USABILITY-001.C3, OBL-USABILITY-001.C2, REQ-LOST-LOAD-001.C1: with the
+// charger lost a forced run is previewed as not going ahead, with its reason
+// and what has to clear, as is a withdrawal that leaves the run in place; the
+// run starts once the charger reports again.
+func TestAForcedRunPreviewSaysALostLoadsRunDoesNotGoAhead(t *testing.T) {
+	slowLimited(t)
+	w := newPolicyWalk(t, filePolicy)
+	l := &limited{policyWalk: w}
+	const lostWords = "The load has not reported. It is left to its own fail-safe."
+	// The session, which a request applies to, outlasts the silence.
+	b, err := os.ReadFile(l.r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	if !strings.Contains(text, "\ntuning:\n") {
+		t.Fatal("the file has no tuning section")
+	}
+	text = strings.Replace(text, "\ntuning:\n", "\ntuning:\n  session_absence: 1h\n", 1)
+	if err := os.WriteFile(l.r.path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l.run(func() {
+		l.start()
+		l.drawsAfter(time.Minute)
+		l.r.dial = false // the rig otherwise redials at its next step
+		l.r.cp.DropLink()
+		l.r.settle()
+		l.drawsAfter(10 * time.Minute) // far beyond the loss bound
+		pv, a := l.c.ask("charger", forcedBody(askW))
+		if !pv.Accepted || !a.Accepted {
+			t.Fatalf("the forced run was answered %+v, %+v", pv, a)
+		}
+		l.heldIs(pv, "The run does not go ahead now. "+lostWords+" It starts once the load reports again, if that is before %s.", 0, lostWords)
+		if _, a := l.c.ask("charger", `"command":"target","kwh":2`); !a.Accepted {
+			t.Fatalf("the target was answered %+v", a)
+		}
+		out := l.c.previewOnly("solcharge/load/charger/command", `"command":"withdraw","request":"target"`)
+		tail := " It does not go ahead now. " + lostWords + " It starts once the load reports again, if that is before "
+		if !strings.Contains(out.Words, tail) || out.Expected["outcome"] != "does not run" || out.Expected["power_w"] != 0.0 || out.Expected["held_by"] != lostWords {
+			t.Errorf("the withdrawal previews %q %v, want %q in it", out.Words, out.Expected, tail)
+		}
+		l.r.dial = true
+		l.draws("once the load reports again", runPowerW)
 	})
 }

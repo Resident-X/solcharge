@@ -165,11 +165,15 @@ func (cfg Config) forcedLimit(k controller, ctl continuous.Config, in Inputs, b 
 	return ForcedLimit{By: low.by, LevelW: w, Scheduled: scheduled}, low.bind
 }
 
-// ForcedHold is a hold that keeps a forced run below its power because a
-// reading it relies on is out of date or the load's fail-safe is unconfirmed.
-// Its zero value is none.
+// ForcedHold is what outranks the limits and keeps a forced run below its
+// power: the load is lost, faulted or unavailable, a reading it relies on is
+// out of date, or its fail-safe is unconfirmed. Its zero value is none.
 type ForcedHold struct {
-	// Stale and FailSafe are the holds in force.
+	// Lost, Fault and Unavailable are the holds under which the load does not
+	// run; at most one is set, the first in this order, and no other hold with
+	// it.
+	Lost, Fault, Unavailable bool
+	// Stale and FailSafe are the holds in force on a load that is none of those.
 	Stale, FailSafe bool
 	// LevelW is what the load draws while held, zero where it does not run.
 	LevelW float64
@@ -179,13 +183,21 @@ type ForcedHold struct {
 }
 
 // Holds reports whether the run is held.
-func (h ForcedHold) Holds() bool { return h.Stale || h.FailSafe }
+func (h ForcedHold) Holds() bool {
+	return h.Lost || h.Fault || h.Unavailable || h.Stale || h.FailSafe
+}
 
 // Reason is why the run is held, in the status's words, the stale reading
 // first (OBL-USABILITY-001.C2). A load that does not run is not also said to be
 // held at its lowest level.
 func (h ForcedHold) Reason() string {
 	switch {
+	case h.Lost:
+		return reasons[BindingLost]
+	case h.Fault:
+		return reasons[BindingFault]
+	case h.Unavailable:
+		return reasons[BindingUnavailable]
 	case h.Stale && h.FailSafe && h.LevelW > 0:
 		return reasons[BindingStale] + " " + reasons[BindingFailSafe]
 	case h.Stale:
@@ -199,13 +211,18 @@ func (h ForcedHold) Reason() string {
 }
 
 // forcedHold is the hold on a forced run of the guaranteed draw g and the
-// power given, by the stale-data rule and the unconfirmed fail-safe's floor the
-// decision applies, from the command in force; its level is what those two
-// rules alone allow. A lost load is left to its own fail-safe, and an
-// unavailable or faulted one is off whatever these say: none is judged for them.
+// power given. A lost load is not commanded, and a faulted or unavailable one
+// is off, whatever else holds. Otherwise it is the stale-data rule and the
+// unconfirmed fail-safe's floor the decision applies, from the command in
+// force, and its level is what those two rules alone allow.
 func (cfg Config) forcedHold(k controller, in Inputs, prev State, g, power float64, now time.Time) ForcedHold {
-	if !in.Available || in.Fault || cfg.lost(in, now) {
-		return ForcedHold{}
+	switch {
+	case cfg.lost(in, now):
+		return ForcedHold{Lost: true}
+	case in.Fault:
+		return ForcedHold{Fault: true}
+	case !in.Available:
+		return ForcedHold{Unavailable: true}
 	}
 	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
 	lc := lowerCtx{cfg: cfg, next: &prev, cmdW: prev.Command.W(), failSafeConfirmed: in.FailSafeConfirmed,
@@ -258,7 +275,7 @@ type ForcedRun struct {
 	// OwnMaximum says the load's own maximum gives the held level, so no
 	// returning room raises it.
 	OwnMaximum bool
-	// Hold is the stale reading or unconfirmed fail-safe that keeps the run
+	// Hold is what outranks the limits and keeps the run
 	// below its power now; its zero value is none. Where it holds, Limit is set
 	// only if a limit keeps the run down too.
 	Hold ForcedHold
@@ -270,8 +287,9 @@ type ForcedRun struct {
 // of its power, the load's own maximum, the room under the site's hard limit
 // and the headroom under the lowest import cap. The cap is judged only on a
 // fresh site reading and, for a load in command, a fresh reading of its draw.
-// A stale reading or an unconfirmed fail-safe that keeps the load lower still
-// is given as its hold. It commands nothing.
+// A lost, faulted or unavailable load, a stale reading or an unconfirmed
+// fail-safe that keeps the load lower still is given as its hold. It commands
+// nothing.
 func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
 	ctl := cfg.controlFor(prev, in.Observed.StepW)
 	k := cfg.controllerFor(ctl)

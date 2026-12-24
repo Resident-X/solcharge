@@ -423,7 +423,7 @@ type RequestPreview struct {
 	EnergyWh   float64
 	Limit      core.ForcedLimit
 	OwnMaximum bool
-	// Hold is the stale reading or unconfirmed fail-safe that keeps it lower.
+	// Hold is what outranks the limits and keeps it lower.
 	Hold core.ForcedHold
 	// After is what the load does once a withdrawal has taken effect.
 	After After
@@ -436,7 +436,7 @@ type After struct {
 	ForcedW              float64
 	ForcedEnds           string
 	// ForcedLimit is the limit that holds the remaining forced run now, and
-	// ForcedHold the stale reading or unconfirmed fail-safe that does. Scheduled
+	// ForcedHold what outranks the limits and does. Scheduled
 	// says the run that remains is the standing policy's, whose limit is said
 	// only beside a hold. Now is the instant judged at, and Until the run's stated end,
 	// zero for none.

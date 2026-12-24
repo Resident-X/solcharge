@@ -456,7 +456,11 @@ func forcedWords(p loop.RequestPreview, d detail) (string, detail) {
 		d.Until = p.Until.Format(time.RFC3339)
 	}
 	if !(level > 0) && p.Hold.Holds() {
-		return fmt.Sprintf("Does not run now. %s %s", d.HeldBy, holdClears(p.Hold, p.Until, p.Now)), d
+		not := "Does not run now."
+		if p.Hold.Lost {
+			not = "The run does not go ahead now."
+		}
+		return fmt.Sprintf("%s %s %s", not, d.HeldBy, holdClears(p.Hold, p.Until, p.Now)), d
 	}
 	if p.Limit.Holds() && !(level > 0) {
 		starts := "It starts when room returns."
@@ -498,6 +502,15 @@ func outcomeAt(level float64) string {
 // before its end, promising no level (OBL-USABILITY-001.C3).
 func holdClears(h core.ForcedHold, until, now time.Time) string {
 	var once []string
+	if h.Lost {
+		once = append(once, "the load reports again")
+	}
+	if h.Fault {
+		once = append(once, "the fault clears")
+	}
+	if h.Unavailable {
+		once = append(once, "the load is available")
+	}
 	if h.Stale {
 		once = append(once, "the measurement is current again")
 	}
@@ -584,7 +597,10 @@ func afterWords(a loop.After) string {
 // and when it starts or rises.
 func heldWords(it string, a loop.After) string {
 	level := it + " does not run now."
-	if a.ForcedHold.LevelW > 0 {
+	switch {
+	case a.ForcedHold.Lost:
+		level = it + " does not go ahead now."
+	case a.ForcedHold.LevelW > 0:
 		level = fmt.Sprintf("%s is held at %s.", it, watt(math.Round(a.ForcedHold.LevelW)))
 	}
 	return fmt.Sprintf("%s %s %s", level, a.ForcedHold.Reason(), holdClears(a.ForcedHold, a.Until, a.Now))

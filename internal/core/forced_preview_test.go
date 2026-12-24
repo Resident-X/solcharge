@@ -160,44 +160,77 @@ func TestAHeldForcedRunIsSaidAsTheDecisionThenCommandsIt(t *testing.T) {
 }
 
 // OBL-USABILITY-001.C3, DEF-HARD-LIMIT: a load already at its own maximum is
-// held by that and not by a stale reading, and one below it by the reading. A
-// load that is lost, unavailable or faulted is not said to be held at a level.
-func TestAForcedRunsHoldIsNotSaidWhereSomethingElseHasTheLoad(t *testing.T) {
+// held by that and not by a stale reading, and one below it by the reading.
+func TestAForcedRunsStaleHoldIsNotSaidAtTheLoadsOwnMaximum(t *testing.T) {
 	cfg := coretest.Cfg
 	now := coretest.T0
-	old := now.Add(-2 * time.Minute)
 	for _, c := range []struct {
-		what string
 		cmdW float64
-		edit func(*core.Inputs)
 		held bool
-	}{
-		{"at the maximum", 7400, func(in *core.Inputs) { in.Site.Grid.Received = old }, false},
-		{"below the maximum", 7300, func(in *core.Inputs) { in.Site.Grid.Received = old }, true},
-		{"lost", 0, func(in *core.Inputs) { in.LastReport, in.FailSafeConfirmed = now.Add(-cfg.LossBound), false }, false},
-		{"unavailable", 0, func(in *core.Inputs) { in.Available, in.FailSafeConfirmed = false, false }, false},
-		{"faulted", 0, func(in *core.Inputs) { in.Fault, in.FailSafeConfirmed = true, false }, false},
-	} {
-		prev := core.State{}
-		if c.cmdW > 0 {
-			prev.Command = core.Level(c.cmdW)
-		}
+	}{{7400, false}, {7300, true}} {
+		prev := core.State{Command: core.Level(c.cmdW)}
 		in := forced(now, prev, 7500, 0)
 		in.SiteRoom = core.Room{}
-		c.edit(&in)
+		in.Site.Grid.Received = now.Add(-2 * time.Minute)
 		if got := cfg.ForcedRunNow(in, prev, now); got.Hold.Holds() != c.held {
-			t.Errorf("%s: held %t (%+v), want %t", c.what, got.Hold.Holds(), got.Hold, c.held)
+			t.Errorf("at %g W: held %t (%+v), want %t", c.cmdW, got.Hold.Holds(), got.Hold, c.held)
 		}
 	}
 }
 
-// OBL-USABILITY-001.C3, REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a load seen to
-// apply only coarser steps is said to run at whole steps of them.
-func TestAForcedRunIsSaidAtTheCoarserStepTheLoadApplies(t *testing.T) {
-	in := forced(coretest.T0, core.State{}, 2900, 2400)
-	in.Observed.StepW = 500
-	got := coretest.Cfg.ForcedRunNow(in, core.State{}, coretest.T0)
-	if got.PowerW != 2500 || got.Limit.LevelW != 2000 {
-		t.Errorf("said %g W held at %g W, want 2500 W held at 2000 W", got.PowerW, got.Limit.LevelW)
+// OBL-USABILITY-001.C3, OBL-USABILITY-001.C2, REQ-LOST-LOAD-001.C1: a lost,
+// faulted or unavailable load is said not to run, held by that one cause, the
+// loss before the fault before the unavailability and each before a stale
+// reading or an unconfirmed fail-safe, and the decision then commands it
+// nothing or off. A load exactly at its loss bound is lost and one just inside
+// it is not.
+func TestALostFaultedOrUnavailableLoadsForcedRunIsSaidNotToRun(t *testing.T) {
+	cfg := coretest.Cfg
+	now := coretest.T0
+	silent := func(age time.Duration) func(*core.Inputs, time.Time) {
+		return func(in *core.Inputs, _ time.Time) { in.LastReport = now.Add(-age) }
+	}
+	fault := func(in *core.Inputs, _ time.Time) { in.Fault = true }
+	away := func(in *core.Inputs, _ time.Time) { in.Available = false }
+	both := func(a, b func(*core.Inputs, time.Time)) func(*core.Inputs, time.Time) {
+		return func(in *core.Inputs, at time.Time) { a(in, at); b(in, at) }
+	}
+	worse := func(in *core.Inputs, at time.Time) {
+		in.Site.Grid.Received, in.FailSafeConfirmed = at.Add(-2*time.Minute), false
+	}
+	lost := core.ForcedHold{Lost: true}
+	faulted := core.ForcedHold{Fault: true}
+	unavailable := core.ForcedHold{Unavailable: true}
+	for _, c := range []struct {
+		what   string
+		edit   func(*core.Inputs, time.Time)
+		want   core.ForcedHold
+		reason string
+	}{
+		{"just inside the loss bound", silent(cfg.LossBound - time.Nanosecond), core.ForcedHold{}, ""},
+		{"at the loss bound", silent(cfg.LossBound), lost, "The load has not reported. It is left to its own fail-safe."},
+		{"faulted", fault, faulted, "The load reports a fault, so it is stopped."},
+		{"unavailable", away, unavailable, "The load is not available, so it stays off."},
+		{"lost and faulted", both(silent(cfg.LossBound), fault), lost, "The load has not reported. It is left to its own fail-safe."},
+		{"faulted and unavailable", both(fault, away), faulted, "The load reports a fault, so it is stopped."},
+		{"faulted, stale and unconfirmed", both(fault, worse), faulted, "The load reports a fault, so it is stopped."},
+		{"unavailable, stale and unconfirmed", both(away, worse), unavailable, "The load is not available, so it stays off."},
+	} {
+		for _, cmdW := range []float64{0, 2000} {
+			prev := core.State{}
+			if cmdW > 0 {
+				prev.Command = core.Level(cmdW)
+			}
+			in := forced(now, prev, 3000, 8000)
+			c.edit(&in, now)
+			got := cfg.ForcedRunNow(in, prev, now)
+			if got.Hold != c.want || got.Hold.Reason() != c.reason || got.Limit.Holds() {
+				t.Errorf("%s from %g W: held %+v %q, limit %+v; want %+v %q", c.what, cmdW, got.Hold, got.Hold.Reason(), got.Limit, c.want, c.reason)
+			}
+			d, _ := core.Decide(cfg, in, prev, now)
+			if held, runs := c.want.Holds(), d.Command.W() > 0; held == runs {
+				t.Errorf("%s from %g W: the decision commands %g W (%q), held %t", c.what, cmdW, d.Command.W(), d.Reason, held)
+			}
+		}
 	}
 }
