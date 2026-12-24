@@ -46,6 +46,6 @@ links:
   - target: DEC-ONE-SIMULATED-SITE
     type: justified-by
 brief_confirmation:
-  confirmer: independent brief reviewer (claude-sonnet-5-6)
-  fingerprint: f37cdd8a6e567e5168fc1a1cc3dfe8ea152ba870cbbe4ce9fa685f48b4572ded
+  confirmer: independent brief reviewer (claude-sonnet-5-6), run crun-a23437a5aaa2e167
+  fingerprint: 9726c61977388bf39a543af82114e38ad509dfa123b2b2ad6ac61ece55dd5daf
   gating_profile: ""
