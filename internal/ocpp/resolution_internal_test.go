@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/config"
+	"github.com/Resident-X/solcharge/internal/ocpp/ocppj"
 )
 
 // offeredRig is a driver of a charger on a link with a limit in force, so each
@@ -110,4 +111,24 @@ func TestTheOfferedCurrentShowsAStepAtItsBoundaries(t *testing.T) {
 	if got := strings.Count(r.log.String(), "step_a: 1\n"); got != 1 {
 		t.Errorf("logged %d times:\n%s", got, r.log)
 	}
+}
+
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: a reading is judged at when it was
+// sampled, so one queued under an earlier limit and sent late shows nothing;
+// one sampled exactly at the response time does not count either.
+func TestAQueuedReadingIsJudgedWhenItWasSampled(t *testing.T) {
+	r := newOfferedRig(0.5, 13.5)
+	late := r.t0.Add(time.Hour)
+	send := func(sampled time.Time) {
+		r.l.meter(ocppj.MeterValuesReq{MeterValue: []ocppj.MeterValue{{Timestamp: ocppj.Time(sampled),
+			SampledValue: []ocppj.SampledValue{{Measurand: ocppj.Offered, Value: ocppj.Value{V: 13, Valid: true}}}}}}, late)
+	}
+	send(r.t0.Add(-time.Minute))
+	send(r.t0.Add(-time.Minute))
+	send(r.t0.Add(respond))
+	send(r.t0.Add(respond))
+	r.step(t, "queued readings", 0)
+	send(r.t0.Add(respond + time.Second))
+	send(r.t0.Add(respond + 2*time.Second))
+	r.step(t, "readings sampled after the response time", 1)
 }

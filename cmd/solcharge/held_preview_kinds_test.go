@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/commission"
 	"github.com/Resident-X/solcharge/internal/simprofile"
 )
 
@@ -204,6 +207,7 @@ func TestPreviewsSayAMinimumOffTimeHoldsTheStart(t *testing.T) {
 		l.r.advance(time.Nanosecond)
 		pv := l.previewOf("heater", kindsShort)
 		l.says("at the time", pv, "Runs at 2 kW for 1 h, until "+l.endOf(pv)+".")
+		l.notHeld("at the time", offTimeWords)
 	})
 }
 
@@ -295,6 +299,7 @@ func TestPreviewsSayASatisfiedLoadDoesNotRun(t *testing.T) {
 		l.drawsAfter(time.Minute)
 		pv = l.previewOf("heater", kindsShort)
 		l.says("in need again", pv, "Runs at 2 kW for 1 h, until "+l.endOf(pv)+".")
+		l.notHeld("in need again", "The load is idle.")
 	})
 }
 
@@ -326,10 +331,15 @@ func TestPreviewsSayASelfStoppedLoadAwaitsItsRestart(t *testing.T) {
 		if got := l.rows(policyJSON(chargerFirst, ""))["hot"]; !strings.HasPrefix(got, stopped+again) {
 			t.Errorf("the policy preview reads %q", got)
 		}
-		l.r.advance(end.Add(time.Second).Sub(l.r.vclk.Now()))
-		if pv := l.previewOf("heater", kindsShort); strings.Contains(pv.Words, "stopped by itself") {
-			t.Errorf("after the restart time the preview says %q", pv.Words)
+		l.r.advance(end.Add(-time.Nanosecond).Sub(l.r.vclk.Now()))
+		if pv := l.previewOf("heater", kindsShort); !strings.HasPrefix(pv.Words, stopped) {
+			t.Errorf("a nanosecond before the restart time the preview says %q", pv.Words)
 		}
+		l.r.advance(time.Nanosecond)
+		if pv := l.previewOf("heater", kindsShort); strings.Contains(pv.Words, "stopped by itself") {
+			t.Errorf("at the restart time the preview says %q", pv.Words)
+		}
+		l.notHeld("at the restart time", "stopped by itself")
 	})
 }
 
@@ -399,8 +409,8 @@ func TestTargetAndPolicyPreviewsSayWhatHoldsTheCharger(t *testing.T) {
 }
 
 // OBL-USABILITY-001.C3, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR: a target
-// previewed with the fail-safe unconfirmed says the load is held at its lowest
-// level.
+// previewed with the fail-safe unconfirmed says the running load is held at its
+// lowest level, as does a withdrawal that leaves it running.
 func TestATargetPreviewSaysAnUnconfirmedFailSafeHoldsTheLoad(t *testing.T) {
 	slowLimited(t)
 	w := newPolicyWalk(t, filePolicy)
@@ -413,6 +423,12 @@ func TestATargetPreviewSaysAnUnconfirmedFailSafeHoldsTheLoad(t *testing.T) {
 		l.says("the target", l.previewOf("charger", `"command":"target","kwh":2`), held+".")
 		if got := l.rows(policyJSON(chargerFirst, ""))["charge"]; !strings.HasPrefix(got, held) {
 			t.Errorf("the policy preview reads %q", got)
+		}
+		l.done("charger", `"command":"forced_run","power_w":3000,"minutes":120`)
+		l.drawsAfter(time.Minute)
+		out := l.previewOf("charger", `"command":"withdraw","request":"forced_run"`)
+		if !strings.Contains(out.Words, "Runs at 1.38 kW now.") || out.Expected["power_w"] != floorW {
+			t.Errorf("withdrawing from a running charger previews %q %v", out.Words, out.Expected)
 		}
 	})
 }
@@ -520,11 +536,160 @@ func TestPreviewsSayASpentLoadIsNotRestarted(t *testing.T) {
 		l.start()
 		l.done("heater", kindsRun)
 		l.drawsAfter(2 * time.Minute)
+		l.notHeld("with a restart left", "It is not restarted again.")
 		for range 2 {
 			l.heater().ChangeByItself(false)
 			l.heater().Report()
 			l.drawsAfter(3 * time.Minute)
 		}
-		l.says("the forced run", l.previewOf("heater", kindsShort), "Does not run now. The load stopped by itself. It is not restarted again.")
+		const spent = "Does not run now. The load stopped by itself. It is not restarted again."
+		l.says("the forced run", l.previewOf("heater", kindsShort), spent)
+		l.says("the target", l.previewOf("heater", `"command":"target","kwh":1`), spent)
+		if got := l.rows(policyJSON(chargerFirst, ""))["hot"]; got != spent {
+			t.Errorf("the policy preview reads %q", got)
+		}
+	})
+}
+
+// notHeld checks that neither a target preview nor the policy preview of the
+// heater says the words of a hold.
+func (l *limited) notHeld(what, words string) {
+	l.t.Helper()
+	if pv := l.previewOf("heater", `"command":"target","kwh":1`); strings.Contains(pv.Words, words) {
+		l.t.Errorf("%s: the target previews %q", what, pv.Words)
+	}
+	if got := l.rows(policyJSON(chargerFirst, ""))["hot"]; strings.Contains(got, words) {
+		l.t.Errorf("%s: the policy preview reads %q", what, got)
+	}
+}
+
+// OBL-USABILITY-001.C3, DEC-UNCONFIRMED-FAIL-SAFE-HOLDS-FLOOR: with the
+// fail-safe unconfirmed, a charger that is off with no surplus is previewed as
+// not running by a target, a policy change and a withdrawal, none of which
+// would start it; a demand entitled to the grid (near-miss) is previewed at the
+// lowest level.
+func TestPreviewsNeverSayAnOffLoadIsRaisedToItsFloor(t *testing.T) {
+	slowLimited(t)
+	w := newPolicyWalk(t, filePolicy)
+	l := &limited{policyWalk: w}
+	l.r.cp.RefuseProfiles(true)
+	l.run(func() {
+		l.start()
+		if ch, _ := l.drawsAfter(3 * time.Minute); ch != 0 {
+			t.Fatalf("with no surplus the charger draws %.0f W", ch)
+		}
+		const off = "Does not run now. The load's fail-safe is not confirmed. It is off. It starts if surplus or its demand calls for it"
+		const stays = " It stays at its lowest level until the fail-safe is confirmed."
+		const target = `"command":"target","kwh":2`
+		pv := l.previewOf("charger", target)
+		l.says("the target", pv, off+"."+stays)
+		if pv.Expected["power_w"] != 0.0 || pv.Expected["outcome"] != "does not run" {
+			t.Errorf("the target expects %v", pv.Expected)
+		}
+		if got := l.rows(policyJSON(chargerFirst, ""))["charge"]; !strings.HasPrefix(got, off) || !strings.HasSuffix(got, stays) {
+			t.Errorf("the policy preview reads %q", got)
+		}
+		// A demand entitled to grid draw starts the charger, at its floor.
+		entitled := clauseDoc("", rank("charger", "charge")+","+rank("heater", "hot"),
+			clauseDemand("charge", "charger", everyDay+`,"minimum_power_w":2000`), clauseDemand("hot", "heater", everyDay))
+		if got := l.rows(entitled)["charge"]; !strings.HasPrefix(got, "Runs at 1.38 kW now. The load's fail-safe is not confirmed.") {
+			t.Errorf("with a grid entitlement the policy preview reads %q", got)
+		}
+		l.done("charger", target)
+		l.drawsAfter(time.Minute)
+		out := l.previewOf("charger", `"command":"withdraw","request":"target"`)
+		if !strings.Contains(out.Words, off) || strings.Contains(out.Words, "1.38 kW") || out.Expected["power_w"] != 0.0 {
+			t.Errorf("withdrawing from an off charger previews %q %v", out.Words, out.Expected)
+		}
+	})
+}
+
+// OBL-USABILITY-001.C3, REQ-LOST-LOAD-001.C1: a nanosecond inside the
+// loss bound no preview says the heater has not reported; exactly at it a
+// forced run, a target and a policy change are previewed as not going ahead,
+// and a stop or a withdrawal that would leave it off says the off does not
+// reach it, never that it starts.
+func TestPreviewsAtTheLossBound(t *testing.T) {
+	l := heldWalkOf(t, nil, []string{"\ntuning:\n", "\ntuning:\n  session_absence: 1h\n"})
+	inst, code := read(l.r.path, io.Discard, io.Discard)
+	if inst == nil {
+		t.Fatalf("the file is refused: %d", code)
+	}
+	bound := inst.Tuning().LossBound
+	const lost = "The load has not reported. It is left to its own fail-safe."
+	const again = "It stops once the load reports again."
+	l.run(func() {
+		l.start()
+		now := l.r.vclk.Now()
+		later := `,"days":["mon","tue","wed","thu","fri","sat","sun"],"from":"` + now.Add(3*time.Hour).Format("15:04") + `","until":"` + now.Add(4*time.Hour).Format("15:04") + `"`
+		verdictPolicy(t, l.c, clauseDoc("", rank("charger", "charge")+","+rank("heater", "hot"),
+			clauseDemand("charge", "charger", everyDay), clauseDemand("hot", "heater", later)))
+		l.done("heater", kindsRun)
+		l.drawsAfter(2 * time.Minute)
+		l.heater().Report()
+		l.r.settle()
+		l.r.bridge.fleet.Cut()
+		l.r.advance(bound - time.Nanosecond)
+		for _, body := range []string{kindsShort, `"command":"target","kwh":1`, `"command":"stop"`, `"command":"withdraw","request":"forced_run"`} {
+			if pv := l.previewOf("heater", body); strings.Contains(pv.Words, lost) {
+				t.Errorf("inside the loss bound %s previews %q", body, pv.Words)
+			}
+		}
+		if got := l.rows(policyJSON(chargerFirst, ""))["hot"]; strings.Contains(got, lost) {
+			t.Errorf("inside the loss bound the policy preview reads %q", got)
+		}
+		l.r.advance(time.Nanosecond)
+		pv := l.previewOf("heater", kindsShort)
+		l.says("the forced run", pv, "The run does not go ahead now. "+lost+" It starts once the load reports again, if that is before "+l.endOf(pv)+".")
+		l.says("the target", l.previewOf("heater", `"command":"target","kwh":1`), "Does not go ahead now. "+lost+" It starts once the load reports again.")
+		if got := l.rows(policyJSON(chargerFirst, ""))["hot"]; !strings.HasPrefix(got, "Does not go ahead now. "+lost) {
+			t.Errorf("the policy preview reads %q", got)
+		}
+		l.says("the stop", l.previewOf("heater", `"command":"stop"`), "The stop does not reach the load now. "+lost+" "+again)
+		out := l.previewOf("heater", `"command":"withdraw","request":"forced_run"`)
+		l.says("the withdrawal", out, "Withdraws the forced run. No standing demand covers now. The load is to be off. The off command does not reach the load now. "+lost+" "+again)
+		if out.Expected["outcome"] != "does not reach the load" || strings.Contains(out.Words, "starts") {
+			t.Errorf("the withdrawal previews %q %v", out.Words, out.Expected)
+		}
+	})
+}
+
+// OBL-USABILITY-001.C3, DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM:
+// while a commissioning check of the charger is under way a policy change is
+// previewed as held by it, and before it (near-miss) it is not. A forced run or
+// a target is refused outright while the check runs, so has no preview.
+func TestPreviewsDuringACommissioningCheck(t *testing.T) {
+	slowLimited(t)
+	w := newPolicyWalk(t, filePolicy)
+	l := &limited{policyWalk: w}
+	started, release := make(chan struct{}), make(chan struct{})
+	was := checkLoad
+	t.Cleanup(func() { checkLoad = was })
+	checkLoad = func(ctx context.Context, e commission.Env) commission.Record {
+		close(started)
+		<-release
+		return was(ctx, e)
+	}
+	const checking = "The load is being checked for commissioning. The check alone commands it."
+	l.run(func() {
+		l.start()
+		l.drawsAfter(time.Minute)
+		if got := l.rows(policyJSON(chargerFirst, ""))["charge"]; strings.Contains(got, checking) {
+			t.Errorf("before the check the policy preview reads %q", got)
+		}
+		done := make(chan struct{})
+		go func() { defer close(done); l.r.client("commission", "charger") }()
+		<-started
+		const held = "Does not run now. "
+		for _, body := range []string{forcedBody(askW), `"command":"target","kwh":2`} {
+			if pv := l.previewOf("charger", body); pv.Accepted || len(pv.Reasons) != 1 || !strings.Contains(pv.Reasons[0], "is being checked for commissioning") {
+				t.Errorf("during the check %s is answered %+v", body, pv)
+			}
+		}
+		if got := l.rows(policyJSON(chargerFirst, ""))["charge"]; !strings.HasPrefix(got, held+checking) {
+			t.Errorf("during the check the policy preview reads %q", got)
+		}
+		close(release)
+		<-done
 	})
 }

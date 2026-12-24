@@ -7,6 +7,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/plain"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 )
 
 // Room is the draw a limit leaves a load, in watts; unset for no limit.
@@ -199,6 +200,9 @@ type ForcedHold struct {
 	RestartSpent bool
 	// Satisfied says the load reports it wants nothing.
 	Satisfied bool
+	// Unentitled says the load is off and the decision would not start it, so
+	// the hold is not what keeps it off.
+	Unentitled bool
 	// LevelW is what the load draws while held, zero where it does not run.
 	LevelW float64
 	// Room says a limit keeps the run down too, so room has to return as well
@@ -373,8 +377,12 @@ func (cfg Config) StopNow(in Inputs, prev State, now time.Time) ForcedHold {
 // HeldNow is what keeps the load from drawing what a demand or a target asks:
 // the household's stop, or else the holds and limits on a forced run, judged
 // at the request in force or, with none, at the most the load draws. Its
-// limit holds only where it leaves no room for the load's lowest level.
-func (cfg Config) HeldNow(in Inputs, prev State, now time.Time) ForcedRun {
+// limit holds only where it leaves no room for the load's lowest level. A
+// hold never raises an off load to a level: with no request in force, it is
+// given no more than decidedW, what the decision itself commands on these
+// inputs (OBL-USABILITY-001.C3).
+func (cfg Config) HeldNow(in Inputs, prev State, now time.Time, decidedW float64) ForcedRun {
+	asked := in
 	switch in.Request.Kind {
 	case RequestStop:
 		return ForcedRun{Hold: cfg.StopNow(in, prev, now)}
@@ -384,6 +392,10 @@ func (cfg Config) HeldNow(in Inputs, prev State, now time.Time) ForcedRun {
 	run := cfg.ForcedRunNow(in, prev, now)
 	if run.Limit.LevelW > 0 {
 		run.Limit, run.OwnMaximum = ForcedLimit{}, false
+	}
+	if asked.Request.Kind == RequestNone && !running(prev) && cfg.RunState(asked, now) != protect.Running && run.Hold.LevelW > 0 {
+		run.Hold.LevelW = math.Min(run.Hold.LevelW, decidedW)
+		run.Hold.Unentitled = !(run.Hold.LevelW > 0)
 	}
 	return run
 }

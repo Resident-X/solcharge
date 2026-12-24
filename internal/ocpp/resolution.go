@@ -88,7 +88,7 @@ func (d *Driver) observedLocked(s float64) {
 	}
 }
 
-// offered judges one reading of the current the charger offers, received at
+// offered judges one reading of the current the charger offers, sampled at
 // now: only while charging, under an accepted limit that no commissioning check
 // sent (its probes are finer than the device on purpose), later than the load's
 // response time after that limit was first sent, and two in a row agreeing.

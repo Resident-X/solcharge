@@ -540,7 +540,13 @@ func (l *link) meter(req ocppj.MeterValuesReq, now time.Time) {
 			l.draw, l.drawSeen = reading(a*v, now), true
 		}
 		if a, ok := offered.mean(); ok {
-			l.offered(a, now)
+			// Judged at when it was sampled, where the charger says, so a
+			// queued reading sent late counts for no later limit.
+			at := now
+			if t, ok := ocppj.ParseTime(mv.Timestamp); ok && t.Before(now) {
+				at = t
+			}
+			l.offered(a, at)
 		}
 	}
 }

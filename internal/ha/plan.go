@@ -387,6 +387,9 @@ func previewWords(p loop.RequestPreview) (string, any) {
 			if h.Holds() {
 				d.HeldBy = h.Reason()
 			}
+			if h.Lost && p.After.Off {
+				d.Outcome = "does not reach the load"
+			}
 		}
 		return fmt.Sprintf("Withdraws the %s. %s", kind, d.After), d
 	case p.Kind == request.Stop:
@@ -612,6 +615,9 @@ func holdClears(h core.ForcedHold, endsWithSession bool, until, now time.Time) s
 		return within("It starts no earlier than " + notBefore(h.Protection.Ends, now))
 	case h.SelfStopped:
 		return within(strings.TrimSuffix(core.RestartWordsAt(false, notBefore(h.RestartAt, now)), "."))
+	case h.Unentitled:
+		s = sentences(within("It starts if surplus or its demand calls for it"),
+			"It stays at its lowest level until the fail-safe is confirmed.")
 	case h.Satisfied:
 		s = "It starts if the load asks for more."
 		if len(before) > 0 {
@@ -693,6 +699,11 @@ func afterWords(a loop.After) string {
 		}
 		return strings.Join(parts, " ")
 	}
+	// A lost load that is meant to be off is not known to be.
+	off := "The load is off."
+	if a.Off && a.Held.Lost {
+		off = "The load is to be off."
+	}
 	switch {
 	case a.TargetReached:
 		parts = append(parts, plain.Sentence(a.TargetText+" has been reached"))
@@ -703,13 +714,13 @@ func afterWords(a loop.After) string {
 	case a.Standing != "":
 		parts = append(parts, fmt.Sprintf("The standing demand %q then governs the load.", a.Standing))
 	case a.TargetReached:
-		parts = append(parts, "The load is off.")
+		parts = append(parts, off)
 	case a.Target:
 		// Served as the load's own demand: the load is not off.
 	case a.AllReached:
-		parts = append(parts, "Every standing demand in its window has reached its target or bound. The load is off.")
+		parts = append(parts, "Every standing demand in its window has reached its target or bound. "+off)
 	case a.Governed:
-		parts = append(parts, "No standing demand covers now. The load is off.")
+		parts = append(parts, "No standing demand covers now. "+off)
 	default:
 		parts = append(parts, "No standing demand governs it. It runs as the installation's own settings say.")
 	}
@@ -720,8 +731,12 @@ func afterWords(a loop.After) string {
 	case h.Stopping:
 		parts = append(parts, sentences(fmt.Sprintf("The load stops no earlier than %s.", notBefore(h.Protection.Ends, a.Now)),
 			fmt.Sprintf("Runs at %s until then.", watt(math.Round(h.LevelW))), h.ProtectionWords()))
-	case h.Lost && a.Stop:
-		parts = append(parts, sentences("The stop does not reach the load now.", h.Reason()))
+	case h.Lost && a.Off:
+		what := "The off command"
+		if a.Stop {
+			what = "The stop"
+		}
+		parts = append(parts, sentences(what+" does not reach the load now.", h.Reason(), "It stops once the load reports again."))
 	case h.Holds() || a.HeldLimit.Holds():
 		parts = append(parts, heldSays(h, a.HeldLimit, a.EndsWithSession, time.Time{}, a.Now))
 	}

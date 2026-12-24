@@ -410,7 +410,7 @@ func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in cor
 		if td.Entry.Kind == demand.KindRun && in.Request.Kind == core.RequestNone {
 			asked.Request = core.Request{Kind: core.RequestForced, W: td.Entry.PowerW}
 		}
-		run := cfg.HeldNow(asked, l.states[name], now)
+		run := l.heldNow(name, cfg, asked, now)
 		if td.State == TodayUpcoming {
 			h := run.Hold
 			lasts := h.Stopped && (h.StopEndsAt.IsZero() || h.StopEndsAt.After(td.Start)) || h.Protection.Ends.After(td.Start)
@@ -455,7 +455,7 @@ func (l *Loop) PreviewPolicy(p config.Policy) []TodayDemand {
 		_, v := l.reqs[n].At(now, l.o.Loads.Zone(), sess, ended, cfg.Load.Conversion())
 		ov := l.overrideOf(n, v, sess, cfg, l.reportedLevel(n, snap, cfg, now))
 		rows := l.todayFor(n, p.DemandsOf(n), ov, todaySnap{now: now, cfg: cfg, in: in, prev: l.states[n], recap: recap})
-		l.holdRows(rows, n, cfg, requested(in, v), now)
+		l.holdRows(rows, n, cfg, l.governedAhead(n, p.DemandsOf(n), ov, cfg, requested(in, v), now), now)
 		all = append(all, rows...)
 	}
 	return rankedToday(all)
@@ -523,8 +523,10 @@ type After struct {
 	Scheduled   bool
 	// Held and HeldLimit are, with no forced run remaining, what keeps the load
 	// from doing what governs next, or from stopping.
-	Held       core.ForcedHold
-	HeldLimit  core.ForcedLimit
+	Held      core.ForcedHold
+	HeldLimit core.ForcedLimit
+	// Off says the load is then meant to be off.
+	Off        bool
 	Now, Until time.Time
 	// EndsWithSession says the remaining forced run lapses when the load's
 	// session ends; the standing policy's scheduled run does not.
@@ -607,9 +609,10 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 			}
 		} else {
 			with := requested(in, v1)
-			with.Standing = out
+			with = governedBy(with, out, cfg)
 			off := p.After.Stop || p.After.TargetReached && p.After.Standing == "" || p.After.AllReached ||
 				out.Governed && out.Entry == ""
+			p.After.Off = off
 			if off {
 				// The load is to be off: only a link that carries nothing, or a
 				// protection that delays the stop, keeps it from that.
@@ -617,7 +620,7 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 					h.Stopped = p.After.Stop
 					p.After.Held = h
 				}
-			} else if run := cfg.HeldNow(with, l.states[name], now); holds(run) {
+			} else if run := l.heldNow(name, cfg, with, now); holds(run) {
 				p.After.Held, p.After.HeldLimit = run.Hold, run.Limit
 			}
 		}
@@ -656,7 +659,7 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 		return
 	}
 	// A held load's target states no verdict and declares no miss.
-	if run := cfg.HeldNow(requested(in, v), l.states[name], now); holds(run) {
+	if run := l.heldNow(name, cfg, l.governedAhead(name, l.standing[name], ov, cfg, requested(in, v), now), now); holds(run) {
 		p.Hold, p.Limit = run.Hold, run.Limit
 		if !s.By.IsZero() {
 			p.Deadline = s.By.In(zone)
@@ -723,9 +726,6 @@ func planAhead(cfg core.Config, lr deadline.Learner, facts deadline.Facts, occ *
 // whose occurrence is finished, or whose target is reached, has none. The
 // caller holds mu.
 func (l *Loop) plansAhead(name string, served []demand.Served, cfg core.Config, in core.Inputs, now time.Time) map[string]deadline.Plan {
-	if l.books[name] == nil {
-		return nil
-	}
 	var lr deadline.Learner
 	if x := l.learners[name]; x != nil {
 		lr = *x
@@ -752,6 +752,37 @@ func oneOffServed(p *RequestPreview, served []demand.Served) (demand.Served, boo
 		return demand.Served{}, false
 	}
 	return served[i], true
+}
+
+// heldNow is [core.Config.HeldNow] with what the decision itself would command
+// on the inputs, read from the decision step and sent nowhere. The caller holds
+// mu.
+func (l *Loop) heldNow(name string, cfg core.Config, in core.Inputs, now time.Time) core.ForcedRun {
+	d, _ := (Core{}).Decide(cfg, in, l.states[name], now)
+	return cfg.HeldNow(in, l.states[name], now, d.Command.W())
+}
+
+// governedAhead gives the inputs what the next decision would read of the
+// load's standing demands and one-off target, worked out without stepping any
+// record. The caller holds mu.
+func (l *Loop) governedAhead(name string, entries []demand.Entry, ov demand.Override, cfg core.Config, in core.Inputs, now time.Time) core.Inputs {
+	if len(entries) == 0 && ov.TargetWh <= 0 {
+		return in
+	}
+	zone := l.o.Loads.Zone()
+	served := demand.ServedDemands(zone, entries, l.windowOcc(name), now, ov)
+	out := demand.ResolveWithPlans(zone, entries, l.windowOcc(name), now, ov, l.plansAhead(name, served, cfg, in, now))
+	return governedBy(in, out, cfg)
+}
+
+// governedBy is the inputs under the outcome of the standing demands, as
+// [Loop.withStanding] gives them to a decision.
+func governedBy(in core.Inputs, out demand.Outcome, cfg core.Config) core.Inputs {
+	in.Standing, in.AllowanceW = out, out.AllowanceW
+	if out.Urgent {
+		in.AllowanceW = math.Max(in.AllowanceW, cfg.AchievableW(in))
+	}
+	return in
 }
 
 // windowOcc is the load's standing demands' window records, read only.
