@@ -215,6 +215,70 @@ func (h ForcedHold) Holds() bool {
 		h.Stale || h.FailSafe || h.Protected || h.SelfStopped || h.Satisfied
 }
 
+// Clearing is a condition that applies to a hold: what has to happen, or what
+// says it never does, before the load may start or rise.
+type Clearing int
+
+// The conditions, in the order a preview names them.
+const (
+	ClearsOnReport Clearing = iota
+	ClearsOnFaultGone
+	ClearsOnAvailable
+	ClearsOnCheckEnd
+	ClearsOnPass
+	ClearsOnMeasurement
+	ClearsOnFailSafe
+	ClearsOnRoom
+	ClearsOnStopEnd
+	ClearsOnRestart
+	ClearsOnNoRestart
+	ClearsOnDemand
+)
+
+// Outlook is when a held load may start or rise, or, where a protection delays
+// a stop, when it stops, from every hold together
+// (DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD, OBL-USABILITY-001.C3).
+type Outlook struct {
+	// Reason is the one hold named.
+	Reason string
+	// Clears is every condition that applies.
+	Clears []Clearing
+	// NotBefore is the latest end of every timed hold, zero for none.
+	NotBefore time.Time
+	// Never says a hold with no end applies, so nothing is promised.
+	Never bool
+}
+
+// Outlook is the hold's outlook. A protection that delays a stop is the one
+// timed hold on stopping; the other timed holds are on a start.
+func (h ForcedHold) Outlook() Outlook {
+	o := Outlook{Reason: h.Reason(), Never: h.RestartSpent || h.Uncommissioned}
+	for c, applies := range [...]bool{
+		ClearsOnReport: h.Lost, ClearsOnFaultGone: h.Fault, ClearsOnAvailable: h.Unavailable,
+		ClearsOnCheckEnd: h.UnderCheck, ClearsOnPass: h.Uncommissioned, ClearsOnMeasurement: h.Stale,
+		ClearsOnFailSafe: h.FailSafe, ClearsOnRoom: h.Room, ClearsOnStopEnd: h.Stopped,
+		ClearsOnRestart: h.SelfStopped && !h.RestartSpent, ClearsOnNoRestart: h.RestartSpent,
+		ClearsOnDemand: h.Satisfied,
+	} {
+		if applies {
+			o.Clears = append(o.Clears, Clearing(c))
+		}
+	}
+	ends := []time.Time{h.Protection.Ends}
+	if !h.Stopping {
+		ends = append(ends, h.RestartAt)
+		if h.Stopped {
+			ends = append(ends, h.StopEndsAt)
+		}
+	}
+	for _, t := range ends {
+		if t.After(o.NotBefore) {
+			o.NotBefore = t
+		}
+	}
+	return o
+}
+
 // The words of the holds the decision's reasons have none for.
 const (
 	underCheckWords     = "The load is being checked for commissioning. The check alone commands it."
@@ -301,16 +365,27 @@ func (cfg Config) forcedHold(k controller, in Inputs, prev State, g, power, w fl
 			level = math.Min(level, low)
 		}
 	}
-	// The protection gate judges the command only where nothing else holds it.
+	// The protection gate judges the command where nothing else holds it, and
+	// the stop it delays where another hold would have a running load off.
 	if !h.Holds() {
 		if p, ok := cfg.protectionHold(prev, w, now); ok {
 			h, level = p, p.LevelW
+		}
+	} else if !down && !(math.Min(level, w) > 0) && running(prev) {
+		if p, ok := cfg.protectionHold(prev, 0, now); ok && p.Stopping {
+			h.Protected, h.Stopping, h.Protection, level = true, true, p.Protection, p.LevelW
 		}
 	}
 	h = cfg.lasting(h, in, prev, now)
 	switch {
 	case !h.Holds():
-		return ForcedHold{}
+		// A protection time still running outlasts returning room, so it is
+		// kept where the limits leave the run none
+		// (DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD).
+		if w > 0 {
+			return ForcedHold{}
+		}
+		return ForcedHold{Protection: h.Protection}
 	case down || math.IsInf(level, 1):
 		level = 0
 	}
@@ -372,12 +447,18 @@ func (cfg Config) protectionHold(prev State, w float64, now time.Time) (ForcedHo
 
 // StopNow is what a household stop in the inputs does now: nothing reaches a
 // lost load and a faulted one is stopped already; otherwise the stop holds the
-// load off, once a protection that delays it lets it (OBL-SAFETY-001.C6). What
+// load off, once a protection that delays it lets it (OBL-SAFETY-001.C6). A
+// lost load carries that protection too, as it stops no sooner for reporting
+// again. What
 // else would hold the load once the stop ended is carried with it.
 func (cfg Config) StopNow(in Inputs, prev State, now time.Time) ForcedHold {
 	h := cfg.down(in, now)
 	h.Stopped, h.StopEnds, h.StopEndsAt = true, in.Request.Ends, in.Request.EndsAt
-	if !h.Lost && !h.Fault {
+	if h.Lost {
+		if p, ok := cfg.protectionHold(prev, 0, now); ok && p.Stopping {
+			h.Stopping, h.Protection = true, p.Protection
+		}
+	} else if !h.Fault {
 		if p, ok := cfg.protectionHold(prev, 0, now); ok && p.Stopping {
 			h.Unavailable = false
 			h.Protected, h.Stopping, h.Protection, h.LevelW = true, true, p.Protection, p.LevelW
@@ -417,6 +498,10 @@ func (cfg Config) HeldNow(in Inputs, prev State, now time.Time, decidedW float64
 // limits alone give the run.
 func (run ForcedRun) held(h ForcedHold, level float64) ForcedRun {
 	if !h.Holds() {
+		if run.Limit.Holds() && !(run.Limit.LevelW > 0) && !h.Protection.Ends.IsZero() {
+			h.Room = true
+			run.Hold = h
+		}
 		return run
 	}
 	// A protection that delays a stop keeps the load running whatever the

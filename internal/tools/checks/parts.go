@@ -63,6 +63,8 @@ var splitTests = []struct {
 		"TestATargetPreviewSaysAnUnconfirmedFailSafeHoldsTheLoad",
 		"TestPreviewsSayAnUncommissionedLoadIsNotStarted",
 		"TestPreviewsSayAHouseholdStopHoldsTheLoad",
+		"TestPreviewsOfNoRoomKeepAProtectionTime",
+		"TestPreviewsGiveTheLaterOfARestartAndAProtectionTime",
 		"TestAPolicyPreviewIsJudgedWithItsOwnImportCap",
 		"TestPreviewsSayASpentLoadIsNotRestarted",
 		"TestPreviewsNeverSayAnOffLoadIsRaisedToItsFloor",

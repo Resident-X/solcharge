@@ -415,9 +415,8 @@ func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in cor
 		}
 		run := l.heldNow(name, cfg, asked, now)
 		if td.State == TodayUpcoming {
-			h := run.Hold
-			lasts := h.Stopped && (h.StopEndsAt.IsZero() || h.StopEndsAt.After(td.Start)) || h.Protection.Ends.After(td.Start) ||
-				h.RestartAt.After(td.Start) || h.RestartSpent || h.Uncommissioned
+			h, o := run.Hold, run.Hold.Outlook()
+			lasts := o.Never || o.NotBefore.After(td.Start) || h.Stopped && (h.StopEndsAt.IsZero() || h.StopEndsAt.After(td.Start))
 			if !lasts {
 				continue
 			}

@@ -446,11 +446,12 @@ func TestPreviewsSayAnUncommissionedLoadIsNotStarted(t *testing.T) {
 	l.run(func() {
 		l.start()
 		l.drawsAfter(time.Minute)
-		const held = "Does not run now. " + noPassWords + " It starts once the load passes a commissioning check"
-		pv := l.previewOf("charger", forcedBody(askW))
-		l.says("the forced run", pv, held+", if that is before "+l.endOf(pv)+".")
-		l.says("the target", l.previewOf("charger", `"command":"target","kwh":2`), held+".")
-		if got := l.rows(policyJSON(chargerFirst, ""))["charge"]; !strings.HasPrefix(got, held) {
+		// A missing pass has no end, so nothing is promised
+		// (DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD).
+		const held = "Does not run now. " + noPassWords
+		l.says("the forced run", l.previewOf("charger", forcedBody(askW)), held)
+		l.says("the target", l.previewOf("charger", `"command":"target","kwh":2`), held)
+		if got := l.rows(policyJSON(chargerFirst, ""))["charge"]; got != held {
 			t.Errorf("the policy preview reads %q", got)
 		}
 	})
