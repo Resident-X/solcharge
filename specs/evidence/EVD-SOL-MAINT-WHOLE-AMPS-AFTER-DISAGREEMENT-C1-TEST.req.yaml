@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T21:02:45.990973Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/observed_step_walk_test.go::TestARoundingChargerIsCommandedInWholeAmps,TestAnyDisagreementLeadsToWholeAmps,TestNothingElseCoarsensACharger,TestTheConfiguredStepUnderAndFromAnAmp,TestAPassedCommissioningCheckClearsTheObservedStep,TestAFractionalFloorRisesToTheNextWholeAmp,TestAnUnansweredCommandIsNotObserved,TestAReadingAtTheResponseTimeIsNotJudged,TestAReadingOfAnEarlierLinkIsNotPaired
+    - internal/ocpp/resolution_internal_test.go::TestTheOfferedCurrentShowsADisagreementAtItsBoundaries,TestAConfiguredStepOfAnAmpIsKeptAndAKeptRecordIsWholeAmps,TestAQueuedReadingIsJudgedWhenItWasSampled,TestTheLogSaysOffOnlyWhereNoWholeAmpFloorFits
+    - internal/ocpp/arm_test.go::TestStartWithheldWithItsCommand
+  artifact_version: b02c43a3f20c17da6442f3bfd327cefdab2c1ed1
+attested_by: crun-907451e09ffec22f
+links:
+  - target: SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT.C1
+    type: satisfies
