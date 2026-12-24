@@ -1,20 +1,20 @@
 id: DEC-CHARGER-CURRENT-STEPS-OF-ONE-AMP-OR-FINER
 type: decision
 category: assumption
-title: A supported charger takes current steps of 1 A or finer
+title: A supported charger accepts whole-amp current limits
 status: active
-version: 1
+version: 2
 decided_by: david
-text: |-
-  A supported charger takes current-limit steps of 1 A or finer. The system does not detect coarser steps at run time: a coarser charger is found by commissioning, and the installation states its step.
-rationale: |-
-  Owner, 2026-12-25: a charger with coarser steps is not expected, so the system only needs to support steps up to 1 A. What run-time observation and commissioning already do stays as it is.
+text: |
+  A supported charger is one that accepts whole-amp current limits. The system does not detect steps coarser than 1 A at run time: a charger that needs a coarser step is found by commissioning, and the installation states its step.
+rationale: |
+  Owner, 2026-12-25: a charger that does not take whole amps is not expected, so whole amps is the coarsest the system ever falls back to by itself. Working out a coarser step from what a charger reports costs detection rules that no expected charger needs.
 options_considered:
-  - option: Assume 1 A or finer
+  - option: Assume whole-amp limits are accepted
     reason_rejected: ""
   - option: Detect coarser steps at run time
     reason_rejected: no expected charger needs it
-chosen: Assume 1 A or finer
+chosen: Assume whole-amp limits are accepted
 links:
   - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
     type: addresses

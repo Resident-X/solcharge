@@ -1,0 +1,21 @@
+id: SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT
+type: deliverable
+category: solution
+title: A charger that disagrees with a command is commanded in whole amps
+status: active
+version: 1
+text: |
+  A charger that rejects a current command, or reports offering another current than it was sent, is from then on commanded in whole amps. The working out of a coarser step from the offered current, the bounded gap and the trial of whole amps are removed. Locus: internal/ocpp/resolution.go and its callers in internal/ocpp/link.go; the load interface (internal/load) already commands whole steps of the observed step where it is coarser than the configured one, and internal/loop/observed.go keeps it across restarts; docs/STATE.md describes the kept record.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-CHARGER-CURRENT-STEPS-OF-ONE-AMP-OR-FINER
+    type: justified-by
+  - target: DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+    type: targets

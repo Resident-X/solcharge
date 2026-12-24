@@ -1,12 +1,12 @@
 id: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
 type: criterion
-title: A coarser device is commanded coarsely
+title: A charger that disagrees with a command is commanded in whole amps
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
-text: |-
-  A charger that takes current steps of 1 A or finer, and that rejects a command's resolution or reports an offered current that differs from the command by less than 1 A, is thereafter, outside a commissioning check, commanded only at values it applies at or below the intended draw.
+text: |
+  A charger that accepts whole-amp current limits, and that rejects a current command or, having had its response time to apply one, reports an offered current that differs from it, is thereafter, outside a commissioning check and until a new one passes, commanded only in whole amps at or below the intended draw; a charger configured with a step coarser than 1 A keeps that step.
 links:
   - target: REQ-OBSERVED-ONLY-TIGHTENS-001
     type: criterion-of
