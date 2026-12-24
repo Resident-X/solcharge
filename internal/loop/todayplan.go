@@ -13,6 +13,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/core/request"
+	"github.com/Resident-X/solcharge/internal/load"
 )
 
 // Where a demand's occurrence of today stands.
@@ -81,6 +82,10 @@ type TodayDemand struct {
 	// Limit is the limit that holds a scheduled forced run in force below its
 	// power; its zero value is none.
 	Limit core.ForcedLimit
+	// Held says a policy preview found the load will not serve the demand now,
+	// by Hold, or where that is none by Limit, which leaves it no room.
+	Held bool
+	Hold core.ForcedHold
 }
 
 // todayFacts are what a look at today needs of one load, all of it read, none
@@ -320,6 +325,9 @@ func (l *Loop) todayFor(name string, entries []demand.Entry, ov demand.Override,
 		return nil
 	}
 	f := todayFacts{zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
+	if snap.recap {
+		f.live = Progress{}
+	}
 	if lr := l.learners[name]; lr != nil {
 		f.learner = *lr
 	}
@@ -358,6 +366,8 @@ type todaySnap struct {
 	cfg  core.Config
 	in   core.Inputs
 	prev core.State
+	// recap says the verdicts are judged under a cap other than the one in force.
+	recap bool
 }
 
 // rankedToday puts every load's demands in the one priority order, the
@@ -365,6 +375,64 @@ type todaySnap struct {
 func rankedToday(all []TodayDemand) []TodayDemand {
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Entry.Rank < all[j].Entry.Rank })
 	return all
+}
+
+// previewInputs are the load's inputs as a preview judges its holds: the
+// snapshot's, with whether a commissioning pass covers the load and whether a
+// check claims it, which the load gate judges and the decision does not.
+func (l *Loop) previewInputs(name string, snap load.Snapshot) core.Inputs {
+	in := snap.Inputs(name)
+	covered := false
+	if r, ok := snap.Report(name); ok && l.o.Passes != nil {
+		covered, _ = l.o.Passes.Covers(name, r)
+	}
+	in.Uncommissioned, in.UnderCheck = !covered, l.o.Loads.Claimed(name)
+	return in
+}
+
+// holds reports whether a run judged by the core is held, or has no room.
+func holds(run core.ForcedRun) bool {
+	return run.Hold.Holds() || run.Limit.Holds() && !(run.Limit.LevelW > 0)
+}
+
+// holdRows marks each row of the load's demands that the load will not serve:
+// the rows in force, and those still to begin that a stop or a protection is
+// known to outlast. A held row states no verdict and no time it is expected
+// by. A scheduled run that a limit holds below its power says so, as the plan
+// in force does (OBL-USABILITY-001.C3, REQ-LIMITED-FORCED-RUN-002.C1).
+func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in core.Inputs, now time.Time) {
+	for i := range rows {
+		td := &rows[i]
+		if !td.Applies || td.State == TodayEnded || td.Reached || td.BoundMet {
+			continue
+		}
+		asked := in
+		if td.Entry.Kind == demand.KindRun && in.Request.Kind == core.RequestNone {
+			asked.Request = core.Request{Kind: core.RequestForced, W: td.Entry.PowerW}
+		}
+		run := cfg.HeldNow(asked, l.states[name], now)
+		if td.State == TodayUpcoming {
+			h := run.Hold
+			lasts := h.Stopped && (h.StopEndsAt.IsZero() || h.StopEndsAt.After(td.Start)) || h.Protection.Ends.After(td.Start)
+			if !lasts {
+				continue
+			}
+		}
+		if !holds(run) {
+			// The one-off request's limit is not the scheduled run's.
+			if td.Entry.Kind == demand.KindRun && in.Request.Kind == core.RequestNone && td.State == TodayActive {
+				if r := cfg.ForcedRunNow(asked, l.states[name], now); r.Limit.Holds() {
+					r.Limit.Scheduled = true
+					l.holdToday(rows, name, td.Entry.Name, r.Limit, cfg, now)
+				}
+			}
+			continue
+		}
+		td.Hold, td.Limit = run.Hold, run.Limit
+		td.HasVerdict, td.Met, td.NotYetKnown, td.NeedsGrid, td.AtLeast, td.DependsOnSurplus = false, false, false, false, false, false
+		td.Expected, td.GridFrom, td.StopExpected, td.StopUnknown = time.Time{}, time.Time{}, time.Time{}, false
+		td.Held = true
+	}
 }
 
 // PreviewPolicy is what the policy would do today, were it in force now: each
@@ -378,11 +446,17 @@ func (l *Loop) PreviewPolicy(p config.Policy) []TodayDemand {
 	now := snap.Time()
 	var all []TodayDemand
 	for _, n := range l.o.Loads.Names() {
-		cfg, in := snap.Config(n), snap.Inputs(n)
+		cfg, in := snap.Config(n), l.previewInputs(n, snap)
+		// Judged with the candidate's own import cap, so the load's live
+		// verdict, judged under another, is not shown for it.
+		recap := in.PeakCapW != p.PeakImportCapW
+		in.PeakCapW = p.PeakImportCapW
 		sess, ended := l.sessionAt(n, cfg, in, now)
 		_, v := l.reqs[n].At(now, l.o.Loads.Zone(), sess, ended, cfg.Load.Conversion())
 		ov := l.overrideOf(n, v, sess, cfg, l.reportedLevel(n, snap, cfg, now))
-		all = append(all, l.todayFor(n, p.DemandsOf(n), ov, todaySnap{now: now, cfg: cfg, in: in, prev: l.states[n]})...)
+		rows := l.todayFor(n, p.DemandsOf(n), ov, todaySnap{now: now, cfg: cfg, in: in, prev: l.states[n], recap: recap})
+		l.holdRows(rows, n, cfg, requested(in, v), now)
+		all = append(all, rows...)
 	}
 	return rankedToday(all)
 }
@@ -423,7 +497,8 @@ type RequestPreview struct {
 	EnergyWh   float64
 	Limit      core.ForcedLimit
 	OwnMaximum bool
-	// Hold is what outranks the limits and keeps it lower.
+	// Hold is what outranks the limits and keeps it lower; on a stop or a
+	// target it is what keeps the load from doing what is asked.
 	Hold core.ForcedHold
 	// EndsWithSession says the run lapses when the load's session ends: it is
 	// a request's, on a load that has sessions.
@@ -446,7 +521,11 @@ type After struct {
 	ForcedLimit core.ForcedLimit
 	ForcedHold  core.ForcedHold
 	Scheduled   bool
-	Now, Until  time.Time
+	// Held and HeldLimit are, with no forced run remaining, what keeps the load
+	// from doing what governs next, or from stopping.
+	Held       core.ForcedHold
+	HeldLimit  core.ForcedLimit
+	Now, Until time.Time
 	// EndsWithSession says the remaining forced run lapses when the load's
 	// session ends; the standing policy's scheduled run does not.
 	EndsWithSession bool
@@ -489,7 +568,7 @@ func (l *Loop) PreviewWithdraw(name string, kind request.Kind) (RequestPreview, 
 // decision's instant. The caller holds mu.
 func (l *Loop) preview(name string, cand request.Book, p RequestPreview) RequestPreview {
 	snap := l.o.Loads.Snapshot()
-	cfg, in, now := snap.Config(name), snap.Inputs(name), snap.Time()
+	cfg, in, now := snap.Config(name), l.previewInputs(name, snap), snap.Time()
 	zone := l.o.Loads.Zone()
 	sess, ended := l.sessionAt(name, cfg, in, now)
 	_, v0 := l.reqs[name].At(now, zone, sess, ended, cfg.Load.Conversion())
@@ -526,6 +605,25 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 			if !end.IsZero() {
 				p.After.Until = end.In(zone)
 			}
+		} else {
+			with := requested(in, v1)
+			with.Standing = out
+			off := p.After.Stop || p.After.TargetReached && p.After.Standing == "" || p.After.AllReached ||
+				out.Governed && out.Entry == ""
+			if off {
+				// The load is to be off: only a link that carries nothing, or a
+				// protection that delays the stop, keeps it from that.
+				if h := cfg.StopNow(with, l.states[name], now); h.Lost || h.Stopping {
+					h.Stopped = p.After.Stop
+					p.After.Held = h
+				}
+			} else if run := cfg.HeldNow(with, l.states[name], now); holds(run) {
+				p.After.Held, p.After.HeldLimit = run.Hold, run.Limit
+			}
+		}
+	case p.Kind == request.Stop:
+		if h := cfg.StopNow(requested(in, v1), l.states[name], now); h.Lost || h.Stopping {
+			p.Hold = h
 		}
 	case p.Kind == request.Forced:
 		run := cfg.ForcedRunNow(requested(in, v1), l.states[name], now)
@@ -536,6 +634,7 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 		}
 	case p.Kind == request.Goal:
 		l.previewTarget(name, &p, v1, sess, cfg, in, l.reportedLevel(name, snap, cfg, now), now)
+		p.EndsWithSession = !cfg.Load.AlwaysAvailable
 	}
 	return p
 }
@@ -554,6 +653,14 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 	remaining := max(s.TargetWh-s.DeliveredWh, 0)
 	if remaining <= 0 {
 		p.Reached = true
+		return
+	}
+	// A held load's target states no verdict and declares no miss.
+	if run := cfg.HeldNow(requested(in, v), l.states[name], now); holds(run) {
+		p.Hold, p.Limit = run.Hold, run.Limit
+		if !s.By.IsZero() {
+			p.Deadline = s.By.In(zone)
+		}
 		return
 	}
 	var lr deadline.Learner

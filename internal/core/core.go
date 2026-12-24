@@ -575,6 +575,10 @@ type Inputs struct {
 	// The guaranteed draw a demand entitles is AllowanceW, set from it. The
 	// zero value is a load with no standing demands.
 	Standing demand.Outcome
+	// Uncommissioned says no commissioning pass covers the load, and UnderCheck
+	// that a commissioning check claims it. Only a preview reads them
+	// ([Config.ForcedRunNow]): the load gate holds such a load, not the decision.
+	Uncommissioned, UnderCheck bool
 	// RunState is the load's reported run state: whether it runs, or Unknown
 	// when it does not report it.
 	RunState protect.Found

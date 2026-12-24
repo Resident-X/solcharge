@@ -165,16 +165,40 @@ func (cfg Config) forcedLimit(k controller, ctl continuous.Config, in Inputs, b 
 	return ForcedLimit{By: low.by, LevelW: w, Scheduled: scheduled}, low.bind
 }
 
-// ForcedHold is what outranks the limits and keeps a forced run below its
-// power: the load is lost, faulted or unavailable, a reading it relies on is
-// out of date, or its fail-safe is unconfirmed. Its zero value is none.
+// ForcedHold is what keeps a load from doing what is asked of it: the first
+// that applies of a lost link, a fault, unavailability, a commissioning check
+// under way or missing, an out-of-date reading and an unconfirmed fail-safe
+// (both where both hold a running load), a declared device protection, a
+// self-stop and a satisfied report; or, on a stop, the household's stop and
+// the protection that delays it (OBL-USABILITY-001.C3). Its zero value is none.
 type ForcedHold struct {
 	// Lost, Fault and Unavailable are the holds under which the load does not
 	// run; at most one is set, the first in this order, and no other hold with
 	// it.
 	Lost, Fault, Unavailable bool
+	// Stopped says the household's stop holds the load off; StopEnds is what
+	// ends it in words and StopEndsAt when, zero where no time is stated.
+	Stopped    bool
+	StopEnds   string
+	StopEndsAt time.Time
+	// UnderCheck and Uncommissioned say the load gate neither starts nor raises
+	// the load.
+	UnderCheck, Uncommissioned bool
 	// Stale and FailSafe are the holds in force on a load that is none of those.
 	Stale, FailSafe bool
+	// Protected says a declared protection is the named hold, on a start, or
+	// with Stopping on a stop. Protection is that hold; where another hold is
+	// named it is the protection time still running on a start, if any.
+	Protected, Stopping bool
+	Protection          ProtectionHold
+	// SelfStopped says the load stopped by itself and its restart is not due,
+	// RestartAt when it is. RestartSpent, which any hold on such a load may
+	// carry, says it is not restarted again.
+	SelfStopped  bool
+	RestartAt    time.Time
+	RestartSpent bool
+	// Satisfied says the load reports it wants nothing.
+	Satisfied bool
 	// LevelW is what the load draws while held, zero where it does not run.
 	LevelW float64
 	// Room says a limit keeps the run down too, so room has to return as well
@@ -184,8 +208,18 @@ type ForcedHold struct {
 
 // Holds reports whether the run is held.
 func (h ForcedHold) Holds() bool {
-	return h.Lost || h.Fault || h.Unavailable || h.Stale || h.FailSafe
+	return h.Lost || h.Fault || h.Unavailable || h.Stopped || h.UnderCheck || h.Uncommissioned ||
+		h.Stale || h.FailSafe || h.Protected || h.SelfStopped || h.Satisfied
 }
+
+// The words of the holds the decision's reasons have none for.
+const (
+	underCheckWords     = "The load is being checked for commissioning. The check alone commands it."
+	uncommissionedWords = "The load has no passing commissioning check, so it is neither started nor raised."
+	stoppedWords        = "Stopped at the household's request."
+	selfStoppedWords    = "The load stopped by itself."
+	satisfiedWords      = "The load is idle."
+)
 
 // Reason is why the run is held, in the status's words, the stale reading
 // first (OBL-USABILITY-001.C2). A load that does not run is not also said to be
@@ -198,6 +232,12 @@ func (h ForcedHold) Reason() string {
 		return reasons[BindingFault]
 	case h.Unavailable:
 		return reasons[BindingUnavailable]
+	case h.Stopped:
+		return stoppedWords
+	case h.UnderCheck:
+		return underCheckWords
+	case h.Uncommissioned:
+		return uncommissionedWords
 	case h.Stale && h.FailSafe && h.LevelW > 0:
 		return reasons[BindingStale] + " " + reasons[BindingFailSafe]
 	case h.Stale:
@@ -206,45 +246,158 @@ func (h ForcedHold) Reason() string {
 		return failSafeOffWords
 	case h.FailSafe:
 		return reasons[BindingFailSafe]
+	case h.Protected:
+		return h.ProtectionWords()
+	case h.SelfStopped:
+		return selfStoppedWords
+	case h.Satisfied:
+		return satisfiedWords
 	}
 	return ""
 }
 
+// ProtectionWords says that a declared protection holds the load, and which.
+func (h ForcedHold) ProtectionWords() string {
+	s := reasons[BindingProtection]
+	if what := holdWords[h.Protection.What]; what != "" {
+		s = "The device's protection holds the load as it is. " + what
+	}
+	return s
+}
+
 // forcedHold is the hold on a forced run of the guaranteed draw g and the
-// power given. A lost load is not commanded, and a faulted or unavailable one
-// is off, whatever else holds. Otherwise it is the stale-data rule and the
-// unconfirmed fail-safe's floor the decision applies, from the command in
-// force, and its level is what those two rules alone allow.
-func (cfg Config) forcedHold(k controller, in Inputs, prev State, g, power float64, now time.Time) ForcedHold {
+// power given, whose level the limits put at w. A lost load is not commanded,
+// and a faulted or unavailable one is off, whatever else holds. Otherwise the
+// holds are judged in [ForcedHold]'s order, each by the rule the decision or
+// the load gate applies, from the command in force.
+func (cfg Config) forcedHold(k controller, in Inputs, prev State, g, power, w float64, now time.Time) ForcedHold {
+	switch {
+	case cfg.lost(in, now):
+		return cfg.alsoProtected(ForcedHold{Lost: true}, prev, now)
+	case in.Fault:
+		return cfg.alsoProtected(ForcedHold{Fault: true}, prev, now)
+	case !in.Available:
+		return cfg.alsoProtected(ForcedHold{Unavailable: true}, prev, now)
+	}
+	cmdW := prev.Command.W()
+	// The load gate neither starts nor raises it: a running load goes on at
+	// no more than the command in force.
+	if level := math.Min(cmdW, w); (in.UnderCheck || in.Uncommissioned) && level+wattTolerance < power {
+		return cfg.alsoProtected(ForcedHold{UnderCheck: in.UnderCheck, Uncommissioned: !in.UnderCheck, LevelW: level}, prev, now)
+	}
+	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
+	lc := lowerCtx{cfg: cfg, next: &prev, cmdW: cmdW, failSafeConfirmed: in.FailSafeConfirmed,
+		fresh: drawFresh && cfg.Site.Fresh(in.Site, now), drawFresh: drawFresh, allowanceW: g,
+		guaranteedFn: k.requestLevel, now: now}
+	stale, failSafe := entryOf(ruleStale).lower(lc), entryOf(ruleFailSafe).lower(lc)
+	low := math.Inf(1)
+	for _, r := range []rule{stale, failSafe} {
+		if r.on {
+			low = math.Min(low, r.w)
+		}
+	}
+	if low+wattTolerance < power {
+		return cfg.alsoProtected(ForcedHold{Stale: stale.on, FailSafe: failSafe.on && failSafe.w+wattTolerance < power, LevelW: low}, prev, now)
+	}
+	if h, ok := cfg.protectionHold(prev, w, now); ok {
+		return h
+	}
+	if at, spent := cfg.restartDue(&prev, now); prev.SelfStopped && (spent || !at.IsZero()) {
+		return cfg.alsoProtected(ForcedHold{SelfStopped: true, RestartAt: at}, prev, now)
+	}
+	if in.Satisfied {
+		return cfg.alsoProtected(ForcedHold{Satisfied: true}, prev, now)
+	}
+	return ForcedHold{}
+}
+
+// running reports whether the load is on by the decision's record.
+func running(prev State) bool { return prev.Command.W() > 0 || prev.Protect.Running }
+
+// protectionHold is the hold the protection gate puts on the start or stop a
+// command of w makes.
+func (cfg Config) protectionHold(prev State, w float64, now time.Time) (ForcedHold, bool) {
+	on := running(prev)
+	level, _, held := cfg.gate(prev.Protect, on, prev.Command.W(), w, now)
+	if !held {
+		return ForcedHold{}, false
+	}
+	stopping := on || !(w > 0)
+	var p ProtectionHold
+	var ok bool
+	if stopping {
+		p, ok = cfg.Load.Protections.StopHold(prev.Protect, now)
+	} else {
+		p, ok = cfg.Load.Protections.StartHold(prev.Protect, now)
+	}
+	if !ok {
+		return ForcedHold{}, false
+	}
+	return ForcedHold{Protected: true, Stopping: stopping, Protection: p, LevelW: level,
+		RestartSpent: cfg.spentRestart(prev)}, true
+}
+
+// spentRestart reports whether the load stopped by itself and has no resume
+// left.
+func (cfg Config) spentRestart(prev State) bool {
+	return prev.SelfStopped && prev.Retries >= cfg.RetryCount
+}
+
+// alsoProtected adds to another hold the protection time still running on a
+// start of a load that is off, and whether it is restarted at all.
+func (cfg Config) alsoProtected(h ForcedHold, prev State, now time.Time) ForcedHold {
+	if p, ok := cfg.Load.Protections.StartHold(prev.Protect, now); ok && !running(prev) {
+		h.Protection = p
+	}
+	h.RestartSpent = cfg.spentRestart(prev)
+	return h
+}
+
+// StopNow is what a household stop in the inputs does now: nothing reaches a
+// lost load and a faulted one is stopped already; otherwise the stop holds the
+// load off, once a protection that delays it lets it (OBL-SAFETY-001.C6).
+func (cfg Config) StopNow(in Inputs, prev State, now time.Time) ForcedHold {
 	switch {
 	case cfg.lost(in, now):
 		return ForcedHold{Lost: true}
 	case in.Fault:
 		return ForcedHold{Fault: true}
-	case !in.Available:
-		return ForcedHold{Unavailable: true}
 	}
-	drawFresh := cfg.Load.Draw.Fresh(in.LoadDraw, now)
-	lc := lowerCtx{cfg: cfg, next: &prev, cmdW: prev.Command.W(), failSafeConfirmed: in.FailSafeConfirmed,
-		fresh: drawFresh && cfg.Site.Fresh(in.Site, now), drawFresh: drawFresh, allowanceW: g,
-		guaranteedFn: k.requestLevel, now: now}
-	stale, failSafe := entryOf(ruleStale).lower(lc), entryOf(ruleFailSafe).lower(lc)
-	w := math.Inf(1)
-	for _, r := range []rule{stale, failSafe} {
-		if r.on {
-			w = math.Min(w, r.w)
-		}
+	h := ForcedHold{Stopped: true, StopEnds: in.Request.Ends, StopEndsAt: in.Request.EndsAt}
+	if p, ok := cfg.protectionHold(prev, 0, now); ok && p.Stopping {
+		h.Protected, h.Stopping, h.Protection, h.LevelW = true, true, p.Protection, p.LevelW
 	}
-	if !(w+wattTolerance < power) {
-		return ForcedHold{}
+	return h
+}
+
+// HeldNow is what keeps the load from drawing what a demand or a target asks:
+// the household's stop, or else the holds and limits on a forced run, judged
+// at the request in force or, with none, at the most the load draws. Its
+// limit holds only where it leaves no room for the load's lowest level.
+func (cfg Config) HeldNow(in Inputs, prev State, now time.Time) ForcedRun {
+	switch in.Request.Kind {
+	case RequestStop:
+		return ForcedRun{Hold: cfg.StopNow(in, prev, now)}
+	case RequestNone:
+		in.Request, in.Standing.RunW = Request{Kind: RequestForced, W: cfg.CeilingW()}, 0
 	}
-	return ForcedHold{Stale: stale.on, FailSafe: failSafe.on && failSafe.w+wattTolerance < power, LevelW: w}
+	run := cfg.ForcedRunNow(in, prev, now)
+	if run.Limit.LevelW > 0 {
+		run.Limit, run.OwnMaximum = ForcedLimit{}, false
+	}
+	return run
 }
 
 // held is the run with the hold on it, where there is one; level is what the
 // limits alone give the run.
 func (run ForcedRun) held(h ForcedHold, level float64) ForcedRun {
 	if !h.Holds() {
+		return run
+	}
+	// A protection that delays a stop keeps the load running whatever the
+	// limit that would stop it.
+	if h.Stopping {
+		run.Hold = h
 		return run
 	}
 	// The limit keeps the run down too where the hold alone would let it draw
@@ -310,7 +463,7 @@ func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
 	}
 	lim, _ := cfg.forcedLimit(k, ctl, in, b, w, now)
 	run := ForcedRun{PowerW: power, Limit: lim, OwnMaximum: lim.Holds() && most <= w+wattTolerance}
-	return run.held(cfg.forcedHold(k, in, prev, g, power, now), w)
+	return run.held(cfg.forcedHold(k, in, prev, g, power, w, now), w)
 }
 
 // nameForcedLimit gives the decision the limit that holds its forced run, and
