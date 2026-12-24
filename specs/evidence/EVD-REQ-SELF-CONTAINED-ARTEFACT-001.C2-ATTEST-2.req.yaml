@@ -1,0 +1,29 @@
+id: EVD-REQ-SELF-CONTAINED-ARTEFACT-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-SELF-CONTAINED-ARTEFACT-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:11Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-CONTAINED-ARTEFACT-001.C2","synthesised_at":"2026-12-24T05:25:11.195667Z","entries":[{"input_id":"SOL-HA-CARD","kind":"solution","state":"satisfied","status":"active","artifact_version":"b7466acfd497b1cedc6e26b92f9dcfc30065addf"},{"input_id":"SOL-MAINT-GATES-COMMANDS-WORDS-COST-OFFSITE-AND-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"d4ad61358b563d3539a8375699384e0326603805"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"SOL-RELEASE-ON-DEMAND","kind":"solution","state":"satisfied","status":"active","artifact_version":"5efa9a9e0fa2aafdb2a3c77ed00057392a8af047"},{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SELF-CONTAINED-ARTEFACT-001.C2.
+
+  Final-state intent: Each release contains the artefact for each platform the system is deployed on, the home-automation view, an example configuration for every device type served by a compiled driver, an example device profile, and the setup documentation.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 3eae5e73, slow ones on the daily run's platforms where this host cannot run them):
+  `task release` runs release-contents, which fails naming any missing binary, card, per-type example, example profile or setup document: internal/tools/checks:TestReleaseContentsCheckNamesEachMissingItem. Examples are accepted by validate: cmd/solcharge:TestEveryCompiledDeviceTypeHasAnExampleInTheRelease. The card is the repository's copy: cmd/solcharge:TestTheReleaseCarriesTheCardAndItsInstallationSteps. No thresholds.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 3

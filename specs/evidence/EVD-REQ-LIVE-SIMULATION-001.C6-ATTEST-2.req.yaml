@@ -1,0 +1,29 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C6-ATTEST-2
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:08Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C6","synthesised_at":"2026-12-24T05:25:08.939215Z","entries":[{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7d1a6409e73031a25261fb0c0c838359262568b"},{"input_id":"SOL-TRIAL-SITE-RECORDING","kind":"solution","state":"satisfied","status":"active","artifact_version":"941643b9a2a55ea278d0bef5ebc3c99e0367aa02"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIVE-SIMULATION-001.C6.
+
+  Final-state intent: A recording made while loads are simulated keeps the real site measurements separate from the simulated draw, so a replay is never given simulated draw as measured site data.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 3eae5e73, slow ones on the daily run's platforms where this host cannot run them):
+  No thresholds. Live run records the real grid as real and the simulated draw as simulated, and the reader and replay give the real reading alone: cmd/solcharge:TestLiveSimulationRecordsRealReadingsApartFromSimulatedDraw. Near-miss, real loads' draw is real and netted: cmd/solcharge:TestRunRecordsTheSiteWithTheLoadDrawMarkedReal. Scripted run records nothing: cmd/solcharge:TestScriptedSimulationRecordsNothingAndSaysSo.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

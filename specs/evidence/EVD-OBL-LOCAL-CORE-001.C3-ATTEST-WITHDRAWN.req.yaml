@@ -1,0 +1,21 @@
+id: EVD-OBL-LOCAL-CORE-001.C3-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of OBL-LOCAL-CORE-001.C3 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-24T05:25:13Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: blind refute pass over the tests at 3eae5e73
+text: |-
+  Withdraws the attestation: the proof does not meet DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY.
+
+  "Acts only through standing policy and one-off requests" is gated: cmd/solcharge:TestOffSitePackagesReachTheCoreOnlyThroughTheBoundedEntry. Two clauses fall short.
+  1. "Its failure removes only what it adds": no test or gate. Its own solution (SOL-MAINT-PROVE-OFF-SITE-NEVER-OVERRIDES-CORE) says this clause is left unattested and named until a first off-site feature exists.
+  2. "Core's decisions never wait": the core is gated (internal/core:TestCoreIsPureAndLayered), but internal/loop:TestLoopImportsNoIOPackage refuses only os and net. The loop could import a package that dials (for example internal/broker, or a new forecast package) and call it synchronously. The import rule only walks from off-site packages outwards, so no gate fails. Such a gate is feasible and unbuilt.
+links:
+  - target: OBL-LOCAL-CORE-001.C3
+    type: satisfies

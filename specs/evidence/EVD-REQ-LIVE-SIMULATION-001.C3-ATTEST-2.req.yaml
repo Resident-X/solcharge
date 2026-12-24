@@ -1,0 +1,29 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C3-ATTEST-2
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:08Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-LIVE-SIMULATION-001.C3","synthesised_at":"2026-12-24T05:25:08.463249Z","entries":[{"input_id":"SOL-MAINT-PROFILE-DEVICE-HOUSEHOLD-CONTROLS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f967ad208ff03da429d9af7303dccf14d957ead6"},{"input_id":"SOL-TRIAL-LIVE-SIMULATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"df53a02723b0dbef610cc75d3903c423f50522b4"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-LIVE-SIMULATION-001.C3.
+
+  Final-state intent: The state of each simulated device that a household would change in use, such as a vehicle being connected, its state of charge, or hot water being drawn, can be set from the home-automation system.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 3eae5e73, slow ones on the daily run's platforms where this host cannot run them):
+  No thresholds. Vehicle disconnected and state of charge set over the broker into a whole `simulate` run: cmd/solcharge:TestLiveSimulationLoopback. Hot water (satisfied / in need, both directions, near-miss payloads): cmd/solcharge:TestAHouseholdSetsAProfileLoadSatisfiedAndItSurvivesARestart. Setting the vehicle connected again (ON) is shown only at the publisher, internal/ha:TestCommandsApplyInOrderOffTheReceiver; no whole-program run plugs it back in. This is a minor residual, since it is the same switch passed straight to Plug.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-LIVE-SIMULATION-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

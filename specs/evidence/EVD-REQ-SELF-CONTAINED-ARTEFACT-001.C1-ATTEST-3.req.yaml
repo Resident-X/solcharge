@@ -1,0 +1,29 @@
+id: EVD-REQ-SELF-CONTAINED-ARTEFACT-001.C1-ATTEST-3
+type: evidence
+title: Attestation of REQ-SELF-CONTAINED-ARTEFACT-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:10Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-SELF-CONTAINED-ARTEFACT-001.C1","synthesised_at":"2026-12-24T05:25:10.728174Z","entries":[{"input_id":"SOL-MAINT-CLEAN-HOST-SHORTER-DEMONSTRATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2dc1e5666462c1e59f1b96b1452c25490bd92880"},{"input_id":"SOL-RUN-RELEASE-END-TO-END","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49204829363"},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-SELF-CONTAINED-ARTEFACT-001.C1.
+
+  Final-state intent: On a clean host of each deployment platform the artefact starts, validates its configuration and controls simulated loads with nothing else installed.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 3eae5e73, slow ones on the daily run's platforms where this host cannot run them):
+  Demonstration on the deployment platform (linux/amd64): release/clean-host.sh in debian:12-slim with no toolchain or broker validates the example, commissions and controls the simulated charger. It runs through .github/workflows/clean-host.yml, and recent runs are green. No thresholds. The script's input guards are tested in cmd/solcharge:TestCleanHostScriptRefusesMalformedTimingOverrides and the trigger in cmd/solcharge:TestCleanHostTriggerCoversTheRelease.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-SELF-CONTAINED-ARTEFACT-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

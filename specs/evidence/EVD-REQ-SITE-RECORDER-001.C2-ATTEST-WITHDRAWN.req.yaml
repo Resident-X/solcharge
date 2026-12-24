@@ -1,0 +1,19 @@
+id: EVD-REQ-SITE-RECORDER-001.C2-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-SITE-RECORDER-001.C2 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-24T05:25:11Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: blind refute pass over the tests at 3eae5e73
+text: |-
+  Withdraws the attestation: the proof does not meet DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY.
+
+  Proven for grid and load-draw lines through the benchmark tool: grid line a step later (positive), load line moved within its gap (near-miss), same instant in file order (boundary), in internal/tools/bench/main_test.go. Unmet: "presents each measurement". Recordings also hold solar, battery and voltage readings. replay.Schedule hands only grid to the simulated site; the rest go to the `seen` callback. The benchmark's recorded run (internal/scenariorun/run.go:451, RunRecordedTuned) ignores everything but grid, and runs with no battery policy. No test, package tests included (internal/replay), replays a solar, battery or voltage line and checks its time or order. On the narrower reading that handing them to `seen` counts as presenting, only the missing test remains.
+links:
+  - target: REQ-SITE-RECORDER-001.C2
+    type: satisfies

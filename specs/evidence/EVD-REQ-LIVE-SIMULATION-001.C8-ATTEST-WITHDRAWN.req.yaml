@@ -1,0 +1,19 @@
+id: EVD-REQ-LIVE-SIMULATION-001.C8-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-LIVE-SIMULATION-001.C8 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-24T05:25:09Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: blind refute pass over the tests at 3eae5e73
+text: |-
+  Withdraws the attestation: the proof does not meet DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY.
+
+  Fill, progressive taper, just below full, exactly full and the taper-start boundary are proven on the simulated charger driven over OCPP (internal/simcp/vehicle_test.go). Unmet clause: "the battery size and where the taper begins are configured values". internal/config:TestSimulationLiveAndVehicleSettings shows only that the file is read and refused. internal/simcp tests pass values straight to simcp.Options. Nothing shows that `simulation.vehicle_kwh` or `vehicle_taper_from_pct` in a configuration changes a running simulated vehicle (the wiring is cmd/solcharge/main.go:531-538). Swapping or dropping it there fails no test. Searched cmd/solcharge, internal/reqscenario and every use of vehicle_kwh, TaperFrom, SetSoC and SoC().
+links:
+  - target: REQ-LIVE-SIMULATION-001.C8
+    type: satisfies
