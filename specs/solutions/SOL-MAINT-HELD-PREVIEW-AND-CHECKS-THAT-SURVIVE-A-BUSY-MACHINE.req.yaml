@@ -40,6 +40,6 @@ links:
   - target: JRN-SET-POLICY-001.C2
     type: targets
 brief_confirmation:
-  confirmer: claude-sonnet-5-6 blind brief reviewer
-  fingerprint: 5d1fa134b5e29357aa07976519ef8d7f923570c8463fa4b327cb5103bc6b83f3
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: abe74c08a84eb53e041f366593ea91a7f056661802b0e1a3917051ea2e969707
   gating_profile: ""
