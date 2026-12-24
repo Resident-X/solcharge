@@ -92,12 +92,14 @@ var noProgress = [][3]string{
 	{"site.yaml", "    progress_rate:\n      min_per_hour: 2\n      max_per_hour: 6\n", ""},
 }
 
-// protected is a rig whose on/off device type declares the protections given.
-func protected(t *testing.T, protections string) *waitRun {
+// protected is a rig whose on/off device type declares the protections given,
+// with any more edits of the fixture made.
+func protected(t *testing.T, protections string, more ...[3]string) *waitRun {
 	t.Helper()
 	x := &waitRun{}
 	var clk func() time.Time
 	edits := append([][3]string{{"sw.yaml", "    min_on: 1s\n    min_off: 1s\n", protections}}, noProgress...)
+	edits = append(edits, more...)
 	x.r = newRigWrapping(t, func(n string, d load.Driver) load.Driver {
 		if n != "sw" {
 			return d
@@ -392,21 +394,149 @@ func TestCancellingAWaitMakesNoHeldChange(t *testing.T) {
 	}
 }
 
+// JRN-CONFIGURE-SITE-001.C9: a cancel that arrives during the last poll of a
+// wait, on which the protection ends, still makes no held change. The poll is
+// found from a run left uncancelled.
+func TestCancellingInTheLastPollOfAWaitMakesNoHeldChange(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		protections string
+		running     bool
+		before      string                     // the change the wait's line names
+		change      func(*waitRun) []time.Time // when that change was made
+		nth, lines  int                        // the wait's line, among those naming the change
+		starts      int
+		endsW       float64
+	}{
+		{"the opening stop", "    min_on: 10m\n    min_off: 1s\n", true, "switching it off",
+			func(x *waitRun) []time.Time { return x.times("OFF") }, 0, 2, 0, 2000},
+		{"the fail-safe stop", "    min_on: 10m\n    min_off: 1s\n", false, "letting its device fail-safe stop it",
+			func(x *waitRun) []time.Time { return x.w.refreshStops() }, 0, 1, 1, 2000},
+		{"the final switch-off", "    min_on: 10m\n    min_off: 1s\n", false, "switching it off",
+			func(x *waitRun) []time.Time { o := x.times("OFF"); return o[len(o)-1:] }, 0, 1, 2, 2000},
+		{"the start", "    min_on: 1s\n    min_off: 10m\n", false, "starting it",
+			func(x *waitRun) []time.Time { return x.times("ON") }, 0, 2, 0, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			run := func(on func(*waitRun)) *waitRun {
+				x := protected(t, c.protections)
+				if c.running {
+					x.startLoad(t)
+					x.r.sleep(time.Minute)
+				}
+				x.on = on
+				x.check()
+				return x
+			}
+			whole := run(nil)
+			l, changed := whole.waiting(c.before), c.change(whole)
+			if !whole.rec.Passed || len(l) != c.lines || len(changed) == 0 {
+				t.Fatalf("the uncancelled run: passed=%v lines %+v changes %v", whole.rec.Passed, l, changed)
+			}
+			last := changed[0].Sub(l[c.nth].at) - time.Second
+			cancelled, said := false, 0
+			x := run(func(x *waitRun) {
+				if w := x.waiting(c.before); !cancelled && len(w) == c.nth+1 && x.r.clk.Now().Sub(w[c.nth].at) == last {
+					cancelled, said = true, len(x.lines)
+					x.cancel()
+				}
+			})
+			if !cancelled {
+				t.Fatal("the check was never cancelled")
+			}
+			if x.rec.Passed || len(x.rec.Findings) != 1 || x.rec.Findings[0].Kind != commission.KindInterrupted ||
+				!strings.Contains(x.rec.Findings[0].Message, "the check was stopped") {
+				t.Errorf("want the one finding that the check was stopped, got passed=%v %+v", x.rec.Passed, x.rec.Findings)
+			}
+			if got := len(x.times("ON")); got != c.starts {
+				t.Errorf("%d starts, want %d", got, c.starts)
+			}
+			if n := len(x.sent); c.endsW > 0 && n > 0 && x.sent[n-1].command == "OFF" {
+				t.Errorf("a stop was the last command sent: %v", x.sent)
+			}
+			if len(x.lines) != said {
+				t.Errorf("lines were said after the cancel: %+v", x.lines[said:])
+			}
+			x.r.sleep(30 * time.Second)
+			if w := x.drawW(); w != c.endsW {
+				t.Errorf("the load was left drawing %.0f W, want %.0f W", w, c.endsW)
+			}
+		})
+	}
+}
+
+// JRN-CONFIGURE-SITE-001.C9: cancelled during the wait before the fail-safe,
+// no further wait is announced.
+func TestNoWaitIsAnnouncedAfterACancel(t *testing.T) {
+	x := protected(t, "    min_on: 10m\n    min_off: 1s\n")
+	x.line = func(x *waitRun, _ string) { x.cancel() }
+	x.check()
+	if len(x.lines) != 1 {
+		t.Errorf("want only the line during which the check was cancelled, got %+v", x.lines)
+	}
+}
+
+// DEC-COMMISSIONING-WAITS-OUT-PROTECTIONS, JRN-CONFIGURE-SITE-001.C9: a wait
+// for a limit on stops that the load's own stops keep renewing ends the check
+// past its bound, naming the limit, with the load left running.
+func TestAWaitForALimitOnStopsEndsAtItsBound(t *testing.T) {
+	x := protected(t, "    min_on: 1s\n    min_off: 1s\n    max_stops: 1\n    stop_period: 2m\n")
+	done := false
+	x.on = func(x *waitRun) {
+		l := x.waiting("switching it off")
+		if done || len(l) == 0 || x.r.clk.Now().Sub(l[0].at) < time.Minute {
+			return
+		}
+		done = true
+		dev := x.r.fleet.Device("sw")
+		for _, running := range []bool{false, true} {
+			dev.ChangeByItself(running)
+			dev.Report()
+			x.begin()
+			x.r.sleep(time.Second)
+		}
+	}
+	x.check()
+	if !done {
+		t.Fatal("the check never waited")
+	}
+	if x.rec.Passed || len(x.rec.Findings) != 1 || x.rec.Findings[0].Kind != commission.KindNotReady {
+		t.Fatalf("want the one not-ready finding, got passed=%v %+v", x.rec.Passed, x.rec.Findings)
+	}
+	for _, part := range []string{"device protection", "limit on stops (1 in 2 minutes)", "it is left running"} {
+		if !strings.Contains(x.rec.Findings[0].Message, part) {
+			t.Errorf("the finding %q does not say %q", x.rec.Findings[0].Message, part)
+		}
+	}
+	x.r.sleep(30 * time.Second)
+	if w := x.drawW(); w != 2000 {
+		t.Errorf("the load was left drawing %.0f W, want 2000 W", w)
+	}
+}
+
 // REQ-COMMISSIONING-CHECK-001.C2, JRN-CONFIGURE-SITE-001.C9: a load that stops
 // by itself, or reports it has all it needs, while the check waits to observe
 // its fail-safe ends the check as not ready: its idle draw is not taken as the
 // fail-safe engaging, and it is neither a fault nor a pass.
 func TestALoadThatStopsDuringTheWaitIsNotAFailSafeObserved(t *testing.T) {
+	stop := func(x *waitRun) { x.r.fleet.Device("sw").ChangeByItself(false) }
+	// A device that reports no run state shows a stop only in its draw.
+	noRunState := [][3]string{
+		{"sw.yaml", "    run_state: true\n", "    run_state: false\n"},
+		{"sw.yaml", "  run_state:\n    topic: state\n    states: {\"on\": running, \"off\": stopped}\n", ""},
+	}
 	for _, c := range []struct {
-		name string
-		do   func(x *waitRun)
-		says string
+		name  string
+		do    func(x *waitRun)
+		says  string
+		edits [][3]string
 	}{
-		{"stops by itself", func(x *waitRun) { x.r.fleet.Device("sw").ChangeByItself(false) }, "stopped by itself"},
-		{"has all it needs", func(x *waitRun) { x.r.fleet.Device("sw").Satisfy(true) }, "has all it needs"},
+		{"stops by itself", stop, "stopped by itself", nil},
+		{"stops by itself, seen only in its draw", stop, "stopped by itself", noRunState},
+		{"has all it needs", func(x *waitRun) { x.r.fleet.Device("sw").Satisfy(true) }, "has all it needs", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			x := protected(t, "    min_on: 10m\n    min_off: 1s\n")
+			x := protected(t, "    min_on: 10m\n    min_off: 1s\n", c.edits...)
 			done := false
 			x.on = func(x *waitRun) {
 				l := x.waiting("letting its device fail-safe stop it")

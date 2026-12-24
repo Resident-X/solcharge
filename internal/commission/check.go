@@ -94,6 +94,9 @@ type check struct {
 	// cancelled is that the finding saying the caller ended the check is
 	// recorded.
 	cancelled bool
+	// leftRunning is that the caller ended the check while it waited to stop
+	// the load, so the load is left as it is.
+	leftRunning bool
 
 	// decl is what the load's device type declares it reports, and progMin and
 	// progMax the configured plausible rate of its progress per hour.
@@ -333,6 +336,20 @@ func (c *check) cancel(err error) error {
 	return c.end(KindInterrupted, "the check was stopped: %v", err)
 }
 
+// ended ends the check where its caller has ended it, recording that once. It
+// follows every wait that held, before the change waited for is made
+// (JRN-CONFIGURE-SITE-001.C9).
+func (c *check) ended() error {
+	switch err := c.ctx.Err(); {
+	case err == nil:
+		return nil
+	case c.cancelled:
+		return errEnded
+	default:
+		return c.cancel(err)
+	}
+}
+
 // send passes a level through the gate, on the snapshot given.
 func (c *check) send(snap load.Snapshot, w float64) load.Passed {
 	kind := load.Level
@@ -483,10 +500,11 @@ func protectionOf(h protect.Hold, d protect.Declared) string {
 }
 
 // announce gives the one line of a wait: the load, how long is left, the
-// protection and its declared length, and what interrupting does
+// protection and its declared length, and what interrupting does. A check its
+// caller has ended waits for nothing more, so none is said
 // (JRN-CONFIGURE-SITE-001.C9).
 func (c *check) announce(h protect.Hold, now time.Time, before, interrupted string) {
-	if c.Notify != nil {
+	if c.Notify != nil && c.ctx.Err() == nil {
 		c.Notify(fmt.Sprintf("load %s: waiting %s for its %s before %s; interrupting the command cancels the check %s",
 			c.Load, waitLeft(h.Ends.Sub(now)), protectionOf(h, c.cfg.Load.Protections), before, interrupted))
 	}
@@ -525,7 +543,13 @@ func (c *check) waitStop(before, left string, poll func() error) (waited bool, e
 		snap := c.Path.Snapshot()
 		h, held := c.Path.Hold(c.Load, snap, false)
 		if rep, _ := snap.Report(c.Load); !held || rep.Link.IsZero() {
-			return !from.IsZero(), nil
+			if from.IsZero() {
+				return false, nil
+			}
+			// A cancel that arrived in the last poll of the wait.
+			err := c.ended()
+			c.leftRunning = err != nil
+			return true, err
 		}
 		now, d := snap.Time(), c.cfg.Load.Protections
 		if from.IsZero() {
@@ -582,6 +606,12 @@ func (c *check) step(w float64) (held bool, err error) {
 			return false, err
 		}
 		t0 = snap.Time()
+		if !waitFrom.IsZero() {
+			// The start was waited for.
+			if err := c.ended(); err != nil {
+				return false, err
+			}
+		}
 		p = c.send(snap, w)
 		if p.Reason() != load.ReasonProtection {
 			break
@@ -1016,8 +1046,14 @@ func (c *check) awaitFailSafeStop(atW float64) error {
 	}
 	defer func() { c.guard = nil }()
 	waited, err := c.waitStop("letting its device fail-safe stop it", "", c.tick)
-	if err != nil || !waited {
+	if err != nil {
 		return err
+	}
+	// A load that followed its last step is read and judged without a wait
+	// too, as it may have stopped since. One that did not follow has stopped
+	// nothing by itself, and its deviation is already found.
+	if n := len(c.rec.Steps); !waited && (n == 0 || !c.rec.Steps[n-1].Followed) {
+		return nil
 	}
 	if err := c.observe(c.Path.Snapshot()); err != nil {
 		return err
@@ -1085,7 +1121,7 @@ func (c *check) checkEnergy() error {
 func (c *check) finish() {
 	_ = c.Path.StopRefresh(c.Load, false)
 	c.refreshing = false
-	if !c.started {
+	if !c.started || c.leftRunning {
 		return
 	}
 	if c.onOff() {
@@ -1125,11 +1161,8 @@ func (c *check) finish() {
 // having reached its result: it reads nothing into the findings, and ends the
 // wait only where the caller ends the check.
 func (c *check) pollAtEnd() error {
-	if err := c.ctx.Err(); err != nil {
-		if c.cancelled {
-			return errEnded
-		}
-		return c.cancel(err)
+	if err := c.ended(); err != nil {
+		return err
 	}
 	c.Sleep(c.poll)
 	return nil
