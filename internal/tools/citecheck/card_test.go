@@ -1,10 +1,13 @@
 package citecheck
 
 import (
+	"fmt"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -27,6 +30,152 @@ func cardFindings(rel, src string, g graph) []string {
 		}
 	}
 	return append(out, rel+": no comment cites a living node: cite the requirement, decision or definition each rule implements")
+}
+
+// cardHelpers are the card's methods and functions that state no rule
+// (DEC-CODE-CITES-LIVING-NODES). A new one states no rule only if it decides
+// nothing a requirement or decision could say otherwise.
+var cardHelpers = []string{
+	"setConfig", "hass", "getCardSize", "getStubConfig", "_devices", "esc", "loadPlace", "slug",
+	"kw", "kwh", "shareOf", "setShare", "unitInput", "stat", "knownZone", "wallAt",
+}
+
+var (
+	cardClass    = regexp.MustCompile(`^(?:export\s+)?class\s`)
+	cardFunction = regexp.MustCompile(`^(?:export\s+)?(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)\s*\(`)
+	cardMethod   = regexp.MustCompile(`^  (?:(?:static|get|set|async)\s+)*\*?(#?[A-Za-z_$][\w$]*)\s*\(`)
+)
+
+// cardRuleFindings is what the gate holds against each method of a card's
+// classes and each of its top-level functions: no living citation in the
+// comment lines directly above it or in a comment inside it, unless it is one of
+// the helpers, and a helper that is gone or now cites. It reads the layout the
+// card is written in: a top-level function closes with "}" and a method with
+// "  }". It does not see constants, nor an uncited rule inside a method that
+// cites something else.
+func cardRuleFindings(rel, src string, helpers []string) []string {
+	// cites is the lines a comment holding a living citation stands on.
+	cites := map[int]bool{}
+	for _, cg := range scriptComments(src) {
+		for _, c := range cg {
+			for i, l := range strings.Split(c.text, "\n") {
+				for _, id := range livingCitation.FindAllString(l, -1) {
+					if !strings.HasPrefix(id, ".") {
+						cites[c.line+i] = true
+					}
+				}
+			}
+		}
+	}
+	lines := strings.Split(src, "\n")
+	var out []string
+	inClass := false
+	found := map[string]bool{}
+	for i, l := range lines {
+		name, closing := "", ""
+		switch {
+		case cardClass.MatchString(l):
+			inClass = true
+		case l == "}":
+			inClass = false
+		case cardFunction.MatchString(l):
+			name, closing = cardFunction.FindStringSubmatch(l)[1], "}"
+		case inClass && cardMethod.MatchString(l):
+			name, closing = cardMethod.FindStringSubmatch(l)[1], "  }"
+		}
+		if name == "" {
+			continue
+		}
+		cited := false
+		for j := i - 1; j >= 0 && isCommentLine(lines[j]); j-- {
+			cited = cited || cites[j+1]
+		}
+		end := i
+		for !strings.HasSuffix(strings.TrimSpace(lines[i]), "}") && end+1 < len(lines) && lines[end] != closing {
+			end++
+		}
+		for j := i; j <= end; j++ {
+			cited = cited || cites[j+1]
+		}
+		helper := slices.Contains(helpers, name)
+		found[name] = true
+		switch {
+		case helper && cited:
+			out = append(out, fmt.Sprintf("%s:%d: %s is listed as a helper that states no rule, but cites: take it off the list", rel, i+1, name))
+		case !helper && !cited:
+			out = append(out, fmt.Sprintf("%s:%d: %s cites no living node: cite the requirement, decision or definition it implements in the comment above or inside it, or list it as a helper if it states no rule", rel, i+1, name))
+		}
+	}
+	for _, h := range helpers {
+		if !found[h] {
+			out = append(out, fmt.Sprintf("%s: %s is listed as a helper but is gone: take it off the list", rel, h))
+		}
+	}
+	return out
+}
+
+func isCommentLine(l string) bool {
+	t := strings.TrimSpace(l)
+	return strings.HasPrefix(t, "//") || strings.HasPrefix(t, "/*") || strings.HasPrefix(t, "*")
+}
+
+// DEC-CODE-CITES-LIVING-NODES, PER-MAINTAINER-001.C7: every method and top-level
+// function of the card cites what it implements, or is a listed helper.
+func TestEveryCardRuleCitesALivingNode(t *testing.T) {
+	root, _ := moduleFiles(t)
+	src, err := os.ReadFile(filepath.Join(root, cardScript))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range cardRuleFindings(cardScript, string(src), cardHelpers) {
+		t.Error(v)
+	}
+}
+
+// DEC-CODE-CITES-LIVING-NODES, PER-MAINTAINER-001.C7: the gate fails an uncited
+// method or function and a helper entry that is gone or now cites, and does not
+// count a citation in a string, apart from the function or as a bare criterion.
+func TestTheCardRuleCheckRefusesUncitedRules(t *testing.T) {
+	const cited = "// DEC-LIVE: a rule.\n"
+	body := func(inside string) string { return "function f() {\n" + inside + "  return 1;\n}\n" }
+	method := func(above, inside string) string {
+		return "class C {\n" + above + "  m(a) {\n" + inside + "    if (a) {\n    }\n  }\n}\n"
+	}
+	for _, c := range []struct {
+		name, src string
+		helpers   []string
+		want      []string
+	}{
+		{"cited above a function", cited + body(""), nil, nil},
+		{"cited inside a function", body("  " + cited), nil, nil},
+		{"cited on a trailing comment", body("  a(); // DEC-LIVE\n"), nil, nil},
+		{"cited above a method", method("  "+cited, ""), nil, nil},
+		{"cited inside a method", method("", "    "+cited), nil, nil},
+		{"cited above in a block comment", "/*\n * DEC-LIVE\n */\n" + body(""), nil, nil},
+		{"an uncited function", body(""), nil, []string{"c.js:1: f cites no living node"}},
+		{"an uncited method", method("", ""), nil, []string{"c.js:2: m cites no living node"}},
+		{"an uncited static method", "class C {\n  static m() {\n    return {};\n  }\n}\n", nil, []string{"c.js:2: m cites no living node"}},
+		{"an uncited async function on one line", "async function f() { return 1; }\n" + cited, nil, []string{"c.js:1: f cites no living node"}},
+		{"a citation a blank line above", cited + "\n" + body(""), nil, []string{"c.js:3: f cites no living node"}},
+		{"a citation above the one before", cited + body("") + body(""), nil, []string{"c.js:5: f cites no living node"}},
+		{"a citation only in a string", body("  a = \"// DEC-LIVE\";\n"), nil, []string{"c.js:1: f cites no living node"}},
+		{"a citation only in a template", body("  a = `\n// DEC-LIVE\n`;\n"), nil, []string{"c.js:1: f cites no living node"}},
+		{"a bare criterion", "// .C1\n" + body(""), nil, []string{"c.js:2: f cites no living node"}},
+		{"a listed helper", body(""), []string{"f"}, nil},
+		{"a listed helper that now cites", cited + body(""), []string{"f"}, []string{"c.js:2: f is listed as a helper that states no rule, but cites"}},
+		{"a listed helper that is gone", cited + body(""), []string{"g"}, []string{"c.js: g is listed as a helper but is gone"}},
+	} {
+		got := cardRuleFindings("c.js", c.src, c.helpers)
+		if len(got) != len(c.want) {
+			t.Errorf("%s: %d findings, want %d: %q", c.name, len(got), len(c.want), got)
+			continue
+		}
+		for i := range got {
+			if !strings.HasPrefix(got[i], c.want[i]) {
+				t.Errorf("%s: finding %q, want it to start %q", c.name, got[i], c.want[i])
+			}
+		}
+	}
 }
 
 // DEC-CODE-CITES-LIVING-NODES, PER-MAINTAINER-001.C7: the card's comments cite

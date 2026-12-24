@@ -1024,7 +1024,8 @@ func reservedWords(id string) string {
 }
 
 // forcedProblems reads a forced run's power and bound into req and names what
-// is wrong with them against the load's limits and the policy's.
+// is wrong with them against the load's limits and the policy's (JRN-OVERRIDE-001.C4,
+// JRN-OVERRIDE-001.C6, REQ-HA-REQUEST-ANSWER-001.C1).
 func (i *Intake) forcedProblems(l RequestLoad, sp spec, req *request.Request) (out []string) {
 	if sp.power == nil {
 		out = append(out, fmt.Sprintf("No power was given. Give the power the %s is to run at.", l.Name))

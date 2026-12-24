@@ -1,7 +1,10 @@
 package replay
 
 import (
+	"fmt"
 	"math"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -153,5 +156,62 @@ func TestReplayKeepsEarlierReadingWhenUncontrolledPowerGoesMissing(t *testing.T)
 	g := s.Grid()
 	if g.Value != 800 || !g.Received.Equal(time.Date(2030, 6, 1, 0, 0, 1, 0, time.UTC)) {
 		t.Errorf("grid %+v, want the earlier 800 W reading received at +1 s", g)
+	}
+}
+
+// REQ-SITE-RECORDER-001.C2: recorded solar, battery and voltage lines are each
+// presented at their recorded time, with their recorded value, among grid and
+// load-draw lines: not a nanosecond before it, and at equal times in the order
+// of the file, whichever comes first.
+func TestReplayPresentsSolarBatteryAndVoltageAtTheirTimesAndInOrder(t *testing.T) {
+	for _, name := range []string{realdays.NamePV, realdays.NameBattery, realdays.NameVoltage} {
+		t.Run(name, func(t *testing.T) {
+			rec := ms(t,
+				l(1, "site", "grid", "real", "1500"),
+				l(3, "site", name, "real", "11"),
+				l(5, "load", "ev", "real", "1000"),
+				l(7, "site", name, "real", "12"),
+				l(7, "site", "grid", "real", "1700"),
+				l(7, "site", name, "real", "null"),
+				l(7, "load", "ev", "real", "900"),
+				l(7, "site", name, "real", "13"),
+				l(9, "site", name, "real", "14"))
+			c := simsite.NewVirtual(time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC))
+			start := c.Now()
+			var got []string
+			Schedule(c, simsite.New(c), rec, func(m realdays.Measurement) {
+				v := "null" // a missing value is NaN
+				if !math.IsNaN(m.Value) {
+					v = strconv.FormatFloat(m.Value, 'g', -1, 64)
+				}
+				got = append(got, fmt.Sprintf("%v %s %s", c.Now().Sub(start), m.Name, v))
+			})
+			want := []string{
+				"0s grid 1500",
+				"2s " + name + " 11",
+				"4s ev 1000",
+				"6s " + name + " 12",
+				"6s grid 1700",
+				"6s " + name + " null",
+				"6s ev 900",
+				"6s " + name + " 13",
+				"8s " + name + " 14",
+			}
+			// Each offset is reached from a nanosecond short of it.
+			before := 0
+			for _, at := range []time.Duration{2 * time.Second, 4 * time.Second, 6 * time.Second, 8 * time.Second} {
+				c.Advance(start.Add(at - time.Nanosecond).Sub(c.Now()))
+				for before < len(want) && !strings.HasPrefix(want[before], at.String()+" ") {
+					before++
+				}
+				if !slices.Equal(got, want[:before]) {
+					t.Fatalf("a nanosecond before %v: presented %q, want %q", at, got, want[:before])
+				}
+				c.Advance(time.Nanosecond)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("presented %q, want %q", got, want)
+			}
+		})
 	}
 }

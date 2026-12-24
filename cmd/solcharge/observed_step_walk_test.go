@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,26 +37,83 @@ func limitsSince(t *testing.T, cp *simcp.ChargePoint, n int) []float64 {
 	t.Helper()
 	var out []float64
 	for _, c := range cp.Calls()[n:] {
-		if c.Action != "SetChargingProfile" || !strings.Contains(string(c.Payload), `"chargingProfileId":2`) {
-			continue
-		}
-		var req struct {
-			Profile struct {
-				Schedule struct {
-					Periods []struct {
-						Limit float64 `json:"limit"`
-					} `json:"chargingSchedulePeriod"`
-				} `json:"chargingSchedule"`
-			} `json:"csChargingProfiles"`
-		}
-		if err := json.Unmarshal(c.Payload, &req); err != nil || len(req.Profile.Schedule.Periods) == 0 {
-			t.Fatalf("a command that cannot be read: %v: %s", err, c.Payload)
-		}
-		if a := req.Profile.Schedule.Periods[0].Limit; a > 0 {
+		if a, ok := limitOf(t, c); ok && a > 0 {
 			out = append(out, a)
 		}
 	}
 	return out
+}
+
+// limitOf is the current limit a call sends the charger now, where the call is
+// one of the program's commands.
+func limitOf(t *testing.T, c simcp.Call) (float64, bool) {
+	t.Helper()
+	if c.Action != "SetChargingProfile" || !strings.Contains(string(c.Payload), `"chargingProfileId":2`) {
+		return 0, false
+	}
+	var req struct {
+		Profile struct {
+			Schedule struct {
+				Periods []struct {
+					Limit float64 `json:"limit"`
+				} `json:"chargingSchedulePeriod"`
+			} `json:"chargingSchedule"`
+		} `json:"csChargingProfiles"`
+	}
+	if err := json.Unmarshal(c.Payload, &req); err != nil || len(req.Profile.Schedule.Periods) == 0 {
+		t.Fatalf("a command that cannot be read: %v: %s", err, c.Payload)
+	}
+	return req.Profile.Schedule.Periods[0].Limit, true
+}
+
+// observation is how many calls the charger had had when the program logged
+// that it observed the step: every command after those is judged.
+type observation struct{ calls atomic.Int64 }
+
+func watchObservation(w *policyWalk, step float64) *observation {
+	o := &observation{}
+	o.calls.Store(-1)
+	w.r.said = func(line string) {
+		if strings.Contains(line, coarseLogged+" "+trim(step)+" A") {
+			o.calls.CompareAndSwap(-1, int64(len(w.r.cp.Calls())))
+		}
+	}
+	return o
+}
+
+// wholeSinceObserved checks every command sent since the observation was
+// logged is a whole number of step amps at or below the surplus: the most the
+// simulated site had in the 10 s up to the command, within which the site is
+// measured twice and so a command still answers the surplus before a change.
+// voltsAt is the site's voltage at a time.
+func wholeSinceObserved(t *testing.T, w *policyWalk, o *observation, step float64, voltsAt func(time.Time) float64) {
+	t.Helper()
+	n := int(o.calls.Load())
+	if n < 0 {
+		t.Error("no observation was logged")
+		return
+	}
+	judged := 0
+	for _, c := range w.r.cp.Calls()[n:] {
+		a, ok := limitOf(t, c)
+		if !ok || a == 0 {
+			continue
+		}
+		judged++
+		most := 0.0
+		for _, s := range w.r.sample {
+			if !s.at.Before(c.At.Add(-10*time.Second)) && !s.at.After(c.At.Add(w.r.step)) {
+				most = max(most, s.surplusW)
+			}
+		}
+		if !wholeMultiple(a, step) || a*voltsAt(c.At) > most+1e-6 {
+			t.Errorf("after the observation a limit of %v A was sent at %v, want a whole step of %g A within %g W", a, c.At.Format(time.TimeOnly), step, most)
+			return
+		}
+	}
+	if judged == 0 {
+		t.Error("no command followed the observation")
+	}
 }
 
 func wholeMultiple(a, step float64) bool { return math.Abs(a/step-math.Round(a/step)) < 1e-9 }
@@ -108,6 +166,14 @@ func TestARoundingChargerIsCommandedInItsOwnSteps(t *testing.T) {
 				cp.SetRoundNearest(c.nearest)
 			})
 			cp := w.r.cp
+			seen := watchObservation(w, c.step)
+			var raised time.Time // when the site's voltage rose
+			voltsAt := func(at time.Time) float64 {
+				if raised.IsZero() || at.Before(raised.Add(10*time.Second)) {
+					return 230
+				}
+				return 241
+			}
 			log := w.run(func() {
 				w.r.pubOn = true
 				// Levels of odd and half amps, so the rounding shows.
@@ -129,8 +195,12 @@ func TestARoundingChargerIsCommandedInItsOwnSteps(t *testing.T) {
 					cp.Plug(true)
 					w.surplusFor(5900, 4*time.Minute)
 				})
-				after("a voltage change", 4600, 241, func() { cp.SetVoltage(241) })
+				after("a voltage change", 4600, 241, func() {
+					raised = w.r.vclk.Now()
+					cp.SetVoltage(241)
+				})
 			})
+			wholeSinceObserved(t, w, seen, c.step, voltsAt)
 			if !strings.Contains(log, coarseLogged) || !strings.Contains(log, "step_a: ") {
 				t.Errorf("the observed step was not logged with what to state:\n%s", log)
 			}
@@ -161,6 +231,7 @@ func trim(v float64) string {
 func TestAChargerRefusingFractionsIsCommandedInWholeAmps(t *testing.T) {
 	w := coarseWalk(t, func(cp *simcp.ChargePoint) { cp.SetRefuseFiner(1) })
 	cp := w.r.cp
+	seen := watchObservation(w, 1)
 	log := w.run(func() {
 		w.r.pubOn = true
 		w.surplusFor(3150, 5*time.Minute)
@@ -171,12 +242,14 @@ func TestAChargerRefusingFractionsIsCommandedInWholeAmps(t *testing.T) {
 			t.Errorf("the charger draws %.0f W of 4550 W surplus", d)
 		}
 	})
+	wholeSinceObserved(t, w, seen, 1, func(time.Time) float64 { return 230 })
 	if strings.Count(log, coarseLogged+" 1 A") != 1 {
 		t.Errorf("whole amps were not logged once:\n%s", log)
 	}
 }
 
-// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: nothing is coarsened for a vehicle drawing
+// REQ-OBSERVED-ONLY-TIGHTENS-001.C1: nothing is coarsened for a 0.5 A charger
+// at the default step of 0.5 A, a vehicle drawing
 // less than it is offered, a charger whose offered current is the limit, one
 // that reports no offered current (whose draw is still read), or one that
 // refuses every limit (which stays reported as refused).
@@ -189,6 +262,7 @@ func TestNothingElseCoarsensACharger(t *testing.T) {
 	}{
 		{"a vehicle drawing less", func(cp *simcp.ChargePoint) { cp.SetVehicleDraws(9) }, false},
 		{"offered equals the limit", func(*simcp.ChargePoint) {}, true},
+		{"a charger of 0.5 A steps", func(cp *simcp.ChargePoint) { cp.SetCoarserResolution(0.5) }, true},
 		{"no offered current", func(cp *simcp.ChargePoint) { cp.SetNoOffered(true); cp.SetCoarserResolution(2) }, true},
 		{"every limit refused", func(cp *simcp.ChargePoint) { cp.RefuseProfiles(true) }, false},
 	} {

@@ -25,7 +25,7 @@ const SITE = {
 };
 // The site entities a site may not announce, by key: a site with no solar measurement has no "Solar generation",
 // and only a simulated run has a "Run mode". A missing one is left out of the card, never shown as missing.
-const OPTIONAL = ["solar", "mode"];
+const OPTIONAL = ["solar", "mode"]; // REQ-SITE-MEASUREMENTS-001, REQ-LIVE-SIMULATION-001.C7
 const LOAD = {
   state: "State",
   reason: "Reason",
@@ -60,18 +60,21 @@ const TOPICS = {
 const FIELDS = ["id", "command", "kwh", "by", "power_w", "minutes", "energy_kwh", "request", "preview", "policy"];
 const COMMANDS = ["target", "forced_run", "stop", "withdraw"];
 
+// A value in one of these states is never shown as current (OBL-USABILITY-001.C5).
 const GONE = new Set(["unavailable", "unknown"]);
+// How long an action waits before the card says it has had no reply (OBL-USABILITY-001.C4).
 const WAIT_MS = 15000;
 // The most characters Home Assistant lets a text entity take, where the entity does not say.
 // A longer command is refused by the card in plain words (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
 const MAX_TEXT = 255;
-// The command each load form's fields build, by field: an edit to one withdraws only that command's preview.
+// The command each load form's fields build, by field: an edit to one withdraws only that command's preview
+// (OBL-USABILITY-001.C3).
 const BUILDS = { kwh: "target", by: "target", minutes: "forced_run", energy: "forced_run", kw: "forced_run", end: "forced_run" };
 // What can end a press on the card. A release's click may come after it (a touch), or never (released elsewhere), so
-// a release waits this long for one.
+// a release waits this long for one (DEC-CARD-REDRAW-WAITS-FOR-THE-PERSON).
 const PRESS_ENDS = ["pointerup", "pointercancel", "contextmenu", "click"];
 const CLICK_MS = 500;
-// The duration a forced run's field shows until the person types in it.
+// The duration a forced run's field shows until the person types in it (JRN-OVERRIDE-001.C6).
 const FORCED_MINUTES = 60;
 
 class SolchargeCard extends HTMLElement {
@@ -106,11 +109,14 @@ class SolchargeCard extends HTMLElement {
     return Object.values((this._hass && this._hass.devices) || {});
   }
 
+  // The site is its announced device (DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION).
   _site() {
     const node = this._cfg.node_id;
     return this._devices().find((d) => (d.identifiers || []).some((i) => i[0] === "mqtt" && i[1] === node));
   }
 
+  // A simulated run's " (simulated)" suffix marks the run (REQ-LIVE-SIMULATION-001.C7) and is no part of the name the
+  // standing policy knows a load by (JRN-OVERRIDE-001.C4).
   _loads() {
     const site = this._site();
     if (!site) return [];
@@ -127,7 +133,8 @@ class SolchargeCard extends HTMLElement {
   }
 
   // _entity is the state of the device's entity with exactly the announced name: null when it is missing.
-  // Only the exact name matches, so one name never stands in for another ("Target" is not "Session target").
+  // Only the exact name matches, so one name never stands in for another ("Target" is not "Session target")
+  // (DEC-SYSTEM-OWNS-HOME-AUTOMATION-INTEGRATION).
   _entity(dev, name) {
     if (!dev) return null;
     for (const e of Object.values(this._hass.entities || {})) {
@@ -138,7 +145,8 @@ class SolchargeCard extends HTMLElement {
 
   // ---- acting ----
 
-  // _command is the "Request command" entity of the load with the slug: null when it is missing.
+  // _command is the "Request command" entity of the load with the slug: null when it is missing. It is how any user
+  // acts on a load (DEC-HA-CARD-AND-ANSWERED-COMMANDS).
   _command(slug) {
     const l = this._loads().find((x) => x.slug === slug);
     return l ? this._entity(l.dev, LOAD.command) : null;
@@ -204,6 +212,7 @@ class SolchargeCard extends HTMLElement {
     if (a) this._send(a.slug, a.kind, a.fields, false);
   }
 
+  // Cancelling a preview sends nothing: nothing changes without a confirmation (OBL-USABILITY-001.C3).
   _cancel(place) {
     delete this._acts[place];
     if (place === "site") this._dialog = null;
@@ -228,7 +237,8 @@ class SolchargeCard extends HTMLElement {
     this._wire(el);
   }
 
-  // _edited withdraws the preview built from the field: the policy's for a share, else that of the command it builds.
+  // _edited withdraws the preview built from the field: the policy's for a share, else that of the command it builds
+  // (OBL-USABILITY-001.C3).
   _edited(el) {
     if (el.dataset.share !== undefined) return this._withdraw("site");
     const name = el.dataset.field;
@@ -240,14 +250,15 @@ class SolchargeCard extends HTMLElement {
   // ---- drawing ----
 
   // _redraw is every redraw the person did not cause. It never takes a control from under them: it waits while a field
-  // has focus or a press is under way, and is drawn once both are over.
+  // has focus or a press is under way, and is drawn once both are over (DEC-CARD-REDRAW-WAITS-FOR-THE-PERSON).
   _redraw() {
     const a = this.shadowRoot.activeElement;
     this._deferred = !!this._pressed || (!!a && (a.tagName === "INPUT" || a.tagName === "SELECT"));
     if (!this._deferred) this._render();
   }
 
-  // _press holds redraws from a press on the card until the click it makes has been handled, however it ends.
+  // _press holds redraws from a press on the card until the click it makes has been handled, however it ends
+  // (DEC-CARD-REDRAW-WAITS-FOR-THE-PERSON).
   _press(el) {
     this._lift();
     let timer;
@@ -266,6 +277,7 @@ class SolchargeCard extends HTMLElement {
     this._pressed = { el, drop };
   }
 
+  // A press that is over no longer holds a redraw back (DEC-CARD-REDRAW-WAITS-FOR-THE-PERSON).
   _lift() {
     if (this._pressed) this._pressed.drop();
     this._pressed = null;
@@ -452,6 +464,8 @@ class SolchargeCard extends HTMLElement {
 
   // ---- the standing policy ----
 
+  // The standing policy is read from the one place it is published whole (JRN-SET-POLICY-001.C5); one that is not current
+  // is not shown as current (OBL-USABILITY-001.C5).
   _policyDoc() {
     const p = this._entity(this._site(), SITE.policy);
     return p && !GONE.has(p.state) && p.attributes.policy ? p.attributes.policy : null;
@@ -499,12 +513,14 @@ class SolchargeCard extends HTMLElement {
     this._render();
   }
 
+  // The one ordered list the editor saves (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
   _priority() {
     const { items, joins, opened } = this._dialog;
     return priorityOf(items, joins, opened);
   }
 
-  // _groups is each share group of the dialog, as the indices of its members.
+  // _groups is each share group of the dialog, as the indices of its members
+  // (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
   _groups() {
     return runs(this._dialog.joins).filter((g) => g.length > 1);
   }
@@ -555,12 +571,15 @@ class SolchargeCard extends HTMLElement {
     </div>`;
   }
 
-  // _dialogEndHtml is the foot of the policy editor: the action under way, or Cancel and Save while there is none.
+  // _dialogEndHtml is the foot of the policy editor: the action under way, or Cancel and Save while there is none. Save
+  // previews before anything is changed (OBL-USABILITY-001.C3).
   _dialogEndHtml() {
     if (this._acts.site) return this._actHtml("site", true);
     return `<div class="row end"><button class="pill quiet" data-act="close-dialog">Cancel</button><button class="pill" data-act="save">Save</button></div>`;
   }
 
+  // The owner orders the demands (JRN-SET-POLICY-001.C8); a moved one leaves its share group
+  // (DEC-CARD-SHARE-GROUP-EDITING).
   _move(i, d) {
     const { items, joins } = this._dialog;
     const j = i + d;
@@ -595,7 +614,8 @@ class SolchargeCard extends HTMLElement {
     );
     root.querySelectorAll("[data-field],[data-share]").forEach((el) =>
       el.addEventListener("blur", () => {
-        // A list that opened over the page can keep the release of the press that opened it.
+        // A list that opened over the page can keep the release of the press that opened it. A redraw that waited on
+        // the field is drawn once it is left (DEC-CARD-REDRAW-WAITS-FOR-THE-PERSON).
         if (this._pressed && this._pressed.el === el) this._lift();
         // By then the next field has focus, if the person went to one.
         setTimeout(() => this._deferred && this._redraw(), 0);
@@ -605,7 +625,7 @@ class SolchargeCard extends HTMLElement {
       const i = Number(el.dataset.share);
       const others = () => this._groups().find((g) => g.includes(i)).filter((k) => k !== i);
       // The others' shares as editing began: each keystroke rescales from these, so the ratio among them holds
-      // (JRN-SET-POLICY-001.C8).
+      // (JRN-SET-POLICY-001.C8, DEC-CARD-SHARE-GROUP-EDITING).
       let from = null;
       el.addEventListener("focus", () => (from = others().map((k) => shareOf(this._dialog.items[k]))));
       el.addEventListener("input", () => {
@@ -720,11 +740,13 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 // LONG is the length, in characters, past which a sentence of the program's is also broken at each "; " and at
-// each ": " that follows a clause of three words or more (a short label such as "Held off:" keeps its line).
+// each ": " that follows a clause of three words or more (a short label such as "Held off:" keeps its line)
+// (DEC-CARD-SHOWS-SENTENCES-ONE-PER-LINE).
 const LONG = 60;
 // sentences is text from the program as short lines: one per sentence, and a long sentence broken at its clauses,
 // each starting with a capital and ending with a full stop. Only line breaks, the first letter and the final
 // stop change; every word and figure stays as the program wrote it. Times ("07:00") never break.
+// Sentences are shown one per line (DEC-CARD-SHOWS-SENTENCES-ONE-PER-LINE).
 function sentences(text) {
   const out = [];
   for (const s of String(text ?? "").replace(/([.!?…])\s+/g, "$1\n").split("\n")) {
@@ -739,7 +761,8 @@ function sentences(text) {
   }
   return out;
 }
-// clauses breaks a long sentence at each ": " that follows three words or more.
+// clauses breaks a long sentence at each ": " that follows three words or more, never rewording it
+// (DEC-CARD-SHOWS-SENTENCES-ONE-PER-LINE).
 function clauses(s) {
   const out = [];
   let cur = "";
@@ -754,6 +777,7 @@ function clauses(s) {
 }
 // prose is text from the program, escaped, one short line per sentence or clause: every place the card shows the
 // program's own words (previews, refusals' reasons, alerts, load reasons, today's plan) shows them through it.
+// Sentences are shown one per line (DEC-CARD-SHOWS-SENTENCES-ONE-PER-LINE).
 function prose(text) {
   return sentences(text).map((l) => `<span class="ln">${esc(l)}</span>`).join("");
 }
@@ -777,6 +801,7 @@ function kw(w) {
 function kwh(wh) {
   return (Number(wh) / 1000).toFixed(1) + " kWh";
 }
+// A value that is not current is never shown as one (OBL-USABILITY-001.C5).
 function val(e, fmt) {
   return e && !GONE.has(e.state) ? esc(fmt(e.state)) : `<span class="muted">${shown(e)}</span>`;
 }
@@ -804,7 +829,8 @@ function editorOf(priority) {
   return { items, joins, opened };
 }
 // runs is the dialog's entries in their blocks, as lists of indices: an entry joined to the next shares its block,
-// so a block of two or more is a share group and a block of one stands alone.
+// so a block of two or more is a share group and a block of one stands alone
+// (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
 function runs(joins) {
   const out = [];
   for (let i = 0; i < joins.length; ) {
@@ -840,7 +866,7 @@ function priorityOf(items, joins, opened) {
 }
 // apportion splits total into whole numbers in proportion to ws, each at least 1, summing to exactly total
 // (largest remainder; a tie goes to the earlier). These are a share group's shares of the surplus
-// (JRN-SET-POLICY-001.C8).
+// (JRN-SET-POLICY-001.C8, DEC-CARD-SHARE-GROUP-EDITING).
 function apportion(ws, total) {
   const sum = ws.reduce((a, b) => a + b, 0);
   const raw = ws.map((w) => (sum > 0 ? (total * w) / sum : total / ws.length));
@@ -879,6 +905,7 @@ function planShare(demands, d) {
 }
 // planRow is one row of a day's plan: its name, its share of the surplus where it is in a share group (null where it is
 // not) and, for a demand, what it does today, in red when that is a miss.
+// A demand the plan expects to miss, or that has missed, is marked (JRN-SET-POLICY-001.C6).
 function planRow(name, share, d) {
   const missed = d && (d.verdict === "expected to miss" || d.verdict === "missed");
   return `<div class="pd"><span class="pn">${esc(name)}${share === null ? "" : ` <span class="chip">share group${share}</span>`}</span>${d ? `<span class="pt ${missed ? "bad" : ""}">${prose(d.today)}</span>` : ""}</div>`;
@@ -903,6 +930,7 @@ function unitInput(field, value, unit, attrs, before = "") {
 }
 // endInput is a forced run's end: one field, a duration in minutes or an amount of energy in kWh, with its unit chosen
 // beside it.
+// A forced run is started for a duration or an amount of energy (JRN-OVERRIDE-001.C6).
 function endInput(load, energy, value) {
   const attrs = energy ? 'min="0.1" step="0.1" inputmode="decimal"' : 'min="1" max="10080" step="1" inputmode="numeric"';
   return `<label class="in"><span class="pre">for</span><input type="number" ${attrs} data-field="${esc(load)}.${energy ? "energy" : "minutes"}" value="${value}" aria-label="${energy ? "kWh" : "min"}"><select class="unit" data-field="${esc(load)}.end" aria-label="Forced run ends after">
@@ -911,6 +939,7 @@ function endInput(load, energy, value) {
 function stat(label, e, fmt, main) {
   return `<div class="stat ${main ? "main" : ""}"><span class="k">${label}</span><span class="v">${val(e, fmt)}</span></div>`;
 }
+// A value that is not current reads as unavailable or missing (OBL-USABILITY-001.C5).
 function fact(label, e, fmt = (x) => x) {
   if (e && e.state === "none") return "";
   return `<div><span class="k">${label}</span><span>${val(e, fmt)}</span></div>`;
@@ -991,6 +1020,7 @@ function nextAt(hhmm, now, zone) {
   const off = (wall - t) / 60000;
   return `${new Date(wall).toISOString().slice(0, 19)}${off >= 0 ? "+" : "-"}${p(off / 60)}:${p(off % 60)}`;
 }
+// Only a current value is used as one (OBL-USABILITY-001.C5).
 function has(e) {
   return !!e && !GONE.has(e.state);
 }
@@ -1007,6 +1037,7 @@ function tooLong(payload, max) {
   return [...payload].length > n;
 }
 // gridStat names the grid's direction rather than signing it: the reading is positive for import.
+// Grid power is said in the site's terms (OBL-USABILITY-001.C1).
 function gridStat(e) {
   if (!has(e)) return stat("Grid", e, kw);
   const n = Number(e.state);
@@ -1049,7 +1080,8 @@ function progressLine(v, pct, zone) {
   else if (e === "not expected") [how, bad] = [["not expected to finish", grid].filter(Boolean).join(", "), has(dl)];
   return { text: text + (how ? " · " + how : ""), bad };
 }
-// batteryLabel names the site battery's priority entry, with the charge it is kept to when that is one level.
+// batteryLabel names the site battery's priority entry, with the charge it is kept to when that is one level
+// (DEC-BATTERY-THRESHOLD-ON-LIST-ENTRY).
 function batteryLabel(b) {
   const t = b.threshold || [];
   return t.length === 1 && t[0].state_of_charge !== undefined ? `Home battery · charging to ${t[0].state_of_charge}%` : "Home battery";

@@ -784,7 +784,8 @@ func (s State) cutStands(cmdW float64) bool {
 // of it extends the run of similar cuts, any other starts a new one, and a
 // run of the configured number marks the house load as cycling. The level
 // before the step is kept through a cycle: the cut that completes the run
-// keeps the level before the one it follows.
+// keeps the level before the one it follows (DEC-HOLD-THROUGH-CYCLING-HOUSE-LOAD;
+// a deepened cut is one reduction for the one measurement, REQ-IMPORT-CUT-001.C3).
 func (s State) noteCut(cfg Config, forAt time.Time, fromW, toW float64, now time.Time) State {
 	at := now
 	if !s.CutFor.IsZero() && s.CutFor.Equal(forAt) {

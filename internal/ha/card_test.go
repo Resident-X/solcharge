@@ -284,6 +284,9 @@ func TestEveryUserFacingStringUsesOneNameForEachThing(t *testing.T) {
 	// The card's styles name the home-automation theme's own variables, which
 	// no person reads.
 	surfaces[cardPath] = surfaces[cardPath][:strings.Index(surfaces[cardPath], "const STYLE")]
+	// Its comments cite graph nodes by ID, which no person reads either
+	// (DEC-CODE-CITES-LIVING-NODES).
+	surfaces[cardPath] = regexp.MustCompile(`\b(DEC|DEF|JRN|OBL|PER|REQ)-[A-Z0-9-]+`).ReplaceAllString(surfaces[cardPath], "")
 	// The card must show each name in its visible text, not merely in a comment.
 	visible := cardVisible(t, surfaces[cardPath]+"const STYLE")
 	var names strings.Builder
