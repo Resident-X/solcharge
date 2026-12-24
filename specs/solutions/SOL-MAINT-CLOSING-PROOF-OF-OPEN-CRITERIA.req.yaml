@@ -1,0 +1,63 @@
+id: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
+type: deliverable
+category: solution
+title: The open criteria that lack only proof are proven through their behaviour
+status: active
+version: 1
+text: |
+  Proof for requirement criteria that are built but not proven through the outside of their behaviour. Tests, one mechanical gate extension, one import gate and comment-only citations; no behaviour change. A new test that fails has found a defect: fix it where the fix is small and inside the criterion it proves, otherwise leave that requirement criterion unattested and say which case fails.
+
+  Decision boundary, in virtual time (internal/reqscenario and the whole loop in internal/loop): window entitlement resetting at the next occurrence over two days of a daily demand; a window ending while another demand of the same load stays live; the daily total on the clocks-back day; a stop and a target on an always-available load across a restart; a floor-hold spell ending just short of, and at, the import amount; late-deadline urgency raised otherwise than by an overdue register staying; surplus just under the floor before a load becomes available; a one-off target beside a standing window that ends or starts at the request.
+
+  Commissioning and program runs: a check of an on/off load that is running inside its minimum on time, and one stopped inside its minimum off time; a control-mode run with a kept pass after the load's device type changed; a configured simulated vehicle's battery size and taper start changing what the running program's vehicle does; the overdue indication in the home-automation view after a household stop.
+
+  Gates: the control loop and decision core depend, directly or transitively, on no package that can open a connection, start a process or read a file (pure parsing such as net/url and net/netip stays allowed). The citation gate reads the home-automation card's comments as well as Go comments, refusing a delivery-chain ID and a citation of a node that is missing or no longer active, and requires every source file of the module and the card to hold at least one living citation. The card, every uncited file and every uncited test outside the copied predecessor oracle gain comment-only citations naming the node the rule implements or the test verifies; the oracle's files cite the decision that makes it the parity reference.
+
+  Ranking: the bench tool is run over the generated scenarios and the private recorded days for the candidates of the earlier ranking walk, and only the per-candidate verdicts are recorded.
+
+  Left open and not part of this work: the replay of solar, battery and voltage readings (the benchmark uses grid and load draw only, so their timing shows nowhere outside), and the failure-removes-only-what-it-adds clause of the off-site obligation, which has no off-site feature to fail.
+rationale: |-
+  One proof build for the closing run, so it is reviewed and gated once.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: REQ-WINDOW-ENERGY-001.C2
+    type: targets
+  - target: PER-OWNER-001.C2
+    type: targets
+  - target: REQ-DEMAND-WINDOWS-001.C2
+    type: targets
+  - target: REQ-LOCAL-TIME-001.C2
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C2
+    type: targets
+  - target: REQ-ONE-OFF-LIFETIME-001.C4
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-CHECK-001.C3
+    type: targets
+  - target: REQ-COMMISSIONING-VALIDITY-001.C2
+    type: targets
+  - target: PER-INSTALLER-001.C3
+    type: targets
+  - target: REQ-LIVE-SIMULATION-001.C8
+    type: targets
+  - target: OBL-LOCAL-CORE-001.C3
+    type: targets
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C3
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C6
+    type: targets
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: targets

@@ -1,0 +1,12 @@
+id: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.C5
+type: criterion
+title: The decision loop cannot come to wait on an off-site dependency
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A mechanical check fails when the control loop or the decision core depends, directly or transitively, on a package that can open a connection, start a process or read a file, and passes on pure address parsing. The check is shown refusing a violating dependency set and accepting an allowed one.
+links:
+  - target: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA
+    type: criterion-of
