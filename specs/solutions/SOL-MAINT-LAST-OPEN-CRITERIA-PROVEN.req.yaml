@@ -29,3 +29,7 @@ links:
     type: targets
   - target: PER-OWNER-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 (independent brief reviewer)
+  fingerprint: b36afee2161162e0da75b08e2f4a02c93734ba0d4d7c01dc4ad36a46569f5e93
+  gating_profile: ""
