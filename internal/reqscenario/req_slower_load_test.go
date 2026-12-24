@@ -2,6 +2,7 @@ package reqscenario_test
 
 import (
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -78,8 +79,9 @@ func newSlowRig(t *testing.T, reg slowRegister, targetKWh float64, sites ...slow
 }
 
 // run is one run of d at the surplus, the load taking share of what it is
-// offered, or all of capW where that is less.
-func (s slowRig) run(d time.Duration, surplusW, capW, share float64) {
+// offered, or all of capW where that is less. It gives the highest level
+// offered while the load drew.
+func (s slowRig) run(d time.Duration, surplusW, capW, share float64) (mostOfferedW float64) {
 	s.t.Helper()
 	s.SetSurplus(surplusW)
 	s.Satisfy(false)
@@ -96,9 +98,11 @@ func (s slowRig) run(d time.Duration, surplusW, capW, share float64) {
 		}
 		s.CapLoad(draw)
 		s.Run(decisionEvery)
+		mostOfferedW = max(mostOfferedW, s.LevelW())
 	}
 	s.Satisfy(true)
 	s.Run(30 * time.Second)
+	return mostOfferedW
 }
 
 // eased is the draw a load slows from: below its most by enough that its offer
@@ -128,6 +132,12 @@ func (s slowRig) slowInTwoStages(d time.Duration, surplusW, trueW float64) {
 	// starts with the slow load first in line for it.
 	s.SetSurplus(0)
 	s.Run(20 * time.Minute)
+}
+
+// learnedW is the rate the prediction uses.
+func (s slowRig) learnedW() float64 {
+	p := s.Progress()
+	return (p.TargetWh - p.DeliveredWh) / p.Deadline.Add(-s.p.DeadlineMargin).Sub(p.LatestStart).Hours()
 }
 
 // outBy is how far, as a share of the true time, the prediction is from the
@@ -166,22 +176,28 @@ func TestASlowerLoadOfferedItsMostIsLearned(t *testing.T) {
 	for _, reg := range promisedRegisters {
 		for _, c := range []struct {
 			name  string
-			trueW float64
-			early bool // within tolerance before the configured runs
+			trueW float64 // what it settles at drawing
+			share float64 // of each offer it takes; zero to draw trueW
+			early bool    // within tolerance before the configured runs
 		}{
-			{"far slower, the offer brought down to it", 1800, false},
-			{"slower by twice the tolerance, the offer brought down to it", slowCautiousW * (1 - 2*tol), false},
-			{"a little under each offer", 0.95 * slowMostW, true},
-			{"a little beyond the tolerance from the cautious time", slowCautiousW * (1 - tol*1.05), false},
-			{"exactly the tolerance from the cautious time", slowCautiousW * (1 - tol), true},
+			{"far slower, the offer brought down to it", 1800, 0, false},
+			{"slower by twice the tolerance, the offer brought down to it", slowCautiousW * (1 - 2*tol), 0, false},
+			{"a share of each offer", 1840, 0.8, false},
+			{"a little under each offer", 0.95 * slowMostW, 0, true},
+			{"a little beyond the tolerance from the cautious time", slowCautiousW * (1 - tol*1.05), 0, false},
+			{"exactly the tolerance from the cautious time", slowCautiousW * (1 - tol), 0, true},
 		} {
 			t.Run(reg.name+"/"+c.name, func(t *testing.T) {
 				s := newSlowRig(t, reg, 16)
+				capW := c.trueW
+				if c.share > 0 {
+					capW = slowMostW
+				}
 				for i := 1; i < s.p.DeadlineRuns; i++ {
-					s.run(slowRun, slowSurplusW, c.trueW, 0)
+					s.run(slowRun, slowSurplusW, capW, c.share)
 				}
 				s.checkWithin(c.trueW, c.early, "before the configured runs")
-				s.run(slowRun, slowSurplusW, c.trueW, 0)
+				s.run(slowRun, slowSurplusW, capW, c.share)
 				s.checkWithin(c.trueW, true, "after the configured runs")
 			})
 		}
@@ -191,9 +207,9 @@ func TestASlowerLoadOfferedItsMostIsLearned(t *testing.T) {
 // REQ-TIME-TO-TARGET-001.C2: runs offering the load less than its most never
 // take the prediction outside the tolerance, however many there are, on a
 // coarse, slow-reporting register too. The load takes a fixed share of each
-// offer, just inside the tolerance, and each later run offers about the rate
-// learned, a step or more below the most: results fed back as the next offer
-// would walk the rate down.
+// offer, just inside the tolerance, and each later run is offered the first
+// step at or above the rate then learned, a step or more below the most: a rate
+// lowered by one such run would lower the next one's offer.
 //   - Positive: the prediction stays within the tolerance through them all.
 //   - Near-miss: offered within a step of the most, the same share is learned,
 //     so a lower true rate is followed.
@@ -210,10 +226,15 @@ func TestRunsOfferedLessNeverWalkTheLearnedRateDown(t *testing.T) {
 			}
 			trueW := share * slowMostW
 			s.checkWithin(trueW, true, "after the full runs")
-			// A step below the most: the rate learned, and no lower.
-			offered := slowMostW - s.p.StepW
-			for i := range 8 {
-				s.run(20*time.Minute, offered+s.p.ExportMarginW+s.p.StepW/2, slowMostW, share)
+			// As many as fit before the demand turns urgent.
+			for i := range 4 {
+				offered := min(math.Ceil(s.learnedW()/s.p.StepW-1e-3)*s.p.StepW, slowMostW-s.p.StepW)
+				// With no surplus the load stops, so it starts at the offer.
+				s.SetSurplus(0)
+				s.Run(20 * time.Minute)
+				if got := s.run(20*time.Minute, offered+s.p.ExportMarginW+1.5*s.p.StepW, slowMostW, share); got != offered {
+					t.Fatalf("premise: smaller run %d was offered up to %v W, want %v", i+1, got, offered)
+				}
 				s.checkWithin(trueW, true, fmt.Sprintf("after %d smaller runs", i+1))
 			}
 		})
@@ -311,8 +332,11 @@ func TestSurplusAStepBelowTheHeadroomEndsTheOfferOfItsMost(t *testing.T) {
 //     as none.
 //   - Near-miss: drawing as sent, or below by no more than the tolerance while
 //     the register keeps up with the expected rate, does not move it.
-//   - Boundary: at the draw that counts as none it does not move it either, nor
-//     drawing nothing.
+//   - Boundary: below what was sent by exactly the tolerance while the
+//     register keeps up, it does not move it (the register decides that, so
+//     this row does not tell where the discard threshold lies); at the
+//     draw that counts as none it does not move it either, nor drawing
+//     nothing.
 func TestSlowProgressOfALoadOfferedItsMostMovesItsLatestStartWithinTheRun(t *testing.T) {
 	probe := newSlowRig(t, promisedRegisters[0], 16).p
 	tolW := probe.ToleranceW
@@ -323,6 +347,7 @@ func TestSlowProgressOfALoadOfferedItsMostMovesItsLatestStartWithinTheRun(t *tes
 		moved bool
 		sites []slowSite
 	}{
+		{"below by exactly the tolerance", (1 - probe.DeadlineTolerance) * slowCautiousW, 1 / (1 - probe.DeadlineTolerance), false, nil},
 		{"far below", 1800, 1, true, nil},
 		{"far below beside a second load", 1800, 1, true, sharedSites[:1]},
 		{"far below behind a battery", 1800, 1, true, sharedSites[1:]},
@@ -360,4 +385,37 @@ func TestSlowProgressOfALoadOfferedItsMostMovesItsLatestStartWithinTheRun(t *tes
 			}
 		})
 	}
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: surplus holding the offer
+// at the level the underdraw headroom brought it to is another limit once the
+// load draws more again: the command not moving, what it draws under it
+// teaches nothing lower.
+func TestSurplusHoldingTheOfferWhereTheHeadroomLeftItTeachesNothingLower(t *testing.T) {
+	const slowedW = 1800
+	s := newSlowRig(t, promisedRegisters[0], 16)
+	for range s.p.DeadlineRuns {
+		s.SetSurplus(slowSurplusW)
+		s.Satisfy(false)
+		s.CapLoad(slowedW)
+		most := false
+		for start := s.Elapsed(); !(most && s.LevelW() < slowMostW-s.p.StepW); s.Run(decisionEvery) {
+			most = most || s.LevelW() == slowMostW
+			if s.Elapsed()-start > 10*time.Minute {
+				t.Fatalf("premise: the offer never came down to the headroom from the most: %v W", s.LevelW())
+			}
+		}
+		level := s.LevelW()
+		s.SetSurplus(level + s.p.ExportMarginW + s.p.StepW/2)
+		s.CapLoad(slowMostW)
+		s.Run(slowRun)
+		if got := s.LevelW(); got != level {
+			t.Fatalf("premise: the offer moved from %v W to %v W", level, got)
+		}
+		s.Satisfy(true)
+		// With no surplus the load stops, so the next run starts afresh.
+		s.SetSurplus(0)
+		s.Run(20 * time.Minute)
+	}
+	s.checkWithin(slowCautiousW, true, "after the runs")
 }

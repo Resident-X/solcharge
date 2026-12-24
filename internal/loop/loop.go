@@ -216,9 +216,10 @@ type Loop struct {
 	steps map[string]Step
 	alloc allocate.State           // the allocator's memory between decisions
 	lastD map[string]core.Decision // each load's latest decision, for what holds it
-	// offers is what each deadline load was last offered, for how the learner
+	// offeredMost is, for each deadline load, whether its command is the most,
+	// or came down from there by the underdraw headroom alone, for how the learner
 	// judges its draw.
-	offers map[string]offer
+	offeredMost map[string]bool
 	// reqs is each load's request book: the one-off requests in force on it,
 	// kept in the state file across a restart (REQ-ONE-OFF-LIFETIME-001.C2).
 	reqs    map[string]request.Book
@@ -287,11 +288,11 @@ type Loop struct {
 func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, noProg: map[string]noProgressSpell{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
-		lastD:      map[string]core.Decision{},
-		offers:     map[string]offer{},
-		reqs:       map[string]request.Book{},
-		holds:      map[string][]request.Kind{},
-		learnedNow: map[string]onoff.Saved{}}
+		lastD:       map[string]core.Decision{},
+		offeredMost: map[string]bool{},
+		reqs:        map[string]request.Book{},
+		holds:       map[string][]request.Kind{},
+		learnedNow:  map[string]onoff.Saved{}}
 	l.ledger.MaxUnaccounted, l.ledger.MaxSessions = o.MaxUnaccounted, o.MaxSessions
 	l.alerts.max = o.MaxAlerts
 	l.standing, l.windows = map[string][]demand.Entry{}, map[string]*demand.Tracker{}
@@ -1117,28 +1118,19 @@ func (l *Loop) sentTo(name string, cfg core.Config, in core.Inputs, prev core.St
 		sent.W = 0
 	}
 	sent.IdleW = cfg.ToleranceW()
-	// Kept from decision to decision, since a command another limit lowered
-	// stays lowered once the headroom level has fallen to it; whether the
-	// sending decision's command is down by the headroom alone is the core's
-	// judgement. A restart starts it unset.
-	o := l.offers[name]
+	// The load is offered its most while every command since the last one
+	// within a step of the most was down by the underdraw headroom alone, which
+	// is the core's judgement of the sending decision. It is kept from decision
+	// to decision, since a command another limit lowered stays lowered once the
+	// headroom level has fallen to it. A restart starts it unset.
 	switch {
 	case sent.CmdW+sent.StepW > sent.MostW*(1+1e-9):
-		o.atMost = true
-	case !prev.ByHeadroom && math.Abs(sent.CmdW-o.cmdW) > sent.StepW/2:
-		o.atMost = false
+		l.offeredMost[name] = true
+	case !prev.ByHeadroom:
+		l.offeredMost[name] = false
 	}
-	o.cmdW = sent.CmdW
-	l.offers[name] = o
-	sent.HeadroomOnly = o.atMost
+	sent.HeadroomOnly = l.offeredMost[name]
 	return sent
-}
-
-// offer is what a load was last offered: its command, and whether that is the
-// most, or came down from there by the underdraw headroom alone.
-type offer struct {
-	cmdW   float64
-	atMost bool
 }
 
 // commandable is what a load could be commanded at a decision: the most, and
