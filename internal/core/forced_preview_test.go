@@ -8,6 +8,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/coretest"
 	"github.com/Resident-X/solcharge/internal/core/onoff"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
 )
 
 // What a forced run is said to settle at where the site's readings cannot all
@@ -147,11 +148,15 @@ func TestAHeldForcedRunIsSaidAsTheDecisionThenCommandsIt(t *testing.T) {
 		// each reading as old as it was.
 		var d core.Decision
 		state := prev
+		check := safetycheck.New(t)
+		if c.cmdW > 0 {
+			check.StartFrom(prev.Command, now.Add(-time.Minute))
+		}
 		for at := now; at.Before(now.Add(2 * time.Minute)); at = at.Add(5 * time.Second) {
 			next := forced(at, state, c.askW, c.roomW)
 			next.Site.Grid.Received, next.LoadDraw.Received = at.Add(c.gridAt.Sub(now)), at.Add(c.draw.Sub(now))
 			next.FailSafeConfirmed = !c.unconfirmed
-			d, state = core.Decide(c.cfg, next, state, at)
+			d, state = check.Decide(c.cfg, next, state, at)
 		}
 		if d.Command.W() != c.wantW {
 			t.Errorf("%s: the decisions then command %g W (%q), want %g W", c.what, d.Command.W(), d.Reason, c.wantW)
@@ -227,7 +232,11 @@ func TestALostFaultedOrUnavailableLoadsForcedRunIsSaidNotToRun(t *testing.T) {
 			if got.Hold != c.want || got.Hold.Reason() != c.reason || got.Limit.Holds() {
 				t.Errorf("%s from %g W: held %+v %q, limit %+v; want %+v %q", c.what, cmdW, got.Hold, got.Hold.Reason(), got.Limit, c.want, c.reason)
 			}
-			d, _ := core.Decide(cfg, in, prev, now)
+			check := safetycheck.New(t)
+			if cmdW > 0 {
+				check.StartFrom(prev.Command, now.Add(-time.Minute))
+			}
+			d, _ := check.Decide(cfg, in, prev, now)
 			if held, runs := c.want.Holds(), d.Command.W() > 0; held == runs {
 				t.Errorf("%s from %g W: the decision commands %g W (%q), held %t", c.what, cmdW, d.Command.W(), d.Reason, held)
 			}
