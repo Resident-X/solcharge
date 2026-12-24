@@ -1,0 +1,29 @@
+id: EVD-REQ-HA-UNAVAILABLE-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-HA-UNAVAILABLE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:25:32Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-UNAVAILABLE-001.C2","synthesised_at":"2026-12-24T05:25:32.881799Z","entries":[{"input_id":"SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7d1a6409e73031a25261fb0c0c838359262568b"},{"input_id":"SOL-TRIAL-HOME-AUTOMATION-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"bdc36db4fed084b95065f737bfce155b9c72a3e2"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-HA-UNAVAILABLE-001.C2.
+
+  Final-state intent: A load the system cannot reach is shown unavailable while the site and the other loads stay current.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 99cbe767, slow ones on the daily run's platforms where this host cannot run them):
+  Positive and boundary at loss_bound: journey_unreachable_load_test:TestWalkOneUnreachableLoadIsReportedAndLeftWhileTheOtherIsControlled (other load and status stay online). Near-miss: TestWalkALoadThatReturnsWithinTheBoundIsNotReportedLost. Site freshness topics stay online, and the link-down case: ha_test:TestOneUnreachableLoadShownUnavailableAlone.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-HA-UNAVAILABLE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
