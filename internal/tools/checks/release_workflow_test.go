@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -14,176 +18,104 @@ import (
 const (
 	releaseWorkflow = "release.yml"
 	releaseBuild    = "release-build.yml"
+	planRun         = `go run ./internal/tools/checks release -workflow daily.yml -step "$STEP" -start "$GITHUB_SHA" -notes "$RUNNER_TEMP/notes.md" | tee "$RUNNER_TEMP/plan.txt"`
 )
 
-// The jobs that plan, sign and publish a release, each as the whole value it
-// parses to, action versions apart. Judging what their shell text does is not
-// attempted: any edit to them fails until it is made here too.
-const (
-	planRun = `go run ./internal/tools/checks release -workflow daily.yml -step "$STEP" -start "$GITHUB_SHA" -notes "$RUNNER_TEMP/notes.md" | tee "$RUNNER_TEMP/plan.txt"`
+// parsed is a workflow file's one document as the values it parses to.
+func parsed(data []byte) (any, error) {
+	d := yaml.NewDecoder(bytes.NewReader(data))
+	var v, more any
+	if err := d.Decode(&v); err != nil {
+		return nil, err
+	}
+	if err := d.Decode(&more); !errors.Is(err, io.EOF) {
+		return nil, errors.New("holds more than one document")
+	}
+	return v, nil
+}
 
-	planJob = `
-runs-on: ubuntu-24.04
-timeout-minutes: 10
-permissions:
-  contents: read
-  actions: read
-outputs:
-  version: ${{ steps.plan.outputs.version }}
-steps:
-  - name: Refuse unless started from main
-    env:
-      REF: ${{ github.ref }}
-    run: |
-      if [ "$REF" != "refs/heads/main" ]; then
-        echo "a release starts only from main, not $REF; nothing was published" >&2
-        exit 1
-      fi
-  - uses: actions/checkout
-    with:
-      fetch-depth: 0
-      persist-credentials: false
-  - uses: actions/setup-go
-    with:
-      go-version-file: go.mod
-      cache: false
-  - name: Plan the release
-    id: plan
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      STEP: ${{ inputs.step }}
-    run: |
-      set -uo pipefail
-      go run ./internal/tools/checks release -workflow daily.yml -step "$STEP" -start "$GITHUB_SHA" -notes "$RUNNER_TEMP/notes.md" | tee "$RUNNER_TEMP/plan.txt"
-      [ "$(head -n 1 "$RUNNER_TEMP/plan.txt")" = ok ] || exit 1
-      grep -E '^version=' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
-  - name: Hand on the release notes
-    uses: actions/upload-artifact
-    with:
-      name: release-notes
-      path: ${{ runner.temp }}/notes.md
-      if-no-files-found: error
-`
-	attestJob = `
-needs: build
-runs-on: ubuntu-24.04
-timeout-minutes: 10
-permissions:
-  id-token: write
-  attestations: write
-outputs:
-  archive-sha256: ${{ steps.check.outputs.archive-sha256 }}
-  sums-sha256: ${{ steps.check.outputs.sums-sha256 }}
-steps:
-  - uses: actions/download-artifact
-    with:
-      name: release-files
-      path: ${{ runner.temp }}/out
-  - name: Check the files and take the program from the archive
-    id: check
-    env:
-      VERSION: ${{ inputs.version }}
-      ARCHIVE_SHA256: ${{ needs.build.outputs.archive-sha256 }}
-      SUMS_SHA256: ${{ needs.build.outputs.sums-sha256 }}
-    run: |
-      set -euo pipefail
-      archive="solcharge-$VERSION-linux-amd64.tar.gz"
-      cd "$RUNNER_TEMP/out"
-      echo "$ARCHIVE_SHA256  $archive" | sha256sum -c --strict -
-      echo "$SUMS_SHA256  SHA256SUMS" | sha256sum -c --strict -
-      mkdir -p "$RUNNER_TEMP/program"
-      tar -xzf "$archive" -C "$RUNNER_TEMP/program" release/solcharge
-      echo "archive-sha256=$(sha256sum "$archive" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      echo "sums-sha256=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-  - name: Attest the provenance
-    uses: actions/attest
-    with:
-      subject-path: |
-        ${{ runner.temp }}/out/solcharge-${{ inputs.version }}-linux-amd64.tar.gz
-        ${{ runner.temp }}/out/SHA256SUMS
-        ${{ runner.temp }}/program/release/solcharge
-`
-	publishJob = `
-needs: attest
-runs-on: ubuntu-24.04
-timeout-minutes: 10
-permissions:
-  contents: write
-steps:
-  - uses: actions/download-artifact
-    with:
-      name: release-files
-      path: ${{ runner.temp }}/out
-  - uses: actions/download-artifact
-    with:
-      name: release-notes
-      path: ${{ runner.temp }}/notes
-  - name: Check the files against what was attested
-    env:
-      VERSION: ${{ inputs.version }}
-      ARCHIVE_SHA256: ${{ needs.attest.outputs.archive-sha256 }}
-      SUMS_SHA256: ${{ needs.attest.outputs.sums-sha256 }}
-    run: |
-      set -euo pipefail
-      cd "$RUNNER_TEMP/out"
-      echo "$ARCHIVE_SHA256  solcharge-$VERSION-linux-amd64.tar.gz" | sha256sum -c --strict -
-      echo "$SUMS_SHA256  SHA256SUMS" | sha256sum -c --strict -
-  - name: Publish the release
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      VERSION: ${{ inputs.version }}
-    run: |
-      gh release create "$VERSION" "$RUNNER_TEMP/out/solcharge-$VERSION-linux-amd64.tar.gz" "$RUNNER_TEMP/out/SHA256SUMS" \
-        --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes/notes.md"
-`
-)
-
-// exactly reports a job that is not the value written for it. A step's action is
-// compared without its version, so a dependency update passes; that each version
-// is locked to a commit is the lock test's to check.
-func exactly(which string, job map[string]any, want string, report func(string, ...any)) {
-	var expected map[string]any
-	if err := yaml.Unmarshal([]byte(want), &expected); err != nil {
-		report("the expected %s: %v", which, err)
-	}
-	for _, s := range steps(job) {
-		if uses, ok := s["uses"].(string); ok {
-			s["uses"], _, _ = strings.Cut(uses, "@")
+// unversioned drops the version from every third-party action v uses, so a
+// dependency update passes; that each version is locked to a commit is the lock
+// test's to check.
+func unversioned(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		if uses, ok := v["uses"].(string); ok && !strings.HasPrefix(uses, "./") {
+			v["uses"], _, _ = strings.Cut(uses, "@")
 		}
-	}
-	for _, k := range sortedKeys(expected) {
-		if !reflect.DeepEqual(job[k], expected[k]) {
-			report("%s's %s is not exactly what this test holds", which, k)
+		for _, x := range v {
+			unversioned(x)
 		}
-	}
-	for _, p := range keyProblems(which, job, sortedKeys(expected)...) {
-		report("%s", p)
+	case []any:
+		for _, x := range v {
+			unversioned(x)
+		}
 	}
 }
 
-// releaseProblems judges the release workflow and the reusable workflow it
-// calls: the hand start, the refusals, and building, signing and publishing kept
-// in separate jobs with separate authority.
+// difference is the first path at which got is not want, or "" when they are equal.
+func difference(path string, want, got any) string {
+	if reflect.DeepEqual(want, got) {
+		return ""
+	}
+	w, g := children(want), children(got)
+	both := maps.Clone(w)
+	maps.Copy(both, g)
+	for _, k := range sortedKeys(both) {
+		_, inW := w[k]
+		_, inG := g[k]
+		if inW != inG {
+			return path + k
+		}
+		if d := difference(path+k, w[k], g[k]); d != "" {
+			return d
+		}
+	}
+	return path
+}
+
+// children are a mapping's or a list's values by their path step.
+func children(v any) map[string]any {
+	out := map[string]any{}
+	switch v := v.(type) {
+	case map[string]any:
+		for k, x := range v {
+			out["."+k] = x
+		}
+	case []any:
+		for i, x := range v {
+			out[fmt.Sprintf("[%02d]", i)] = x
+		}
+	}
+	return out
+}
+
+// releaseProblems reports a release workflow that is not its reviewed copy in
+// testdata, and any other workflow that calls the reusable one.
 func releaseProblems(files map[string][]byte) []string {
 	var problems []string
 	report := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
-	parse := func(name string) (workflow, map[string]any) {
-		var w workflow
-		var top map[string]any
-		if err := yaml.Unmarshal(files[name], &w); err != nil {
-			report("%s: %v", name, err)
+	for _, name := range []string{releaseWorkflow, releaseBuild} {
+		golden, err := os.ReadFile(filepath.Join("testdata", name+".golden"))
+		if err != nil {
+			report("%v", err)
+			continue
 		}
-		if err := yaml.Unmarshal(files[name], &top); err != nil {
-			report("%s: %v", name, err)
+		want, err := parsed(golden)
+		if err != nil {
+			report("%s.golden: %v", name, err)
+			continue
 		}
-		return w, top
+		got, err := parsed(files[name])
+		if err != nil {
+			report("%s: %v", name, err)
+			continue
+		}
+		unversioned(got)
+		if d := difference(name+": ", want, got); d != "" {
+			report("%s differs from its reviewed copy testdata/%s.golden", d, name)
+		}
 	}
-	caller, callerTop := parse(releaseWorkflow)
-	planProblems(caller, callerTop, report)
-	called, calledTop := parse(releaseBuild)
-	buildProblems(called, calledTop, report)
 	for _, name := range sortedKeys(files) {
 		var w workflow
 		if name == releaseWorkflow || yaml.Unmarshal(files[name], &w) != nil {
@@ -212,144 +144,10 @@ func steps(job map[string]any) []map[string]any {
 	return out
 }
 
-// action is the owner and repository (and path) a step uses, without the version,
-// in lower case because the platform resolves it in any case.
-func action(step map[string]any) string {
-	uses, _ := step["uses"].(string)
-	name, _, _ := strings.Cut(uses, "@")
-	return strings.ToLower(name)
-}
-
-// runLines are the lines of a step's run text, trimmed.
-func runLines(step map[string]any) []string {
-	run, _ := step["run"].(string)
-	var out []string
-	for _, l := range strings.Split(run, "\n") {
-		out = append(out, strings.TrimSpace(l))
-	}
-	return out
-}
-
-func conditional(m map[string]any) bool {
-	_, ifs := m["if"]
-	_, continues := m["continue-on-error"]
-	return ifs || continues
-}
-
-func planProblems(w workflow, top map[string]any, report func(string, ...any)) {
-	for _, p := range keyProblems("the release workflow", top, "name", "on", "concurrency", "permissions", "jobs") {
-		report("%s", p)
-	}
-	events := triggerEvents(w.On)
-	if !slices.Equal(sortedKeys(events), []string{"workflow_dispatch"}) {
-		report("the release workflow starts on %q, not by hand alone", sortedKeys(events))
-	}
-	step := asMap(asMap(asMap(events["workflow_dispatch"])["inputs"])["step"])
-	if step["type"] != "choice" || !reflect.DeepEqual(step["options"], []any{"patch", "minor", "major"}) {
-		report("the step input is not the choice patch, minor, major")
-	}
-	if !reflect.DeepEqual(top["concurrency"], map[string]any{"group": "release", "cancel-in-progress": false}) {
-		report("the concurrency group is %v: two releases could run at once or one be cancelled", top["concurrency"])
-	}
-	if g, err := parseGrant(w.Permissions); err != nil || g.all > 1 || slices.ContainsFunc(sortedKeys(g.scopes), func(s string) bool { return g.scopes[s] > 1 }) {
-		report("the release workflow grants a write permission at its top")
-	}
-	if !slices.Equal(sortedKeys(w.Jobs), []string{"plan", "release"}) {
-		report("the release workflow's jobs are %q, not plan and release", sortedKeys(w.Jobs))
-	}
-
-	exactly("the plan job", asMap(w.Jobs["plan"]), planJob, report)
-
-	release := asMap(w.Jobs["release"])
-	for _, p := range keyProblems("the calling job", release, "name", "needs", "permissions", "uses", "with") {
-		report("%s", p)
-	}
-	if release["needs"] != "plan" {
-		report("the calling job does not need the plan job")
-	}
-	if release["uses"] != "./"+workflowDir+"/"+releaseBuild {
-		report("the calling job does not call %s", releaseBuild)
-	}
-	if !reflect.DeepEqual(release["with"], map[string]any{"version": "${{ needs.plan.outputs.version }}"}) {
-		report("the calling job does not pass the planned version alone")
-	}
-	grantWithin("the calling job", release["permissions"], map[string]int{"contents": 2, "id-token": 2, "attestations": 2}, report)
-}
-
-// grantWithin reports a job whose permissions are not stated or go beyond most.
-func grantWithin(which string, permissions any, most map[string]int, report func(string, ...any)) {
-	if _, ok := permissions.(map[string]any); !ok {
-		report("%s does not state its permissions scope by scope", which)
-		return
-	}
-	g, err := parseGrant(permissions)
-	if err != nil {
-		report("%s's permissions: %v", which, err)
-		return
-	}
-	for _, p := range g.beyond(grant{scopes: most}, which) {
-		report("%s", p)
-	}
-}
-
-func buildProblems(w workflow, top map[string]any, report func(string, ...any)) {
-	events := triggerEvents(w.On)
-	if !slices.Equal(sortedKeys(events), []string{"workflow_call"}) {
-		report("the reusable release workflow runs on %q, not only when called", sortedKeys(events))
-	}
-	call := asMap(events["workflow_call"])
-	if !slices.Equal(sortedKeys(call), []string{"inputs"}) || !slices.Equal(sortedKeys(asMap(call["inputs"])), []string{"version"}) {
-		report("the reusable release workflow takes something other than the version")
-	}
-	for _, p := range keyProblems("the reusable release workflow", top, "name", "on", "jobs") {
-		report("%s", p)
-	}
-	if !slices.Equal(sortedKeys(w.Jobs), []string{"attest", "build", "publish"}) {
-		report("the reusable release workflow's jobs are %q, not build, attest and publish", sortedKeys(w.Jobs))
-	}
-	builtProblems(asMap(w.Jobs["build"]), report)
-	exactly("the attest job", asMap(w.Jobs["attest"]), attestJob, report)
-	exactly("the publish job", asMap(w.Jobs["publish"]), publishJob, report)
-}
-
-// builtProblems judges the build, which runs the repository's code by design: it
-// only reads, on a hosted runner, builds the run's own commit with the release
-// task, and restores and saves no cache.
-func builtProblems(job map[string]any, report func(string, ...any)) {
-	if !reflect.DeepEqual(job["permissions"], map[string]any{"contents": "read"}) {
-		report("the build job's permissions are %v, not contents: read", job["permissions"])
-	}
-	if conditional(job) {
-		report("the build job carries an if or continue-on-error")
-	}
-	if r, _ := job["runs-on"].(string); !hostedRunner.MatchString(r) {
-		report("the build job runs on %v, not a GitHub-hosted runner", job["runs-on"])
-	}
-	released := false
-	for _, s := range steps(job) {
-		released = released || slices.Contains(runLines(s), "task release") && !conditional(s)
-		if action(s) == "actions/checkout" {
-			for _, k := range []string{"ref", "repository"} {
-				if _, ok := asMap(s["with"])[k]; ok {
-					report("the build job's checkout names a %s", k)
-				}
-			}
-		}
-		if strings.Contains(action(s), "cache") {
-			report("the build job uses a cache action")
-		}
-		if action(s) == "actions/setup-go" && asMap(s["with"])["cache"] != false {
-			report("the build job's Go setup does not state cache: false")
-		}
-	}
-	if !released {
-		report("the build job does not run task release")
-	}
-}
-
 // REQ-RELEASE-001.C3, REQ-RELEASE-001.C4, DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER,
-// DEC-RELEASE-ON-DEMAND-FROM-MAIN: the committed workflows keep the hand start,
-// the refusals, and building, signing and publishing in separate jobs.
+// DEC-RELEASE-ON-DEMAND-FROM-MAIN: the committed workflows are the reviewed
+// copies, which keep the hand start, the refusals, and building, signing and
+// publishing in separate jobs.
 func TestReleaseWorkflowsKeepBuildingSigningAndPublishingApart(t *testing.T) {
 	for _, p := range releaseProblems(workflowFiles(t)) {
 		t.Error(p)
@@ -441,6 +239,9 @@ func TestReleaseWorkflowGuardCatchesEachEdit(t *testing.T) {
 		{"a digest check whose failure is ignored", b, checkLines, "          set +e\n" + checkLines + "          true\n"},
 		{"a checkout of a ref in other capitals", b, "      - uses: actions/setup-go@", "      - uses: actions/Checkout@v7.0.1\n        with:\n          ref: main\n      - uses: actions/setup-go@"},
 		{"an environment for every job", b, "jobs:\n", "env:\n  BASH_ENV: ./env.sh\n\njobs:\n"},
+		{"a checkout ref under a capitalised key", b, "          persist-credentials: false\n", "          persist-credentials: false\n          Ref: main\n"},
+		{"a self-hosted label that looks hosted", b, "    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-own-box\n"},
+		{"a shell that skips the release task", b, "        run: task release\n", "        run: task release\n        shell: \"true {0}\"\n"},
 	}
 	for _, e := range edits {
 		withEdit(t, files, e, func() {
@@ -456,8 +257,8 @@ func TestReleaseWorkflowGuardCatchesEachEdit(t *testing.T) {
 	}
 }
 
-// DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER: an action's version alone may
-// change in a job held exactly.
+// DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER: a third-party action's version
+// alone may change from the reviewed copy.
 func TestReleaseWorkflowGuardAcceptsAnActionUpdate(t *testing.T) {
 	files := workflowFiles(t)
 	withEdit(t, files, workflowEdit{"an attest update", releaseBuild, "actions/attest@v", "actions/attest@v9"}, func() {
@@ -477,14 +278,18 @@ func startCommitProblems(release, taskfile []byte) []string {
 			Cmds []any `yaml:"cmds"`
 		} `yaml:"tasks"`
 	}
-	if err := yaml.Unmarshal(release, &w); err != nil {
-		return []string{err.Error()}
-	}
-	if err := yaml.Unmarshal(taskfile, &tf); err != nil {
+	if err := errors.Join(yaml.Unmarshal(release, &w), yaml.Unmarshal(taskfile, &tf)); err != nil {
 		return []string{err.Error()}
 	}
 	var problems []string
-	if !slices.ContainsFunc(steps(asMap(w.Jobs["plan"])), func(s map[string]any) bool { return slices.Contains(runLines(s), planRun) }) {
+	passes := false
+	for _, s := range steps(asMap(w.Jobs["plan"])) {
+		run, _ := s["run"].(string)
+		for _, l := range strings.Split(run, "\n") {
+			passes = passes || strings.TrimSpace(l) == planRun
+		}
+	}
+	if !passes {
 		problems = append(problems, "the release workflow does not pass the run's own commit")
 	}
 	want := []any{

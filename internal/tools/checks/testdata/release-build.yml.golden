@@ -1,0 +1,131 @@
+name: release-build
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to release
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      archive-sha256: ${{ steps.files.outputs.archive-sha256 }}
+      sums-sha256: ${{ steps.files.outputs.sums-sha256 }}
+    steps:
+      - uses: actions/checkout
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install task
+        run: |
+          set -euo pipefail
+          asset=task_linux_amd64.tar.gz
+          sum=4e7d24f1bf38218aec8f244eb7ba671f898830f9f87b3c9b30ff1c09e3135576
+          curl -fsSL -o "$RUNNER_TEMP/$asset" "https://github.com/go-task/task/releases/download/v3.49.1/$asset"
+          echo "$sum  $RUNNER_TEMP/$asset" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/task-bin"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/task-bin" task
+          echo "$RUNNER_TEMP/task-bin" >> "$GITHUB_PATH"
+      - name: Build the release directory
+        run: task release
+      - name: Archive and checksum
+        id: files
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          archive="solcharge-$VERSION-linux-amd64.tar.gz"
+          tar -czf "$RUNNER_TEMP/out/$archive" -C dist release
+          cd "$RUNNER_TEMP/out"
+          sha256sum "$archive" > SHA256SUMS
+          echo "archive-sha256=$(sha256sum "$archive" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "sums-sha256=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Hand on the files
+        uses: actions/upload-artifact
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    outputs:
+      archive-sha256: ${{ steps.check.outputs.archive-sha256 }}
+      sums-sha256: ${{ steps.check.outputs.sums-sha256 }}
+    steps:
+      - uses: actions/download-artifact
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/out
+      - name: Check the files and take the program from the archive
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCHIVE_SHA256: ${{ needs.build.outputs.archive-sha256 }}
+          SUMS_SHA256: ${{ needs.build.outputs.sums-sha256 }}
+        run: |
+          set -euo pipefail
+          archive="solcharge-$VERSION-linux-amd64.tar.gz"
+          cd "$RUNNER_TEMP/out"
+          echo "$ARCHIVE_SHA256  $archive" | sha256sum -c --strict -
+          echo "$SUMS_SHA256  SHA256SUMS" | sha256sum -c --strict -
+          mkdir -p "$RUNNER_TEMP/program"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/program" release/solcharge
+          echo "archive-sha256=$(sha256sum "$archive" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "sums-sha256=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Attest the provenance
+        uses: actions/attest
+        with:
+          subject-path: |
+            ${{ runner.temp }}/out/solcharge-${{ inputs.version }}-linux-amd64.tar.gz
+            ${{ runner.temp }}/out/SHA256SUMS
+            ${{ runner.temp }}/program/release/solcharge
+
+  publish:
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/out
+      - uses: actions/download-artifact
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes
+      - name: Check the files against what was attested
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCHIVE_SHA256: ${{ needs.attest.outputs.archive-sha256 }}
+          SUMS_SHA256: ${{ needs.attest.outputs.sums-sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/out"
+          echo "$ARCHIVE_SHA256  solcharge-$VERSION-linux-amd64.tar.gz" | sha256sum -c --strict -
+          echo "$SUMS_SHA256  SHA256SUMS" | sha256sum -c --strict -
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "$VERSION" "$RUNNER_TEMP/out/solcharge-$VERSION-linux-amd64.tar.gz" "$RUNNER_TEMP/out/SHA256SUMS" \
+            --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes/notes.md"
