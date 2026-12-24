@@ -383,10 +383,12 @@ func rankedToday(all []TodayDemand) []TodayDemand {
 func (l *Loop) previewInputs(name string, snap load.Snapshot) core.Inputs {
 	in := snap.Inputs(name)
 	covered := false
-	if r, ok := snap.Report(name); ok && l.o.Passes != nil {
+	r, reported := snap.Report(name)
+	if reported && l.o.Passes != nil {
 		covered, _ = l.o.Passes.Covers(name, r)
 	}
-	in.Uncommissioned, in.UnderCheck = !covered, l.o.Loads.Claimed(name)
+	// A load that has never reported is not known to lack a pass.
+	in.Uncommissioned, in.UnderCheck = !covered && !r.LastReport.IsZero(), l.o.Loads.Claimed(name)
 	return in
 }
 
@@ -396,8 +398,9 @@ func holds(run core.ForcedRun) bool {
 }
 
 // holdRows marks each row of the load's demands that the load will not serve:
-// the rows in force, and those still to begin that a stop or a protection is
-// known to outlast. A held row states no verdict and no time it is expected
+// the rows in force, and those still to begin that a stop, a protection or
+// restart time, spent restarts or a missing commissioning pass is known to
+// outlast. A held row states no verdict and no time it is expected
 // by. A scheduled run that a limit holds below its power says so, as the plan
 // in force does (OBL-USABILITY-001.C3, REQ-LIMITED-FORCED-RUN-002.C1).
 func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in core.Inputs, now time.Time) {
@@ -413,7 +416,8 @@ func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in cor
 		run := l.heldNow(name, cfg, asked, now)
 		if td.State == TodayUpcoming {
 			h := run.Hold
-			lasts := h.Stopped && (h.StopEndsAt.IsZero() || h.StopEndsAt.After(td.Start)) || h.Protection.Ends.After(td.Start)
+			lasts := h.Stopped && (h.StopEndsAt.IsZero() || h.StopEndsAt.After(td.Start)) || h.Protection.Ends.After(td.Start) ||
+				h.RestartAt.After(td.Start) || h.RestartSpent || h.Uncommissioned
 			if !lasts {
 				continue
 			}

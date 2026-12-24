@@ -579,7 +579,7 @@ func TestPreviewsNeverSayAnOffLoadIsRaisedToItsFloor(t *testing.T) {
 			t.Fatalf("with no surplus the charger draws %.0f W", ch)
 		}
 		const off = "Does not run now. The load's fail-safe is not confirmed. It is off. It starts if surplus or its demand calls for it"
-		const stays = " It stays at its lowest level until the fail-safe is confirmed."
+		const stays = " It is raised no higher than its lowest level until the fail-safe is confirmed."
 		const target = `"command":"target","kwh":2`
 		pv := l.previewOf("charger", target)
 		l.says("the target", pv, off+"."+stays)

@@ -587,8 +587,9 @@ func heldSays(h core.ForcedHold, lim core.ForcedLimit, endsWithSession bool, unt
 
 // holdClears says when a held load may start or rise, before its end, and for
 // a faulted or unavailable load before the session the run lapses with ends,
-// promising no level; and the protection time that still runs on its start
-// (OBL-USABILITY-001.C3).
+// promising no level. It promises a start only where nothing else it knows of
+// would still hold the load once what the promise names has passed; otherwise
+// it says what outlasts (OBL-USABILITY-001.C3).
 func holdClears(h core.ForcedHold, endsWithSession bool, until, now time.Time) string {
 	var before []string
 	if !until.IsZero() {
@@ -603,62 +604,85 @@ func holdClears(h core.ForcedHold, endsWithSession bool, until, now time.Time) s
 		}
 		return s + "."
 	}
-	var s string
+	var once []string
+	for _, c := range []struct {
+		holds bool
+		ends  string
+	}{
+		{h.Lost, "the load reports again"},
+		{h.Fault, "the fault clears"},
+		{h.Unavailable, "the load is available"},
+		{h.UnderCheck, "the commissioning check has ended"},
+		{h.Uncommissioned, "the load passes a commissioning check"},
+		{h.Stale, "the measurement is current again"},
+		{h.FailSafe && h.LevelW > 0, "the fail-safe is confirmed"},
+		{h.Room, "room returns"},
+	} {
+		if c.holds {
+			once = append(once, c.ends)
+		}
+	}
+	// What lasts beyond any returning condition, each in its own sentence.
+	var lasts []string
+	if h.Uncommissioned {
+		lasts = append(lasts, core.ForcedHold{Uncommissioned: true}.Reason())
+	}
+	starts := h.Protection.Ends
+	if h.RestartAt.After(starts) {
+		starts = h.RestartAt
+	}
+	switch {
+	case h.RestartSpent:
+		lasts = append(lasts, core.RestartWordsAt(true, ""))
+	case h.Stopping || starts.IsZero() || !h.StopEndsAt.IsZero() && !starts.After(h.StopEndsAt):
+	case h.SelfStopped:
+		lasts = append(lasts, core.RestartWordsAt(false, notBefore(starts, now)))
+	default:
+		lasts = append(lasts, fmt.Sprintf("It is not started before %s.", notBefore(starts, now)))
+	}
+	if h.Satisfied {
+		lasts = append(lasts, core.ForcedHold{Satisfied: true}.Reason())
+	}
+	// The named hold's reason is said already.
+	added := slices.DeleteFunc(slices.Clone(lasts), func(s string) bool { return s == h.Reason() })
+	// A missing pass is itself one of the returning conditions listed.
+	returning := len(once)
+	if h.Uncommissioned {
+		returning--
+	}
 	switch {
 	case h.Stopped:
+		stop := ""
 		if h.StopEnds != "" {
-			s = plain.Sentence("it holds " + h.StopEnds)
+			stop = plain.Sentence("it holds " + h.StopEnds)
 		}
+		// Where another hold is named, the stop is said by name too.
+		if said := (core.ForcedHold{Stopped: true}).Reason(); h.Reason() != said {
+			stop = sentences(said, stop)
+		}
+		return sentences(append([]string{stop}, added...)...)
+	case len(lasts) > 1 || len(lasts) == 1 && (returning > 0 || h.Unentitled):
+		return sentences(added...)
 	case h.RestartSpent:
-		return core.RestartWordsAt(true, "")
+		return lasts[0]
 	case h.Protected:
 		return within("It starts no earlier than " + notBefore(h.Protection.Ends, now))
 	case h.SelfStopped:
-		return within(strings.TrimSuffix(core.RestartWordsAt(false, notBefore(h.RestartAt, now)), "."))
+		return within(strings.TrimSuffix(lasts[0], "."))
 	case h.Unentitled:
-		s = sentences(within("It starts if surplus or its demand calls for it"),
-			"It stays at its lowest level until the fail-safe is confirmed.")
+		return sentences(within("It starts if surplus or its demand calls for it"),
+			"It is raised no higher than its lowest level until the fail-safe is confirmed.")
 	case h.Satisfied:
-		s = "It starts if the load asks for more."
 		if len(before) > 0 {
-			s = "It starts if the load asks for more before " + before[0] + "."
+			return "It starts if the load asks for more before " + before[0] + "."
 		}
-	default:
-		var once []string
-		if h.Lost {
-			once = append(once, "the load reports again")
-		}
-		if h.Fault {
-			once = append(once, "the fault clears")
-		}
-		if h.Unavailable {
-			once = append(once, "the load is available")
-		}
-		if h.UnderCheck {
-			once = append(once, "the commissioning check has ended")
-		}
-		if h.Uncommissioned {
-			once = append(once, "the load passes a commissioning check")
-		}
-		if h.Stale {
-			once = append(once, "the measurement is current again")
-		}
-		if h.FailSafe && h.LevelW > 0 {
-			once = append(once, "the fail-safe is confirmed")
-		}
-		if h.Room {
-			once = append(once, "room returns")
-		}
-		does := "starts"
-		if h.LevelW > 0 {
-			does = "goes up"
-		}
-		s = within(fmt.Sprintf("It %s once %s", does, strings.Join(once, " and ")))
+		return "It starts if the load asks for more."
 	}
-	if !h.Protection.Ends.IsZero() && (h.StopEndsAt.IsZero() || h.Protection.Ends.After(h.StopEndsAt)) && !h.Stopping {
-		s = sentences(s, fmt.Sprintf("It is not started before %s.", notBefore(h.Protection.Ends, now)))
+	does := "starts"
+	if h.LevelW > 0 {
+		does = "goes up"
 	}
-	return s
+	return within(fmt.Sprintf("It %s once %s", does, strings.Join(once, " and ")))
 }
 
 // capitalised is s opening a sentence.
