@@ -1,0 +1,29 @@
+id: EVD-REQ-FLOOR-HOLD-BOUND-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-FLOOR-HOLD-BOUND-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T05:24:54Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-FLOOR-HOLD-BOUND-001.C1","synthesised_at":"2026-12-24T05:24:54.646133Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-CUT-SEES-REDUCED-DRAW","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-FLOOR-HOLD-BOUND-001.C1.
+
+  Final-state intent: The load is stopped, within its device protections, once the unintended import of the spell reaches the configured amount.
+
+  Intent fit (a fresh blind refute pass could not refute it; the cited tests were run and pass at 5a622e8d, slow ones on the daily run's platforms where this host cannot run them):
+  Import >= amount: TestTheImportBoundStopsTheLoad positive / near-miss (half the amount, and entitled import) / boundary (exact amount vs a watt less). On/off kind: TestOnOffFloorHoldBounds. Device protections: TestAFloorHoldBoundInsideTheMinimumOnTimeStopsWhenItEnds.
+
+  Acknowledged scope boundary: any limit named above; otherwise none.
+
+  Decision: attest.
+links:
+  - target: REQ-FLOOR-HOLD-BOUND-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
