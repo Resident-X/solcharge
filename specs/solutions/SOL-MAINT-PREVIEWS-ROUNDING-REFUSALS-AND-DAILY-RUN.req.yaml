@@ -1,0 +1,37 @@
+id: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN
+type: deliverable
+category: solution
+title: Previews say what will happen, a rounding charger is commanded coarsely, refusals name every problem and the daily run fits
+status: active
+version: 1
+text: |
+  Closes the behaviour gaps that keep four requirement criteria open, built together.
+
+  Observed resolution: nothing in the running program observes that a charger rounds or refuses a command's resolution, so it is never commanded more coarsely. The charger driver observes it as the linked decision states, and the simulated charger reports the current it offers.
+
+  Previews: a preview of a forced run judges holds from readings and load health; previews of a stop, a target, a withdrawal and a standing-policy change judge none, and no preview judges a device protection time, a missing commissioning pass, a load that stopped by itself or one that reports itself satisfied. Settled rules: those of the held forced-run preview already delivered (the core judges with the rules the decision itself uses, the loop and home-automation layers carry the result, no dry run and no second copy; words give the outcome, the level, the reason, and when it may start or stop). Holds are named one at a time in the order lost, fault, unavailable, commissioning, stale reading, unconfirmed fail-safe, device protection, self-stop; a protection time that ends later than the named hold clears is added. Times are clock times as previews already write them, with the day when not today, never a countdown. A held demand's preview leads with the hold and states no met or expected-miss verdict and no expected completion, and does not declare a miss early. A standing-policy preview is judged with the candidate policy's own import cap, marks each affected demand's row with the same words, and does not count a held demand as expected to be met. Where the configured limits leave no room for the load's lowest level, a target or policy preview says it does not run and names the limit. A plain button press has no preview and no confirm step, so it is outside what is confirmed.
+
+  Refusals: a refused standing-policy change (and the same reader over the configuration file) hides independent problems behind the first: load limits are not judged after any earlier problem, an entry with one bad field skips its other checks, the demand check stops at the first fault, and duplicate, ordering, share-group and day-name checks stop early. Rule: a check is skipped only when one of its own inputs was itself refused. Each problem is named once. The previous policy is kept on any problem.
+
+  Daily run: part cmd/solcharge[rest] of the full run takes about its whole 20 minute limit on the hosted linux runner and has been cut off twice. Add parts to the one list of parts so more processors are used; the limit is not raised and no test is cut, skipped or marked differently.
+rationale: |-
+  One build for the behaviour that closes these criteria, so it is reviewed and gated once.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+    type: targets
+  - target: OBL-USABILITY-001.C3
+    type: targets
+  - target: JRN-SET-POLICY-001.C2
+    type: targets
+  - target: PER-MAINTAINER-001.C5
+    type: targets
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS
+    type: justified-by
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
+  - target: DEC-BUILD-TIME-REPORTED-NOT-JUDGED
+    type: justified-by

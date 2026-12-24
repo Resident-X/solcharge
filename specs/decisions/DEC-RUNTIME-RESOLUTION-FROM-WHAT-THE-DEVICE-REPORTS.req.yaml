@@ -1,0 +1,24 @@
+id: DEC-RUNTIME-RESOLUTION-FROM-WHAT-THE-DEVICE-REPORTS
+type: decision
+category: tactical
+title: A load's resolution is observed at run time only from what its device reports about the command it applied
+status: active
+version: 1
+decided_by: david
+text: |
+  A load's resolution is observed only from what its device itself reports about the command it applied, never inferred from what the load draws. For a charger two signals count. The offered current it reports while charging: judged only on readings taken later than the load's response time after the command, two in a row agreeing, where the gap between the limit sent and the current offered is under 2 A; the observed step is the smallest whole multiple of the commanded step that is larger than the gap and divides the offered current. And a refused command whose limit is not a whole number of amps: the load is then commanded in whole amps, which is kept when the charger accepts it and dropped when it refuses that too. The observed step only ever grows, is held in the load's own command unit (so a voltage change does not move it off whole units), is kept across a lost link, an unplug and a restart, and is cleared by a new passed commissioning check. It is written once to the program's log, naming the step and the resolution the installer can state. A device that reports neither signal is not observed at run time; commissioning is what catches its coarseness.
+rationale: |
+  A vehicle that draws less than it is offered, or tapers near full, looks exactly like a charger that rounds down, so measured draw cannot be the evidence. A charger's offered current is its own applied limit and does not depend on the vehicle. The bound on the gap keeps a charger's local cap or derate from being read as its resolution. A false observation only makes commands lower or coarser, so it costs solar use, never safety. Device profiles report no applied level, so they are left to commissioning.
+options_considered:
+  - option: The device's own offered current, and a refused fraction of an amp
+    reason_rejected: ""
+  - option: Measured draw below the command
+    reason_rejected: a vehicle that draws less or tapers looks the same
+  - option: Read back the composite charging schedule
+    reason_rejected: it may echo the request rather than what is applied
+  - option: A read-back role in device profiles
+    reason_rejected: no profile device reports one, and commissioning already judges their resolution
+chosen: The device's own offered current, and a refused fraction of an amp
+links:
+  - target: REQ-OBSERVED-ONLY-TIGHTENS-001.C1
+    type: addresses

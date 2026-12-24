@@ -1,0 +1,12 @@
+id: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.C3
+type: criterion
+title: A refused policy change names every independent problem
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the policy command of the running program, a standing-policy change with two or more independent faults is refused with every one of them named once and the previous policy kept, for each way one fault hid another: a fault anywhere hiding a load-limit breach; a bad field hiding the entry's other faults; a demand with two faults; two duplicated names; a duplicate beside a misplaced weight; a fault hiding an unlisted demand; a place or share group with two faults; two bad threshold points; two bad day names. No false second problem is added: a check whose own input was refused is skipped. Near-miss: each single fault is named exactly once. Boundary: a demand's power at and one watt past each load limit, its energy at and just past the maximum, and an import cap of 0 and of -1, each beside one other fault. A configuration file with a fault elsewhere and a valid demand still loads no false problem.
+links:
+  - target: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN
+    type: criterion-of
