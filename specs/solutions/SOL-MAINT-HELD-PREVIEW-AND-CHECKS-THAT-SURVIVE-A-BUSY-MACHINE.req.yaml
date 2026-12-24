@@ -27,3 +27,7 @@ links:
     type: supersedes
   - target: SOL-MAINT-PACKAGES-ARE-NOT-CUT-OFF-ON-A-BUSY-MACHINE
     type: supersedes
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 blind brief reviewer
+  fingerprint: 5d1fa134b5e29357aa07976519ef8d7f923570c8463fa4b327cb5103bc6b83f3
+  gating_profile: ""
