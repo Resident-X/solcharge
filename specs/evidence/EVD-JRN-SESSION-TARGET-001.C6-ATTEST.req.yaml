@@ -1,0 +1,20 @@
+id: EVD-JRN-SESSION-TARGET-001.C6-ATTEST
+type: evidence
+title: Attestation of JRN-SESSION-TARGET-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T12:22:46Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-SESSION-TARGET-001.C6","synthesised_at":"2026-12-24T12:22:46.48134Z","entries":[{"input_id":"SOL-CORE-RAISE-AND-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"7d3390f7c025e1b874b19c256987c4cd8cbfc5f8"},{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"},{"input_id":"SOL-MAINT-SCENARIOS-START-SHARE-AND-STALE","kind":"solution","state":"satisfied","status":"active","artifact_version":"f7937078e9435b9d2c02747e7667d672fa47650f"},{"input_id":"SOL-MULTI-LOAD-ALLOCATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7b18759c09f9242f2bdf2f5093f82108c215e491"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-REQSCEN-HARNESS-SURPLUS-START","kind":"solution","state":"satisfied","status":"active","artifact_version":"f53e6a8bb5a383ba2bc4271a7bc48a6d1c1f372c"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  TestSurplusBeforeAvailabilityCounts covers positive, near-miss and boundary on time; TestOnlySurplusOfWhatAStartNeedsCountsBeforeAvailability covers exactly enough surplus and one watt short. A blind refute pass agreed.
+links:
+  - target: JRN-SESSION-TARGET-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

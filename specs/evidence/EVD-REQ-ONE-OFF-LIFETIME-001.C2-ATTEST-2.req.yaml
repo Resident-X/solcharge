@@ -1,0 +1,20 @@
+id: EVD-REQ-ONE-OFF-LIFETIME-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-ONE-OFF-LIFETIME-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-24T12:22:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-ONE-OFF-LIFETIME-001.C2","synthesised_at":"2026-12-24T12:22:43.244461Z","entries":[{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK","kind":"solution","state":"satisfied","status":"active","artifact_version":"bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Restart tests on a load without sessions show a stop and a deadline target kept, a withdrawn one gone, and a forced run's stated time kept before its end and gone at it; load-with-session restarts were already proven. A stop takes no stated end, so there is no further arm to restart. A blind refute pass agreed.
+links:
+  - target: REQ-ONE-OFF-LIFETIME-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
