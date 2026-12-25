@@ -1,0 +1,12 @@
+id: SOL-MAINT-RELEASE-PROVENANCE.C5
+type: criterion
+title: The release documentation says how to verify a download and what that proves
+status: active
+version: 2
+measurement_type: binary
+verification: inspection
+text: |
+  docs/SETUP.md gives the commands that verify the archive, the published checksum file (distinguished from the one inside the archive) and the program, naming the reusable workflow as signer, the main branch as source ref, the release tag's commit as source digest, and refusing self-hosted runners; it says they apply to releases after v0.1.0, and states what the provenance shows and the two SLSA Build L3 points not claimed, without saying the release is SLSA Level 3. The commands cannot be run against a real attestation until the first such release.
+links:
+  - target: SOL-MAINT-RELEASE-PROVENANCE
+    type: criterion-of

@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-RELEASE-PROVENANCE-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-RELEASE-PROVENANCE.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T23:45:48.486152Z"
+artifact:
+  kind: external
+  reference: internal/tools/checks/release_workflow_test.go::TestReleaseWorkflowsKeepBuildingSigningAndPublishingApart,TestReleaseWorkflowGuardCatchesEachEdit,TestReleaseWorkflowGuardAcceptsAnActionUpdate
+  artifact_version: 5b1fc061ead98a4e1b5ebadcdb6ee862f3a6a78e
+attested_by: crun-80148a812e5a6baa
+links:
+  - target: SOL-MAINT-RELEASE-PROVENANCE.C2
+    type: satisfies

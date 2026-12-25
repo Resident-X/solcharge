@@ -1,0 +1,52 @@
+id: DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER
+type: decision
+category: tactical
+title: A release is attested by a job that runs none of the built code, in a reusable workflow, naming the commit the run started from
+status: active
+version: 3
+text: |
+  A release is built, attested and published by three jobs of one reusable workflow that only the release workflow calls, on GitHub-hosted runners.
+
+  - **build** holds read access to the repository contents only, restores and saves no cache, builds the commit the run was started from, and hands the archive and checksum file on as a run artifact, with their digests.
+  - **attest** holds only the permissions to sign and record an attestation, runs no code of this repository or its dependencies (platform actions and the runner's standard tools only), checks the files against the digests, takes the program out of the archive, and attests the archive, the checksum file and the program.
+  - **publish** holds only write access to releases, runs no code of this repository, checks the files against the digests again and creates the release at the built commit.
+
+  Before the three, the release workflow plans the release and refuses unless the commit the latest green full verification verified is the commit the run was started from, because the platform's provenance records the run's commit whatever is checked out.
+
+  A user verifies with the platform's attestation verification, naming the reusable workflow as the signer and the main branch as the source ref, and refusing self-hosted runners.
+
+  Every action is named at a full release version and locked to its commit by the platform's workflow lockfile; Dependabot proposes updates to actions and Go modules; the pinned Go release is a patched one; and the pull-request check and the daily full run fail on a known vulnerability the code can reach.
+
+  What this claims against SLSA v1.2 Build (read at slsa.dev): L1 and L2 hold (provenance generated, identifies the files by digest, signed through the platform, hosted build, distributed by the platform's attestation store). Of L3: the signing authority is not reachable from the job that runs the build steps, and each build runs on a fresh hosted machine with no cache. Two points are not claimed outright. L3 asks that the provenance's external parameters be complete, and the platform's provenance does not record the version step chosen at dispatch; that step names the files and the release and changes no byte the compiler is given. And the reusable workflow lives in this repository, so its isolation holds against the build's code and dependencies, not against someone able to change the main branch's workflows. Documents say "built with GitHub's SLSA Build L3 reusable-workflow arrangement" and name both limits; they do not say the release "is SLSA Level 3".
+
+  The repository test that guards these workflows holds both release workflow files to a reviewed copy of their exact parsed content (action versions apart, so a dependency update passes): any other edit fails it until the copy is changed with it. Judging by rules what a step or job does was rejected, because each rule of that kind left another spelling that passed.
+rationale: |
+  ## Context
+  v0.1.0 was built and attested by one job holding every permission, so the code being built could reach the signing authority (L2 at most); its provenance names the tip of main the run was started from, not the older verified commit that was built; only the archive is attested; actions were named by movable major tags.
+
+  ## Trade-offs
+  Releasing only the commit the run starts from means a release needs a green full verification of main's tip: if anything merged since the last one, the maintainer starts a full run and releases before the next merge. In exchange the platform's own provenance is true without a hand-written predicate. Splitting into jobs costs two short runner starts per release. The lockfile keeps readable version tags while fixing the commit that runs.
+
+  ## Reversibility
+  Easy to reverse; only published releases and their attestations are permanent.
+options_considered:
+  - option: Three-job reusable workflow with platform attestations, releasing only the commit the run started from
+    reason_rejected: ""
+  - option: Release the older verified commit with a hand-written provenance predicate
+    reason_rejected: the predicate would be tenant-written, which L3 forbids
+  - option: One job holding signing and publishing permissions
+    reason_rejected: the build's code can sign, L2 at most
+  - option: slsa-github-generator
+    reason_rejected: archived
+  - option: GoReleaser or an SBOM
+    reason_rejected: more than one static binary needs, and neither changes who can sign
+  - option: Full commit SHAs in each workflow
+    reason_rejected: unreadable versions, and the generally available platform lockfile pins the same commits
+chosen: Three-job reusable workflow with platform attestations, releasing only the commit the run started from
+links:
+  - target: REQ-RELEASE-001.C3
+    type: addresses
+  - target: REQ-RELEASE-001.C4
+    type: addresses
+  - target: REQ-RELEASE-001.C2
+    type: addresses

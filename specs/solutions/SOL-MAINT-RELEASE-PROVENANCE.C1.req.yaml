@@ -1,0 +1,12 @@
+id: SOL-MAINT-RELEASE-PROVENANCE.C1
+type: criterion
+title: A release is refused unless the verified commit is the one the run started from
+status: active
+version: 2
+measurement_type: binary
+verification: test
+text: |
+  Given a green latest full run whose commit is the commit the release run started from, the tool plans the release of that commit (positive); given a green run of an earlier commit on main it refuses and names both commits (near-miss and boundary: exactly one commit behind refuses, equal releases); without the start commit given, the command refuses as a usage error. The release workflow passes the run's own commit, and `task release:plan` passes origin/main's commit, so a local plan refuses where the workflow would; a test fails when either stops passing it.
+links:
+  - target: SOL-MAINT-RELEASE-PROVENANCE
+    type: criterion-of

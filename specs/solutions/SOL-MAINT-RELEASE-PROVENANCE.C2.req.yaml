@@ -1,0 +1,12 @@
+id: SOL-MAINT-RELEASE-PROVENANCE.C2
+type: criterion
+title: The release workflow keeps building, signing and publishing in separate jobs
+status: active
+version: 4
+measurement_type: binary
+verification: test
+text: |
+  A test reading the workflow files passes on the committed ones and fails on each of these changes. The release workflow: a trigger other than the hand start, or a step choice other than patch, minor, major; a concurrency group removed or cancelling; the main-only refusal no longer the plan job's first step; the plan step ignoring the tool's refusal (no exit on a result other than ok); the calling job not needing the plan job, or carrying an if or continue-on-error; a write permission at its top; a plan job holding more than reading contents and Actions; a calling job granted more than the three write permissions its callee's jobs need. The reusable release workflow: a trigger other than being called; an input other than the version; any permission grant at its top; a job whose permissions differ from its exact map (build reads contents only; attest holds id-token and attestations write only; publish holds contents write only); attest not needing build, or publish not needing attest; a job carrying an if or continue-on-error, or not on a GitHub-hosted runner; a checkout naming a ref or a repository, so the build takes only the run's own commit; build no longer running task release, or publish no longer creating the release at the run's commit with the tool's notes; a job using an action outside its named set (attest: artifact download and attest; publish: artifact download); in attest or publish, run text holding a workflow expression, the word go, task or git, or a ./ path; in build, a cache action, or a Go setup without an explicit cache: false; the attested subjects missing the archive, the checksum file or the program taken from the archive; publish not checking the files against the digests of what was attested before releasing. Other spellings of running repository code are not covered.
+links:
+  - target: SOL-MAINT-RELEASE-PROVENANCE
+    type: criterion-of

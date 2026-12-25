@@ -3,16 +3,16 @@ type: decision
 category: tactical
 title: A release is started by hand from main and releases the commit the latest green full run verified
 status: active
-version: 2
+version: 3
 decided_by: david
 text: |
-  A release is started by hand from the main branch when the maintainer chooses, never on every merge. It releases the commit the latest green full verification of main verified, and refuses when there is none, so it re-runs no tests. The maintainer chooses the version step when starting it, with versions below 1.0 until the first site trial. The release notes list each pull request merged since the previous release, grouped by kind, taken from the main branch's one-line-per-pull-request history. A release carries the release directory, its checksums and a build provenance attestation. Releases are numbered vMAJOR.MINOR.PATCH; the first release is v0.1.0 whatever step is chosen. A release is refused when nothing has merged since the previous release, or when the previous release is not in the main branch's history. The commit released is exactly the commit the full verification tested, so the full verification checks out the commit that triggered it, not the branch head at the time its job starts.
+  A release is started by hand from the main branch when the maintainer chooses, never on every merge. It releases the commit the latest green full verification of main verified, and refuses when there is none or when that commit is not the one the release run was started from (the tip of main when it was started), so it re-runs no tests and its provenance names the commit built. The maintainer chooses the version step when starting it, with versions below 1.0 until the first site trial. The release notes list each pull request merged since the previous release, grouped by kind, taken from the main branch's one-line-per-pull-request history. A release carries the release directory, its checksums and build provenance attestations. Releases are numbered vMAJOR.MINOR.PATCH; the first release is v0.1.0 whatever step is chosen. A release is refused when nothing has merged since the previous release, or when the previous release is not in the main branch's history. The commit released is exactly the commit the full verification tested, so the full verification checks out the commit that triggered it, not the branch head at the time its job starts.
 rationale: |
   ## Context
   Pull requests merge to main twenty or more times a day; most are not worth a release. Hosted build minutes are a cost to minimise. The full verification of main already runs daily and is the strongest proof a commit has.
 
   ## Trade-offs
-  Releasing on demand keeps the release a deliberate act and costs one short run per release. Reusing the daily full run's verdict instead of re-running the suite keeps that run to building and publishing, at the price of releasing the last verified commit rather than the newest one. Choosing the version step by hand is one decision per release, which is cheap at this cadence.
+  Releasing on demand keeps the release a deliberate act and costs one short run per release. Reusing the daily full run's verdict instead of re-running the suite keeps that run to building and publishing, at the price that a release needs the tip of main to be verified: after a later merge the maintainer starts a full run and releases before the next one. Choosing the version step by hand is one decision per release, which is cheap at this cadence.
 
   ## Reversibility
   Easy to reverse: the trigger and the notes can change without touching the code; only published version numbers are permanent.

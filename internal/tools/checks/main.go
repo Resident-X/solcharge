@@ -6,7 +6,7 @@
 //	checks round -build-target <duration> -suite-target <duration> -test-target <duration> -test-timeout <duration> -check-timeout <duration>
 //	checks full -test-timeout <duration> -check-timeout <duration> [-share <share>]
 //	checks daily -workflow <workflow file>
-//	checks release -workflow <workflow file> -step patch|minor|major -notes <file>
+//	checks release -workflow <workflow file> -step patch|minor|major -start <commit> -notes <file>
 //	checks release-card -release <dir> -card <repository card>
 //	checks release-contents -release <dir> -card <repository card>
 //	checks repo-settings apply -confirm <owner/name> -recency <duration>

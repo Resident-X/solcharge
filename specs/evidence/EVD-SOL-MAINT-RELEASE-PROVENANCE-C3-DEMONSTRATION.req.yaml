@@ -1,0 +1,15 @@
+id: EVD-SOL-MAINT-RELEASE-PROVENANCE-C3-DEMONSTRATION
+type: evidence
+title: The lockfile verifies and the pull request's hosted checks pass with it
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-24T23:55:40Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: 'https://github.com/Resident-X/solcharge/actions/runs/51689240183 (check:round, pass, pull request head dd2ef5f7cbb407f539933fb4059b4bde589d7717); gh actions-lock --verify at that commit: ''All 8 workflows valid'', exit 0'
+links:
+  - target: SOL-MAINT-RELEASE-PROVENANCE.C3
+    type: satisfies

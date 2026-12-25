@@ -35,6 +35,9 @@ vars:
   # it, so a hang is named before the job is cut off.
   CHECK_TIMEOUT: 5m
   DAILY_WORKFLOW: daily.yml
+  # The known-vulnerability check (DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER): the pinned govulncheck, run with
+  # go run so it adds nothing to the module's dependencies.
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
   # The repository settings' apply sets the ruleset only when the required check's latest hosted run started within
   # this long and executed (DEC-BRANCH-PROTECTION-WAITS-FOR-PUBLIC): a required check that cannot run holds every pull
   # request.
@@ -196,6 +199,11 @@ tasks:
     cmds:
       - go run ./internal/tools/checks full -test-timeout {{.FULL_TEST_TIMEOUT}} -check-timeout {{.CHECK_TIMEOUT}} -share "{{.FULL_SHARE}}"
 
+  vuln:
+    desc: Fail on a known vulnerability the code can reach, in the module's dependencies or the Go standard library (govulncheck over every package; needs the network)
+    cmds:
+      - go run {{.GOVULNCHECK}} ./...
+
   check:daily:
     desc: The latest full run's verdict on main, scheduled or started by hand — first line green, red, none or unknown
     silent: true
@@ -203,11 +211,13 @@ tasks:
       - go run ./internal/tools/checks daily -workflow {{.DAILY_WORKFLOW}}
 
   release:plan:
-    desc: What a release would publish now (REQ-RELEASE-001) — the commit the latest green full run verified, the next version for STEP (patch, minor or major; default patch) and its notes in dist/release-notes.md, or the reason it refuses; releases nothing
+    desc: What a release would publish now (REQ-RELEASE-001) — the commit the latest green full run verified, the next version for STEP (patch, minor or major; default patch) and its notes in dist/release-notes.md, or the reason it refuses, as a release started from origin/main now would; releases nothing
     silent: true
     cmds:
       - mkdir -p dist
-      - go run ./internal/tools/checks release -workflow {{.DAILY_WORKFLOW}} -step {{.STEP | default "patch"}} -notes dist/release-notes.md
+      # The release workflow starts from main's tip, so the plan judges origin/main as it is now, not a stale copy.
+      - git fetch --quiet origin main
+      - go run ./internal/tools/checks release -workflow {{.DAILY_WORKFLOW}} -step {{.STEP | default "patch"}} -start "$(git rev-parse origin/main)" -notes dist/release-notes.md
 
   release:
     desc: Build the release into dist/release — the static linux/amd64 binary, the commented example configuration of each device type, the schemas of the configuration and the profile format, the setup documentation, the state file's documentation, the licence and the home-automation card, with a SHA-256 checksum file (DEC-SUPPORTED-PLATFORMS)

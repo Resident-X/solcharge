@@ -771,3 +771,59 @@ func TestTheLoopbackCheckJudgesUDPSockets(t *testing.T) {
 		}
 	}
 }
+
+// REQ-RELEASE-001.C3, DEC-RELEASE-PROVENANCE-FROM-ISOLATED-BUILDER: the setup
+// documentation that ships in the release says how to verify each of the three
+// attested files against the signing workflow, the main branch, the release
+// tag's commit and hosted runners only, which releases that applies to, what it
+// shows and what is not claimed.
+func TestSetupSaysHowToVerifyADownload(t *testing.T) {
+	doc := readRepoFile(t, "docs", "SETUP.md")
+	_, section, found := strings.Cut(doc, "\n## Verify your download\n")
+	if !found {
+		t.Fatal("SETUP.md has no section on verifying a download")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	joined := strings.ReplaceAll(section, "\\\n ", "")
+	var verified []string
+	for _, line := range strings.Split(joined, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 || strings.Join(f[:3], " ") != "gh attestation verify" {
+			continue
+		}
+		verified = append(verified, f[3])
+		for _, flag := range []string{
+			"--repo Resident-X/solcharge ",
+			"--signer-workflow Resident-X/solcharge/.github/workflows/release-build.yml ",
+			"--source-ref refs/heads/main ",
+			`--source-digest "$commit" `,
+			"--deny-self-hosted-runners",
+		} {
+			if !strings.Contains(strings.Join(f, " "), strings.TrimSpace(flag)) {
+				t.Errorf("verifying %s lacks %q", f[3], flag)
+			}
+		}
+	}
+	want := []string{"solcharge-vX.Y.Z-linux-amd64.tar.gz", "SHA256SUMS", "release/solcharge"}
+	if !slices.Equal(verified, want) {
+		t.Errorf("verified %q, want %q", verified, want)
+	}
+	words := strings.Join(strings.Fields(section), " ")
+	for _, s := range []string{
+		"commit=$(gh api repos/Resident-X/solcharge/commits/vX.Y.Z --jq .sha)",
+		"releases after v0.1.0",
+		"release/SHA256SUMS", "a different file",
+		"at the commit the release's tag names",
+		"built with GitHub's SLSA Build L3 reusable-workflow arrangement",
+		"Two points of that level are not claimed",
+		"does not record the version step",
+		"not from someone able to change the workflows on the main branch",
+	} {
+		if !strings.Contains(words, s) {
+			t.Errorf("the section lacks %q", s)
+		}
+	}
+	if m := regexp.MustCompile(`(?i)\b(is|are|meets?|achieves?|reaches?) SLSA\b`).FindString(strings.Join(strings.Fields(doc+" "+readRepoFile(t, "README.md")), " ")); m != "" {
+		t.Errorf("a document claims a SLSA level outright: %q", m)
+	}
+}

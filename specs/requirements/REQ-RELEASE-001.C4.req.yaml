@@ -1,0 +1,12 @@
+id: REQ-RELEASE-001.C4
+type: criterion
+title: The code being built cannot forge the statement of a release's origin
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  The steps that run the project's code or its dependencies to build a release cannot write or alter the statement of where the release came from, nor obtain the means to sign one, and cannot publish (positive: a release's statement is produced and signed apart from those steps; near-miss: a step that runs the project's code and also holds the authority to sign or to publish is refused; boundary: the one value the building steps may decide is the content, and so the digest, of the files built).
+links:
+  - target: REQ-RELEASE-001
+    type: criterion-of

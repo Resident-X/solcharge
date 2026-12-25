@@ -1,0 +1,15 @@
+id: EVD-SOL-MAINT-RELEASE-PROVENANCE-C3-TEST
+type: evidence
+title: The lock and Dependabot guard passes on the committed files and fails on each edit
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-24T23:55:40Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: internal/tools/checks/actions_lock_test.go::TestEveryActionIsLockedAndKeptCurrent
+links:
+  - target: SOL-MAINT-RELEASE-PROVENANCE.C3
+    type: satisfies
