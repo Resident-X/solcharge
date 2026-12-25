@@ -1,0 +1,26 @@
+id: EVD-SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT-C2-DEMONSTRATION
+type: evidence
+title: The maintainer journeys walked at v0.2.0 (C2)
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-25T01:13:40Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: task release:maintainer-walk REL=v0.2.0
+  artifact_version: c713570556de40010266ed92c636ba125859053a
+text: |
+  Run at a clean checkout of v0.2.0, commit c713570556de40010266ed92c636ba125859053a, on darwin/arm64, against the archive downloaded from the published release:
+
+    task release:maintainer-walk REL=v0.2.0 ARCHIVE=solcharge-v0.2.0-linux-amd64.tar.gz SUMS=SHA256SUMS
+
+  Result ok, exit 0. It states the tag, the full commit, the archive's SHA-256 (e1baf78e5a75b6512d9313e9739a105e4c3365ea22cba03c9c160ba99fc46292) and that the archive holds no benchmark tool, its only executable being release/solcharge. Seven clauses proved: JRN-TUNE-CONTROL-001.C1, .C2, .C3, .C5, .C6 (including a candidate equal to its baseline reading no change), JRN-ADD-DEVICE-TYPE-001.C2 (a device type without its declarations is refused), and a profile-only device commissioned and scheduled like the charger against a simulated device. The walk tool reports JRN-TUNE-CONTROL-001.C4 as unproven because recorded days are private.
+
+  That clause was walked anew at the same commit: the benchmark built from it ran every generated scenario class and two private recorded days, a baseline written once, then six candidates (export_margin_w 0, 400 and 1000, hysteresis_a 1.2 and 3, start_time 5m). Generated and recorded days agreed on the net-cost verdict for all six (three tie, three worse; none ranked better, so agreement on an improvement is not shown). The report gave unintended and intended import, solar used, missed surplus, deadlines met and net cost per scenario and in total under a stated reference line. No recorded data is kept.
+
+  Checkout guard at the same release: with one tracked file modified the walk refused ("has tracked changes, so it is not that commit"); at a checkout one commit after the tag it refused ("not the released commit"). Both exit non-zero.
+links:
+  - target: SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT.C2
+    type: satisfies
