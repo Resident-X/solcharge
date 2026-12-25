@@ -8,7 +8,7 @@ require (
 	// implementation (DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS,
 	// DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM). It is pure Go with no
 	// dependencies of its own.
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.17
 	// github.com/eclipse/paho.mqtt.golang reads the site's measurements from
 	// its message broker: the Go standard library has no MQTT client
 	// (DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS,
@@ -23,13 +23,14 @@ require (
 	// go.yaml.in/yaml/v3 reads the installation configuration: the Go standard
 	// library has no YAML reader (DEC-DEPENDENCIES-ONLY-WHERE-STDLIB-LACKS,
 	// DEC-INSTALLATION-CONFIG-STRICT-YAML).
-	go.yaml.in/yaml/v3 v3.0.4
+	go.yaml.in/yaml/v3 v3.0.6
 )
+
+require gopkg.in/yaml.v3 v3.0.1
 
 require (
 	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/rs/xid v1.4.0 // indirect
 	golang.org/x/net v0.55.0 // indirect
 	golang.org/x/sync v0.19.0 // indirect
-	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
