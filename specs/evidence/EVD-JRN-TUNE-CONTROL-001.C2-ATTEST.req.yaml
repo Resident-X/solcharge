@@ -1,0 +1,20 @@
+id: EVD-JRN-TUNE-CONTROL-001.C2-ATTEST
+type: evidence
+title: Attestation of JRN-TUNE-CONTROL-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-25T01:14:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C2","synthesised_at":"2026-12-25T01:14:00.193811Z","entries":[{"input_id":"SOL-ACCT-LOSSES-AND-MISSED-SURPLUS","kind":"solution","state":"satisfied","status":"active","artifact_version":"52b702b2a8ce6fcfe4de6a249c90524062517987"},{"input_id":"SOL-BENCH-COMPARE-AND-RATIO-SWEEP","kind":"solution","state":"satisfied","status":"active","artifact_version":"63dd0ebccad36bc10a594931828d9c82c8236926"},{"input_id":"SOL-MAINT-BENCH-VERDICT-SAME-FOOTING","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7e526b735eff964f9adda05afacd4ed893019aa"},{"input_id":"SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES","kind":"solution","state":"satisfied","status":"active","artifact_version":"3b98aa03855d521298145cca3ff4e4fa16e6bcdd"},{"input_id":"SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b80a5cda58340e1d61d0e39c731a67736b39e98"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-AWAITING-ENTRY","kind":"solution","state":"satisfied","status":"active","artifact_version":"de1e58c2e17c01d180bebc35715934b104dc5d91"},{"input_id":"SOL-MAINT-SCENARIOS-ACCOUNTING-CLAUSES","kind":"solution","state":"satisfied","status":"active","artifact_version":"bf463ef568fef87c132999727e7bea9fccdfcff3"},{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-ONE-OFF-STALE-AND-CONFIRMATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"25f5807ef013e9c41079d9460b28c3150f43f266"},{"input_id":"SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"c713570556de40010266ed92c636ba125859053a"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-ENERGY-ACCOUNTING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2. Intent: the benchmark reports unintended and intended load-caused import, self-consumption, missed surplus, deadlines met and net cost at a stated reference import and export value, per scenario and in total. Proof through the tool run whole: TestTuningSetsAreComparedAndEveryRowIsComplete and TestReportStatesTheReferenceValuesAndTotalDeadlines (default and configured reference values; a deadline scenario and a single-load day without deadlines-met), and the walk at v0.2.0 (c713570), whose totals equal the sum of the scenario rows. Scope boundary: none. Blind refute pass upheld.
+links:
+  - target: JRN-TUNE-CONTROL-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

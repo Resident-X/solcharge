@@ -1,0 +1,20 @@
+id: EVD-REQ-RELEASE-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-RELEASE-001.C3
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-25T01:14:01Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RELEASE-001.C3","synthesised_at":"2026-12-25T01:14:01.596137Z","entries":[{"input_id":"SOL-MAINT-RELEASE-PROVENANCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/51689240183 (check:round, pass, pull request head dd2ef5f7cbb407f539933fb4059b4bde589d7717); gh actions-lock --verify at that commit: ''All 8 workflows valid'', exit 0"}]}'
+attested_by: david
+text: |-
+  Demonstrated on the published v0.2.0 from a fresh download with the commands in docs/SETUP.md (signer release-build.yml, source ref main, source digest the tag's commit c713570556de40010266ed92c636ba125859053a, self-hosted denied). Positive: the archive, SHA256SUMS and the program in the archive each verify and name that commit; release run 51697110130. Near-miss: an altered copy of each of the three is refused, the parent commit as source digest is refused, and the v0.1.0 archive, attested by another workflow, is refused under the same signer restriction. Boundary: the release tool releases when the verified commit equals the start commit and refuses one commit apart (TestReleaseRefusesAVerifiedCommitOtherThanTheStart; also run live against daily run 51692001274 with the parent as start, refused). Scope boundary: no attestation from a non-main ref exists to try; that rests on the source-ref check. Blind refute pass upheld.
+links:
+  - target: REQ-RELEASE-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
