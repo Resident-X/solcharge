@@ -1,0 +1,20 @@
+id: EVD-REQ-RELEASE-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-RELEASE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-25T01:14:01Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RELEASE-001.C2","synthesised_at":"2026-12-25T01:14:01.234139Z","entries":[{"input_id":"SOL-MAINT-RELEASE-PROVENANCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/51689240183 (check:round, pass, pull request head dd2ef5f7cbb407f539933fb4059b4bde589d7717); gh actions-lock --verify at that commit: ''All 8 workflows valid'', exit 0"},{"input_id":"SOL-RELEASE-ON-DEMAND","kind":"solution","state":"satisfied","status":"active","artifact_version":"5efa9a9e0fa2aafdb2a3c77ed00057392a8af047"},{"input_id":"TSK-PUBLIC-PROJECT","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged after the release workflows changed. Intent: a release is made only from code whose most recent full verification passed; failed or not run means no release. Proof at the release tool's boundary: TestReleaseTakesTheVerifiedCommit (green, red, red after green, timed out, none, unreadable, other branch), TestReleaseRefusesAVerifiedCommitOtherThanTheStart on a real repository, TestFullVerificationChecksOutTheTriggeringCommit; and the whole program: daily run 51692001274 green on c713570, release run 51697110130 published v0.2.0 from that commit. Scope boundary: a newer cancelled run is passed over, as a run that verified nothing. Blind refute pass upheld.
+links:
+  - target: REQ-RELEASE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

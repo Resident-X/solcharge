@@ -1,0 +1,20 @@
+id: EVD-REQ-RELEASE-001.C4-ATTEST
+type: evidence
+title: Attestation of REQ-RELEASE-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-25T01:14:01Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-RELEASE-001.C4","synthesised_at":"2026-12-25T01:14:01.955731Z","entries":[{"input_id":"SOL-MAINT-RELEASE-PROVENANCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/51689240183 (check:round, pass, pull request head dd2ef5f7cbb407f539933fb4059b4bde589d7717); gh actions-lock --verify at that commit: ''All 8 workflows valid'', exit 0"}]}'
+attested_by: david
+text: |-
+  Inspection of .github/workflows/release-build.yml at c713570 and release run 51697110130. Positive: build runs the project code with contents read only and no cache; attest alone can sign and runs no project code; publish alone can write releases and runs none. Near-miss: TestReleaseWorkflowGuardCatchesEachEdit refuses a build that can sign or publish, and project code run in attest or publish. Boundary: the building job passes on only the files and their digests to what is signed. Enforcement: gate, the workflows are held to reviewed copies (TestReleaseWorkflowsKeepBuildingSigningAndPublishingApart). Scope boundary: hostile build code might overwrite the release-notes run artifact; that changes the notes, not the signed statement of origin. Blind refute pass upheld.
+links:
+  - target: REQ-RELEASE-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
