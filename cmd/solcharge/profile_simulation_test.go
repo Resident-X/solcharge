@@ -14,7 +14,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/profiledev"
 	"github.com/Resident-X/solcharge/internal/simprofile"
 	"github.com/Resident-X/solcharge/internal/simsite"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // A synthetic on/off device, described only by a profile, that reports its
