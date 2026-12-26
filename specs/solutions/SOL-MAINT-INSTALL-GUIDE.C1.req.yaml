@@ -1,0 +1,12 @@
+id: SOL-MAINT-INSTALL-GUIDE.C1
+type: criterion
+title: The shipped setup document holds one install path from download to running system
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Write the install path into docs/SETUP.md and point to it from README.md, covering each step the solution names, with every command, file name and behaviour claim checked against the code and the release contents. Documentation only: no change to the program, the packaging, the card or the example configurations' behaviour. The existing documentation tests still pass.
+links:
+  - target: SOL-MAINT-INSTALL-GUIDE
+    type: criterion-of

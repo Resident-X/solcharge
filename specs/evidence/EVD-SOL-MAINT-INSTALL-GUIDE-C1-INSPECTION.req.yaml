@@ -1,0 +1,23 @@
+id: EVD-SOL-MAINT-INSTALL-GUIDE-C1-INSPECTION
+type: evidence
+title: inspection evidence for SOL-MAINT-INSTALL-GUIDE.C1
+status: active
+version: 1
+result: pass
+method: inspection
+observed_at: "2026-12-26T03:45:05.843791Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/release_docs_test.go::TestSetupSaysHowToVerifyADownload,TestSetupDocumentationNamesOnlyRealCommandsAndSettings,TestTheReleaseCarriesTheCardAndItsInstallationSteps
+    - cmd/solcharge/live_simulation_test.go::TestShippedExampleAndDocsExplainTheLiveTrial
+    - cmd/solcharge/profile_files_test.go::TestReleaseCarriesAndDocumentsTheSchemas
+    - cmd/solcharge/profile_simulation_test.go::TestTheExampleProfileShipsValidatedAndDocumented
+    - cmd/solcharge/public_readiness_test.go::TestLicenceAndReadmeAreWrittenForAStranger
+    - internal/config/schema_walk_test.go::TestSchemaVerdictEqualsReaderVerdictAtEveryKey
+    - internal/ha/card_test.go::TestEveryUserFacingStringUsesOneNameForEachThing
+  artifact_version: d0be87811877d8b855716263d0815b3f476b8582
+attested_by: crun-7751a6875385d7f0
+links:
+  - target: SOL-MAINT-INSTALL-GUIDE.C1
+    type: satisfies
