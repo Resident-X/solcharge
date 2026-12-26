@@ -1,0 +1,70 @@
+id: EVD-SOL-MAINT-INSTALL-GUIDE-C2-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-INSTALL-GUIDE.C2
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-26T03:45:05.953921Z"
+artifact:
+  kind: inline
+  artifact_version: d0be87811877d8b855716263d0815b3f476b8582
+attested_by: crun-7751a6875385d7f0
+text: |-
+  Demonstration by walking the written path (performed by the implementer, not blind; no independent validator, no weak-tier repeats). Question: does each command of the install path run as written on a clean systemd host and a clean OpenRC host, from the released v0.2.0 archive? Result: yes after the fixes listed, with the translations and unwalked steps listed.
+
+  # C2 walk of docs/SETUP.md (commit efe7cf63), 2026-12-26
+
+  ## Hosts and translation
+  - Verification computer: macOS arm64, `gh` signed in.
+  - systemd host: podman `debian:trixie-slim`, systemd 257 as PID 1. OpenRC host: podman `alpine:3.23`, OpenRC 0.63 booted by BusyBox `/sbin/init`.
+  - Both `--platform linux/amd64` on an arm64 podman VM: the program ran **translated by qemu-user** (no Rosetta). Not native amd64.
+  - Released archive: v0.2.0. Document: this branch's SETUP.md. Blocks were extracted from the document and piped into `podman exec` unchanged, except as listed under translations.
+
+  ## Scaffolding (not in the guide)
+  - Containers `--privileged`; systemd started after installing it (`--systemd=always` segfaulted under qemu).
+  - journald failed to start under qemu (status 243); run by hand so `journalctl` had a journal.
+  - Alpine: first container had `sleep` as PID 1 (no reaping), so `rc-service stop` of any supervise-daemon service hung (a probe service with `/bin/sleep` hung too). Rebuilt with `/sbin/init` (tty lines removed from inittab); service steps walked there, `stop` took about 1 s.
+  - Broker: mosquitto from the distribution in each container, user `solcharge`; a loop publishing `site/grid` = -3000 every 5 s as the meter.
+
+  ## Translations of the text's placeholders
+  vX.Y.Z=v0.2.0; `scp` -> `podman cp`; broker.example -> 127.0.0.1; editor changes -> `sed`; `cat > broker-password` fed on stdin (`tee` on the rebuilt Alpine host); Ctrl-C -> SIGINT; `tail -f` -> `tail -n`; `journalctl -f` -> `--no-pager`; broker password `walkpass`.
+
+  ## Commands and results
+  | Step | Command (as in SETUP.md) | Excerpt |
+  | --- | --- | --- |
+  | 1 | `sha256sum -c` / `shasum -a 256 -c SHA256SUMS` | `solcharge-v0.2.0-linux-amd64.tar.gz: OK` |
+  | 1 | `commit=$(gh api .../commits/v0.2.0 --jq .sha)` | `c713570556de40010266ed92c636ba125859053a` |
+  | 1 | three `gh attestation verify` | exit 0 each (no output without a terminal) |
+  | 1 (host) | `sha256sum -c`, `tar -xzf`, `cd release`, `sha256sum -c` | every line `OK` on both |
+  | 2 | `useradd ...` (Debian); `addgroup -S` / `adduser -S ...` (Alpine); four `install` lines; password file | exit 0; files owned by solcharge, password 0400 |
+  | 3 | config heredoc, `chown`, `chmod`, `su -s /bin/sh solcharge -c '... validate ...'` | `/etc/solcharge/site.yaml is valid` (after fix 1) |
+  | 4 | `su ... simulate` (no broker) | both: `commissioning check PASSED`, `controlling the simulated devices from the simulated site`; about 5 min; broker-connect lines every 5 s |
+  | 4 | `rm -rf /var/lib/solcharge/simulation` | exit 0 |
+  | 4 | append `simulation: live: true`, `simulate` | both PASSED; `solcharge/status` `online`, run_mode `simulated devices on real site measurements` |
+  | 4 | append `tuning:` tolerance, `validate` | valid |
+  | 5 | systemd unit, `daemon-reload`, `enable --now`; `status`, `restart`, `stop`, `is-active`, `start` | `Active: active (running)`; `inactive` after stop; `kill -9` -> `NRestarts=1`, `active` |
+  | 5 | OpenRC script, `chmod`, `rc-update add`, `start`; `status`, `restart`, `stop`, `start` | `[ ok ]`, `status: started`; `kill -9` -> respawned |
+  | 6 | `journalctl -u solcharge` / `tail /var/log/solcharge.log` | `... is valid`, `load charger cannot be read: the charger is not connected`, `load charger is uncommissioned`; status `online` |
+  | 8 | `validate`; `commission` (no charger) | `load charger is under commissioning`; waits; ended by interrupting/stopping the service: `commissioning check FAILED ... interrupted` |
+  | Upgrade | `mkdir`, three `cp -a`, `install`, `validate`, start (same v0.2.0 archive) | exit 0, valid, started |
+  | Roll back | `install`, two `cp -a`, start | exit 0, service active |
+  | Clear broker | the block, broker/password substituted | Alpine: 102 retained topics -> only the two unrelated probe topics left; Debian: none left |
+  | Remove | systemd and OpenRC blocks, then `rm -rf` (typed literally) | exit 0; no `solcharge` in passwd/group |
+
+  ## Failures and fixes
+  1. `validate` refused the draft config: `standing_policy.priority: "solar charging" of "charger" is not listed`. Added the priority list; walked again.
+  2. A trial while another trial held port 8887: `bind: address already in use`. Guide now says to stop the service before a trial.
+  3. Text fixes from the walk: about five minutes for the check; `cannot be read` expected before the charger connects; step 8 stops the service before clearing the broker; rename an old backup before upgrading; removal says what it deletes. These change prose only; all 27 code blocks match what was walked (the config block after fix 1).
+
+  ## Not walked
+  - `gh release download` (no new download allowed): `SHA256SUMS` was rebuilt with `shasum` from the provided archive; its attestation verified, so it is byte-identical to the published file.
+  - `scp`; an interactive editor; `apt-get`/`apk` install of the broker clients as a separate step (already installed by scaffolding); `tail -f` / `journalctl -f` following.
+  - The card and Home Assistant (both routes), a real charger or meter, a commissioning pass under `run`, start at boot, native amd64.
+  - Upgrade to a different version; rollback facing a newer state file.
+
+
+  After review: the broker clearing steps were run against a real mosquitto broker with password authentication on Debian (bash) and Alpine (ash); with a password holding a space, a dollar sign and a backslash, only the site's and its load's retained topics were cleared, and another instance's and another product's stayed.
+links:
+  - target: SOL-MAINT-INSTALL-GUIDE.C2
+    type: satisfies
