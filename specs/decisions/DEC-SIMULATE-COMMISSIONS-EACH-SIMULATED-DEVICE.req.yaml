@@ -1,24 +1,24 @@
 id: DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE
 type: decision
 category: tactical
-title: A site trial commissions each simulated device with the real check before controlling it
+title: A site trial commissions each simulated device with the real check before controlling it, and tries a failed check again
 status: active
-version: 1
+version: 2
 decided_by: david
 text: |
-  When the system runs in its simulation mode, it runs the real commissioning check on each simulated device before controlling it. The device is then covered exactly as a real one would be, so a site trial exercises the same commissioning path a real site uses. The commissioning command itself never starts a simulator.
+  When the system runs in its simulation mode, it runs the real commissioning check on each simulated device before controlling it. The device is then covered exactly as a real one would be, so a site trial exercises the same commissioning path a real site uses. A check that does not pass is run again on that device after the configured retry interval, until it passes or the run ends. The control mode never starts a check by itself: on a real device the installer does. The commissioning command itself never starts a simulator.
 rationale: |
   ## Context
-  Simulation is a separate mode of the artefact, and the control mode controls only a load a kept pass covers. A site trial would otherwise control nothing.
+  Simulation is a separate mode of the artefact, and the control mode controls only a load a kept pass covers. A site trial would otherwise control nothing. On live site measurements an ordinary change in house load or solar during the check fails it, and a single attempt then leaves the trial controlling nothing until someone restarts it.
 
   ## Trade-offs
-  The trial exercises commissioning and the pass rule, against an extra step at the start of every trial run. Simulated devices need no special case in the pass rule.
+  The trial exercises commissioning and the pass rule, against an extra step at the start of every trial run. Simulated devices need no special case in the pass rule. Retrying commands a simulated device repeatedly, which costs nothing; the same on a real device would move real power without the installer asking, so it is limited to simulation.
 
   ## Reversibility
-  Cheap: it is one call at simulation start.
+  Cheap: it is the check calls made by the simulation run.
 
   ## Consequences
-  The commissioning command stays real-device only, consistent with simulation being a separate mode of the artefact. The owner chose this.
+  The commissioning command stays real-device only, consistent with simulation being a separate mode of the artefact. The owner chose the check on each simulated device, and chose that it is tried again until it passes.
 options_considered:
   - option: Simulation mode runs the real check on each simulated device
     reason_rejected: ""

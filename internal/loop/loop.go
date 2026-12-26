@@ -112,6 +112,11 @@ type Options struct {
 	// ConfigFile is the installation configuration file the system runs on,
 	// named in the report of an uncommissioned load.
 	ConfigFile string
+	// Retrying is set by a run that tries a failed commissioning check again
+	// itself, the simulation, and is whether it still will. With it set no
+	// command is named for an uncommissioned load
+	// (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE); nil in the control mode.
+	Retrying func() bool
 	// MaxAlerts is the length of the history of cleared alerts, the oldest
 	// dropped first (REQ-HA-ALERTS-001.C3); zero keeps none.
 	MaxAlerts int
@@ -639,6 +644,24 @@ func (l *Loop) CheckEnded(name, failure string) {
 	l.failedCheck[name] = failure
 }
 
+// failure is what the load's latest commissioning check found, empty where it
+// passed or none has ended.
+func (l *Loop) failure(name string) string {
+	l.fmu.Lock()
+	defer l.fmu.Unlock()
+	return l.failedCheck[name]
+}
+
+// notPassed says, in a run that tries a failed check again itself, that a
+// load's check has not passed, and that it will be tried again while it will.
+func (l *Loop) notPassed(name string) string {
+	words := plain.Sentences(name+" has not passed its commissioning check", "It is not started or raised until it passes")
+	if l.o.Retrying() {
+		words = plain.Sentences(words, "The check will be tried again")
+	}
+	return words
+}
+
 var errNoStateFile = errors.New("the loop keeps no state file")
 
 // Stall is the loop's latest stall, for later readers.
@@ -1155,15 +1178,16 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 	for _, p := range ps {
 		r, _ := snap.Report(p.name)
 		why := p.d.Reason
-		l.fmu.Lock()
-		fail := l.failedCheck[p.name]
-		l.fmu.Unlock()
+		fail := l.failure(p.name)
 		switch {
 		case p.claimed:
 			// The check commands it, so the core's own decision is not what governs it.
 			why = ReasonUnderCommissioning
 		case fail != "":
 			why = "its latest commissioning check failed: " + fail
+			if l.o.Retrying != nil && l.o.Retrying() {
+				why += "; it will be tried again"
+			}
 		}
 		v := LoadView{Name: p.name, Draw: r.Draw, Bounds: p.cfg.Load.Draw,
 			Lost: p.d.Conditions.Lost, Linked: !r.Link.IsZero(), Reason: why, State: string(core.StateOf(p.d, p.claimed, p.in)), Progress: l.progress[p.name], Energy: l.ledger.Loads[p.name],
@@ -1475,6 +1499,19 @@ func (l *Loop) commissioned(name string, r load.Report) {
 		return
 	}
 	l.uncomm[name] = true
+	if l.o.Retrying != nil {
+		// Only a load whose check failed is said to have failed one.
+		if l.failure(name) == "" {
+			l.log.say("load %s is uncommissioned (%s): it is neither started nor raised until it is commissioned", name, why)
+			return
+		}
+		again := ""
+		if l.o.Retrying() {
+			again = "; the check will be tried again"
+		}
+		l.log.say("load %s has not passed its commissioning check: it is neither started nor raised until it passes%s", name, again)
+		return
+	}
 	l.log.say("load %s is uncommissioned (%s): it is neither started nor raised until it is commissioned; run: solcharge commission %s %s",
 		name, why, l.o.ConfigFile, name)
 }

@@ -1,0 +1,12 @@
+id: SOL-MAINT-TRIAL-CHECK-IS-RETRIED.C1
+type: criterion
+title: A failed trial check is retried until it passes
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  In a simulation run, a load whose start-up check does not pass is checked again no sooner than the configured retry interval after that check ended, one load at a time, until it passes; it is then controlled without a restart. A load that passed is not checked again, other loads stay controlled while one waits or is rechecked, the run stops cleanly while a retry is waiting or running, no state is written for a pass, and the control mode starts no check by itself.
+links:
+  - target: SOL-MAINT-TRIAL-CHECK-IS-RETRIED
+    type: criterion-of

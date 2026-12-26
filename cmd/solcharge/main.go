@@ -642,9 +642,9 @@ var runClock = func() (clock.Clock, func(time.Duration)) {
 // home-automation with the simulated devices' controls, which are kept across a
 // restart (DEC-SIMULATED-STATE-SURVIVES-RESTART). Before the loop controls them
 // it runs the real commissioning check on each simulated device, so each is
-// covered as a real one would be (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE);
-// the passes it earns are held for this run only, so a trial never rewrites the
-// site's state file.
+// covered as a real one would be, and checks again each that has not passed
+// (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE); the passes it earns are
+// held for this run only, so a trial never rewrites the site's state file.
 // startSimMeter announces the simulation and, unless the site's readings are
 // the real site's, starts the simulated site meter; the result stops it.
 func startSimMeter(path string, sim config.Simulation, addr string, s *simsite.Site, decide func(), stderr io.Writer) func() {
@@ -731,8 +731,11 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	}
 	record, stopRecording := startRecording(inst, clk, true, stderr)
 	defer stopRecording()
-	sec := commission.Section{Loads: map[string]commission.Record{}}
-	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: commission.NewCoverage(inst, sec), ConfigFile: path, MaxAlerts: inst.Tuning().AlertHistoryLen})
+	ctx, cancel := interrupted()
+	defer cancel()
+	passes := commission.NewCoverage(inst, commission.Section{})
+	l = loop.New(loop.Options{Clock: clk, Loads: loads.Control, Log: stderr, Observe: fanOut(observe, record), Passes: passes, ConfigFile: path, MaxAlerts: inst.Tuning().AlertHistoryLen,
+		Retrying: func() bool { return ctx.Err() == nil }})
 	if pub != nil {
 		pub.ReadAlerts(l.Alerts)
 	}
@@ -757,9 +760,8 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 		defer closeView()
 	}
 	defer startSimMeter(path, sim, addr, s, decide, stderr)()
-	ctx, cancel := interrupted()
-	defer cancel()
-	allPassed := commissionSimulated(ctx, path, inst, loads, sleep, sec, stderr)
+	trial := &trialChecks{commissioner: commissioner{inst: inst, path: path, loads: loads, passes: passes, loop: l, sleep: sleep, simulated: true}, clk: clk, stderr: stderr}
+	allPassed := trial.first(ctx)
 	if ctx.Err() != nil {
 		return exitOK
 	}
@@ -767,8 +769,8 @@ func simulate(path string, inst *config.Installation, stderr io.Writer) int {
 	mu.Lock()
 	deciding = true
 	mu.Unlock()
-	sayControlled(stderr, allPassed)
-	stopped()
+	sayControlled(stderr, sim.Live, allPassed)
+	trial.retryWhile(ctx, cancel, stopped)
 	l.Stop()
 	return exitOK
 }
@@ -804,13 +806,19 @@ func startProfileDevices(inst *config.Installation, clk clock.Clock, s *simsite.
 	return f.Close
 }
 
-// sayControlled says whether the simulated devices are controlled or one is held.
-func sayControlled(stderr io.Writer, allPassed bool) {
-	if allPassed {
-		say(stderr, "controlling the simulated devices from the simulated site\n")
+// sayControlled says whether the simulated devices are controlled or one is
+// held, and names the site as simulated only where it is
+// (DEC-SIMULATE-LIVE-IS-EXPLICIT).
+func sayControlled(stderr io.Writer, live, allPassed bool) {
+	if !allPassed {
+		say(stderr, "a simulated device has not passed its commissioning check: it is held at its floor, not controlled, and the check will be tried again\n")
 		return
 	}
-	say(stderr, "a simulated device failed its commissioning check: it is held at its floor, not controlled\n")
+	from := "the simulated site"
+	if live {
+		from = "the real site's measurements"
+	}
+	say(stderr, "controlling the simulated devices from %s\n", from)
 }
 
 // keepSimulatedState keeps the household-set state of the simulated devices when
@@ -1026,27 +1034,6 @@ func startPolicy(inst *config.Installation, stderr io.Writer) (p config.Policy, 
 	return kept, ha.SourceOwner, ""
 }
 
-// commissionSimulated runs the real commissioning check on each simulated
-// device, records the passes for this run, and reports whether all passed
-// (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE).
-func commissionSimulated(ctx context.Context, path string, inst *config.Installation, loads load.Paths, sleep func(time.Duration), sec commission.Section, stderr io.Writer) bool {
-	allPassed := true
-	for _, ld := range inst.Loads() {
-		if ld.Declaration.Protocol != device.OCPP16 && ld.Profile == "" {
-			continue
-		}
-		say(stderr, "commissioning the simulated device of load %s before controlling it\n", ld.Name)
-		rec := checkLoad(ctx, commission.Env{Path: loads.Commissioning, Load: ld.Name, Sleep: sleep,
-			Notify: func(l string) { say(stderr, "%s\n", l) }})
-		say(stderr, "%s", commission.Report(ld.Name, rec, path))
-		sec.Loads[ld.Name] = rec
-		if !rec.Passed {
-			allPassed = false
-		}
-	}
-	return allPassed
-}
-
 // connectSimView connects the run to the broker for the home-automation view
 // and, where the simulation is live, the real site's measurements, and returns
 // what closes them; a failure is said and returned.
@@ -1151,6 +1138,9 @@ type commissioner struct {
 	passes *commission.Coverage
 	loop   *loop.Loop
 	sleep  func(time.Duration)
+	// simulated is whether the loads are a simulation run's: nothing a check
+	// finds is kept to disk, and none of it asks for a change.
+	simulated bool
 }
 
 // commission checks the load the request names, or each load of the file in
@@ -1192,28 +1182,49 @@ func (c *commissioner) commission(ctx context.Context, req ctlchan.Request, send
 			continue
 		}
 		send(ctlchan.Message{Type: ctlchan.Progress, Text: fmt.Sprintf("load %s is under commissioning: only the check commands it until the check ends", name)})
-		rec := checkLoad(ctx, commission.Env{Path: c.loads.Commissioning, Load: name, Sleep: c.sleep,
-			Notify: func(l string) { send(ctlchan.Message{Type: ctlchan.Progress, Text: l}) }})
-		// The result is kept by the running system, whether or not the caller
-		// is still there to read it, and the load is controlled again only if
-		// a pass now covers it.
-		sec := c.passes.Record(name, rec)
-		if err := c.loop.Keep(commission.SectionName, sec); err != nil {
-			send(ctlchan.Message{Type: ctlchan.Report, Text: fmt.Sprintf("load %s: the result could not be kept: %v\n", name, err)})
-		}
-		if rec.Passed {
-			// The pass measured the charger at the configured step.
-			c.loop.ForgetObservedStep(name)
-		}
-		release()
-		c.loop.CheckEnded(name, rec.FailureWith(c.path))
-		c.loop.Measured()
+		rec := c.checkClaimed(ctx, name, release,
+			func(l string) { send(ctlchan.Message{Type: ctlchan.Progress, Text: l}) },
+			func(err error) {
+				send(ctlchan.Message{Type: ctlchan.Report, Text: fmt.Sprintf("load %s: the result could not be kept: %v\n", name, err)})
+			})
 		send(ctlchan.Message{Type: ctlchan.Report, Text: commission.Report(name, rec, c.path)})
 		if !rec.Passed {
 			all = false
 		}
 	}
 	return ctlchan.Message{Type: ctlchan.Done, Passed: all}
+}
+
+// check runs the check of one load and records what it found in the coverage
+// the loop reads.
+func (c *commissioner) check(ctx context.Context, name string, notify func(string)) (commission.Record, commission.Section) {
+	rec := checkLoad(ctx, commission.Env{Path: c.loads.Commissioning, Load: name, Sleep: c.sleep, Notify: notify})
+	if c.simulated {
+		rec = rec.ForSimulation()
+	}
+	return rec, c.passes.Record(name, rec)
+}
+
+// checkClaimed checks a load the caller claimed from the running loop, and
+// hands it back: the result is kept by the running system, whether or not the
+// caller is still there to read it, except in a simulation, and the load is
+// controlled again only if a pass now covers it. notKept is told of a result
+// that could not be written.
+func (c *commissioner) checkClaimed(ctx context.Context, name string, release func(), notify func(string), notKept func(error)) commission.Record {
+	rec, sec := c.check(ctx, name, notify)
+	if !c.simulated {
+		if err := c.loop.Keep(commission.SectionName, sec); err != nil {
+			notKept(err)
+		}
+	}
+	if rec.Passed {
+		// The pass measured the charger at the configured step.
+		c.loop.ForgetObservedStep(name)
+	}
+	release()
+	c.loop.CheckEnded(name, rec.FailureWith(c.path))
+	c.loop.Measured()
+	return rec
 }
 
 // notRunning is what the commission command says when no system serves the
