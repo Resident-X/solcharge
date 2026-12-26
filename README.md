@@ -27,7 +27,7 @@ It is for people with solar who want to use more of it, and for the installers w
   limits or faults can still make it miss.
 - **Override when you need to.** Force a run or stop a load from Home Assistant.
 - **Says why.** Each load shows its state, its power and a reason.
-- **Errs on the low side.** Old or missing readings never start or raise a load.
+- **Errs on the low side.** A load is never started or raised on an old or missing reading it needs.
 
 ## How it works
 
@@ -80,7 +80,7 @@ five minutes.
 
 This software controls high-power loads. It is licensed under the Apache License 2.0 ([`LICENSE`](LICENSE)) and
 comes with **no warranty and no liability**, as that licence says. It does not command a load above the limits in
-your configuration file. When a reading is old or missing, no load is started or raised. A running load drops to its
+your configuration file. When a reading it relies on is old or missing, a load is not started or raised. A running load drops to its
 lowest level or off, or keeps a minimum draw you have guaranteed it. None of that replaces
 a correctly rated installation, your own protective devices or a qualified electrician. Commission each load and
 confirm its fail-safe before relying on it.
