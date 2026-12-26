@@ -1,0 +1,12 @@
+id: REQ-PROJECT-INTRODUCTION-001.C3
+type: criterion
+title: The introduction shows the system in use on synthetic data, marked as simulated
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  The introduction shows what a household sees while the system runs, including loads following the surplus as it changes, produced from synthetic data and marked as simulated.
+links:
+  - target: REQ-PROJECT-INTRODUCTION-001
+    type: criterion-of

@@ -1,0 +1,31 @@
+id: SOL-MAINT-PROJECT-INTRODUCTION
+type: deliverable
+category: solution
+title: The README is a short front page with pictures of the system and honest limits
+status: active
+version: 1
+text: |
+  Rewrite README.md as the project's front page, following what widely used open-source projects do: the first sentence says what the system is, sentences are short and addressed to the reader, features are concrete, and limits are stated plainly.
+
+  Order: name and one-line pitch; badges for the checks, the latest release and the licence, and no others; a short status callout; a picture of the home-automation card; what it does (four to six bullets in user terms); how it works (one Mermaid diagram and a few sentences); what you need; what it works with; how to try it with simulated devices; safety; what it does not do yet; documentation links; questions and problems; build and test (brief, linking docs/DEVELOPMENT.md); licence. About 900 words at most. No table of contents, sponsors, star history or comparisons with other projects.
+
+  Build and check detail now in the README moves to docs/DEVELOPMENT.md. The headings and sentences the existing public-readiness test and naming test require stay, so no test is weakened; the report outcomes may sit in a collapsed block.
+
+  Claims: an EV charger over OCPP 1.6J, single-phase; other loads described by a device profile over MQTT; nothing proven on real equipment; a site battery is measured and never commanded; three-phase loads, forecasts, time-of-use tariffs and savings figures are not claimed; expected finish times and the wording of some refusals are not promised.
+
+  Pictures: a still of the card in light and dark, chosen by the reader's colour scheme, and an animated GIF of a simulated sunny day with loads following the surplus. Both are rendered from the shipped card (ha-card/solcharge-card.js) in a small standalone harness with no new dependency, using the installed headless browser and video converter, by a script committed beside the images. The values shown come from a run of the system itself on a synthetic day, not typed in by hand, so the pictures cannot show behaviour the system does not have. Each image file is at most 5 MB, carries a simulated marking and a text alternative, and contains no real site name, address, identifier or reading. The script is run by hand and is no part of building or testing.
+rationale: |
+  The README grew as a record of the build: it leads with status and check internals, has no picture, and understates what a site can control. It is the first and often the only page a prospective user reads.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-PROJECT-INTRODUCTION-001.C1
+    type: targets
+  - target: REQ-PROJECT-INTRODUCTION-001.C2
+    type: targets
+  - target: REQ-PROJECT-INTRODUCTION-001.C3
+    type: targets
+  - target: DEC-PROJECT-DOCS-IN-REPOSITORY
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by

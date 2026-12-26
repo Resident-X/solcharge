@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROJECT-INTRODUCTION.C3
+type: criterion
+title: A blind reader finds no claim the released system does not bear out
+status: active
+version: 1
+measurement_type: binary
+verification: analysis
+text: |
+  Check the claims: a reviewer given only the README, its pictures and the repository confirms each claim against the code and documents and reports no unsupported or overstated one. Out of scope: proving any claim on real equipment.
+links:
+  - target: SOL-MAINT-PROJECT-INTRODUCTION
+    type: criterion-of

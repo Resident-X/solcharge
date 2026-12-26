@@ -1,0 +1,18 @@
+id: DEC-PROJECT-DOCS-IN-REPOSITORY
+type: decision
+category: tactical
+title: 'Project documentation lives in the repository: a short front page and reference files beside it, with no wiki'
+status: active
+version: 1
+text: |
+  Where the project's documentation lives, and how much of it the front page carries. The front page (README.md) is short: what the system is, a picture of it in use, what it does, what a site needs, how to try it, what is unproven, safety, and where to go next. Install, reference, contract and development detail live in files beside it under docs/. There is no wiki and, for now, no separate documentation site.
+rationale: |
+  Widely used projects keep the front page to a pitch, a picture and a way in, and move reference detail out. Files in the repository are versioned with the behaviour they describe, pass the same review and merge gate, and ship in the release, which a wiki does not. A documentation site is worth its upkeep only once the install and reference document has to be split.
+options_considered:
+  - option: A short front page with reference files under docs/
+    reason_rejected: ""
+  - option: A wiki for install and reference detail
+    reason_rejected: ""
+  - option: A separate documentation site
+    reason_rejected: ""
+chosen: A short front page with reference files under docs/
