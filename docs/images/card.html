@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<!--
+  Draws one moment of the synthetic day in the shipped card, for generate.sh.
+  It hands the card what Home Assistant would make of the program's discovery and state messages, fixes the page's
+  clock to the moment, and marks the data as simulated outside the card (the program's run mode marks nothing).
+  Query: ?frame=<n>&theme=light|dark
+-->
+<style>
+  body { margin: 0; padding: 14px 16px; width: 480px; font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .band { display: flex; justify-content: space-between; margin-bottom: 10px; padding: 7px 12px; border-radius: 8px;
+    background: #f9a825; color: #000; font-weight: 600; }
+  ha-card { display: block; border-radius: 12px; border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  body { background: var(--page); --primary-color: #03a9f4; --success-color: #2e7d32; --text-primary-color: #fff; }
+  body.light { --page: #fff; --card-background-color: #fff; --primary-text-color: #212121; --secondary-text-color: #666;
+    --secondary-background-color: #f1f1f1; --divider-color: #ddd; }
+  body.dark { --page: #0d1117; --card-background-color: #1c1c1e; --primary-text-color: #e3e3e3; --secondary-text-color: #a0a0a0;
+    --secondary-background-color: #2b2b2e; --divider-color: #3a3a3e; --success-color: #43a047; }
+</style>
+<body>
+<div class="band"><span>Simulated data</span><span id="clock"></span></div>
+<div id="card"></div>
+<script src="day.js"></script>
+<script>
+  const query = new URLSearchParams(location.search);
+  const frame = DAY[Number(query.get("frame"))];
+  document.body.className = query.get("theme");
+  const at = Date.parse(frame.time);
+  const Real = Date;
+  window.Date = class extends Real {
+    constructor(...a) { super(...(a.length ? a : [at])); }
+    static now() { return at; }
+  };
+  document.getElementById("clock").textContent = frame.time.slice(11, 16);
+</script>
+<script src="solcharge-card.js"></script>
+<script>
+  const said = frame.messages;
+  const hass = { devices: {}, entities: {}, states: {}, user: { is_admin: true }, callService() {} };
+  for (const [topic, payload] of Object.entries(said)) {
+    const parts = topic.split("/");
+    if (parts[0] !== "homeassistant" || parts.at(-1) !== "config" || !payload) continue;
+    const c = JSON.parse(payload);
+    const d = c.device;
+    hass.devices[d.identifiers[0]] = { id: d.identifiers[0], identifiers: [["mqtt", d.identifiers[0]]], name: d.name, via_device_id: d.via_device };
+    const id = parts[1] + "." + c.unique_id;
+    hass.entities[id] = { entity_id: id, device_id: d.identifiers[0], name: c.name };
+    const gone = (c.availability || []).some((a) => said[a.topic] !== "online");
+    let state = gone ? "unavailable" : (said[c.state_topic] ?? "unknown");
+    if (parts[1] === "switch" || parts[1] === "binary_sensor") state = state.toLowerCase();
+    const attributes = c.json_attributes_topic && said[c.json_attributes_topic] ? JSON.parse(said[c.json_attributes_topic]) : {};
+    if (c.max) attributes.max = c.max;
+    hass.states[id] = { entity_id: id, state, attributes };
+  }
+  const card = document.createElement("solcharge-card");
+  card.setConfig({});
+  document.getElementById("card").append(card);
+  card.hass = hass;
+</script>
+</body>
