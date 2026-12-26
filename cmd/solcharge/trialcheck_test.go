@@ -270,6 +270,34 @@ func TestTrialRetriesAFailedCheckUntilItPasses(t *testing.T) {
 	}
 }
 
+// DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE: the log of a load uncovered
+// for a cause other than a failed check says it is uncommissioned, names no
+// command and does not say it has not passed.
+func TestTrialLogsALoadUncoveredForAnotherCauseAsUncommissioned(t *testing.T) {
+	r := newTrialRig(t, false)
+	// The stub's pass records no device, so the load stays uncovered.
+	checkLoad = func(context.Context, commission.Env) commission.Record {
+		return commission.Record{Passed: true}
+	}
+	stopped = func() {
+		r.shown("the log says the load is uncommissioned", func() bool {
+			return strings.Contains(r.log.String(), "load charger is uncommissioned (")
+		})
+	}
+	r.run()
+	log := r.log.String()
+	_, line, _ := strings.Cut(log, "load charger is uncommissioned (")
+	line, _, _ = strings.Cut(line, "\n")
+	if !strings.HasSuffix(line, "): it is neither started nor raised until it is commissioned") {
+		t.Errorf("the line reads %q", line)
+	}
+	for _, not := range []string{"solcharge commission", "has not passed"} {
+		if strings.Contains(log, not) {
+			t.Errorf("the log says %q:\n%s", not, log)
+		}
+	}
+}
+
 // REQ-LIVE-SIMULATION-001.C10: a run on the real check, whose first check fails
 // on a disturbed site measurement and whose measurement is steady afterwards,
 // comes to control the load without a restart, with no further check before the
