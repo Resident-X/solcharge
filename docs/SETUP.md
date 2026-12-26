@@ -174,9 +174,11 @@ Now change the values for your site with an editor (`vi /etc/solcharge/site.yaml
 
 - `broker.url` and `broker.username`: your broker.
 - `site.zone`: your time zone. `site.hard_limit_a`: your main fuse or breaker, in amps.
-- `site.grid`: the topic and unit (W or kW) of your grid power, positive for import. If the message is not a bare
-  number, add `field:` with the name of the value in it.
+- `site.grid`: the topic and unit (W or kW) of your grid power, positive for import (add `sign: inverted` if
+  your meter reports export as positive). If the message is not a bare number, add `field:` with the name of the value in it.
 - `loads`: `hard_limit_a` from your charger's rating and its circuit, and `charge_point_id`.
+- The charger port is open on every address. To admit only your charger, add `password:` under its load and set
+  the same password in the charger.
 
 `examples/ocpp-charger.yaml` in the release explains every setting. Check the file, as the service user:
 
@@ -196,7 +198,7 @@ su -s /bin/sh solcharge -c '/usr/local/bin/solcharge simulate /etc/solcharge/sit
 ```
 
 It first checks the simulated charger, which takes about five minutes. A good run prints `commissioning check PASSED`
-and then `controlling the simulated devices from the simulated site`. Press Ctrl-C to stop. If your broker is
+and then `controlling the simulated devices from the simulated site` (scroll back if broker errors bury them). Press Ctrl-C to stop. If your broker is
 reachable, Home Assistant shows the trial too; if not, the log repeats that it cannot reach it, and the trial still
 runs.
 
@@ -320,7 +322,7 @@ The log file is not rotated; add it to your host's log rotation.
 
 ## Step 6: check it started well
 
-The log (the `journalctl` or `tail` command above) starts with `/etc/solcharge/site.yaml is valid`. A load not yet
+Read the whole log with `journalctl -u solcharge` or `less /var/log/solcharge.log`. Each start begins with `/etc/solcharge/site.yaml is valid`. A load not yet
 commissioned is reported as `uncommissioned`, and a charger that has not connected as `cannot be read`. Both are
 expected now. If the log keeps saying the broker cannot be
 reached, check `broker.url`, the user name and the password: the program keeps trying and does not exit. When it is
@@ -430,24 +432,48 @@ Then, on either. This deletes the configuration, the password, the state and any
 rm -rf /usr/local/bin/solcharge /etc/solcharge /var/lib/solcharge /var/lib/solcharge-recordings
 ```
 
+Then clear the broker, as below.
+
 ### Clear what is left on the broker
 
 The broker keeps the announcements after the program is gone, so Home Assistant still lists the devices. The same is
 true of the simulated controls after a trial. With the service or trial stopped, install the broker's client tools
-(`apt-get install mosquitto-clients`, or `apk add mosquitto-clients`) and clear them. Put your broker, user and
-password in the first three lines. If you set `base_topic`, `node_id` or `discovery_prefix` under `home_automation`,
-use yours in place of `solcharge` and `homeassistant`:
+(`apt-get install mosquitto-clients`, or `apk add mosquitto-clients`).
+
+Put your broker and user in the client's options file, in a private folder. For an `ssl://` broker or another port,
+add a line `-p 8883` (your port), and for `ssl://` also `--cafile /etc/ssl/certs/ca-certificates.crt` (or your own
+CA file). If your broker has no password, leave out `-u`:
 
 ```
-BROKER=broker.example
-USER_NAME=solcharge
-PASSWORD='your-broker-password'
-mosquitto_sub -h "$BROKER" -u "$USER_NAME" -P "$PASSWORD" --retained-only -W 5 -F '%t' \
-    -t 'solcharge/#' -t 'homeassistant/+/+/+/config' |
-  grep -E '^(solcharge/|homeassistant/[^/]+/solcharge(_[^/]*)?/)' |
+dir=$(mktemp -d)
+cat > "$dir/mosquitto_sub" <<'EOF'
+-h broker.example
+-u solcharge
+EOF
+```
+
+Run this line by itself and type the password (or just press Enter if there is none). It is not shown or kept in
+shell history:
+
+```
+printf 'Broker password: '; read -rs PASSWORD; echo
+```
+
+Then clear. The pattern matches the site and a load named `charger`. List all your load names there (in lower case, other
+characters as `_`), as in
+`(_(charger|heater))?`, so that another instance's devices are left alone. If you set `base_topic`, `node_id` or
+`discovery_prefix` under `home_automation`, use yours in place of `solcharge` and `homeassistant`:
+
+```
+[ -z "$PASSWORD" ] || printf -- '-P %s\n' "$PASSWORD" >> "$dir/mosquitto_sub"
+unset PASSWORD
+cp "$dir/mosquitto_sub" "$dir/mosquitto_pub"
+XDG_CONFIG_HOME="$dir" mosquitto_sub --retained-only -W 5 -F '%t' -t 'solcharge/#' -t 'homeassistant/+/+/+/config' |
+  grep -E '^(solcharge/|homeassistant/[^/]+/solcharge(_charger)?/)' |
   while read -r topic; do
-    mosquitto_pub -h "$BROKER" -u "$USER_NAME" -P "$PASSWORD" -r -n -t "$topic"
+    XDG_CONFIG_HOME="$dir" mosquitto_pub -r -n -t "$topic"
   done
+rm -rf "$dir"
 ```
 
 ## Reference: the configuration
