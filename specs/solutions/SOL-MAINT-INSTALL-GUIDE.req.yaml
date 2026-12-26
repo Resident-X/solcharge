@@ -3,13 +3,27 @@ type: deliverable
 category: solution
 title: The shipped documentation takes an installer from the release page to a running system
 status: active
-version: 1
+version: 2
 text: |
   The shipped setup documentation gains one install path, read top to bottom, that takes an installer from the release page to a running, trialled and home-automation-connected system before any reference material. It is written in the setup document the release already carries (docs/SETUP.md), with the README pointing to it, so no packaging changes.
 
   Order: get and verify the download (both the archive and the files inside it); put the binary, configuration, password file and state and recording directories in place under a service user; write a minimal configuration and check it; try it with simulated devices; run it as a service on systemd and on OpenRC hosts; know where its output goes and what a good start looks like; add the card, including on a Home Assistant install with no shell; then commission real devices; upgrade, roll back and remove.
 
   The live simulated trial is described as it behaves: its one commissioning check, what makes it fail (ordinary load changes, cloud, no fresh readings after dark), that it is not retried until a restart, the tolerance setting an installer may widen for a simulated trial only and must remove before real devices, and that commissioning commands do not apply to it. Statements the code contradicts are corrected.
+
+  Placement (settled): extend docs/SETUP.md and point to it from README.md. Rejected: a new INSTALL.md and shipped service files, which would change the packaging; service definitions are written inline. The existing verification and card sections are reused, not repeated.
+
+  Behaviour the guide states (settled):
+  - Verification needs a signed-in GitHub CLI, so it may be done on another computer before the archive is copied to the host; the files inside the archive are checked against their own checksum file.
+  - State and recording directories are created beforehand and owned by the service user; the password file is readable by that user; `run` also needs write access to the configuration directory so that `adopt` can keep its backup. `validate` is run as the service user. With no broker password the key is omitted.
+  - The quick trial is scripted `simulate`, which needs no broker; the live trial follows it.
+  - The live trial: each simulated step must show on the real meter within tuning.commission_site_tolerance_w, ordinary load or cloud or an import limit can fail it, the meter must be reporting (not asleep), the process stays up after a failure so the log is the health signal, the load is held at no more than its floor until a restart, and the `commission` advice in its alert does not apply.
+  - The simulated vehicle's charge survives a restart, and above the taper point the check fails: the guide says to set the charge below it, or to clear the simulation state, before restarting.
+  - A widened tolerance is for a trial only and is removed before real devices.
+  - Restarts keep energy totals, the accepted policy, demand windows, deadlines and learned rates as well as commissioning passes; scripted and live `simulate` keep only what the code keeps.
+  - Upgrade is stop, back up configuration and state, replace, validate, start; an older program facing a newer state file starts with no passes and leaves the file alone. Removing an install, or moving from trial to real devices, leaves retained announcements on the broker, and the guide says how to clear them.
+  - The card route for a home-automation system with no shell is marked as not walked.
+  - The existing documentation tests constrain headings, the verification commands and the wording of rules.
 rationale: |
   PER-INSTALLER-001.C1 has never been demonstrated. A real install from the v0.2.0 release needed steps and behaviour the shipped documentation does not give: it explains configuration and behaviour well, but not how to get from a download to a running service.
 links:
