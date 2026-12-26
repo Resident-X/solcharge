@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: inspection
 text: |
-  The setup guide's trial section and its simulate reference describe the retry and its pace, and no longer tell the reader to restart to retry or that the trial's alert names the commission command.
+  The setup guide's trial section and its simulate reference describe the retry and its pace, and no longer tell the reader to restart to retry or that the trial's alert names the commission command. It says that a simulated vehicle above the taper point keeps failing, with retries, until its state of charge is lowered from home automation.
 links:
   - target: SOL-MAINT-TRIAL-CHECK-IS-RETRIED
     type: criterion-of
