@@ -17,7 +17,7 @@ cp "$here/card.html" "$root/ha-card/solcharge-card.js" "$work/"
 
 # shot <frame> <theme> <file>
 shot() {
-	"$chrome" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=2 --window-size=512,330 \
+	"$chrome" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=2 --window-size=512,348 \
 		--user-data-dir="$work/profile" --screenshot="$3" "file://$work/card.html?frame=$1&theme=$2" 2>/dev/null
 }
 
