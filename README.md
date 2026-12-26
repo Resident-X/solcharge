@@ -64,7 +64,7 @@ A simulated sunny day: the water heater is served first, and the charger takes w
   - You point the charger at solcharge, in place of its maker's service, over an unencrypted `ws://` link.
 - **Other loads**, on/off or adjustable, such as a heat pump water heater. You describe the device's MQTT topics in a
   [device profile](docs/SETUP.md#device-profiles-and-the-schemas). The device must report its state and power
-  draw (the draw can come from a separate topic, such as a meter's), and needs a fail-safe of its own that it reports as armed. No profiles for real products are included.
+  draw every few seconds (the draw can come from a separate topic, such as a meter's), and needs a fail-safe of its own that it reports as armed. No profiles for real products are included.
 - **A site battery**, which solcharge **measures and never commands**. So it cannot stop your battery discharging:
   a forced run, or a deadline about to be missed, can run from the battery.
 
@@ -116,7 +116,7 @@ Report a security problem privately, never as an issue: see [`SECURITY.md`](.git
 Each report is closed with an outcome and the reason:
 
 - **accepted**: it will be taken up.
-- **accepted in part**: the reply says why not the rest.
+- **accepted in part**: part of it will be taken up, and the reply says why not the rest.
 - **reframed**: the need differs from what was asked.
 - **declined**: it does not fit the direction, suits only one site, or would weaken a safety rule.
 - **already covered**: it exists or is planned.
