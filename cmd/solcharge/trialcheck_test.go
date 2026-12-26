@@ -26,7 +26,7 @@ const retryEvery = 47*time.Minute + 13*time.Second
 // when it falls due. A charger's own check takes less than the slack.
 type retryClock struct {
 	*simsite.Virtual
-	armed chan struct{}
+	armed chan time.Time // when each wait set falls due
 	fired atomic.Int32
 }
 
@@ -34,8 +34,9 @@ func (c *retryClock) AfterFunc(d time.Duration, f func()) clock.Timer {
 	if d <= retryEvery-10*time.Minute || d > retryEvery+time.Minute {
 		return c.Virtual.AfterFunc(d, f)
 	}
+	due := c.Now().Add(d)
 	t := c.Virtual.AfterFunc(d, func() { c.fired.Add(1); f() })
-	c.armed <- struct{}{}
+	c.armed <- due
 	return t
 }
 
@@ -73,7 +74,7 @@ func newTrialRig(t *testing.T, two bool) *trialRig {
 	t.Helper()
 	b := brokertest.Start(t)
 	r := &trialRig{t: t, view: watchBroker(t, b), log: &safeBuf{},
-		clk: &retryClock{Virtual: simsite.NewVirtual(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)), armed: make(chan struct{}, 64)}}
+		clk: &retryClock{Virtual: simsite.NewVirtual(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)), armed: make(chan time.Time, 64)}}
 	r.dir = t.TempDir()
 	path := writeEdited(t, `  listen: ":8887"`, `  listen: ":`+freePort(t)+`"`+"\n\ntuning:\n  retry_interval: "+retryEvery.String())
 	body, err := os.ReadFile(path)
@@ -141,14 +142,25 @@ func (r *trialRig) shown(what string, ok func() bool) {
 	r.t.Fatalf("never: %s\n%s", what, r.log.String())
 }
 
-// waiting returns once the retry waits for its next due time.
-func (r *trialRig) waiting() {
+// waiting returns, once the retry waits, the time its next check is due.
+func (r *trialRig) waiting() time.Time {
 	r.t.Helper()
 	select {
-	case <-r.clk.armed:
+	case due := <-r.clk.armed:
+		return due
 	case <-time.After(20 * time.Second):
 		r.t.Fatalf("the retry never waited for its next check:\n%s", r.log.String())
+		return time.Time{}
 	}
+}
+
+// fallDue moves time on to the waiting retry's due time. It goes in steps, so a
+// charger's link is still up when the check starts, and reaches the due time
+// with one last step that waits for nothing, so the check alone moves the clock
+// once it runs.
+func (r *trialRig) fallDue(due time.Time) {
+	r.advance(due.Sub(r.clk.Now()) - time.Second)
+	r.clk.Advance(time.Second)
 }
 
 func (r *trialRig) run() {
@@ -402,9 +414,9 @@ func TestTrialRechecksOneLoadAtATimeBesideAControlledOne(t *testing.T) {
 	stopped = func() {
 		<-done
 		<-done
-		r.waiting()
+		due := r.waiting()
 		controlled("while the other load waits")
-		r.advance(retryEvery)
+		r.fallDue(due)
 		<-done
 		r.waiting()
 	}
@@ -448,8 +460,7 @@ func TestTrialStopDuringARealRetryLeavesTheLoadAtItsFloor(t *testing.T) {
 		return rec
 	}
 	stopped = func() {
-		r.waiting()
-		r.clk.Advance(retryEvery)
+		r.fallDue(r.waiting())
 		select {
 		case <-raised:
 		case <-time.After(60 * time.Second):
@@ -486,8 +497,7 @@ func TestTrialStopCancelsARetryAndWaitsForIt(t *testing.T) {
 		return failed(commission.KindInterrupted, "the check was cancelled")
 	}
 	stopped = func() {
-		r.waiting()
-		r.clk.Advance(retryEvery)
+		r.fallDue(r.waiting())
 		<-inFlight
 	}
 	r.run()
