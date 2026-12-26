@@ -1,0 +1,12 @@
+id: SOL-MAINT-INSTALL-GUIDE.C2
+type: criterion
+title: The install path works as written on a clean host
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  Walk the written path on a clean Linux host of each service-manager kind, using only a release archive and the document: download verification, placement, configuration check, the simulated trial running as a service, and its output showing a good start, with each command run as written. A step that fails as written is fixed in the document and walked again. Out of scope: real devices, a real site's measurements and a real Home Assistant.
+links:
+  - target: SOL-MAINT-INSTALL-GUIDE
+    type: criterion-of
