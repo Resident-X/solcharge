@@ -21,3 +21,7 @@ links:
     type: targets
   - target: DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE
     type: justified-by
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: c0cf332e5faadef825fcdb9feffcff7ed45ecdb00adfb5f880d133c74011fae9
+  gating_profile: ""
