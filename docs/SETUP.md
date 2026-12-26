@@ -383,7 +383,7 @@ started. If it prints a proposal, see "`adopt`" in the reference.
 
 ## Upgrade, roll back, remove
 
-**Upgrade.** Do step 1 for the new release, up to `cd release`. Then stop the service (`systemctl stop solcharge`, or
+**Upgrade.** Do all of step 1 for the new release, including both checksum checks. Then stop the service (`systemctl stop solcharge`, or
 `rc-service solcharge stop`), back up, replace the program, check the file and start it again. If
 `/root/solcharge-backup` is left from an earlier upgrade, rename it first. Run these in `/root/release`:
 
