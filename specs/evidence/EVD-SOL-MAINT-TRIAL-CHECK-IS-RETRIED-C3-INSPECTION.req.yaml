@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-TRIAL-CHECK-IS-RETRIED-C3-INSPECTION
+type: evidence
+title: inspection evidence for SOL-MAINT-TRIAL-CHECK-IS-RETRIED.C3
+status: active
+version: 1
+result: pass
+method: inspection
+observed_at: "2026-12-26T08:25:28.852949Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/trialcheck_test.go::TestSetupGuideDescribesTheTrialsRetry
+  artifact_version: 879c690cd2f7cf0778a25210faa37ca7c4a04b81
+attested_by: crun-ec52863cf85950e3
+links:
+  - target: SOL-MAINT-TRIAL-CHECK-IS-RETRIED.C3
+    type: satisfies
