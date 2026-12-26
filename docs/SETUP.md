@@ -429,7 +429,7 @@ deluser solcharge
 Then, on either. This deletes the configuration, the password, the state and any recorded days:
 
 ```
-rm -rf /usr/local/bin/solcharge /etc/solcharge /var/lib/solcharge /var/lib/solcharge-recordings
+rm -rf /usr/local/bin/solcharge /etc/solcharge /var/lib/solcharge /var/lib/solcharge-recordings /root/solcharge-backup
 ```
 
 Then clear the broker, as below.
