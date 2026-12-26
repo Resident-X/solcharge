@@ -196,6 +196,9 @@ type Finding struct {
 	ReachedAfter Duration `json:"reached_after,omitempty"`
 	// Message says it in plain words.
 	Message string `json:"message"`
+	// advice is the end of Message that says what to change for the finding,
+	// empty for none. A simulation's report leaves it out.
+	advice string
 }
 
 // Entry is a load's validated configuration entry at the time of a check:

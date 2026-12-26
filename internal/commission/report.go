@@ -64,6 +64,19 @@ func Report(load string, r Record, configPath string) string {
 	return b.String()
 }
 
+// ForSimulation is the record as a simulation run states it: every finding,
+// with no proposed configuration change and nothing saying that a device, its
+// wiring or the configuration must be changed, since there is no real device to
+// change (DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE).
+func (r Record) ForSimulation() Record {
+	r.Proposal, r.Faults = nil, nil
+	r.Findings = append([]Finding{}, r.Findings...)
+	for i, f := range r.Findings {
+		r.Findings[i].Message, r.Findings[i].advice = strings.TrimSuffix(f.Message, f.advice), ""
+	}
+	return r
+}
+
 func yes(ok bool, y, n string) string {
 	if ok {
 		return y

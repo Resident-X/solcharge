@@ -221,7 +221,7 @@ EOF
 su -s /bin/sh solcharge -c '/usr/local/bin/solcharge simulate /etc/solcharge/site.yaml'
 ```
 
-The simulated charger is checked once. The system adds its draw to your real grid power, and at each step the change in
+The simulated charger is checked before it is controlled. The system adds its draw to your real grid power, and at each step the change in
 that figure must be within `tuning.commission_site_tolerance_w` (300 W unless set) of the change in the charger's draw.
 So the check fails if:
 
@@ -230,9 +230,14 @@ So the check fails if:
 - your meter is not reporting (some sleep with the inverter after dark).
 
 A failed check prints `commissioning check FAILED`. The program **stays running**, so read the log, not the service
-status. The simulated load is then held at no more than its floor and is not checked again until you stop and start
-the trial. Its alert says to run `solcharge commission`: that does not work in a trial. If ordinary house changes keep
-failing it, you may widen the tolerance **for the trial only**:
+status. The simulated load is then held at no more than its floor, and the trial checks it again by itself, each time
+`tuning.retry_interval` (5 minutes unless set) has passed since its last check ended, until it passes. It is then
+controlled, with nothing to restart. The log, the alert and the load's reason say it will be tried again, and a repeat
+that finds the same kind of thing is one line in the log.
+
+A simulated car charged above 80% keeps failing, with retries, until you lower **Vehicle state of charge** from Home
+Assistant. If ordinary house changes keep failing the check, you may widen the tolerance **for the trial only**, then
+stop the trial and start it again:
 
 ```
 cat >> /etc/solcharge/site.yaml <<'EOF'
@@ -732,6 +737,14 @@ only (127.0.0.1, at the port of `ocpp.listen`), and each simulated charger dials
 is not supported. It commissions each simulated charger before controlling it, in real time, so expect the check to
 take minutes, and it keeps those passes for that run only: it never writes the site's state file. Use it to see the
 system work before a charger is installed, or to try a configuration safely.
+
+A simulated load whose check does not pass is held at no more than its floor and checked again by the run itself, once
+`tuning.retry_interval` (default 5m) has passed since its last check ended, one load at a time (the earliest due
+first), until it passes; it is then controlled. The other loads stay controlled meanwhile. The log, the alert and the
+load's reason in home automation say the check will be tried again, and name no command. The full report is printed
+for a load's first check, when the kinds of finding change and on a pass; a repeat with the same kinds is one line. A
+simulated vehicle above its taper point (`simulation.vehicle_taper_from_pct`) keeps failing until its state of charge
+is lowered from home automation. The control mode starts no check by itself.
 
 A load that selects a device profile is simulated too: the simulation mode starts a simulated device driven only by
 the profile, which publishes and takes commands on the profile's own topics, reached inside the process and never on

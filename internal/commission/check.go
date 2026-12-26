@@ -730,8 +730,7 @@ func (c *check) stepOff() error {
 		if later.Received.IsZero() {
 			c.find(KindNotStopped, n, c.rep.Draw.Value, "step %d: the load was commanded off but still drew %.0f W, more than the tolerance of %.0f W", n, c.rep.Draw.Value, tol)
 		} else {
-			c.find(KindSlowResponse, n, got.Value, "step %d: the load drew %.0f W when the response time of %s had passed after it was commanded off; it stopped only later; if the device responds this slowly, state a longer response_time in the load's entry of the installation configuration",
-				n, got.Value, resp)
+			c.rec.Findings = append(c.rec.Findings, slowStop(n, got.Value, resp))
 		}
 	}
 	if err := c.checkRunState(n); err != nil {

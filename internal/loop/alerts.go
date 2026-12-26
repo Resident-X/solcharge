@@ -211,7 +211,7 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 			holds[AlertKeepsStopping] = keepsStoppingWords(p.name, p.d, l.o.Loads.Zone())
 		}
 		if l.uncomm[p.name] {
-			holds[AlertUncommissioned] = plain.Sentences(p.name+" is not commissioned", "It is not started or raised until it is", fmt.Sprintf("Run solcharge commission %s %s to commission it", l.o.ConfigFile, p.name))
+			holds[AlertUncommissioned] = l.uncommissionedWords(p.name)
 		}
 		if pr := l.progress[p.name]; pr.WillMiss && !pr.NotYetKnown && !pr.Stopped && !pr.Deadline.IsZero() {
 			holds[AlertDeadline] = deadlineAlert(p.name, pr.Deadline, now, l.o.Loads.Zone())
@@ -232,6 +232,20 @@ func (l *Loop) settleAlerts(snap load.Snapshot, ps []pending, now time.Time) {
 		holds[AlertStaleSite] = "The site's measurements are stale. No surplus is offered. No load is started or raised until they are fresh."
 	}
 	l.alerts.settle(now, "", []AlertKind{AlertStaleSite}, holds)
+}
+
+// uncommissionedWords is the alert of a load with no covering pass: it names
+// the command that commissions it, save in a run that tries the check again
+// itself, where no command applies.
+func (l *Loop) uncommissionedWords(name string) string {
+	const held = "It is not started or raised until it is"
+	switch {
+	case l.o.Retrying == nil:
+		return plain.Sentences(name+" is not commissioned", held, fmt.Sprintf("Run solcharge commission %s %s to commission it", l.o.ConfigFile, name))
+	case l.failure(name) == "":
+		return plain.Sentences(name+" is not commissioned", held)
+	}
+	return l.notPassed(name)
 }
 
 // Alert words are short sentences of one fact each, a time said as a person

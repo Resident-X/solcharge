@@ -215,6 +215,10 @@ func TestLiveSimulationLoopback(t *testing.T) {
 	if !strings.Contains(log, "load charger: commissioning check PASSED") || !strings.Contains(log, "read live from the broker") {
 		t.Fatalf("the live run did not commission the simulated charger and say it is live:\n%s", log)
 	}
+	// DEC-SIMULATE-LIVE-IS-EXPLICIT: a live run does not call the site simulated.
+	if !strings.Contains(log, "controlling the simulated devices from the real site's measurements") || strings.Contains(log, "simulated site") {
+		t.Errorf("the live run calls the real site simulated:\n%s", log)
+	}
 	// C9: the household's state was kept, apart from the site's state file.
 	kept, err := simstate.Read(simstate.Dir(dir))
 	if err != nil {
