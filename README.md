@@ -50,21 +50,21 @@ A simulated sunny day: the water heater is served first, and the charger takes w
 
 - Solar, and a meter that publishes your grid power to an MQTT broker, in W or kW. A solar reading is optional. A site battery, if you
   have one, must publish its power too.
-- A Linux computer on amd64 (x86-64) that stays on. solcharge is one program with nothing else to install.
+- A Linux computer on amd64 (x86-64) that stays on.
 - Home Assistant, to see and control it.
 - A correctly rated installation and the loads you want to control.
 
 ## What it works with
 
 - **EV chargers** that speak OCPP 1.6J and accept charging profiles (smart charging). The built-in driver is
-  **single-phase**, for 230 V supplies.
+  **single-phase**, for 230 V supplies and chargers with one socket.
   - It needs about 1.4 kW (6 A) to charge. Below that it pauses. For a car that will not wake from a
     pause, a setting holds it at the minimum instead.
   - You point the charger at solcharge, in place of its maker's service, over an unencrypted `ws://` link.
 - **Other loads**, on/off or adjustable, such as a heat pump water heater. You describe the device's MQTT topics in a
   [device profile](docs/SETUP.md#device-profiles-and-the-schemas). The device must report its state and power
   draw, and needs a fail-safe of its own that it reports as armed. No profiles for real products are included.
-- **A site battery**, which solcharge **measures and never commands**. Your battery's own controller stays in charge.
+- **A site battery**, which solcharge **measures and never commands**.
 
 Each load must pass a commissioning check, which you start, before solcharge turns it up. The check confirms the
 load's fail-safe.
@@ -80,7 +80,8 @@ five minutes.
 
 This software controls high-power loads. It is licensed under the Apache License 2.0 ([`LICENSE`](LICENSE)) and
 comes with **no warranty and no liability**, as that licence says. It does not command a load above the limits in
-your configuration file, and when something is uncertain the load falls to its minimum or off. None of that replaces
+your configuration file. When a reading is old or missing, no load is started or raised. A running load drops to its
+lowest level or off, or keeps a minimum draw you have guaranteed it. None of that replaces
 a correctly rated installation, your own protective devices or a qualified electrician. Commission each load and
 confirm its fail-safe before relying on it.
 
