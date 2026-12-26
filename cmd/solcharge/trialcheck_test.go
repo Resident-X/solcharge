@@ -298,10 +298,10 @@ func TestTrialLogsALoadUncoveredForAnotherCauseAsUncommissioned(t *testing.T) {
 	}
 }
 
-// REQ-LIVE-SIMULATION-001.C10: a run on the real check, whose first check fails
-// on a disturbed site measurement and whose measurement is steady afterwards,
-// comes to control the load without a restart, with no further check before the
-// retry interval has passed.
+// REQ-LIVE-SIMULATION-001.C10: a run on the real check, whose first check and
+// first retry fail on a disturbed site measurement and whose measurement is
+// steady afterwards, comes to control the load without a restart, with no
+// further check before the retry interval has passed and none after the pass.
 func TestTrialIsControlledOnceADisturbedCheckIsRepeated(t *testing.T) {
 	r := newTrialRig(t, false)
 	var disturbed atomic.Bool
@@ -318,7 +318,9 @@ func TestTrialIsControlledOnceADisturbedCheckIsRepeated(t *testing.T) {
 			})
 		}
 		rec := commission.Run(ctx, e)
-		disturbed.Store(false)
+		if calls.Load() == 2 {
+			disturbed.Store(false)
+		}
 		done <- rec
 		return rec
 	}
@@ -326,24 +328,30 @@ func TestTrialIsControlledOnceADisturbedCheckIsRepeated(t *testing.T) {
 		if rec := <-done; rec.Passed {
 			t.Fatal("the disturbed check passed")
 		}
-		r.waiting()
-		r.advance(retryEvery - time.Second)
-		if n := calls.Load(); n != 1 || r.clk.fired.Load() != 0 {
-			t.Fatalf("%d checks before the retry interval had passed", n)
-		}
-		r.clk.Advance(time.Second)
-		select {
-		case rec := <-done:
-			if !rec.Passed {
-				t.Fatalf("the steady check did not pass:\n%s", r.log.String())
+		for n := 2; n <= 3; n++ {
+			r.waiting()
+			r.advance(retryEvery - time.Second)
+			if got := calls.Load(); got != int32(n-1) || r.clk.fired.Load() != int32(n-2) {
+				t.Fatalf("%d checks before the retry interval had passed, want %d", got, n-1)
 			}
-		case <-time.After(60 * time.Second):
-			t.Fatalf("no second check:\n%s", r.log.String())
+			r.clk.Advance(time.Second)
+			select {
+			case rec := <-done:
+				if rec.Passed != (n == 3) {
+					t.Fatalf("check %d passed=%v:\n%s", n, rec.Passed, r.log.String())
+				}
+			case <-time.After(60 * time.Second):
+				t.Fatalf("no check %d:\n%s", n, r.log.String())
+			}
 		}
 		until(t, "the pass is logged", func() bool { return strings.Contains(r.log.String(), "commissioning check PASSED") })
 		r.advance(2 * time.Minute)
 		if a := r.cps[0].LimitA(); a <= 6 {
 			t.Errorf("the passed charger was left at %v A on surplus, want it raised:\n%s", a, r.log.String())
+		}
+		r.advance(retryEvery + time.Minute)
+		if n := calls.Load(); n != 3 {
+			t.Errorf("%d checks, want 3: a passed load is not checked again", n)
 		}
 	}
 	r.run()
