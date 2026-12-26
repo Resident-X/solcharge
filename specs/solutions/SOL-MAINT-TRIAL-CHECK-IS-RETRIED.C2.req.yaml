@@ -1,0 +1,12 @@
+id: SOL-MAINT-TRIAL-CHECK-IS-RETRIED.C2
+type: criterion
+title: What a trial reports about a check that has not passed is true
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  For a simulated load whose check has not passed, the alert, the log and the start-up output say it has not passed and will be tried again and name no command; the control mode's wording is unchanged. A run on live measurements does not say the site is simulated. The full check report is printed for the first check of a load and one line for a repeat with the same finding, and no simulation run prints advice to adopt a proposal.
+links:
+  - target: SOL-MAINT-TRIAL-CHECK-IS-RETRIED
+    type: criterion-of

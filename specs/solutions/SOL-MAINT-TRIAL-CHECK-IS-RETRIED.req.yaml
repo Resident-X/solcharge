@@ -1,0 +1,23 @@
+id: SOL-MAINT-TRIAL-CHECK-IS-RETRIED
+type: deliverable
+category: solution
+title: A trial's failed commissioning check is tried again, and says so
+status: active
+version: 1
+text: |
+  A trial on live site measurements reaches control without anyone restarting it, and says what is true about a check that has not passed.
+
+  The simulation run retries the check on each simulated load that has not passed: one load at a time, once the configured retry interval has passed since that load's last check ended, through the same path a check started inside the running system takes, keeping no pass to disk. Retries stop when the run is interrupted. The control mode is unchanged and starts no check by itself.
+
+  For a simulated load that has not passed, what the run reports says the check has not passed and will be tried again, and names no command to run. The full check report is printed the first time; a repeat with the same finding is one line. No advice to adopt a proposal is printed by a simulation run. A run on live measurements does not call the site simulated. The setup guide describes this behaviour in place of the restart and commission advice for the trial.
+
+  Placement (settled): extend the simulation run's existing commissioning step and the running system's existing on-demand check sequence; reuse tuning.retry_interval. Rejected: a new setting for the retry pace; retrying in the control mode; widening the check's tolerance for simulated devices.
+rationale: |
+  Found on a real site trial: one check at start, failed by ordinary house load, left the simulated charger uncontrolled, and its alert advised a command that does not apply to a simulated load.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-LIVE-SIMULATION-001.C10
+    type: targets
+  - target: DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE
+    type: justified-by

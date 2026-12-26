@@ -1,0 +1,12 @@
+id: SOL-MAINT-TRIAL-CHECK-IS-RETRIED.C3
+type: criterion
+title: The setup guide describes the trial as it now behaves
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  The setup guide's trial section and its simulate reference describe the retry and its pace, and no longer tell the reader to restart to retry or that the trial's alert names the commission command.
+links:
+  - target: SOL-MAINT-TRIAL-CHECK-IS-RETRIED
+    type: criterion-of

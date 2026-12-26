@@ -1,0 +1,12 @@
+id: REQ-LIVE-SIMULATION-001.C10
+type: criterion
+title: A simulated load's check is tried again until it passes
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A simulated load whose commissioning check does not pass is checked again after the configured retry interval, with no action by the owner, until it passes. A passed load is not checked again for this reason. Checked through a simulation run: a load whose first check fails on a disturbed measurement and whose measurement is steady afterwards comes to be controlled without a restart; no further check starts before the interval has passed. Out of scope: real loads, whose checks the installer starts.
+links:
+  - target: REQ-LIVE-SIMULATION-001
+    type: criterion-of
