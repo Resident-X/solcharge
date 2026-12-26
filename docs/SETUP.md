@@ -233,7 +233,7 @@ A failed check prints `commissioning check FAILED`. The program **stays running*
 status. The simulated load is then held at no more than its floor, and the trial checks it again by itself, each time
 `tuning.retry_interval` (5 minutes unless set) has passed since its last check ended, until it passes. It is then
 controlled, with nothing to restart. The log, the alert and the load's reason say it will be tried again, and a repeat
-that finds the same kind of thing is one line in the log.
+that finds the same kind of thing has a one-line result in the log.
 
 A simulated car charged above 80% keeps failing, with retries, until you lower **Vehicle state of charge** from Home
 Assistant. If ordinary house changes keep failing the check, you may widen the tolerance **for the trial only**, then
