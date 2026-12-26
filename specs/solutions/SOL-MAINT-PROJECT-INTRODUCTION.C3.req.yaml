@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: analysis
 text: |
-  Check the claims: a reviewer given only the README, its pictures and the repository confirms each claim against the code and documents and reports no unsupported or overstated one. Out of scope: proving any claim on real equipment.
+  Check the claims: a reviewer given only the README, its pictures and the repository confirms each statement and picture against the code and documents, reports no unsupported or overstated claim, and reports no missing limit that would change a reader's decision. Out of scope: proving any claim on real equipment.
 links:
   - target: SOL-MAINT-PROJECT-INTRODUCTION
     type: criterion-of
