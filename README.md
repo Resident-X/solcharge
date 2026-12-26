@@ -4,7 +4,7 @@ solcharge is a small program that runs your EV charger and other household loads
 
 [![Checks](https://github.com/Resident-X/solcharge/actions/workflows/ci.yml/badge.svg)](https://github.com/Resident-X/solcharge/actions/workflows/ci.yml)
 
-It is for people with solar who want to use more of it, and for the installers who set it up for them.
+It is for people with solar who want to use more of it, and their installers.
 
 ## Status
 
@@ -48,8 +48,9 @@ A simulated sunny day: the water heater is served first, and the charger takes w
 
 ## What you need
 
-- Solar, and a meter that publishes your grid power to an MQTT broker, in W or kW. A solar reading is optional. A site battery, if you
-  have one, must publish its power too.
+- Solar, and a meter that publishes your grid power to an MQTT broker, in W or kW, every few seconds. The setup
+  example treats a reading over a minute old as stale. A solar reading is optional. A site battery, if you have one,
+  must publish its power as often.
 - A Linux computer on amd64 (x86-64) that stays on.
 - Home Assistant, to see and control it.
 - A correctly rated installation and the loads you want to control.
@@ -63,18 +64,18 @@ A simulated sunny day: the water heater is served first, and the charger takes w
   - You point the charger at solcharge, in place of its maker's service, over an unencrypted `ws://` link.
 - **Other loads**, on/off or adjustable, such as a heat pump water heater. You describe the device's MQTT topics in a
   [device profile](docs/SETUP.md#device-profiles-and-the-schemas). The device must report its state and power
-  draw, and needs a fail-safe of its own that it reports as armed. No profiles for real products are included.
-- **A site battery**, which solcharge **measures and never commands**.
+  draw (the draw can come from a separate topic, such as a meter's), and needs a fail-safe of its own that it reports as armed. No profiles for real products are included.
+- **A site battery**, which solcharge **measures and never commands**. So it cannot stop your battery discharging:
+  a forced run, or a deadline about to be missed, can run from the battery.
 
-Each load must pass a commissioning check, which you start, before solcharge turns it up. The check confirms the
-load's fail-safe.
+Each load must pass a commissioning check, which you start, before solcharge turns it up.
 
 ## How to try it
 
 No hardware needs fitting. [Step 4 of the setup guide](docs/SETUP.md#step-4-try-it-with-simulated-devices) runs a
 steady made-up house load and sun against a simulated charger, so you will not see the changing day pictured above.
 It needs steps 1 to 3 first. The first check takes about
-five minutes.
+five minutes. Without a broker there is no Home Assistant view, only the log.
 
 ## Safety and no warranty
 
@@ -112,13 +113,13 @@ Report a security problem privately, never as an issue: see [`SECURITY.md`](.git
 <details>
 <summary>What happens to a report</summary>
 
-Each report is judged for the need behind it and closed with an outcome and the reason:
+Each report is closed with an outcome and the reason:
 
 - **accepted**: it will be taken up.
-- **accepted in part**: part of it will be taken up, and the reply says why not the rest.
-- **reframed**: the need differs from what was asked, and the reply says what will be done.
+- **accepted in part**: the reply says why not the rest.
+- **reframed**: the need differs from what was asked.
 - **declined**: it does not fit the direction, suits only one site, or would weaken a safety rule.
-- **already covered**: it exists or is planned, and the reply points to it.
+- **already covered**: it exists or is planned.
 - **needs information**: the only outcome that stays open, with a specific question.
 
 </details>

@@ -7,9 +7,9 @@
   Query: ?frame=<n>&theme=light|dark
 -->
 <style>
-  body { margin: 0; padding: 14px 16px; width: 480px; font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .band { display: flex; justify-content: space-between; margin-bottom: 10px; padding: 7px 12px; border-radius: 8px;
-    background: #f9a825; color: #000; font-weight: 600; }
+  body { margin: 0; padding: 8px 16px; width: 480px; font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .band { display: flex; justify-content: space-between; margin-bottom: 8px; padding: 0; font-size: 13px;
+    color: var(--secondary-text-color); }
   ha-card { display: block; border-radius: 12px; border: 1px solid var(--divider-color); background: var(--card-background-color); }
   body { background: var(--page); --primary-color: #03a9f4; --success-color: #2e7d32; --text-primary-color: #fff; }
   body.light { --page: #fff; --card-background-color: #fff; --primary-text-color: #212121; --secondary-text-color: #666;
@@ -56,5 +56,9 @@
   card.setConfig({});
   document.getElementById("card").append(card);
   card.hass = hass;
+  // Home Assistant's ha-card is a block; left inline here it adds a blank line above the card.
+  const block = document.createElement("style");
+  block.textContent = "ha-card { display: block; padding: 0; }";
+  card.shadowRoot.append(block);
 </script>
 </body>
