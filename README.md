@@ -11,7 +11,8 @@ It is for people who run their own solar and want their loads to use it, and for
 
 Work in progress. The system runs end to end in simulation: it validates a site's configuration, commissions an EV
 charger over OCPP, and controls it from the site's measurements on a message broker. It is not yet trialled at a real
-site. [`docs/SETUP.md`](docs/SETUP.md) is the setup guide and [`docs/MQTT.md`](docs/MQTT.md) the broker contract.
+site. To install it, follow [`docs/SETUP.md`](docs/SETUP.md) from the top: it takes you from the release page to a running
+system. The same guide is the setup reference, and [`docs/MQTT.md`](docs/MQTT.md) is the broker contract.
 `task release` builds the release directory (the static linux/amd64 binary, the example configuration, the setup
 documentation, the licence and a checksum file).
 
