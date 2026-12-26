@@ -65,8 +65,9 @@ A simulated sunny day: the water heater is served first, and the charger takes w
 - **Other loads**, on/off or adjustable, such as a heat pump water heater. You describe the device's MQTT topics in a
   [device profile](docs/SETUP.md#device-profiles-and-the-schemas). The device must report its state and power
   draw every few seconds (the draw can come from a separate topic, such as a meter's), and needs a fail-safe of its own that it reports as armed. No profiles for real products are included.
-- **A site battery**, which solcharge **measures and never commands**. So it cannot stop your battery discharging:
-  a forced run, or a deadline about to be missed, can run from the battery.
+- **A site battery**, which solcharge **measures and never commands**. So it cannot stop your battery discharging.
+  A forced run (scheduled ones too), a deadline about to be missed, and a minimum draw or deadline you let use the
+  battery can all run from it.
 
 Each load must pass a commissioning check, which you start, before solcharge turns it up.
 

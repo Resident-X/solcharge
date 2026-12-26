@@ -21,7 +21,7 @@ import (
 
 var frontPageDay = flag.String("front-page-day", "", "write the front page's synthetic day, as a script for docs/images/card.html, to this file")
 
-// frontPageLoad is the water heater's progress rate set to its 2 kW draw, so
+// frontPageHeaterLoad is the water heater's progress rate set to its 2 kW draw, so
 // the energy it shows is the energy it takes.
 var frontPageHeaterLoad = strings.Replace(dayHeaterLoad, "min_per_hour: 2\n      max_per_hour: 20", "min_per_hour: 1.8\n      max_per_hour: 2.2", 1)
 
@@ -62,7 +62,7 @@ type frontPageFrame struct {
 	Messages map[string]string `json:"messages"`
 }
 
-// latest keeps the last payload the program published on each topic.
+// lastSaid keeps the last payload the program published on each topic.
 type lastSaid struct {
 	closer
 	mu  *sync.Mutex
@@ -96,8 +96,8 @@ func TestWriteFrontPageDay(t *testing.T) {
 		files: map[string]string{"heater.yaml": dayHeaterProfile},
 		cfg: func(cfg string) string {
 			const solar = "  # Where the site's solar generation"
-			if !strings.Contains(cfg, "\nloads:\n") || !strings.Contains(cfg, solar) || !strings.Contains(cfg, "  import_limit_w: 500\n") {
-				t.Fatal("the example has no loads, solar section or the rig's import limit")
+			if !strings.Contains(cfg, "\nloads:\n") || !strings.Contains(cfg, solar) || !strings.Contains(cfg, "  import_limit_w: 500\n") || frontPageHeaterLoad == dayHeaterLoad {
+				t.Fatal("the example has no loads, solar section or the rig's import limit, or the heater load has no progress rate to set")
 			}
 			cfg = strings.Replace(cfg, solar, "  solar:\n    topic: site/solar\n    field: power\n    unit: kW\n    freshness: 60s\n    plausible:\n      min_w: -100\n      max_w: 15000\n"+solar, 1)
 			cfg = strings.Replace(cfg, "\nloads:\n", "\nprofiles:\n  heater: heater.yaml\nloads:\n"+frontPageHeaterLoad, 1)
