@@ -3,6 +3,8 @@ type: deliverable
 category: roadmap
 title: 'First release: solar shared between an EV charger and a water heater, run from home automation'
 status: active
+seal_state: sealed
+seal_outcome: complete
 level: roadmap
 version: 2
 text: |
