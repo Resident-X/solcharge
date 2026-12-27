@@ -1,0 +1,20 @@
+id: EVD-REQ-PROJECT-INTRODUCTION-001.C3-ATTEST
+type: evidence
+title: Attestation of REQ-PROJECT-INTRODUCTION-001.C3
+status: active
+version: 1
+result: pass
+method: inspection
+observed_at: "2026-12-27T00:51:10Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROJECT-INTRODUCTION-001.C3","synthesised_at":"2026-12-27T00:51:10.778698Z","entries":[{"input_id":"SOL-MAINT-PROJECT-INTRODUCTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"ddb5e878bd81c797d0f90448d5b33778e0737e30"}]}'
+attested_by: david
+text: |-
+  The light and dark stills and every frame of the animation were read: each is marked as simulated data, the values come from the program's own run on a synthetic day, and the charger's draw rises and falls with the surplus. A separate refute pass held it.
+links:
+  - target: REQ-PROJECT-INTRODUCTION-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

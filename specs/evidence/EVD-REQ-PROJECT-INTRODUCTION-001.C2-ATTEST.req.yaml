@@ -1,0 +1,20 @@
+id: EVD-REQ-PROJECT-INTRODUCTION-001.C2-ATTEST
+type: evidence
+title: Attestation of REQ-PROJECT-INTRODUCTION-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T00:51:10Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROJECT-INTRODUCTION-001.C2","synthesised_at":"2026-12-27T00:51:10.440719Z","entries":[{"input_id":"SOL-MAINT-PROJECT-INTRODUCTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"ddb5e878bd81c797d0f90448d5b33778e0737e30"}]}'
+attested_by: david
+text: |-
+  Fresh readers checked each statement and picture of the delivered README against code and documents for the released program. A refute pass first refuted the limits clause with a reproduced fault of the minimum-hold setting; the README now states it (blob c1caa0f9) and the same refuter closed the refutation. It also states that no real charger or heater has been controlled. The engine fault itself is not closed by this attestation.
+links:
+  - target: REQ-PROJECT-INTRODUCTION-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

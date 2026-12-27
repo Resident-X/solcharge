@@ -10,7 +10,7 @@ artifact:
   kind: inline
   artifact_version: ddb5e878bd81c797d0f90448d5b33778e0737e30
 attested_by: crun-9b2a94ecd3fb924a
-text: |-
+text: |
   Demonstration of SOL-MAINT-PROJECT-INTRODUCTION.C3 on the delivered text (commit ddb5e878, README blob 7f53d771).
 
   A fresh reader, a separate sonnet session at medium effort that saw no git history, earlier review or working notes, was given the final README, its pictures and the repository and asked to confirm each statement and picture against the code and documents, report unsupported or overstated claims and missing limits that would change a decision, and answer the front-page questions. It reported one ISSUE, a missing limit (the minimum-hold setting draws from the grid or battery when there is no surplus), and notes. That limit and a charger's need to report its draw were then added, and the same reader read the whole final README.md again and reported VERDICT: CLEAN.
@@ -59,6 +59,8 @@ text: |-
   VERDICT: CLEAN
 
   Not covered: claims were compared with the repository code, whose program matches release v0.2.1; nothing was run on real equipment.
+
+  Addendum: after the reading above, one sentence was added under the charger setting, stating a known fault found while attesting (a load ranked above a charger holding its minimum can stay on from the grid). The same fresh reader read the whole README again (blob c1caa0f9) and reported the sentence true, its earlier finding still closed and nothing else changed: VERDICT: CLEAN.
 links:
   - target: SOL-MAINT-PROJECT-INTRODUCTION.C3
     type: satisfies
