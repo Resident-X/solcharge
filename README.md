@@ -61,6 +61,7 @@ A simulated sunny day: the water heater is served first, and the charger takes w
   **single-phase**, for 230 V supplies and chargers with one socket.
   - It needs about 1.4 kW (6 A) to charge. Below that it pauses. For a car that will not wake from a
     pause, a setting holds it at that minimum instead, so with no surplus it draws 1.4 kW from the grid or your battery.
+    **Known fault:** with that setting, a load ranked above the charger can also stay on, running from the grid.
   - You point the charger at solcharge, in place of its maker's service, over an unencrypted `ws://` link.
 - **Other loads**, on/off or adjustable, such as a heat pump water heater. You describe the device's MQTT topics in a
   [device profile](docs/SETUP.md#device-profiles-and-the-schemas). The device must report its state and power
