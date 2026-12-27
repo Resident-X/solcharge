@@ -634,7 +634,7 @@ func (c *check) step(w float64) (held bool, err error) {
 	st := Step{RequestedW: w, CommandedW: p.Command().W}
 	limit := limitName(p.Reason())
 	switch {
-	case p.Held() || p.Reason() != "" && limit == "" && p.Reason() != load.ReasonHeldAtFloor:
+	case p.Held() || p.Reason() != "" && limit == "":
 		return false, c.end(KindInterrupted, "step %d was not commanded: the gate gave %s", n, p.Reason())
 	case limit != "":
 		st.HeldBackBy, held = limit, true

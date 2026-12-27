@@ -687,21 +687,15 @@ func TestTheConfiguredStepUnderAndFromAnAmp(t *testing.T) {
 		state string
 		step  float64
 		whole bool
-		// held is whether a surplus too low for the floor then holds it there.
-		held bool
 	}{
-		{"0.4 A", "    resolution_a: 0.4\n    step_a: 0.4\n", 0.4, true, false},
-		{"0.4 A held at its floor", "    resolution_a: 0.4\n    step_a: 0.4\n    floor_a: 6.8\n", 0.4, true, true},
-		{"1 A", "    step_a: 1\n", 1, false, false},
-		{"1.5 A", "    step_a: 1.5\n", 1.5, false, false},
+		{"0.4 A", "    resolution_a: 0.4\n    step_a: 0.4\n", 0.4, true},
+		{"1 A", "    step_a: 1\n", 1, false},
+		{"1.5 A", "    step_a: 1.5\n", 1.5, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := coarseWalk(t, func(*simcp.ChargePoint) {})
 			cp := w.r.cp
 			restate(t, w, chargePoint, chargePoint+c.state)
-			if c.held {
-				restate(t, w, "pause_method: zero-limit", "pause_method: hold-floor")
-			}
 			cp.SetNoOffered(true)
 			seen := watchObservation(w)
 			log := w.run(func() {
@@ -723,12 +717,6 @@ func TestTheConfiguredStepUnderAndFromAnAmp(t *testing.T) {
 				if c.whole {
 					step = 1
 				}
-				if c.held {
-					w.surplusFor(500, 2*time.Minute)
-					if cp.DrawW(w.r.vclk.Now()) == 0 {
-						t.Error("the charger is not held at its floor")
-					}
-				}
 				got := limitsSince(t, cp, n)
 				for _, a := range got {
 					if !wholeMultiple(a, step) {
@@ -740,9 +728,7 @@ func TestTheConfiguredStepUnderAndFromAnAmp(t *testing.T) {
 					t.Error("no limit was sent")
 				}
 			})
-			if c.held {
-				// Held, it draws above the surplus by design.
-			} else if c.whole {
+			if c.whole {
 				wholeSinceObserved(t, w, seen, at230)
 			} else if strings.Contains(log, wholeLogged) || observedKept(t, w) {
 				t.Errorf("a step of %g A was not kept:\n%s", c.step, log)

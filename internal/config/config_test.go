@@ -711,8 +711,9 @@ func TestWattOnlyLoadCountedAtLowestVoltage(t *testing.T) {
 // DEC-CHARGER-ADMISSION-AND-PAUSE, DEC-INSTALLATION-CONFIG-STRICT-YAML: a
 // charger's connection settings are read strictly. Its charge point id, which
 // admits it, and where the system listens for it, have no default and must be
-// set; its password is off unless set; it pauses by a zero-amp limit unless
-// set to hold at its floor; an unknown, unusable or repeated value refuses the
+// set; its password is off unless set; it pauses by a zero-amp limit, the one
+// value, and the withdrawn hold-floor is refused by name with the change to
+// make; an unknown, unusable or repeated value refuses the
 // file. Its call and link timeouts and its tolerated clock skew are tuning
 // values with built-in defaults; a skew of the whole fail-safe time or more is
 // refused.
@@ -725,9 +726,9 @@ func TestChargerSettingsReadStrictly(t *testing.T) {
 	if tu := in.Tuning(); tu.CallTimeout != 10*time.Second || tu.LinkTimeout != 90*time.Second || tu.ClockSkewShare != 0.2 {
 		t.Errorf("timeouts %s and %s, skew share %v, want the built-in 10s, 90s and 0.2", tu.CallTimeout, tu.LinkTimeout, tu.ClockSkewShare)
 	}
-	set := accepted(t, edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    password: pw\n    pause_method: hold-floor\n",
+	set := accepted(t, edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    password: pw\n    pause_method: zero-limit\n",
 		"  export_margin_w: 150\n", "  export_margin_w: 150\n  call_timeout: 4s\n  link_timeout: 2m\n  clock_skew_share: 0.1\n"))
-	if l := set.Loads()[0]; l.Password != "pw" || l.PauseMethod != PauseHoldFloor || set.Tuning().CallTimeout != 4*time.Second ||
+	if l := set.Loads()[0]; l.Password != "pw" || l.PauseMethod != PauseZeroLimit || set.Tuning().CallTimeout != 4*time.Second ||
 		set.Tuning().LinkTimeout != 2*time.Minute || set.Tuning().ClockSkewShare != 0.1 {
 		t.Errorf("set values not read: %+v, %+v", l, set.Tuning())
 	}
@@ -739,7 +740,7 @@ func TestChargerSettingsReadStrictly(t *testing.T) {
 		{"no charge point id", edit(t, "    charge_point_id: cp-1\n", ""), [2]string{"loads[0].charge_point_id", "missing"}},
 		{"an empty id", edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: \"\"\n"), [2]string{"loads[0].charge_point_id", "empty"}},
 		{"an id no charger can dial", edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: a/b\n"), [2]string{"loads[0].charge_point_id", "cannot be the last part"}},
-		{"an unknown pause method", edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    pause_method: nap\n"), [2]string{"loads[0].pause_method", "nap"}},
+		{"an unknown pause method", edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    pause_method: nap\n"), [2]string{"loads[0].pause_method", "\"nap\" is not allowed. It must be one of zero-limit"}},
 		{"a repeated password", edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    password: a\n    password: b\n"), [2]string{"loads[0].password", "repeated"}},
 		{"nowhere to listen", edit(t, "ocpp:\n  listen: \":8887\"\n", ""), [2]string{"ocpp.listen", "missing"}},
 		{"no port", edit(t, "  listen: \":8887\"\n", "  listen: \"host\"\n"), [2]string{"ocpp.listen", "not an address and port"}},
@@ -750,6 +751,17 @@ func TestChargerSettingsReadStrictly(t *testing.T) {
 		{"a skew of the whole fail-safe time", edit(t, "  export_margin_w: 150\n", "  export_margin_w: 150\n  clock_skew_share: 1\n"), [2]string{"tuning.clock_skew_share", "below 1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) { refused(t, c.file, c.want) })
+	}
+	// The withdrawn value, also on a load whose device type is unknown, with
+	// and without a name.
+	held := edit(t, "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    pause_method: hold-floor\n")
+	const change = "hold-floor is withdrawn. Use zero-limit or remove the line, then commission the load again"
+	for _, c := range []struct{ name, file, want string }{
+		{"hold-floor", held, `load "car": ` + change},
+		{"hold-floor, unknown type", strings.Replace(held, "type: ocpp-charger", "type: toaster", 1), `load "car": ` + change},
+		{"hold-floor, no name", strings.Replace(held, "- name: car\n    ", "- ", 1), change},
+	} {
+		t.Run(c.name, func(t *testing.T) { refused(t, c.file, [2]string{"loads[0].pause_method", c.want}) })
 	}
 	// Two loads cannot share a charge point id.
 	two := validFile[:strings.Index(validFile, "tuning:")]

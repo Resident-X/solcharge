@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
-	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/ocpp/ocppj"
 )
 
@@ -45,8 +44,8 @@ func TestOnlyConfiguredChargersAdmitted(t *testing.T) {
 	}
 }
 
-// DEC-CHARGER-ADMISSION-AND-PAUSE: by default a load pauses by a zero-amp
-// limit.
+// DEC-CHARGER-ADMISSION-AND-PAUSE: a load pauses by a zero-amp limit, whether
+// for want of surplus or for any other stop.
 func TestPauseByZeroLimit(t *testing.T) {
 	r := newRig(t)
 	r.running(16)
@@ -60,6 +59,20 @@ func TestPauseByZeroLimit(t *testing.T) {
 	}
 	if r.cp.DrawW(time.Time{}) != 0 || r.cp.Transaction() == 0 {
 		t.Errorf("paused by a zero limit: draws %v W, transaction %d; want no draw, the transaction kept", r.cp.DrawW(time.Time{}), r.cp.Transaction())
+	}
+	for _, b := range []core.Binding{core.BindingImportCut, core.BindingStale, core.BindingFault, core.BindingRequest,
+		core.BindingImportCap} {
+		r.pass(amps(16), core.BindingLatest)
+		r.advance(10*time.Second, 5*time.Second)
+		r.pass(amps(16), core.BindingLatest)
+		k := len(r.cp.Calls())
+		p := r.pass(amps(0), b)
+		if p.Command().W != 0 {
+			t.Errorf("a stop under %s: passed %+v (%s), want the stop", b, p.Command(), p.Reason())
+		}
+		if got := limits(t, r.cp, k); len(got) != 1 || got[0] != 0 {
+			t.Errorf("a stop under %s sent %v, want a zero limit", b, got)
+		}
 	}
 }
 
@@ -95,41 +108,5 @@ func TestPauseFallsBackToStop(t *testing.T) {
 	r.advance(10*time.Second, 5*time.Second)
 	if r.cp.DrawW(time.Time{}) != 10*volts {
 		t.Errorf("after the resume it draws %v W, want 10 A", r.cp.DrawW(time.Time{}))
-	}
-}
-
-// DEC-CHARGER-ADMISSION-AND-PAUSE: a load configured to hold at its floor is
-// held there on a pause the core issues for want of sustained surplus, and
-// the floor is reported as the command in force; every other stop (a cut for
-// import above the limit, stale or missing readings, a fault, an off request)
-// still sends the zero limit.
-func TestHoldAtFloorOnlyForSurplusFade(t *testing.T) {
-	r := newRig(t, "    pause_method: zero-limit\n", "    pause_method: hold-floor\n")
-	r.running(16)
-	k := len(r.cp.Calls())
-	p := r.pass(amps(0), core.BindingNoSustainedSurplus)
-	if p.Command().W != floorA*volts || p.Reason() != load.ReasonHeldAtFloor || p.Level() != floorA {
-		t.Fatalf("a pause for want of surplus: passed %+v (%s) at level %v, want the floor held", p.Command(), p.Reason(), p.Level())
-	}
-	if got := limits(t, r.cp, k); len(got) != 1 || got[0] != floorA {
-		t.Errorf("sent %v, want the %v A floor", got, floorA)
-	}
-	r.advance(10*time.Second, 5*time.Second)
-	if r.cp.DrawW(time.Time{}) != floorA*volts {
-		t.Errorf("held at its floor it draws %v W", r.cp.DrawW(time.Time{}))
-	}
-	for _, b := range []core.Binding{core.BindingImportCut, core.BindingStale, core.BindingFault, core.BindingRequest,
-		core.BindingImportCap} {
-		r.pass(amps(16), core.BindingLatest)
-		r.advance(10*time.Second, 5*time.Second)
-		r.pass(amps(16), core.BindingLatest)
-		k := len(r.cp.Calls())
-		p := r.pass(amps(0), b)
-		if p.Command().W != 0 || p.Reason() == load.ReasonHeldAtFloor {
-			t.Errorf("a stop under %s: passed %+v (%s), want the stop", b, p.Command(), p.Reason())
-		}
-		if got := limits(t, r.cp, k); len(got) != 1 || got[0] != 0 {
-			t.Errorf("a stop under %s sent %v, want a zero limit", b, got)
-		}
 	}
 }

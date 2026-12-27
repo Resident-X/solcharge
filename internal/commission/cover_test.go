@@ -74,7 +74,6 @@ func TestPassCoversOnlyWhileTheLoadIsAsCommissioned(t *testing.T) {
 		{"fewer stops allowed", protections("5m", "2", "1h"), who, true},
 		{"more stops allowed", protections("5m", "8", "1h"), who, false},
 		{"no limit on stops", protections("5m", "", ""), who, false},
-		{"another pause method", append(protections("5m", "4", "1h"), "pause_method: zero-limit", "pause_method: hold-floor"), who, false},
 		{"another charge point id", append(protections("5m", "4", "1h"), "charge_point_id: wallbox", "charge_point_id: other"), who, false},
 		{"a site-level setting", append(protections("5m", "4", "1h"), "  import_limit_time: 30s\n", "  import_limit_time: 90s\n"), who, true},
 	} {
@@ -87,6 +86,27 @@ func TestPassCoversOnlyWhileTheLoadIsAsCommissioned(t *testing.T) {
 				t.Error("an uncovered load gives no reason")
 			}
 		})
+	}
+	// A record made under the withdrawn hold-floor is still read, and covers
+	// the load neither with zero-limit set nor with the line left out.
+	held := sec.Loads["charger"]
+	held.Entry.PauseMethod = "hold-floor"
+	b, err := json.Marshal(commission.Section{Loads: map[string]commission.Record{"charger": held}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept commission.Section
+	if err := json.Unmarshal(b, &kept); err != nil {
+		t.Fatal(err)
+	}
+	for name, edits := range map[string][]string{
+		"zero-limit set": protections("5m", "4", "1h"),
+		"line left out":  append(protections("5m", "4", "1h"), pauseLine, ""),
+	} {
+		got, why := commission.NewCoverage(parseEdited(t, edits...), kept).Covers("charger", load.Report{Identity: who})
+		if got || !strings.Contains(why, "its pause method") {
+			t.Errorf("%s, a record made under hold-floor: covered %v (%s), want not covered for its pause method", name, got, why)
+		}
 	}
 	failed := commission.Section{Loads: map[string]commission.Record{"charger": {Passed: false, DeviceType: "ocpp-charger", Identity: who, Entry: sec.Loads["charger"].Entry}}}
 	if got, _ := commission.NewCoverage(was, failed).Covers("charger", load.Report{Identity: who}); got {

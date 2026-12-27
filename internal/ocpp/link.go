@@ -928,12 +928,6 @@ func (l *link) apply() {
 	l.probe = p.ByCheck()
 	d.mu.Unlock()
 	cmd := p.Command()
-	if floorA, hold := p.HoldAtFloor(); hold {
-		// DEC-CHARGER-ADMISSION-AND-PAUSE: the one case the driver applies
-		// other than as passed: a pause for want of surplus, held at the floor.
-		l.limit(gen, at, floorA, ok)
-		return
-	}
 	switch cmd.Kind {
 	case load.None:
 		// Nothing is sent: the fail-safe governs once the last limit lapses.

@@ -487,8 +487,7 @@
           },
           "pause_method": {
             "enum": [
-              "zero-limit",
-              "hold-floor"
+              "zero-limit"
             ]
           },
           "response_time": {

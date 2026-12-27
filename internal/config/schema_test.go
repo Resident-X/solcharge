@@ -147,6 +147,9 @@ func TestShippedExampleValidatesAgainstTheSchema(t *testing.T) {
 		"a bad enum":       func(m map[string]any) { m["site"].(map[string]any)["grid"].(map[string]any)["unit"] = "MW" },
 		"a non-positive":   func(m map[string]any) { m["site"].(map[string]any)["hard_limit_a"] = 0 },
 		"a nested unknown": func(m map[string]any) { m["loads"].([]any)[0].(map[string]any)["hard_limt_a"] = 3 },
+		"the withdrawn pause method": func(m map[string]any) {
+			m["loads"].([]any)[0].(map[string]any)["pause_method"] = "hold-floor"
+		},
 	} {
 		var c any
 		b, _ := yaml.Marshal(m)
