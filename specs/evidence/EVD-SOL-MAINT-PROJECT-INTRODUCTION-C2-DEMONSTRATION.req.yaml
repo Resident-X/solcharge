@@ -1,0 +1,27 @@
+id: EVD-SOL-MAINT-PROJECT-INTRODUCTION-C2-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-PROJECT-INTRODUCTION.C2
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-26T23:58:13.508719Z"
+artifact:
+  kind: inline
+  artifact_version: ddb5e878bd81c797d0f90448d5b33778e0737e30
+attested_by: crun-9b2a94ecd3fb924a
+text: |-
+  Demonstration of SOL-MAINT-PROJECT-INTRODUCTION.C2.
+
+  Run: `docs/images/generate.sh` (the committed script) on the delivered branch. It plays the program's own run mode on the release test rig over a synthetic summer day (smooth solar curve with two passing clouds, published as the site's solar reading; a simulated charger and a profile-described 2 kW water heater), then draws the published discovery and state messages in the shipped ha-card/solcharge-card.js with headless Chrome and cuts the animation with ffmpeg. The committed card-light.png, card-dark.png and day.gif are that run's output. No card or program code changed, and no build or test renders: the day writer skips unless -front-page-day is given (observed SKIP).
+
+  Frames: a moment every 15 minutes, each at the next decision where both loads have a reason of their own. The animation uses 18 of them (every half hour 08:30 to 16:30, then 17:30), one second each.
+
+  Values seen in the animation (surplus kW / charger kW): 08:30 2.8/0, 10:00 5.5/3.2, 11:00 2.4/0, 12:30 7.7/5.4, 14:30 4.2/2.0, 15:00 5.4/3.2, 17:30 1.1/0. The charger's draw follows the surplus up and down; the heater holds 2.0 kW until the last frame.
+
+  Sizes: card-light.png 56,626 bytes, card-dark.png 60,647, day.gif 157,824 (limit 5 MB). Text alternatives: both <img> tags in README.md. Simulated marking: a small "Simulated data" label drawn by docs/images/card.html on every still and frame. Content: only the names Home, charger and heater; synthetic values.
+
+  Independent readers (two, Sonnet medium, given the README, the pictures and the repository but not the specs): both found every picture marked as simulated, readable, free of real-looking site data and with a text alternative, and the animation showing the load following the surplus up and down. The first noted, as oddities it did not class as faults: an unexplained "Alert history (1)" link (the program's own startup stale-measurement alert), and one reason line shown both on a running and a held charger.
+links:
+  - target: SOL-MAINT-PROJECT-INTRODUCTION.C2
+    type: satisfies
