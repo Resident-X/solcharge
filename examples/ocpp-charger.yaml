@@ -216,11 +216,9 @@ loads:
     # authentication, with the charge point id as the user name). Off unless
     # set; remove the leading "# " to set it.
     # password: change-me
-    # How the load pauses when surplus fades: zero-limit (the default) sets
-    # the charger's limit to 0 A, stopping its transaction only if it does not
-    # honour that; hold-floor holds it at its lowest current instead, for a
-    # car that will not wake after a pause. Every other stop (import above the
-    # limit, a stale reading, a fault) still sets 0 A.
+    # How the load pauses: zero-limit, the default and only value, sets the
+    # charger's limit to 0 A, stopping its transaction only if it does not
+    # honour that.
     pause_method: zero-limit
     # The charger reports its own draw, so its draw has no broker topic here
     # (one is refused); these judge each reading.

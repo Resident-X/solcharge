@@ -88,61 +88,6 @@ func TestPassedCarriesBindingAndDeviceLevel(t *testing.T) {
 	}
 }
 
-// DEC-CHARGER-ADMISSION-AND-PAUSE: only a zero passed as issued under the
-// core's no-sustained-surplus binding, to a running load configured to hold
-// at its floor, on a confirmed fail-safe and a fresh draw, is marked to hold
-// at the floor; once sent, the floor is the command in force the gate
-// reports. Any other stop, or the same stop to a load configured to pause by a
-// zero limit or not running, is a stop.
-func TestHoldAtFloorOnlyWhereItApplies(t *testing.T) {
-	hold := fixtureOf("ocpp-charger", "    charge_point_id: cp-1\n", "    charge_point_id: cp-1\n    pause_method: hold-floor\n")
-	for _, c := range []struct {
-		name    string
-		file    string
-		drawW   float64
-		binding core.Binding
-		stale   bool
-		held    bool
-	}{
-		{"surplus fade, hold-floor", hold, 3000, core.BindingNoSustainedSurplus, false, true},
-		{"surplus fade, zero-limit", fixtureOf("ocpp-charger"), 3000, core.BindingNoSustainedSurplus, false, false},
-		{"import cut, hold-floor", hold, 3000, core.BindingImportCut, false, false},
-		{"fault, hold-floor", hold, 3000, core.BindingFault, false, false},
-		{"stale draw, hold-floor", hold, 3000, core.BindingNoSustainedSurplus, true, false},
-		{"not running, hold-floor", hold, 0, core.BindingNoSustainedSurplus, false, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			inst := installationOf(t, c.file)
-			m := loadtest.New(report(c.drawW, t0))
-			f := gate(t, inst, m)
-			passOne(t, f, m, control, level(c.drawW), grid(-4000, t0), covered, t0)
-			now := t0.Add(5 * time.Second)
-			r := report(c.drawW, now)
-			if c.stale {
-				r.Draw.Received = now.Add(-time.Hour)
-			}
-			m.Set(func(x *load.Report) { *x = r })
-			ps := passAt(t, f, f.Control, []load.Issued{{Load: "car", Command: level(0), Binding: c.binding}}, grid(-4000, now),
-				covered, now)
-			floor, held := ps[0].HoldAtFloor()
-			if held != c.held {
-				t.Fatalf("held at the floor %v, want %v: %+v (%s)", held, c.held, ps[0].Command(), ps[0].Reason())
-			}
-			if held && (floor != 6 || ps[0].Command().W != floorW || ps[0].Reason() != load.ReasonHeldAtFloor || ps[0].Level() != 6) {
-				t.Errorf("held: floor %v A, passed %+v (%s) at level %v", floor, ps[0].Command(), ps[0].Reason(), ps[0].Level())
-			}
-			// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: a hold at the
-			// floor is sent the floor.
-			if w := f.Control.Snapshot().SentW("car"); held && w != floorW {
-				t.Errorf("held: %v W sent, want the floor %v W", w, floorW)
-			}
-			if !held && ps[0].Command().W != 0 && !c.stale {
-				t.Errorf("a stop passed as %+v (%s)", ps[0].Command(), ps[0].Reason())
-			}
-		})
-	}
-}
-
 // DEC-CHARGER-ADMISSION-AND-PAUSE, REQ-LINK-ESTABLISHMENT-001.C2: a passed
 // command carries the link establishment the gate judged it against, and a
 // driver whose load has since linked anew refuses it, so a raise judged on one

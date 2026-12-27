@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN-C2-INSPECTION
+type: evidence
+title: inspection evidence for SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN.C2
+status: active
+version: 1
+result: pass
+method: inspection
+observed_at: "2026-12-27T10:55:59.593387Z"
+artifact:
+  kind: external
+  references:
+    - README.md
+    - examples/ocpp-charger.yaml
+    - docs/SETUP.md
+  artifact_version: d119f9665bde709f8ed1761c5673a776879b5e03
+attested_by: crun-ad56a022c582bcfc
+links:
+  - target: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN.C2
+    type: satisfies

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/device"
@@ -35,10 +34,6 @@ const (
 	// the control path is passed nothing for it
 	// (DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM).
 	ReasonUnderCommissioning Reason = "under-commissioning"
-	// ReasonHeldAtFloor: a pause the core issued for want of sustained
-	// surplus was applied by holding the load at its floor, as its pause
-	// method is configured (DEC-CHARGER-ADMISSION-AND-PAUSE).
-	ReasonHeldAtFloor Reason = "held-at-floor"
 )
 
 // Issued is one command a path issues to the named load, with the binding
@@ -63,10 +58,6 @@ type Passed struct {
 	// level is the command's level in the unit the load's device type is
 	// commanded in, rounded down to a whole step.
 	level float64
-	// hold is set where the zero passed may be applied as a hold at the
-	// floor, at floor in the device's unit ([Passed.HoldAtFloor]).
-	hold  bool
-	floor float64
 	// byCheck: passed on the commissioning check's handle.
 	byCheck bool
 	// link is the link establishment of the load the gate judged the command
@@ -103,17 +94,6 @@ func (p Passed) Binding() core.Binding { return p.binding }
 // driver that sends it never rounds a command upward; zero for off or for
 // nothing sent.
 func (p Passed) Level() float64 { return p.level }
-
-// HoldAtFloor reports whether the command is a pause the driver applies by
-// holding the load at its floor, and that floor in the device's unit. It is
-// set only on a zero the gate passed as issued under the core's
-// no-sustained-surplus binding, to a load the gate holds running at no less
-// than its floor on a confirmed fail-safe and a fresh draw, whose pause
-// method is configured to hold at the floor; every other stop is sent as a
-// stop (DEC-CHARGER-ADMISSION-AND-PAUSE). Once the driver has taken it, the
-// gate reports the floor as the command in force, so the core's record
-// matches what the load received.
-func (p Passed) HoldAtFloor() (float64, bool) { return p.floor, p.hold }
 
 // Link is the link establishment the gate judged the command against: the
 // load's current link in the snapshot it was passed on, zero where it had
@@ -276,7 +256,6 @@ func (h *Path) Pass(issued []Issued, snap Snapshot, passes Coverage) []Passed {
 			deadline: deadline, link: p.loads[i].rep.Link, byCheck: h.commissioning}
 		f.gate[i].seq++
 		pd.seq = f.gate[i].seq
-		p.holdAtFloor(i, &pd, running)
 		got := f.deliver(i, pd, running, now, p.loads[i])
 		// The commissioning check's delivered command is kept, with its send
 		// time, until the control path reads it, so the loop holds it as the
@@ -539,25 +518,6 @@ func (p *pass) judge(i int, issued Command, exempt, covered bool) (Command, Reas
 	return issued.at(lv, w), reason, running
 }
 
-// holdAtFloor marks a passed zero to load i as one its driver applies by
-// holding the load at its floor, where its pause method says so and it is a
-// pause for want of sustained surplus, passed as issued, of a load the gate
-// holds running at no less than its floor on a confirmed fail-safe and a
-// fresh draw, within the site's hard limit at the floor
-// (DEC-CHARGER-ADMISSION-AND-PAUSE). Every other stop is a stop.
-func (p *pass) holdAtFloor(i int, pd *Passed, running bool) {
-	v, st := p.loads[i], p.f.gate[i]
-	floorW := v.cfg.Load.FloorW
-	c := pd.command
-	if p.f.in().Load(i).PauseMethod != config.PauseHoldFloor || pd.binding != core.BindingNoSustainedSurplus ||
-		pd.reason != "" || c.Kind != Level || c.W != 0 || pd.issued != c || !running || st.inForce.draw() < floorW ||
-		!v.rep.FailSafeConfirmed() || !v.drawFresh || p.siteBreach(i, floorW) {
-		return
-	}
-	pd.hold, pd.floor = true, p.f.in().DeviceLevel(i, floorW, v.stepA, v.rep.Voltage, p.now)
-	p.count(i, floorW)
-}
-
 // holds reports whether the command is one of the system's own commands to
 // run, still holding at the load, at no less than w. The gate resets its
 // command in force to off on a lost link and on a stop of its own, so a command
@@ -645,24 +605,18 @@ func (p *pass) count(i int, w float64) {
 func (f *Interface) deliver(i int, p Passed, running bool, now time.Time, v view) Passed {
 	st := &f.gate[i]
 	if f.clock.Now().After(p.deadline) {
-		p.command, p.reason, p.hold = st.inForce, ReasonLate, false
+		p.command, p.reason = st.inForce, ReasonLate
 		return p
 	}
 	p.level = f.in().DeviceLevel(i, p.command.draw(), v.stepA, v.rep.Voltage, now)
 	if err := f.drv[i].Send(p); err != nil {
 		// A driver that refused the command as past its deadline, time spent
 		// inside the send included, sent nothing: held back as too late.
-		p.command, p.reason, p.hold = st.inForce, ReasonNotDelivered, false
+		p.command, p.reason = st.inForce, ReasonNotDelivered
 		if errors.Is(err, ErrExpired) {
 			p.reason = ReasonLate
 		}
 		return p
-	}
-	if p.hold {
-		// The driver held the load at its floor: that is the command in
-		// force, and the one the core is told it received.
-		floorW := v.cfg.Load.FloorW
-		p.command, p.reason, p.level = FromCore(v.cfg.Levels().Settle(core.Level(floorW), floorW)), ReasonHeldAtFloor, p.floor
 	}
 	cmd := p.command
 	if cmd.Kind == None && st.rec.Lost {

@@ -72,7 +72,7 @@ loads:
     fail_safe_confirm_time: 90s
     charge_point_id: cp-1
     password: secret
-    pause_method: hold-floor
+    pause_method: zero-limit
     step_a: 1
     fail_safe_after: 5m
     response_time: 10s

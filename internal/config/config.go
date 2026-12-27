@@ -188,10 +188,6 @@ const (
 	// PauseZeroLimit pauses by a zero-amp limit, with a stop of the
 	// transaction only where the charger does not honour it. The default.
 	PauseZeroLimit PauseMethod = "zero-limit"
-	// PauseHoldFloor holds the load at its floor where the core pauses it
-	// for want of sustained surplus, for a vehicle that will not wake after a
-	// pause; every other stop still pauses it by a zero-amp limit.
-	PauseHoldFloor PauseMethod = "hold-floor"
 )
 
 // Simulation is the simulated site the simulation mode runs
@@ -873,7 +869,7 @@ func (f *file) readLoad(s *section, reg *device.Registry) Load {
 		readProtections(s.sub("protections", protectionKeys), &protect.Declared{})
 		s.text("charge_point_id")
 		s.text("password")
-		s.oneOf("pause_method", string(PauseZeroLimit), string(PauseHoldFloor))
+		readPauseMethod(s, l.Name)
 		readProgressRate(s, decl, &l, false)
 		return l
 	}
@@ -1476,9 +1472,24 @@ func readCharger(s *section, l *Load) {
 	}
 	l.Password, _ = s.text("password")
 	l.PauseMethod = PauseZeroLimit
-	if m, ok := s.oneOf("pause_method", string(PauseZeroLimit), string(PauseHoldFloor)); ok {
-		l.PauseMethod = PauseMethod(m)
+	readPauseMethod(s, l.Name)
+}
+
+// readPauseMethod judges a charger load's pause_method, whose one value is the
+// zero-amp limit; the withdrawn hold-floor is refused with the change to make
+// (DEC-CHARGER-ADMISSION-AND-PAUSE).
+func readPauseMethod(s *section, name string) {
+	n := s.vals["pause_method"]
+	if n == nil || n.Value != "hold-floor" {
+		s.oneOf("pause_method", string(PauseZeroLimit))
+		return
 	}
+	who := ""
+	if name != "" {
+		who = fmt.Sprintf("load %q: ", name)
+	}
+	s.r.add(n, join(s.path, "pause_method"), "%shold-floor is withdrawn. Use %s or remove the line, then commission the load again",
+		who, PauseZeroLimit)
 }
 
 // readSimulation reads the optional simulated-site section: how often its meter
