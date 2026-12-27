@@ -1,0 +1,12 @@
+id: REQ-PROJECT-INTRODUCTION-001.C2
+type: criterion
+title: Every claim holds for the released system and what is unproven is stated
+status: active
+version: 1
+measurement_type: binary
+verification: analysis
+text: |
+  Every statement and picture in the introduction is true of the system as released, and the introduction states what has not been proven on real equipment and the limits that would change a reader's decision.
+links:
+  - target: REQ-PROJECT-INTRODUCTION-001
+    type: criterion-of

@@ -1,0 +1,16 @@
+id: REQ-PROJECT-INTRODUCTION-001
+type: requirement
+category: functional
+title: A person who finds the project can decide from its introduction whether the system suits their site
+status: active
+priority: should
+version: 1
+text: |
+  The system's project shall let a person who finds it decide, from its public introduction alone, whether the system suits their site.
+rationale: |
+  Someone with solar, or an installer acting for them, decides whether to go further before reading any setup or reference material. If the introduction is hard to follow, hides what a site needs, or promises what has not been proven, they either walk away from something that would have suited them or install something that cannot, on equipment that draws high power.
+links:
+  - target: PER-INSTALLER-001.C1
+    type: derives-from
+  - target: DEC-PROJECT-DOCS-IN-REPOSITORY
+    type: justified-by

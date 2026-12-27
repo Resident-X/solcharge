@@ -1,0 +1,66 @@
+id: EVD-SOL-MAINT-PROJECT-INTRODUCTION-C3-DEMONSTRATION
+type: evidence
+title: demonstration evidence for SOL-MAINT-PROJECT-INTRODUCTION.C3
+status: active
+version: 1
+result: pass
+method: demonstration
+observed_at: "2026-12-26T23:58:13.730488Z"
+artifact:
+  kind: inline
+  artifact_version: ddb5e878bd81c797d0f90448d5b33778e0737e30
+attested_by: crun-9b2a94ecd3fb924a
+text: |
+  Demonstration of SOL-MAINT-PROJECT-INTRODUCTION.C3 on the delivered text (commit ddb5e878, README blob 7f53d771).
+
+  A fresh reader, a separate sonnet session at medium effort that saw no git history, earlier review or working notes, was given the final README, its pictures and the repository and asked to confirm each statement and picture against the code and documents, report unsupported or overstated claims and missing limits that would change a decision, and answer the front-page questions. It reported one ISSUE, a missing limit (the minimum-hold setting draws from the grid or battery when there is no surplus), and notes. That limit and a charger's need to report its draw were then added, and the same reader read the whole final README.md again and reported VERDICT: CLEAN.
+
+  First reading, as reported:
+  device/charger.go`.
+    - `ws://` only, and one connector: `internal/ocpp/link.go`.
+    - Profiles, fail-safe and commissioning: SETUP's reference section.
+    - Battery measured and never commanded: the example configuration and `batteryHolds` in `internal/core/core.go`.
+  - **How to try it** (81-84): the steady scripted site is in `cmd/solcharge/main.go:478-482`. The five-minute check, no-broker behaviour and steps 1-3 match SETUP.
+  - **Safety, not-yet list, documentation, reporting, build, licence**: consistent, and the linked local files exist.
+
+  **Findings**
+
+  1. **ISSUE (missing limit), README.md:69-70 and 74-76.** "A setting holds it at the minimum instead" does not say what that costs.
+     - With `pause_method: hold-floor`, a running charger stays at about 1.4 kW when surplus is gone (`internal/load/gate.go:546-559`).
+     - That power comes from the grid or the site battery, for as long as the demand covers the time and no other stop applies. The example demand covers nearly the whole day.
+     - The list of what "can all run from" the battery (75-76) leaves this out.
+     - Someone whose car will not wake from a pause, or who has a battery, could decide differently. One sentence would fix it: it then draws that 1.4 kW from the grid or your battery when there is no surplus.
+
+  2. **NOTE, README.md:64.** A charger must also report its own power draw and confirm the fail-safe (`internal/device/charger.go`). "Accept charging profiles" alone does not say so, although the commissioning check catches it.
+  3. **NOTE, pictures.** Every frame shows "Alert history (1)", and nothing on the page says what the simulated alert was.
+  4. **NOTE, README.md:81.** "No hardware needs fitting" is true, but steps 1-3 need a Linux amd64 host, root access and a signed-in `gh`. The last is stated only in SETUP.
+  5. **NOTE, length.** `wc -w` gives 1070 against "about 900". The count includes markup, alt text and the diagram, so I don't count it as a fault.
+
+  **Front-page questions (c):** yes on all of them. Before any build or reference detail, the page says what the system does and for whom, what a site needs, what it controls, how to try it and where to go next. It also states that no real charger or heater has been controlled, along with the single-phase, battery, three-phase, forecast and tariff limits.
+
+  **Public-clean:** nothing flagged in the README, pictures, `docs/*.md`, examples or the picture scripts. Hosts are placeholders.
+
+  **Not checked:** I compared claims with this worktree's code, not with the code of the v0.2.1 release. I did not run the trial or the tests.
+
+  VERDICT: ISSUES (1)
+
+  Second reading, of the delivered text, as reported:
+  No issues found in the changed README.
+
+  - **The two changed sentences match the code.**
+    - "Report their power draw": the charger type reports its own draw, and the driver reads it over OCPP (`internal/ocpp/link.go:525,689`). A broker topic for a charger's draw is refused.
+    - Hold at the minimum: `holdAtFloor` (`internal/load/gate.go`) keeps a running charger at its floor when surplus runs short, so the shortfall comes from the grid or the battery. A breach of the import limit, a stale reading or a fault still sets 0 A, as the safety section and the example configuration bear out. This closes my earlier finding.
+  - **The rest of the page is unchanged** since my last reading, and the pictures are too. My earlier checks of them stand.
+  - **No missing limit** that would change a reader's decision.
+  - **Front-page questions:** all are still answered before any build or reference detail, including what has not been proven on real equipment.
+
+  I read the whole final README.md, blob `7f53d771` at HEAD, and the diff from `6efb8eb0`, which changes only those two lines. This was read-only: I ran no tests or trial, and did not compare against the released binary.
+
+  VERDICT: CLEAN
+
+  Not covered: claims were compared with the repository code, whose program matches release v0.2.1; nothing was run on real equipment.
+
+  Addendum: after the reading above, one sentence was added under the charger setting, stating a known fault found while attesting (a load ranked above a charger holding its minimum can stay on from the grid). The same fresh reader read the whole README again (blob c1caa0f9) and reported the sentence true, its earlier finding still closed and nothing else changed: VERDICT: CLEAN.
+links:
+  - target: SOL-MAINT-PROJECT-INTRODUCTION.C3
+    type: satisfies

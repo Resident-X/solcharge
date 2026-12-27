@@ -1,0 +1,12 @@
+id: SOL-MAINT-PROJECT-INTRODUCTION.C2
+type: criterion
+title: The still and animated pictures are regenerated from the shipped card by a committed script
+status: active
+version: 1
+measurement_type: binary
+verification: demonstration
+text: |
+  Build the picture generator: a committed script produces the light and dark stills and the animation from the shipped card with values written out by the program's own run on a synthetic day. The animation shows the surplus rising and falling and the loads' draw following it, up and down. Each picture shows that its data is simulated, has a text alternative, is at most 5 MB and holds nothing real. Out of scope: changing the card or the program, and rendering during build or test.
+links:
+  - target: SOL-MAINT-PROJECT-INTRODUCTION
+    type: criterion-of

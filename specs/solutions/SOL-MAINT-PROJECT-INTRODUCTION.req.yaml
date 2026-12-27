@@ -1,0 +1,37 @@
+id: SOL-MAINT-PROJECT-INTRODUCTION
+type: deliverable
+category: solution
+title: The README is a short front page with pictures of the system and honest limits
+status: active
+version: 1
+text: |
+  Rewrite README.md as the project's front page, following what widely used open-source projects do: the first sentence says what the system is, sentences are short and addressed to the reader, features are concrete, and limits are stated plainly.
+
+  Order: name and one-line pitch; the checks badge the repository host itself serves, and no other badge (release and licence are plain links, so no new external host enters the leak check); a short status callout; a picture of the home-automation card; what it does (four to six bullets in user terms); how it works (one Mermaid diagram and a few sentences); what you need; what it works with; how to try it with simulated devices; safety; what it does not do yet; documentation links; reporting; build and test (brief, linking docs/DEVELOPMENT.md); licence. About 900 words at most. No table of contents, sponsors, star history or comparisons with other projects.
+
+  Build and check detail now in the README moves to docs/DEVELOPMENT.md. The headings and sentences the existing public-readiness test and naming test require stay, so no test is weakened; the report outcomes may sit in a collapsed block.
+
+  Claims: an EV charger over OCPP 1.6J, single-phase; other loads described by a device profile over MQTT; no real charger or heater has been controlled, though the system has run at a site with simulated loads; a site battery is measured and never commanded; three-phase loads, forecasts, time-of-use tariffs and savings figures are not claimed; expected finish times, the wording of some refusals and that the card always explains itself are not promised.
+
+  Fixed by existing tests: the headings Status, Safety and no warranty, Build and test and Reporting; the sentences on warranty, licence, the fast-test command, the security policy and pull requests; the six report outcomes in bold (a collapsed block is fine); no graph node ids; none of the alternative names the naming test bans, so no warning alert block (use note or important). The status callout sits under Status and reporting under Reporting. The word limit counts rendered prose only, not diagram source, badges or image markup. How to try it links to the trial step of the setup guide rather than giving a bare command.
+
+  Pictures: a still of the card in light and dark, chosen by the reader's colour scheme, and an animated GIF of a simulated sunny day with a charger and a profile-described water heater following the surplus. The values come from the program's own run mode on the test rig the release tests already use, over a synthetic day with a smooth solar curve published as the site's solar reading, written out by a test that runs only when a flag asks for it and skips otherwise. Each frame is taken at the next decision where every load has a reason of its own, not the passing wait for another load's measurement, and the script says so. A small standalone harness hands those messages to the shipped card (ha-card/solcharge-card.js), fixes the page's clock to the frame's time, and draws a visible "Simulated data" band outside the card, since the run mode itself marks nothing as simulated. A script committed beside the images renders them with the installed headless browser and video converter, with no new dependency; it is run by hand and is no part of building or testing. Each image file is at most 5 MB, has a text alternative, and contains no real site name, address, identifier or reading. A small fast test checks the README's relative links, the image sizes and the text alternatives.
+rationale: |
+  The README grew as a record of the build: it leads with status and check internals, has no picture, and understates what a site can control. It is the first and often the only page a prospective user reads.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-PROJECT-INTRODUCTION-001.C1
+    type: targets
+  - target: REQ-PROJECT-INTRODUCTION-001.C2
+    type: targets
+  - target: REQ-PROJECT-INTRODUCTION-001.C3
+    type: targets
+  - target: DEC-PROJECT-DOCS-IN-REPOSITORY
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: 69037239fcbbcecbb3c08ff8c7b362e42f70d47acb13d446af9995c72131c298
+  gating_profile: ""

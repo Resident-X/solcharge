@@ -1,0 +1,12 @@
+id: REQ-PROJECT-INTRODUCTION-001.C1
+type: criterion
+title: The introduction says what the system does, what a site needs and how to try it
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |
+  Before any build or reference detail, the introduction states what the system does and for whom, what a site needs to run it, what it can control, how to try it without fitting hardware, and where to go next.
+links:
+  - target: REQ-PROJECT-INTRODUCTION-001
+    type: criterion-of

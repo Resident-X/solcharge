@@ -1,76 +1,135 @@
 # solcharge
 
-Solar-aware scheduler for household loads. It shares the surplus from your solar between the loads you can control (an EV charger
-over OCPP, a heat pump hot water system, and others later) by priority, while keeping what you import from the grid
-to a minimum. It is one static program that reads your grid and solar power, decides what each load may draw, drives
-each load, and shows everything to Home Assistant over MQTT.
+solcharge is a small program that runs your EV charger and other household loads on your own surplus solar power.
 
-It is for people who run their own solar and want their loads to use it, and for the installers who set that up.
+[![Checks](https://github.com/Resident-X/solcharge/actions/workflows/ci.yml/badge.svg)](https://github.com/Resident-X/solcharge/actions/workflows/ci.yml)
+
+It is for people with solar who want to use more of it, and their installers.
 
 ## Status
 
-Work in progress. The system runs end to end in simulation: it validates a site's configuration, commissions an EV
-charger over OCPP, and controls it from the site's measurements on a message broker. It is not yet trialled at a real
-site. To install it, follow [`docs/SETUP.md`](docs/SETUP.md) from the top: it takes you from the release page to a running
-system. The same guide is the setup reference, and [`docs/MQTT.md`](docs/MQTT.md) is the broker contract.
-`task release` builds the release directory (the static linux/amd64 binary, the example configuration, the setup
-documentation, the licence and a checksum file).
+> [!IMPORTANT]
+> **No real charger or heater has been controlled yet**, though it has run at a real site with simulated loads. You can
+> [try it with simulated devices](docs/SETUP.md#step-4-try-it-with-simulated-devices) first.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/card-dark.png">
+  <img alt="The solcharge card with simulated data at 13:30: 7.7 kW of solar, a charger running at 5.2 kW and a water heater running at 2.0 kW, each with its reason." src="docs/images/card-light.png" width="512">
+</picture>
+
+*The card, on simulated data.*
+
+## What it does
+
+- **Follows the sun.** Your charger's power rises and falls with the surplus.
+- **You set the order.** Choose which load is served first, or split the surplus between loads by percent.
+- **Deadlines.** Ask for an amount of energy by a time. It uses the grid when the sun will not be enough, though
+  limits or faults can still make it miss.
+- **Override when you need to.** Force a run or stop a load from Home Assistant.
+- **Says why.** Each load shows its state, its power and a reason.
+- **Errs on the low side.** A load is never started or raised on an old or missing reading it needs.
+
+## How it works
+
+solcharge reads your grid power, and your solar power if you have it, from your MQTT broker. It decides what each
+load may draw, tells the load, and reports to Home Assistant.
+
+```mermaid
+flowchart LR
+  meter[Grid meter and solar] -- MQTT --> solcharge
+  solcharge -- OCPP --> charger[EV charger]
+  solcharge -- MQTT --> other[Other devices]
+  solcharge <-->|MQTT| ha[Home Assistant]
+```
+
+A simulated sunny day: the water heater is served first, and the charger takes what is left, when that is enough.
+
+<img alt="Animation of the card with simulated data from 08:30 to 17:30: solar rises, dips behind clouds and falls, and the charger's power follows it while the water heater runs until the sun is nearly gone." src="docs/images/day.gif" width="512">
+
+## What you need
+
+- Solar, and a meter that publishes your grid power to an MQTT broker, in W or kW, every few seconds. The setup
+  example treats a reading over a minute old as stale. A solar reading is optional. A site battery, if you have one,
+  must publish its power as often.
+- A Linux computer on amd64 (x86-64) that stays on.
+- Home Assistant, to see and control it.
+- A correctly rated installation and the loads you want to control.
+
+## What it works with
+
+- **EV chargers** that speak OCPP 1.6J, report their power draw and accept charging profiles (smart charging). The built-in driver is
+  **single-phase**, for 230 V supplies and chargers with one socket.
+  - It needs about 1.4 kW (6 A) to charge. Below that it pauses. For a car that will not wake from a
+    pause, a setting holds it at that minimum instead, so with no surplus it draws 1.4 kW from the grid or your battery.
+    **Known fault:** with that setting, a load ranked above the charger can also stay on, running from the grid.
+  - You point the charger at solcharge, in place of its maker's service, over an unencrypted `ws://` link.
+- **Other loads**, on/off or adjustable, such as a heat pump water heater. You describe the device's MQTT topics in a
+  [device profile](docs/SETUP.md#device-profiles-and-the-schemas). The device must report its state and power
+  draw every few seconds (the draw can come from a separate topic, such as a meter's), and needs a fail-safe of its own that it reports as armed. No profiles for real products are included.
+- **A site battery**, which solcharge **measures and never commands**. So it cannot stop your battery discharging.
+  A forced run (scheduled ones too), a deadline about to be missed, and a minimum draw or deadline you let use the
+  battery can all run from it.
+
+Each load must pass a commissioning check, which you start, before solcharge turns it up.
+
+## How to try it
+
+No hardware needs fitting. [Step 4 of the setup guide](docs/SETUP.md#step-4-try-it-with-simulated-devices) runs a
+steady made-up house load and sun against a simulated charger, so you will not see the changing day pictured above.
+It needs steps 1 to 3 first. The first check takes about
+five minutes. Without a broker there is no Home Assistant view, only the log.
 
 ## Safety and no warranty
 
-This software controls high-power loads such as an EV charger. It is licensed under the Apache License 2.0
-([`LICENSE`](LICENSE)) and comes with **no warranty and no liability**, as that licence says. A load is only ever
-raised on fresh data, falls to its floor or off when anything is uncertain, and never exceeds the limits in your
-configuration file; none of that replaces a correctly rated installation, your own protective devices or a
-qualified electrician. Commission each load and confirm its fail-safe before relying on it.
+This software controls high-power loads. It is licensed under the Apache License 2.0 ([`LICENSE`](LICENSE)) and
+comes with **no warranty and no liability**, as that licence says. It does not command a load above the limits in
+your configuration file. When a reading it relies on is old or missing, a load is not started or raised. A running load drops to its
+lowest level or off, or keeps a minimum draw you have guaranteed it. None of that replaces
+a correctly rated installation, your own protective devices or a qualified electrician. Commission each load and
+confirm its fail-safe before relying on it.
 
-## Build and test
+## What it does not do yet
 
-You need the Go toolchain and nothing else: `go test -short ./...` runs every fast test, and
-`CGO_ENABLED=0 go build ./cmd/solcharge` builds the program. The requirement graph in `specs/` is readable YAML. The
-engine that manages it is not yet public, so the `sc:*` tasks need it; building and testing do not.
+- Three-phase loads, or watching each phase of a three-phase supply.
+- Solar forecasts.
+- Time-of-use tariffs. It does not move charging to cheap hours.
+- Run on ARM boards such as a Raspberry Pi: no ARM build is released.
+- Promise zero grid import. It reacts to readings, so a passing cloud can cost a little.
+
+## Documentation
+
+- [Setup guide](docs/SETUP.md): download, install, configure and commission.
+- [MQTT reference](docs/MQTT.md): every topic.
+- [State file](docs/STATE.md): what is kept across a restart.
+- [Releases](https://github.com/Resident-X/solcharge/releases).
 
 ## Reporting
 
-Use the forms under **Issues**: a problem, a request or a question. They ask what you were trying to achieve, what
-happened or got in your way, and how much it matters, in your own terms. Leave out anything that identifies your
-site (addresses, hostnames, serial numbers, credentials).
+Use the forms under **Issues**. Leave out anything that identifies your site, such as addresses, hostnames,
+serial numbers or passwords.
 
-A security problem is reported privately, never as an issue: see [`SECURITY.md`](.github/SECURITY.md).
+Report a security problem privately, never as an issue: see [`SECURITY.md`](.github/SECURITY.md).
 
-Every report is judged for the need behind it, which may differ from what was asked, and is closed with one of these
-outcomes and the reason:
+**Pull requests are not accepted yet**, because the tool that plans the changes is not yet public.
 
-- **accepted**: it will be taken up, and the reply says what it became.
-- **accepted in part**: part of it will be taken up; the reply says which and why not the rest.
-- **reframed**: the need behind it differs from what was asked, and the reply says what will be done about that need.
-- **declined**: it does not fit the system's direction, holds only for one site's setup, or would weaken a safety rule.
-- **already covered**: the system already does it, or it is already planned; the reply points to where.
+<details>
+<summary>What happens to a report</summary>
+
+Each report is closed with an outcome and the reason:
+
+- **accepted**: it will be taken up.
+- **accepted in part**: part of it will be taken up, and the reply says why not the rest.
+- **reframed**: the need differs from what was asked.
+- **declined**: it does not fit the direction, suits only one site, or would weaken a safety rule.
+- **already covered**: it exists or is planned.
 - **needs information**: the only outcome that stays open, with a specific question.
 
-**Pull requests are not accepted yet.** Changes here are planned and proven through the requirement graph, which
-outsiders cannot run until its engine is public. Reports are the way to contribute.
+</details>
 
-## Build checks in detail
+## Build and test
 
-Go standard library only; `go test -short ./...` runs every fast test with nothing else installed.
-The checks run through [task](https://taskfile.dev), locally and in CI alike:
+`go test -short ./...` runs every fast test. See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
-- `task check:round` — a build's checks, run on every pull request and every push to `main` on Linux amd64
-  and macOS arm64: vet and compile everything (slow tests included), build the static linux/amd64 binary, and
-  run the whole fast suite through Go's test cache, which re-runs only the tests whose code, imports or the
-  files they read changed. Fails on a failing check or test, or a test still running at the hard limit
-  (`TEST_TIMEOUT`); never on time. Reports the checks' time, the fast suite's time (its tests' times, counting
-  subtests run side by side, added up) and its slowest tests against their targets (all in `Taskfile.yml`), marks times from the cache, and
-  names each fast test over the per-test target as a candidate to mark slow. CI keeps the
-  cache: each push to `main` saves it, and pull requests start from the newest one `main` saved.
-- `task check:full` — every test, slow ones included, with no cached result reused; the daily run on `main`
-  runs this.
-- `task check:daily` — the verdict of the latest full run on `main`, scheduled or started by hand (so a
-  re-run after a fix clears a red one): `green`, `red` (with the run link and the failing tests), `none` or
-  `unknown`. Needs an authenticated `gh`.
-- `task test:slow PKG=./internal/tools/...` — an area's slow tests, on demand.
+## Licence
 
-A slow test skips under `testing.Short()`. Tests that need recorded site days read them only from
-`$SOLCHARGE_REAL_DAYS` and skip when it is unset.
-Pending and excluded parity differences are logged, not failed; `go test -v ./internal/oracle/` shows them.
+[Apache License 2.0](LICENSE).

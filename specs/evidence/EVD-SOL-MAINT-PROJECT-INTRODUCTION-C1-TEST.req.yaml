@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-PROJECT-INTRODUCTION-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-PROJECT-INTRODUCTION.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-26T23:58:13.291727Z"
+artifact:
+  kind: external
+  references:
+    - cmd/solcharge/front_page_test.go::TestFrontPageLinksAndPicturesAreSound,TestFrontPageCheckRefusesEachFault
+    - cmd/solcharge/public_readiness_test.go::TestLicenceAndReadmeAreWrittenForAStranger
+    - internal/ha/card_test.go::TestEveryUserFacingStringUsesOneNameForEachThing
+  artifact_version: ddb5e878bd81c797d0f90448d5b33778e0737e30
+attested_by: crun-9b2a94ecd3fb924a
+links:
+  - target: SOL-MAINT-PROJECT-INTRODUCTION.C1
+    type: satisfies
