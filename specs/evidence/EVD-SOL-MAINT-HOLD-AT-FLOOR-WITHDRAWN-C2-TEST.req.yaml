@@ -1,0 +1,18 @@
+id: EVD-SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-27T10:55:59.37072Z"
+artifact:
+  kind: external
+  references:
+    - internal/ocpp/pause_test.go::TestPauseByZeroLimit,TestPauseFallsBackToStop
+    - internal/config/schema_test.go::TestShippedExampleValidatesAgainstTheSchema
+  artifact_version: d119f9665bde709f8ed1761c5673a776879b5e03
+attested_by: crun-ad56a022c582bcfc
+links:
+  - target: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN.C2
+    type: satisfies
