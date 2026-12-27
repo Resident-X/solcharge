@@ -27,15 +27,18 @@ file holds only the session steps and the operator's pause policy, never a copy 
    corrective solution under the maintenance lane. `unknown` or `none` adds no option and
    does not delay the target question.
 
-   Next to the daily result, show one line on closure, read from `./engine/staircase --format json attestation
-   queue`. It gives two counts:
-   - **Re-attestation pending:** the queue entries flagged for re-attestation.
-   - **Awaiting attestation:** the queue entries with no attestation evidence on disk
-     (`specs/evidence/EVD-<CRIT-ID>-ATTEST*`). The queue is local and a manual attest does not clear its entry,
-     so the disk is what counts.
+   Next to the daily result, show one line on closure, from `python3 .claude/skills/start-work/closure-count.py`
+   in the main checkout (when the script is missing, say so and give no counts). It prints three counts, each with
+   the criteria behind it:
+   - **Changed since last attested:** what is linked to the criterion differs from its newest attestation.
+   - **Never attested:** queued for attestation, with no attestation record.
+   - **Withdrawn or failed:** the newest attestation record is a failure or has been expired.
+
+   Do not report the queue's own re-attestation flags: the engine keeps flagging an older record after a newer
+   one covers the same criterion, and nothing dismisses the flag.
 
    Builds attest what they complete from the graph (stage0-build Step 5c). This sweep is only the backstop: it
-   catches backlog an earlier build missed and flags that need re-attestation. Anything it finds shows up here at
+   catches backlog an earlier build missed and criteria that need re-attestation. Anything it finds shows up here at
    the start of the next session; it is not an option in the list unless the operator picks Other.
 
    Then ask the target question at once. Build its list from one read of the whole delivery chain,
