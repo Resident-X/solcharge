@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  A charger paused for lack of surplus is sent a zero-amp limit, the same as for every other pause. The guides, the example configuration and the schema do not offer a hold at the floor, and the README no longer warns of a load running on from the grid.
+  A running charger paused for lack of surplus is sent a zero-amp limit, the same as for a stop for import above the limit, an import cap, a stale reading, a fault or an off request; its transaction is stopped only where it refuses the zero limit. The schema refuses hold-floor. An inspection of the README, the guides and the example configuration finds no offer of a hold at the floor and no warning of a load running on from the grid because of it, and finds the README saying that a car that will not wake after a pause is not served.
 links:
   - target: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN
     type: criterion-of

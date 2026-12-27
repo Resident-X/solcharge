@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Loading a configuration with pause_method hold-floor on a charger load is refused, and the refusal names the load, says to use zero-limit or remove the line, and says the load must be commissioned again. With zero-limit, or with no pause_method, the configuration is accepted as before. A commissioning record made under hold-floor does not cover the load once it is set to zero-limit.
+  Loading a configuration with pause_method hold-floor on a charger load is refused, also where the load's device type is unknown. The refusal gives the load's name where it has one, says to use zero-limit or remove the line, and says the load must be commissioned again. Any other unknown value is refused as before, naming zero-limit as the only value. With zero-limit, or with no pause_method, the configuration is accepted as before. A commissioning record made under hold-floor is still read, and does not cover the load once the configuration sets zero-limit or leaves the line out.
 links:
   - target: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN
     type: criterion-of
