@@ -1,0 +1,28 @@
+id: EVD-JRN-TUNE-CONTROL-001.C4-ATTEST-4
+type: evidence
+title: Attestation of JRN-TUNE-CONTROL-001.C4
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T12:40:41Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C4","synthesised_at":"2026-12-27T12:40:41.125582Z","entries":[{"input_id":"SOL-BENCH-RECORDED-DAY-COMPARISON","kind":"solution","state":"satisfied","status":"active","artifact_version":"ad13f68c9a155f053cb22a836fb976e9d7fd17b0"},{"input_id":"SOL-BENCH-SITE-RECORDING-AND-REPLAY","kind":"solution","state":"satisfied","status":"active","artifact_version":"448427d64594c879bbc4fbcfa6ea4e50e8b6b908"},{"input_id":"SOL-MAINT-BENCH-VERDICT-SAME-FOOTING","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7e526b735eff964f9adda05afacd4ed893019aa"},{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN","kind":"solution","state":"satisfied","status":"active","artifact_version":"c2812209f6ea882a8a2282831912759222b04664"},{"input_id":"SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE","kind":"solution","state":"satisfied","status":"active","artifact_version":"a40ee43e347b35d67a48e63743e0bb06c64c3da5"},{"input_id":"SOL-MAINT-PROVE-WHOLE-PROGRAM-AND-PERSISTENCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"0b80a5cda58340e1d61d0e39c731a67736b39e98"},{"input_id":"SOL-MAINT-RECORDER-KEEPS-RACING-READINGS","kind":"solution","state":"satisfied","status":"active","artifact_version":"06c72968c37c58f733a5895fb97d72e37449ecd9"},{"input_id":"SOL-PUBLIC-READINESS","kind":"solution","state":"satisfied","status":"active","artifact_version":"181af909f9ffabf68d9dfb8d7ce92bd1451d2ac3"},{"input_id":"SOL-TRIAL-SITE-RECORDING","kind":"solution","state":"satisfied","status":"active","artifact_version":"941643b9a2a55ea278d0bef5ebc3c99e0367aa02"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-TUNE-CONTROL-001.C4, judged at 388d0103, where the full daily run including slow tests passed (https://github.com/Resident-X/solcharge/actions/runs/52099791860).
+
+  Judged again because these contributing inputs were added or changed: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN.
+
+  Final-state intent: the generated scenario set ranks candidate changes in the same order as recorded real days, when those are available. Re-run at 388d0103 with six candidate changes: the net-cost verdict and the order of the six match between the generated scenarios and the recorded day. The agreement line is printed by the tool (SOL-MAINT-PROVE-RANKING-AGREEMENT-LINE).
+
+  Acknowledged scope boundary: the recorded evidence is one day, not the two the earlier attestation stated (one recording contains the other's period); the same verdicts hold on the full day alone. No candidate ranks better than the default, so agreement on an improvement is not shown; at some other price ratios two candidates rank differently; six candidates are a sample.
+
+  Decision: attest, after an independent pass by a fresh agent that tried to refute it.
+links:
+  - target: JRN-TUNE-CONTROL-001.C4
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

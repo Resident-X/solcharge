@@ -1,0 +1,17 @@
+id: EVD-JRN-REVIEW-ENERGY-001.C1-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of JRN-REVIEW-ENERGY-001.C1 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-27T12:41:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: internal/loop/loop.go commissioning-check failure reason
+text: |-
+  Withdraws the attestation. After a failed commissioning check the load's reason is the checker's wording, with internal finding codes joined by semicolons and at times a command to run, which a household member cannot read. No cited test covers this state.
+links:
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: satisfies

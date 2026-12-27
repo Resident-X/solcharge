@@ -1,0 +1,31 @@
+id: EVD-REQ-PROJECT-INTRODUCTION-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-PROJECT-INTRODUCTION-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T12:40:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-PROJECT-INTRODUCTION-001.C2","synthesised_at":"2026-12-27T12:40:42.304498Z","entries":[{"input_id":"SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN","kind":"solution","state":"satisfied","status":"active","artifact_version":"d119f9665bde709f8ed1761c5673a776879b5e03"},{"input_id":"SOL-MAINT-PROJECT-INTRODUCTION","kind":"solution","state":"satisfied","status":"active","artifact_version":"ddb5e878bd81c797d0f90448d5b33778e0737e30"}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-PROJECT-INTRODUCTION-001.C2, judged at 388d0103, where the full daily run including slow tests passed (https://github.com/Resident-X/solcharge/actions/runs/52099791860).
+
+  Judged again because these contributing inputs were added or changed: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN.
+
+  Intent: a reader is told only what the released system does and what is unproven. The latest release v0.2.2 is exactly this commit, so the withdrawn hold-at-floor setting is gone from both and README states a non-waking car is not served; assets are linux/amd64 only, repo public with issue forms, linked files exist, card still matches its caption. Acknowledged scope boundary: analysis, not a gate; the animation was not replayed frame by frame; the whole-amp charger assumption is not stated on the front page.
+
+  Proof:
+  every statement/picture true of the release -> analysis of README.md and docs/images at 388d0103 = released v0.2.2 (0 commits after tag)
+  unproven on real equipment stated -> README Status
+  decision-changing limits stated -> What you need / What it works with / What it does not do yet
+
+  Decision: attest, after an independent pass by a fresh agent that tried to refute it.
+links:
+  - target: REQ-PROJECT-INTRODUCTION-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
