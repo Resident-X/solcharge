@@ -2,11 +2,11 @@ id: EVD-OBL-USABILITY-001.C5-ATTEST
 type: evidence
 title: Attestation of OBL-USABILITY-001.C5
 status: active
-version: 1
+version: 2
 result: pass
 method: analysis
 observed_at: "2026-12-21T02:15:55Z"
-valid_until: until-superseded
+valid_until: "2026-12-27T00:00:00Z"
 artifact:
   kind: external
   reference: '{"schema_version":"1","parent_criterion_id":"OBL-USABILITY-001.C5","synthesised_at":"2026-12-21T02:15:55.971388Z","entries":[{"input_id":"SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES","kind":"solution","state":"satisfied","status":"active","artifact_version":"3b98aa03855d521298145cca3ff4e4fa16e6bcdd"},{"input_id":"SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7d1a6409e73031a25261fb0c0c838359262568b"},{"input_id":"SOL-TRIAL-HOME-AUTOMATION-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"bdc36db4fed084b95065f737bfce155b9c72a3e2"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
@@ -23,6 +23,8 @@ text: |-
   Acknowledged scope boundary: freshness marking is mechanical only for measurement-class entities; energy totals and text sensors rest on system-status and per-load availability, so review must keep checking that any new time-varying value is declared as a measurement.
 
   Decision: attest. No unstated gap against the criterion's final-state intent.
+rationale: |-
+  Withdrawn on re-judgement against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY. The enforcing gate judges freshness only for values declared as measurements, so energy totals, progress figures and text values rest on review. The attestation also relies on REQ-HA-UNAVAILABLE-001.C1, now withdrawn.
 links:
   - target: OBL-USABILITY-001.C5
     type: satisfies
