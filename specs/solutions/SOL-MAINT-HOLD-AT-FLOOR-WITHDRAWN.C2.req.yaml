@@ -1,0 +1,12 @@
+id: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN.C2
+type: criterion
+title: No pause holds a charger at its floor
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A charger paused for lack of surplus is sent a zero-amp limit, the same as for every other pause. The guides, the example configuration and the schema do not offer a hold at the floor, and the README no longer warns of a load running on from the grid.
+links:
+  - target: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN
+    type: criterion-of

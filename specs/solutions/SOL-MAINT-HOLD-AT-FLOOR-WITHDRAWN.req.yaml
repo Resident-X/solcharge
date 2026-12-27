@@ -1,0 +1,23 @@
+id: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN
+type: deliverable
+category: solution
+title: A paused charger is no longer held at its lowest current
+status: active
+version: 1
+text: |
+  The charger setting that holds a paused charger at its lowest current is withdrawn. A configuration that sets pause_method to hold-floor is refused, and the refusal says to use zero-limit or remove the line, and that the load must be commissioned again. zero-limit, set or left out, works as before. The code that applied the hold is removed, so no path holds a paused charger at its floor.
+
+  The README, the example configuration and the configuration schema no longer offer the setting, and the README's known-fault warning goes.
+rationale: |
+  Removes three faults of a setting no real charger has used, instead of redesigning how surplus is shared to fix one of them.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-FLOOR-HOLD-BOUND-001.C1
+    type: targets
+  - target: REQ-FLOOR-HOLD-BOUND-001.C2
+    type: targets
+  - target: REQ-DEMAND-WINDOWS-001.C2
+    type: targets
+  - target: DEC-CHARGER-ADMISSION-AND-PAUSE
+    type: justified-by

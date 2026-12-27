@@ -1,0 +1,12 @@
+id: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN.C1
+type: criterion
+title: The withdrawn setting is refused with the change to make
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Loading a configuration with pause_method hold-floor on a charger load is refused, and the refusal names the load, says to use zero-limit or remove the line, and says the load must be commissioned again. With zero-limit, or with no pause_method, the configuration is accepted as before. A commissioning record made under hold-floor does not cover the load once it is set to zero-limit.
+links:
+  - target: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN
+    type: criterion-of
