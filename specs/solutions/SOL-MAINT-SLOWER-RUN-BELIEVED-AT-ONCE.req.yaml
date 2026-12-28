@@ -64,3 +64,7 @@ links:
     type: justified-by
   - target: REQ-TIME-TO-TARGET-001.C2
     type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: 9ca26c7ec1979ee18a759085123be22578ad13707d7c9bf0086e420cb2377a8b
+  gating_profile: ""
