@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE-C10-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C10
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-28T14:22:04.613115Z"
+artifact:
+  kind: external
+  reference: internal/reqscenario/req_slower_run_test.go::TestPredictionConvergesOnASupportedRegister
+  artifact_version: 27b60fe6e2c73f193e6bea48e6553a247b16baeb
+attested_by: crun-8603b3c2a0059fbf
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C10
+    type: satisfies
