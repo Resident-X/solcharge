@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C5
+type: criterion
+title: A silent link to home automation shows the site and loads unavailable in time
+status: active
+version: 3
+measurement_type: binary
+verification: test
+text: |
+  With the link left silent rather than closed, the site and every load are shown unavailable within the configured time, which is one and a half times the configured broker keep-alive since the broker last heard from the system (REQ-HA-UNAVAILABLE-001.C1). Positive: silent for longer than that time. Near-miss: silent for clearly less and then restored, nothing is shown unavailable. Boundary: at the configured time.
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+    type: criterion-of

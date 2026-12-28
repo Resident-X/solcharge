@@ -342,6 +342,59 @@ func TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack(t *testing.T)
 			t.Errorf("a register movement dropped urgency from the latest start: %+v", p)
 		}
 	})
+	// However the run ends between the two looks, the span the first one found
+	// slow is not remembered, so the second still drops the urgency and nothing
+	// raises it again.
+	for _, c := range []struct {
+		name string
+		cut  func(*testing.T, *rs.Rig)
+	}{
+		{"downtime", func(_ *testing.T, r *rs.Rig) { r.RestartAfter(time.Minute, "", "") }},
+		{"a silent meter", func(_ *testing.T, r *rs.Rig) {
+			r.SilenceLoadMeter()
+			r.Run(time.Minute)
+			r.RestoreLoadMeter()
+		}},
+		{"a lost link", func(_ *testing.T, r *rs.Rig) {
+			r.LoseLink(true)
+			r.Run(time.Minute)
+			r.LoseLink(false)
+		}},
+		{"a stop", func(t *testing.T, r *rs.Rig) {
+			if err := r.AskStop(); err != nil {
+				t.Fatal(err)
+			}
+			r.Run(2 * time.Minute)
+			if err := r.WithdrawStop(); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run("positive: a run ended by "+c.name+" after a slow first look", func(t *testing.T) {
+			r, _ := urgentByOverdueFor(t, 3600, "13:45", true, func(r *rs.Rig) { r.SetYield(0) })
+			r.Run(10 * time.Minute)
+			r.SetYield(coarseYield)
+			if p := toMovement(t, r, 1); !p.Urgent {
+				t.Fatalf("premise: a slow first movement keeps it urgent: %+v", p)
+			}
+			r.Run(time.Minute) // past the write interval
+			c.cut(t, r)
+			r.SetSurplus(coarseSurplus)
+			r.Run(decisionEvery)
+			if p := toMovement(t, r, 2); p.Urgent {
+				t.Fatalf("a second movement on track left it urgent: %+v", p)
+			}
+			from := len(r.Progresses())
+			r.RestartAfter(time.Minute, "", "")
+			r.SetSurplus(coarseSurplus)
+			r.Run(10 * time.Minute)
+			for _, p := range r.Progresses()[from:] {
+				if p.Urgent {
+					t.Fatalf("urgent again after the drop: %+v", p)
+				}
+			}
+		})
+	}
 	// raisedAgain sticks or slows the register after a drop and runs until the
 	// register makes the demand urgent once more.
 	raisedAgain := func(t *testing.T, apply func(*rs.Rig)) *rs.Rig {
@@ -378,6 +431,28 @@ func TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack(t *testing.T)
 			}
 		}
 	})
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load that really is slower is still
+// believed from the run whose first look found it so: the spans measured after
+// that look teach its rate, and the next occurrence starts from it.
+func TestASlowerLoadIsBelievedAfterAFailedFirstLook(t *testing.T) {
+	t.Parallel()
+	const targetWh = 3600.0
+	r, _ := urgentByOverdueFor(t, targetWh, "13:45", false, func(r *rs.Rig) { r.SetYield(0) })
+	r.Run(10 * time.Minute)
+	r.SetYield(coarseYield / 2)
+	if p := toMovement(t, r, 2); !p.Urgent {
+		t.Fatalf("premise: a load at half its rate stays urgent: %+v", p)
+	}
+	toMovement(t, r, 3)
+	runTo(r, decisionEvery, r.Epoch().Add(24*time.Hour+time.Minute))
+	p := r.Progress()
+	truth := time.Duration(targetWh / 1800 * float64(time.Hour))
+	got := p.Deadline.Add(-r.Params().DeadlineMargin).Sub(p.LatestStart)
+	if math.Abs(float64(got-truth)) > r.Params().DeadlineTolerance*float64(truth) {
+		t.Errorf("the next latest start allows %v, want about the %v a load at half its rate takes: %+v", got, truth, p)
+	}
 }
 
 // firstSlow runs until the latest start is earlier than the predicted rate

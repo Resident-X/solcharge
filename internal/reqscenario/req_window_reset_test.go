@@ -25,7 +25,7 @@ func dailySetup(start time.Time) rs.Setup {
 	return rs.Setup{Zone: "Europe/London", Start: start, MeterEvery: 30 * time.Second, Load: rs.LoadModel{EnergyMeter: true}}
 }
 
-// REQ-WINDOW-ENERGY-001.C2, PER-OWNER-001.C2: a daily deadline demand over an
+// REQ-WINDOW-ENERGY-001.C2, PER-OWNER-001.C7: a daily deadline demand over an
 // all-day window is met on two days with no request made. Day one is met from
 // surplus and day two, with surplus too little to meet it, only by drawing from
 // the grid for its deadline. Once met the load stays off, surplus to spare,

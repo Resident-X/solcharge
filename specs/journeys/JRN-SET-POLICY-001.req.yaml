@@ -19,7 +19,7 @@ text: |
   3b. The change would exceed a hard limit: the system refuses it; the policy can never reach beyond the installation configuration.
   3c. The system restarts: the policy in force before the restart still applies.
 links:
-  - target: PER-OWNER-001.C2
-    type: derives-from
   - target: DEF-STANDING-POLICY
     type: uses-term
+  - target: PER-OWNER-001.C7
+    type: derives-from

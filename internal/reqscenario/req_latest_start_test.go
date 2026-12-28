@@ -589,7 +589,7 @@ func TestLatestStartAllowsForTheLoadsOwnLimitAndACapAtThePredictedRate(t *testin
 	})
 }
 
-// OBL-OBJECTIVE-001.C4: from zero surplus a deadline target reachable within the
+// OBL-OBJECTIVE-001.C8: from zero surplus a deadline target reachable within the
 // load's limit is first commanded above off at the first decision at or after
 // the latest start its progress reports, the configured deadline margin before
 // the latest moment that still allows the target, and not one decision before,

@@ -1,0 +1,70 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+type: deliverable
+category: solution
+title: A slower run is believed at once
+status: active
+version: 2
+text: |
+  A run that shows a load slower than the rate in use is believed at once, so the next latest start allows for it (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD), and the proof still missing for seven criteria from the closure re-judgement is added. One PR.
+
+  ## Behaviour
+  Only the latest start, and the urgency judged from it, use the slower of the normal rule and the latest counted run. The learner's rate rule, the expected finish and the will-miss verdict are unchanged. What a run teaches changes only where a first look at overdue-register urgency fails: the spans up to that movement are not remembered (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+
+  Placement: extend the existing seam with a start-only rate beside Learner.Effective in internal/core/deadline/deadline.go, the lower of the present rate and the latest sample, used only by PlanDemand: for the latest start; for the judgement of whether urgency came from an overdue register, or urgency raised by the remembered run is wrongly marked overdue and dropped; and capping the look that drops urgency at the latest sample, or it drops and raises again in one step. The plan's time to target, expected finish and met answer keep today's rate. No new state and no state-file change. Rejected: changing Learner.Rate, which feeds the verdict and what a run teaches, so it would move alerts and shown times and let a run held at a smaller offer teach a low rate; changing TimeToTarget, which also serves run stops, minimum-power demands and previews.
+
+  Existing tests that expect a load slower than the rate in use to be followed only after the configured number of runs change with the rule.
+
+  Documents that describe learning follow (README if it says it, docs/SETUP.md, docs/MQTT.md, docs/STATE.md), including that a configured cautious rate must not be above what the load delivers.
+
+  ## Missing proof (tests only; a behaviour found wrong is fixed in place)
+  - REQ-TIME-TO-TARGET-001.C2: convergence after the configured runs on a supported register, loads faster and slower than the cautious default.
+  - REQ-HA-UNAVAILABLE-001.C1: a link left silent, not closed or taken down, within the configured time.
+  - JRN-CONFIGURE-SITE-001.C7: the commissioning check of the heater repeated while the charger stays controlled.
+  - OBL-OBJECTIVE-001.C1: the configured export value changed and the ranking following it; pricing solar at a constant must fail.
+  - OBL-OBJECTIVE-001.C2: missed surplus judged within load limits and device protections; filing surplus held by a protection or a higher-ranked demand as having no demand must fail.
+  - JRN-TUNE-CONTROL-001.C1 and PER-MAINTAINER-001.C1: the multi-load and on/off benchmark scenarios run twice with their scores pinned; scores differing between runs must fail.
+
+  ## Scope boundary
+  In: the rate rule, its tests, the documents and the proof above.
+  Out: any change to the cautious default or its check, the tolerance, the minimum run, the margin or how a sample is measured; detecting or warning of a coarse register; making coarse registers work (DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER).
+  Out: OBL-USABILITY-001.C5. Tests alone cannot prove it: progress figures and the plan list no decision freshness, so marking them stale needs a behaviour change.
+  Out: any attestation.
+
+  ## Limit of learning
+  Learning is proven only within DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER. A run shorter than that may teach nothing, because its first part is spent bringing the offer down to what the load draws. Making shorter runs or rarer reports teach is out of scope.
+
+  ## At close-out
+  PER-OWNER-001.C7, OBL-OBJECTIVE-001.C8 and JRN-UNATTENDED-DAY-001.C5 supersede PER-OWNER-001.C2, OBL-OBJECTIVE-001.C4 and JRN-UNATTENDED-DAY-001.C1. When this lands, deprecate the three old criteria and move the code comments that cite them to the successors.
+rationale: |
+  Forgetting a slower run when it ends starts the next deadline too late. The missing proof travels with the change so the criteria it touches can be judged once.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-OWNER-001.C7
+    type: targets
+  - target: OBL-OBJECTIVE-001.C8
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C5
+    type: targets
+  - target: REQ-HA-UNAVAILABLE-001.C1
+    type: targets
+  - target: JRN-CONFIGURE-SITE-001.C7
+    type: targets
+  - target: OBL-OBJECTIVE-001.C1
+    type: targets
+  - target: OBL-OBJECTIVE-001.C2
+    type: targets
+  - target: JRN-TUNE-CONTROL-001.C1
+    type: targets
+  - target: PER-MAINTAINER-001.C1
+    type: targets
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER
+    type: justified-by
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: targets
+brief_confirmation:
+  confirmer: claude-sonnet-5-6 independent brief reviewer
+  fingerprint: 9ca26c7ec1979ee18a759085123be22578ad13707d7c9bf0086e420cb2377a8b
+  gating_profile: ""

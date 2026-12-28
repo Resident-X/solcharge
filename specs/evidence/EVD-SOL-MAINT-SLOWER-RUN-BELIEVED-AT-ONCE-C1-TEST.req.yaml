@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-28T14:22:03.905204Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_slower_run_test.go::TestOneSlowerRunMovesTheNextLatestStart,TestASlowerRunTooUncertainToCountChangesNothing,TestOneSlowerRunMovesTheLatestStartOfALearnedLoad,TestAShortTaperStartsTheNextOccurrenceEarlierWithoutAWarning
+    - internal/core/deadline/plan_demand_test.go::TestOnlyTheLatestStartAllowsForASlowerRun,TestUrgencyFromARememberedRunIsNotFromAnOverdueRegister,TestTheLookThatDropsUrgencyAllowsForASlowerRun
+    - internal/reqscenario/req_unmoved_register_test.go::TestASlowerLoadIsBelievedAfterAFailedFirstLook,TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack
+    - internal/core/deadline/register_test.go::TestRestartingTheTotalsDropsTheSampleAndKeepsTheRun
+  artifact_version: 27b60fe6e2c73f193e6bea48e6553a247b16baeb
+attested_by: crun-8603b3c2a0059fbf
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C1
+    type: satisfies

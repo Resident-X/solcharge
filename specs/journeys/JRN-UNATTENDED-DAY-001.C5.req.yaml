@@ -1,0 +1,14 @@
+id: JRN-UNATTENDED-DAY-001.C5
+type: criterion
+title: A day of variable solar and house load ends with every achievable need met, bar one miss after a load slows
+status: active
+version: 1
+measurement_type: rate
+verification: test
+text: |-
+  Over a day with variable cloud and house load and no human action, every configured demand with an achievable deadline reaches its target by its deadline, except that after a load comes to deliver more slowly, one deadline may be missed before the system has seen it run at full power since.
+links:
+  - target: JRN-UNATTENDED-DAY-001
+    type: criterion-of
+  - target: JRN-UNATTENDED-DAY-001.C1
+    type: supersedes

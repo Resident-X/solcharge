@@ -69,6 +69,7 @@ type cmdAt struct {
 type Simulated struct {
 	load.Binding
 	*body
+	observedStepA float64
 }
 
 // body is the load's physical state, which outlives the system's binding to
@@ -393,6 +394,21 @@ func (m *Simulated) AgeRegister(age time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.regAge = age
+}
+
+// SetObservedStepA makes the driver say the load has been seen to apply its
+// commands in steps of a amperes, zero for none seen.
+func (m *Simulated) SetObservedStepA(a float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.observedStepA = a
+}
+
+// ObservedStepA is the step the load has been seen to apply ([load.Resolver]).
+func (m *Simulated) ObservedStepA() float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.observedStepA
 }
 
 // SetYield changes the share of the draw the energy register counts from now,

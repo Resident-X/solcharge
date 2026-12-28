@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C7
+type: criterion
+title: The ranking of two behaviours follows the configured export value
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Changing only the configured export value changes which of two behaviours ranks higher as the net cost says it should (OBL-OBJECTIVE-001.C1), and pricing solar at a constant fails the test. Positive: values well either side of the crossing. Near-miss: a little either side of it. Boundary: a tie at it.
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+    type: criterion-of

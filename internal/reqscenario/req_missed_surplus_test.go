@@ -351,3 +351,70 @@ func TestAHeldBackLoadMissesNothingFromTheInstantTheSiteReadingReachesItsFreshne
 		}
 	}
 }
+
+// REQ-MISSED-SURPLUS-001.C1, DEC-MISSED-SURPLUS-UPPER-BOUND: surplus held
+// back by a device protection or a higher-ranked demand is counted, up to the
+// load's room, attributed to that constraint and never filed as having no
+// demand.
+//   - Positive: a load held off by its minimum off time, and one behind a
+//     higher-ranked demand that takes the surplus.
+//   - Near-miss: export beyond the room is not counted under the protection
+//     either.
+//   - Boundary: once the protection's time has passed nothing more is filed
+//     under it.
+func TestSurplusHeldByAProtectionOrAHigherRankIsAttributedToIt(t *testing.T) {
+	const protection, higher, noDemand = "device-protection", "higher-ranked-demand", "no-demand"
+	grew := func(s interval, by string) float64 {
+		return s.To.Load.TotalMissedBy[by] - s.From.Load.TotalMissedBy[by]
+	}
+	t.Run("a device protection", func(t *testing.T) {
+		const minOff = 10 * time.Minute
+		r := rs.New(t, rs.Setup{Protections: map[string]string{"min_off": "10m"}})
+		room, start := r.Params().MaxW, r.Params().StartTime
+		r.SetSurplus(room + 1500)
+		r.Run(minOff + 5*time.Minute)
+		held, after := 0, 0
+		for _, s := range intervalsOf(r) {
+			switch from, to := s.From.At.Sub(r.Epoch()), s.To.At.Sub(r.Epoch()); {
+			case from <= start+warmup*every: // held for want of sustained surplus
+			case to <= minOff:
+				if got, want := grew(s, protection), room*s.hours(); !near(got, want, 1e-6) || !near(s.To.Load.TotalMissedWh-s.From.Load.TotalMissedWh, want, 1e-6) {
+					t.Errorf("interval ending %v: %v Wh filed under %s of %v Wh missed, want both the room's %v Wh", to, got, protection, s.To.Load.TotalMissedWh-s.From.Load.TotalMissedWh, want)
+				}
+				held++
+			case from >= minOff:
+				if got := grew(s, protection); got != 0 {
+					t.Errorf("interval ending %v: %v Wh filed under %s after it ended", to, got, protection)
+				}
+				after++
+			}
+		}
+		if held == 0 || after == 0 {
+			t.Fatalf("judged %d intervals held and %d after", held, after)
+		}
+		if got := r.Accounts().Load.TotalMissedBy[noDemand]; got != 0 {
+			t.Errorf("%v Wh filed as having no demand", got)
+		}
+	})
+	t.Run("a higher-ranked demand", func(t *testing.T) {
+		r := rs.New(t, rs.Setup{SecondLoad: true, SecondFirst: true,
+			StandingDemands: []rs.Window{window("12:00", "00:00")}, SecondDemands: []rs.Window{window("12:00", "00:00")}})
+		// Enough for the higher-ranked load, and short of both.
+		const surplusW = 5000.0
+		r.SetSurplus(surplusW)
+		r.Run(5 * time.Minute)
+		from := r.Accounts().Load
+		r.Run(5 * time.Minute)
+		to := r.Accounts().Load
+		if r.DrawW() != 0 || r.Second().DrawW() == 0 {
+			t.Fatalf("premise: the higher-ranked load takes the surplus: %v W and %v W", r.DrawW(), r.Second().DrawW())
+		}
+		want := (surplusW - r.Second().DrawW()) * (5 * time.Minute).Hours()
+		if got := to.TotalMissedBy[higher] - from.TotalMissedBy[higher]; !near(got, want, 1e-6) || !near(to.TotalMissedWh-from.TotalMissedWh, want, 1e-6) {
+			t.Errorf("%v Wh filed under %s of %v Wh missed, want both %v Wh", got, higher, to.TotalMissedWh-from.TotalMissedWh, want)
+		}
+		if got := to.TotalMissedBy[noDemand]; got != 0 {
+			t.Errorf("%v Wh filed as having no demand", got)
+		}
+	})
+}

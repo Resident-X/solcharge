@@ -1,0 +1,20 @@
+id: EVD-JRN-TUNE-CONTROL-001.C1-ATTEST-2
+type: evidence
+title: Attestation of JRN-TUNE-CONTROL-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-28T16:42:39Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-TUNE-CONTROL-001.C1","synthesised_at":"2026-12-28T16:42:39.891234Z","entries":[{"input_id":"SOL-BENCH-SCENARIO-GENERATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"60e620aa583932c8df8f88cb204cbc8e8513cf31"},{"input_id":"SOL-MAINT-PROVE-TUNING-AND-STANDING-GATES","kind":"solution","state":"satisfied","status":"active","artifact_version":"3b98aa03855d521298145cca3ff4e4fa16e6bcdd"},{"input_id":"SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/52315616043"},{"input_id":"SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"c713570556de40010266ed92c636ba125859053a"},{"input_id":"SOL-MULTI-LOAD-BENCH-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"43a6f59d48ae159e75a10361f9814759f71b4902"},{"input_id":"TSK-BENCHMARK","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, blind refute pass upheld at 7783f670; full daily check 52325454665 at 3bd7e71b passed every job that got a runner, on both platforms. Proof: TestEveryScenarioClassWholeDayIsReproducibleAndMatchesItsScoreGolden with the three earlier golden tests: every class, repeat equal, changed seed differs, exact comparison, on linux/amd64 and darwin/arm64.
+links:
+  - target: JRN-TUNE-CONTROL-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

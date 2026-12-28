@@ -151,3 +151,83 @@ func TestWalkTheCheckRepeatedForOneLoadLeavesTheOthersControlled(t *testing.T) {
 		t.Errorf("the passes after the repeated checks: charger %v heater %v, %v", sec.Loads["charger"].Passed, sec.Loads["heater"].Passed, err)
 	}
 }
+
+// JRN-CONFIGURE-SITE-001.C7: the heater's check is repeated inside one running
+// system while the charger stays controlled.
+//   - Positive: the charger is commanded throughout each check and its draw
+//     stays what it was as the check began, above its floor.
+//   - Near-miss: the heater receives only the check's commands while it is
+//     checked.
+//   - Boundary: control of the heater resumes when each check ends, and the
+//     check can be repeated.
+func TestWalkTheHeatersCheckIsRepeatedWhileTheChargerIsControlled(t *testing.T) {
+	r := twoLoads(t, nil, nil)
+	// More than the charger can take, so the heater's check has its draw.
+	const solarW = 12000.0
+	r.solar = func(time.Time) float64 { return solarW }
+	if code, out := r.commission(); code != exitOK {
+		t.Fatalf("both loads were not commissioned: exit %d\n%s", code, out)
+	}
+	heater := func() []string { return r.bridge.fleet.Device("heater").Commands() }
+	type check struct {
+		code         int
+		out          string
+		from, to     time.Time
+		given, after []string // the heater's commands during the check and after it
+	}
+	var checks []check
+	code, log, tap := r.control(func() {
+		r.play([]relSeg{{d: 4 * time.Minute, solar: solarW}})
+		for range 2 {
+			c, n := check{from: r.vclk.Now()}, len(heater())
+			c.code, c.out = r.client("commission", "heater")
+			c.to, c.given = r.vclk.Now(), heater()[n:]
+			n = len(heater())
+			r.play([]relSeg{{d: 90 * time.Second, solar: solarW}})
+			c.after = heater()[n:]
+			checks = append(checks, c)
+		}
+	})
+	if code != exitOK {
+		t.Fatalf("the system exited %d:\n%s", code, log)
+	}
+	for i, c := range checks {
+		if c.code != exitOK || !strings.Contains(c.out, "load heater: commissioning check PASSED") || strings.Contains(c.out, "load charger") {
+			t.Fatalf("check %d: exit %d\n%s", i+1, c.code, c.out)
+		}
+		// The check's own run of the heater: off, on, and off again as it
+		// ends; a command of control's would break that shape.
+		if got := slices.Compact(slices.Clone(c.given)); !slices.Equal(got, []string{"OFF", "ON", "OFF"}) {
+			t.Errorf("check %d: the heater was given %q while it was checked", i+1, got)
+		}
+		if !slices.Contains(c.after, "ON") {
+			t.Errorf("check %d: control did not run the heater again within 90 s of the check: %q", i+1, slices.Compact(c.after))
+		}
+		if len(between(sendsOf(tap.events()), c.from, c.to)) == 0 {
+			t.Errorf("check %d: the charger was given no command while the heater was checked", i+1)
+		}
+		// What the charger drew as the check began, which it keeps throughout.
+		var n int
+		var before float64
+		var changed bool
+		for _, s := range r.sample {
+			if !s.at.After(c.from) {
+				before = s.drawW
+				continue
+			}
+			if !s.at.After(c.to) {
+				n++
+				if s.drawW != before && !changed {
+					changed = true
+					t.Errorf("check %d: at %s the charger drew %v W, it drew %v W as the check began", i+1, s.at, s.drawW, before)
+				}
+			}
+		}
+		if !(before > relFloorW) {
+			t.Errorf("check %d: the charger drew %v W as the check began, so a cut to its %v W floor would not show", i+1, before, float64(relFloorW))
+		}
+		if n < 20 {
+			t.Errorf("check %d: only %d samples span the check", i+1, n)
+		}
+	}
+}

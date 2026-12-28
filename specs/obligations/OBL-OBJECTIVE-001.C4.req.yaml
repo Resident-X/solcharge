@@ -1,7 +1,7 @@
 id: OBL-OBJECTIVE-001.C4
 type: criterion
 title: A deadline demand reaches its target by its deadline when achievable
-status: active
+status: deprecated
 version: 1
 measurement_type: rate
 verification: analysis
@@ -10,3 +10,5 @@ text: |
 links:
   - target: OBL-OBJECTIVE-001
     type: criterion-of
+attributes:
+  deprecation_reason: 'Superseded by OBL-OBJECTIVE-001.C8: a slower run is believed at once, bar the first deadline after a load slows'

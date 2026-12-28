@@ -925,6 +925,12 @@ func (r *Rig) Observe(o Observation) {
 	r.mu.Unlock()
 }
 
+// ApplySteps makes the load's driver report that the load applies its commands
+// in steps of a amperes, which reaches the loop as a real driver's observation
+// does, its decisions and what it learns from them alike. [Rig.Observe] feeds
+// the decision alone.
+func (r *Rig) ApplySteps(a float64) { r.car.SetObservedStepA(a) }
+
 // PeakCap sets the standing policy's peak-import cap, zero for none.
 func (r *Rig) PeakCap(w float64) { r.sim.SetPeakCap(w) }
 
@@ -1545,7 +1551,7 @@ func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
 			r.mu.Lock()
 			r.noteAlerts(o.At, l.Alerts)
 			r.progress = append(r.progress, Progress{At: o.At, Demand: p.Demand, HasTarget: p.HasTarget, TargetWh: p.TargetWh,
-				DeliveredWh: p.DeliveredWh, Deadline: p.Deadline, LatestStart: p.LatestStart, Urgent: p.ImportNeeded, Overdue: p.Overdue})
+				DeliveredWh: p.DeliveredWh, Deadline: p.Deadline, LatestStart: p.LatestStart, Urgent: p.ImportNeeded, Overdue: p.Overdue, Expected: p.Expected})
 			r.outcomes = outs
 			var kinds []string
 			for _, al := range l.Alerts {
@@ -1562,8 +1568,9 @@ func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
 
 // Progress is the demand the load serves as a decision showed it: its target
 // and the energy delivered toward it, its deadline, the latest start, whether
-// the demand is urgent (the grid is drawn from to meet it) and whether the
-// deadline passed with the target short.
+// the demand is urgent (the grid is drawn from to meet it), whether the
+// deadline passed with the target short and when the target is expected to be
+// reached, zero where no time is shown.
 type Progress struct {
 	At                    time.Time
 	Demand                string
@@ -1571,6 +1578,7 @@ type Progress struct {
 	TargetWh, DeliveredWh float64
 	Deadline, LatestStart time.Time
 	Urgent, Overdue       bool
+	Expected              time.Time
 }
 
 // Outcome is the record of one ended deadline occurrence: met or missed, when

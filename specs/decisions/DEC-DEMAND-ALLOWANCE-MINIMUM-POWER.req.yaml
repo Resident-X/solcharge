@@ -30,8 +30,6 @@ options_considered:
     reason_rejected: Modes belong to one device at a time and cannot express two demands on one load or a deadline.
 chosen: 'Four grid allowances per demand: surplus only; a minimum power with surplus above it; grid first until the target; grid as needed from the latest start to the deadline'
 links:
-  - target: OBL-OBJECTIVE-001.C4
-    type: addresses
   - target: OBL-OBJECTIVE-001.C1
     type: addresses
   - target: DEF-DEMAND
@@ -42,3 +40,5 @@ links:
     type: uses-term
   - target: DEC-DEMAND-GRID-ALLOWANCE
     type: supersedes
+  - target: OBL-OBJECTIVE-001.C8
+    type: addresses

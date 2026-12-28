@@ -291,7 +291,7 @@ func oneOffDeadlineRig(t *testing.T, margin time.Duration) *rs.Rig {
 		Load: rs.LoadModel{EnergyMeter: true}})
 }
 
-// REQ-ONE-OFF-LIFETIME-001.C4, OBL-OBJECTIVE-001.C4, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION:
+// REQ-ONE-OFF-LIFETIME-001.C4, OBL-OBJECTIVE-001.C8, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION:
 // a one-off target with a deadline, at zero surplus, is first commanded above off
 // at the first decision at or after the latest start its progress reports, which
 // allows for the configured deadline margin, and reaches its target by the

@@ -531,7 +531,7 @@ func (p *unattendedPlay) urgentAt(t *testing.T, load string) time.Time {
 	return time.Time{}
 }
 
-// JRN-UNATTENDED-DAY-001.C1: the released program, in control mode on the
+// JRN-UNATTENDED-DAY-001.C5: the released program, in control mode on the
 // release rig, plays a day with variable solar and house load from the standing
 // policy in its file alone: the heater is a profile-driven device bridged onto
 // the test broker, and nothing but the site's readings and the devices' own
@@ -574,7 +574,7 @@ func TestUnattendedDayRunsOnTheReleaseRigFromTheFileAlone(t *testing.T) {
 	}
 }
 
-// JRN-UNATTENDED-DAY-001.C1: every configured deadline demand on either load
+// JRN-UNATTENDED-DAY-001.C5: every configured deadline demand on either load
 // whose target is reachable by its deadline reaches it, judged by the
 // benchmark's own verdict; surplus alone could not meet them, so the program ran
 // each from the grid.
@@ -600,7 +600,7 @@ func TestUnattendedDayMeetsEveryAchievableDeadline(t *testing.T) {
 	}
 }
 
-// JRN-UNATTENDED-DAY-001.C1: the benchmark's verdict, fed records, judges a
+// JRN-UNATTENDED-DAY-001.C5: the benchmark's verdict, fed records, judges a
 // deadline whose reachable energy equals its target achievable (so a miss there
 // fails), one whose target is a watt-hour beyond what the load could draw not
 // achievable (not a failure, its record naming the cause), and one a watt-hour

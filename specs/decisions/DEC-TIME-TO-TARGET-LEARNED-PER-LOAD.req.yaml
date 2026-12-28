@@ -3,25 +3,31 @@ type: decision
 category: tactical
 title: Time to target is learned per load from its completed runs, starting from a cautious default
 status: active
-version: 1
+version: 3
 decided_by: david
-decided_on: "2026-12-11"
+decided_on: "2026-12-29"
 text: |
-  Each load's rate towards its target is learned from that load's completed runs and kept across restarts; until enough runs exist a configured cautious default applies. Conditions the device reports that change its rate (such as ambient temperature) may enter the prediction. The latest start is re-derived from actual progress, so a wrong prediction costs margin, not the deadline.
+  Each load's rate towards its target is learned from that load's completed runs and kept across restarts; until enough runs exist a configured cautious default applies. A run that shows the load slower than the rate in use is believed at once, for the next latest start and the planning that follows from it, and for nothing else: the expected finish shown before any live measurement, and the warning that a deadline will be missed, keep the normal rule (the configured number of runs, else the default), with the live measurement of a run in progress as before. A faster rate is believed only after the configured number of runs, so one normal run after a slow one returns the latest start to the normal rule and never gives a faster reading than it.
+
+  What a run teaches, and so what is remembered from it, comes only from spans measured from one energy register movement to a later one, however the run ends (downtime, a lost or re-established link, a pause or stop of the load). The unmoved time since the last movement and any span with a decision gap or a register restart are never part of it, time with the load held back teaches nothing, and a change of demand ends no run. Where the first look at urgency raised by an overdue register does not show the load on track, the spans up to that movement are dropped from what the run teaches, as they are from its pace, so only spans measured after it teach; the minimum run already counted stands. So a low span that may only be the register's is not remembered and cannot keep or re-raise the urgency that a second look drops, while a load that really is slower is learned from the spans that follow. Accepted: a run with nothing measurable after such a look teaches nothing.
+
+  A configured cautious rate must not be above what the load delivers. The default, the load's lowest running power, never is.
+
+  Conditions the device reports that change its rate (such as ambient temperature) may enter the prediction. The latest start is re-derived from actual progress within a run, so a prediction that is somewhat too fast is corrected while the margin lasts; that does not cover every case. A load that slows while it runs only on held-back surplus teaches nothing until it next runs at full power. So after a load comes to deliver more slowly, one deadline may be missed before the system has seen it run at full power since.
 rationale: |
   ## Context
-  The latest start is only as good as the prediction behind it, and the owner sets deadlines expecting no daily attention.
+  The latest start is only as good as the prediction behind it, and the owner sets deadlines expecting no daily attention. A slower rate already takes effect within the run that shows it; forgetting it when the run ends would start the next deadline too late. Amended by the owner, 2026-12-28.
 
   ## Trade-offs
-  Learning needs a few runs before it is accurate; the cautious default covers that period at some grid cost.
+  Learning needs a few runs before it is accurate; the cautious default covers that period at some grid cost. Believing a slower run at once means a short run that tapers off makes the next deadline start earlier and may use some grid. The owner prefers a late warning to a false one: a remembered taper must not raise a false warning, so a load that has really slowed may be warned about only once it is measured again or enough runs have counted. After a load comes to deliver more slowly, one deadline may be missed, when the margin does not cover it, before the system has seen it run at full power since. Accepted by the owner, 2026-12-29.
 
   ## Reversibility
   The prediction sits behind one seam; another method can replace it.
 
   ## Consequences
-  What was learned is site data and is persisted with the other records.
+  What was learned is site data and is persisted with the other records. No separate test run is needed: commissioning already runs every load.
 options_considered:
-  - option: Learn each load's rate from its own runs, from a cautious default
+  - option: Learn each load's rate from its own runs, from a cautious default, believing a slower run at once and a faster rate only after the configured number of runs
     reason_rejected: ""
   - option: A fixed configured rate
     reason_rejected: Needs hand tuning per site and drifts with season and ageing.
@@ -29,9 +35,15 @@ options_considered:
     reason_rejected: Few devices report one; it may be added later as an input.
   - option: A physical model of each device
     reason_rejected: Needs per-model parameters nobody has.
-chosen: Learn each load's rate from its own runs, from a cautious default
+  - option: A separate test run to set each load's cautious rate
+    reason_rejected: 'Not needed: the default is never above what the load delivers and commissioning already runs every load; it would draw grid earlier than needed.'
+  - option: Plan every deadline for the slowest rate seen
+    reason_rejected: Draws more grid every night to avoid one miss after a load slows.
+  - option: Learn from runs held back to surplus as well
+    reason_rejected: 'Tried: it misses small shortfalls, needs more stored state and starts some loads far too early.'
+chosen: Learn each load's rate from its own runs, from a cautious default, believing a slower run at once and a faster rate only after the configured number of runs
 links:
-  - target: OBL-OBJECTIVE-001.C4
+  - target: PER-OWNER-001.C7
     type: addresses
-  - target: PER-OWNER-001.C2
+  - target: OBL-OBJECTIVE-001.C8
     type: addresses

@@ -28,9 +28,9 @@ options_considered:
     reason_rejected: It follows from the objective under any tariff where import costs more than export earns; a setting would only allow avoidable import.
 chosen: Once a deadline demand reaches the point where waiting any longer would miss its deadline, it takes surplus ahead of every non-urgent demand and draws grid only for what surplus cannot supply; between urgent demands, priority decides
 links:
-  - target: OBL-OBJECTIVE-001.C4
-    type: addresses
   - target: OBL-OBJECTIVE-001.C5
     type: addresses
   - target: DEF-DEMAND
     type: uses-term
+  - target: OBL-OBJECTIVE-001.C8
+    type: addresses

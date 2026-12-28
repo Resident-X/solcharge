@@ -1,0 +1,14 @@
+id: OBL-OBJECTIVE-001.C8
+type: criterion
+title: A deadline demand reaches its target by its deadline when achievable, bar one miss after a load slows
+status: active
+version: 1
+measurement_type: rate
+verification: analysis
+text: |-
+  Whenever a demand's target is reachable by its deadline within the load's limits, the target is reached by the deadline, with grid draw beginning no earlier than the configured margin before the latest moment predicted for that load as still allowing it, except that after a load comes to deliver more slowly, one deadline may be missed before the system has seen it run at full power since.
+links:
+  - target: OBL-OBJECTIVE-001
+    type: criterion-of
+  - target: OBL-OBJECTIVE-001.C4
+    type: supersedes

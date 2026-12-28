@@ -115,3 +115,66 @@ func TestMinimumPowerDemandIsJudgedAtItsMinimumPowerAcrossItsWindow(t *testing.T
 		t.Error("judged at the learned rate, not the minimum power")
 	}
 }
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a counted run slower than the rate in
+// use moves the latest start to the one its rate gives, and nothing else of the
+// plan: the time to target, the expected time and whether the target is met
+// keep the normal rule. Near-miss: a faster run, and an older slow one behind a
+// later normal run, leave the latest start at the normal rule's. Boundary: a
+// run at exactly the rate in use does too.
+func TestOnlyTheLatestStartAllowsForASlowerRun(t *testing.T) {
+	// 4000 Wh is two hours at the cautious 2000 W and four at 1000 W.
+	by := t0.Add(5 * time.Hour)
+	normal := by.Add(-2*time.Hour - cfg.Margin)
+	for _, c := range []struct {
+		name    string
+		samples []float64
+		start   time.Time
+	}{
+		{"one slower run", []float64{1000}, by.Add(-4*time.Hour - cfg.Margin)},
+		{"a faster run", []float64{4000}, normal},
+		{"a run at exactly the rate in use", []float64{2000}, normal},
+		{"an older slow run behind a later one", []float64{1000, 4000}, normal},
+	} {
+		j := deadline.PlanDemand(cfg, deadline.Learner{Samples: c.samples}, planFacts(t0), by, 4000, deadline.Standing{}, nil)
+		if !j.Plan.LatestStart.Equal(c.start) {
+			t.Errorf("%s: latest start %v, want %v", c.name, j.Plan.LatestStart.Sub(t0), c.start.Sub(t0))
+		}
+		if j.Plan.TimeToTarget != 2*time.Hour || !j.Expected.Equal(t0.Add(2*time.Hour)) || !j.Met {
+			t.Errorf("%s: time to target %v, expected %v, met %v, want the normal rule's two hours", c.name, j.Plan.TimeToTarget, j.Expected.Sub(t0), j.Met)
+		}
+	}
+}
+
+// REQ-LATE-DEADLINE-001.C3: urgency a remembered slower run raised is not
+// urgency only an overdue register raised, so it is held.
+func TestUrgencyFromARememberedRunIsNotFromAnOverdueRegister(t *testing.T) {
+	by := t0.Add(3 * time.Hour)
+	j := deadline.PlanDemand(cfg, deadline.Learner{Samples: []float64{1000}}, planFacts(t0), by, 4000, deadline.Standing{}, nil)
+	if !j.Plan.Urgent || j.Plan.ByOverdue {
+		t.Errorf("plan %+v, want urgent and not by an overdue register", j.Plan)
+	}
+}
+
+// REQ-LATE-DEADLINE-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: the look at a
+// counted movement allows for the latest counted run too, so urgency it would
+// drop is not raised again in the same step: the demand stays urgent from when
+// it first was, with nothing reported dropped. Near-miss: a latest run at the
+// movement's rate lets the urgency drop.
+func TestTheLookThatDropsUrgencyAllowsForASlowerRun(t *testing.T) {
+	// 9200 Wh is two hours at 4600 W and four at 2300 W.
+	for _, c := range []struct {
+		name   string
+		latest float64
+		drops  bool
+	}{{"a slower latest run", 2300, false}, {"a latest run at the movement's rate", 4600, true}} {
+		l := movedLearner(t0.Add(time.Minute), 4600)
+		l.Samples = []float64{4600, 4600, c.latest}
+		prior := deadline.Standing{Urgent: true, UrgentAt: t0, LatestStart: t0, ByOverdue: true}
+		f := facts(t0.Add(time.Minute))
+		p := deadline.PlanDemand(cfg, l, f, f.Now.Add(3*time.Hour), 9200, prior, nil).Plan
+		if p.Dropped != c.drops || p.Urgent == c.drops || (!c.drops && (!p.UrgentAt.Equal(t0) || !p.LookFailed)) {
+			t.Errorf("%s: %+v, want dropped %v", c.name, p, c.drops)
+		}
+	}
+}

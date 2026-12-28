@@ -1,0 +1,20 @@
+id: EVD-REQ-HA-UNAVAILABLE-001.C1-ATTEST-2
+type: evidence
+title: Attestation of REQ-HA-UNAVAILABLE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-28T15:24:25Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-HA-UNAVAILABLE-001.C1","synthesised_at":"2026-12-28T15:24:25.030353Z","entries":[{"input_id":"SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/52315616043"},{"input_id":"SOL-TRIAL-HOME-AUTOMATION-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"bdc36db4fed084b95065f737bfce155b9c72a3e2"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, blind refute pass upheld; full daily check green on both platforms at d64fb8f0. Proof: stop: TestCleanStopShowsUnavailable; crash or cut link: TestAbruptEndOrLostLinkFiresTheWill; silent link, with near-miss and both sides of 1.5 keep-alives: TestASilentBrokerLinkShowsTheSiteAndEveryLoadUnavailable.
+links:
+  - target: REQ-HA-UNAVAILABLE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

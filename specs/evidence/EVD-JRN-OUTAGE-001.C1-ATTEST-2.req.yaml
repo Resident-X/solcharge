@@ -1,0 +1,20 @@
+id: EVD-JRN-OUTAGE-001.C1-ATTEST-2
+type: evidence
+title: Attestation of JRN-OUTAGE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-28T16:47:42Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-OUTAGE-001.C1","synthesised_at":"2026-12-28T16:47:42.112113Z","entries":[{"input_id":"SOL-MAINT-CHARGER-FOUND-RUNNING-IS-KEPT-AT-ITS-FLOOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"39ffa839a252ce7b0f191308f98c491dcdff0a34"},{"input_id":"SOL-MAINT-OUTAGE-WALK-HOLDS-THE-CHARGER","kind":"solution","state":"satisfied","status":"active","artifact_version":"944f1e354f3271db166c27c6328e657ee5ae0d4c"},{"input_id":"SOL-MAINT-PROGRAM-RUNS-FAULTS-AND-ENERGY","kind":"solution","state":"satisfied","status":"active","artifact_version":"a9b8af3ff7ce74c50ea11eac6111c8e5f2825f3c"},{"input_id":"SOL-MAINT-RELEASE-RIG-RELIABLE-ON-LINUX","kind":"solution","state":"satisfied","status":"active","artifact_version":"d7d1a6409e73031a25261fb0c0c838359262568b"},{"input_id":"SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/52315616043"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-TRIAL-HOME-AUTOMATION-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"bdc36db4fed084b95065f737bfce155b9c72a3e2"},{"input_id":"TSK-SITE-TRIAL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, blind refute pass upheld of the changed composition; full daily check 52325454665 at 3bd7e71b passed every job that got a runner, on both platforms. Proof: the program link cut and restore tests; the release outage walk (Linux only) passed in the Linux job of the daily run.
+links:
+  - target: JRN-OUTAGE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

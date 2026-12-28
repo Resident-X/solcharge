@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1154,6 +1155,131 @@ func TestBenchmarkIsReproducibleAndMatchesTheScoreGolden(t *testing.T) {
 	_, seeded := runArgs(t, "-scenarios=broken-summer/4,clear-equinox/1", "-from=10h30m", "-to=11h")
 	if goldenLines(seeded) == string(want) {
 		t.Error("a changed seed left the output unchanged")
+	}
+}
+
+// multiArgs is every multi-load class, the on/off load's among them, over a
+// fixed window of the day.
+func multiArgs(seed string) []string {
+	var ids []string
+	for _, c := range scenario.Classes() {
+		if c.Multi != "" {
+			ids = append(ids, c.Name+"/"+seed)
+		}
+	}
+	return []string{"-scenarios=" + strings.Join(ids, ","), "-from=11h", "-to=13h"}
+}
+
+// multiGoldenLines is [goldenLines] with the multi-load scores and verdicts.
+func multiGoldenLines(out string) string {
+	var b strings.Builder
+	b.WriteString(goldenLines(out))
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Split(l, "\t"); f[0] == "multi-load" || len(f) > 1 && f[1] == "deadlines-met" {
+			b.WriteString(l + "\n")
+		}
+	}
+	return b.String()
+}
+
+// JRN-TUNE-CONTROL-001.C1, PER-MAINTAINER-001.C1: each multi-load and on/off
+// scenario run twice gives byte-equal output, its scores equal to the
+// checked-in ones to the three decimals the report prints, on linux/amd64 in
+// the fast suite and darwin/arm64 in the daily run.
+//   - Positive: a repeated run is equal.
+//   - Near-miss: a changed seed is not.
+//   - Boundary: the comparison is exact, to the last reported digit.
+func TestMultiLoadScenariosAreReproducibleAndMatchTheirScoreGolden(t *testing.T) {
+	c1, a := runArgs(t, multiArgs("1")...)
+	c2, b := runArgs(t, multiArgs("1")...)
+	if c1 != 0 || c2 != 0 || a != b {
+		t.Fatalf("two runs differ (exit %d, %d):\n%s\n---\n%s", c1, c2, a, b)
+	}
+	want, err := os.ReadFile("testdata/golden-multi-scores.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := multiGoldenLines(a)
+	if got != string(want) {
+		t.Errorf("scores differ from testdata/golden-multi-scores.tsv:\n%s\nwant:\n%s", got, want)
+	}
+	for _, id := range multiArgs("1")[:1] {
+		for _, x := range strings.Split(strings.TrimPrefix(id, "-scenarios="), ",") {
+			if !strings.Contains(string(want), x+"\tnet-cost\t") {
+				t.Errorf("the golden holds no score of %s", x)
+			}
+		}
+	}
+	if _, seeded := runArgs(t, multiArgs("2")...); strings.ReplaceAll(multiGoldenLines(seeded), "/2\t", "/1\t") == string(want) {
+		t.Error("a changed seed left the scores unchanged")
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C1: the multi-load and on/off scenarios over their
+// whole days, past every deadline, give byte-equal output on two runs, with the
+// scores, the deadlines met among them, equal to the checked-in ones.
+// Slow: it simulates every multi-load scenario's whole day twice.
+func TestMultiLoadWholeDaysAreReproducibleAndMatchTheirScoreGolden(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: whole days of every multi-load scenario")
+	}
+	whole := multiArgs("1")[:1]
+	c1, a := runArgs(t, whole...)
+	c2, b := runArgs(t, whole...)
+	if c1 != 0 || c2 != 0 || a != b {
+		t.Fatalf("two runs differ (exit %d, %d):\n%s\n---\n%s", c1, c2, a, b)
+	}
+	want, err := os.ReadFile("testdata/golden-multi-day-scores.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := multiGoldenLines(a); got != string(want) {
+		t.Errorf("scores differ from testdata/golden-multi-day-scores.tsv:\n%s\nwant:\n%s", got, want)
+	}
+	if !strings.Contains(string(want), "total\tdeadlines-met\t") {
+		t.Error("the golden holds no deadlines-met score")
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C1: every condition class the generator declares, at one
+// seed over its whole day, past every deadline, gives byte-equal output on two
+// runs, with the scores equal to the checked-in ones on linux/amd64 and
+// darwin/arm64. The classes come from [scenario.Classes], so a class added
+// there fails this until its scores are pinned.
+// Slow: it simulates every class's whole day twice.
+func TestEveryScenarioClassWholeDayIsReproducibleAndMatchesItsScoreGolden(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: the whole day of every scenario class")
+	}
+	t.Setenv(realdays.Env, "")
+	// the two runs share nothing, so they run side by side to halve the wait
+	var out, errs [2]bytes.Buffer
+	var code [2]int
+	var wg sync.WaitGroup
+	for i := range code {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			code[i] = run([]string{"-scenarios=all"}, &out[i], &errs[i])
+		}()
+	}
+	wg.Wait()
+	a, b := out[0].String(), out[1].String()
+	if code[0] != 0 || code[1] != 0 || errs[0].Len() != 0 || errs[1].Len() != 0 || a != b {
+		t.Fatalf("two runs differ or fail (exit %d, %d; stderr %q, %q):\n%s\n---\n%s",
+			code[0], code[1], errs[0].String(), errs[1].String(), a, b)
+	}
+	want, err := os.ReadFile("testdata/golden-all-day-scores.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := multiGoldenLines(a); got != string(want) {
+		t.Errorf("scores differ from testdata/golden-all-day-scores.tsv:\n%s\nwant:\n%s", got, want)
+	}
+	for _, c := range scenario.Classes() {
+		if !strings.Contains(string(want), "\n"+c.Name+"/1\tnet-cost\t") {
+			t.Errorf("the golden holds no score of class %s", c.Name)
+		}
 	}
 }
 

@@ -567,20 +567,22 @@ func TestASpanBelowTheExpectedRateTeachesNothing(t *testing.T) {
 	}
 }
 
-// REQ-LATE-DEADLINE-001.C3: after a failed first look the run's pace and
-// overdue totals start again, the minimum run and the learned sample do not.
-func TestRestartingTheTotalsKeepsTheSampleAndTheRun(t *testing.T) {
+// REQ-LATE-DEADLINE-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: after a
+// failed first look the run's measurement starts again, its sample included;
+// the minimum run already counted stands, and the spans after it teach.
+func TestRestartingTheTotalsDropsTheSampleAndKeepsTheRun(t *testing.T) {
 	m := newMeter(3000, 0)
 	m.mostW = 3600
 	m.run(20 * time.Minute)
-	run, sample := m.l.RunFor, m.l.SampleFor
+	run := m.l.RunFor
 	m.l.RestartTotals()
-	if m.l.MovedFor != 0 || m.l.MovedWh != 0 || m.l.OverWh != 0 || m.l.OverExpectedWh != 0 || m.l.RunFor != run || m.l.SampleFor != sample {
+	if m.l.MovedFor != 0 || m.l.MovedWh != 0 || m.l.OverWh != 0 || m.l.OverExpectedWh != 0 || m.l.SampleFor != 0 || m.l.SampleWh != 0 || m.l.RunFor != run {
 		t.Fatalf("%+v", m.l)
 	}
+	m.run(20 * time.Minute)
 	m.stop()
 	if len(m.l.Samples) != 1 || math.Abs(m.l.Samples[0]-3000)/3000 > ccfg.Tolerance {
-		t.Errorf("samples %v, want one of the whole run", m.l.Samples)
+		t.Errorf("samples %v, want one of the spans since", m.l.Samples)
 	}
 }
 

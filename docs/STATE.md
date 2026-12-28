@@ -101,7 +101,8 @@ targets, written with the energy section: `samples` is the rate, in watts of
 energy delivered, of each of its latest completed runs (at most
 `deadline_runs`), oldest first. Until the load has completed `deadline_runs` runs
 the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
-of `samples`.
+of `samples`. The latest start, and the urgency judged from it, also allow for the
+last of `samples` where that is slower; the verdict and the expected time do not.
 
 The run in progress is `in_run` and `run_for`, the time it has counted not held
 back and not discarded. The load is offered its most when commanded less than a
@@ -130,6 +131,9 @@ accuracy.
 `run_for`, `wh`, `for`, `unsure`) those kinds' time, measured energy, time and
 uncertainty. `last_kind` is the kind of the latest measured span, `anchor_gap`
 the time between the readings before the one that began the span in progress.
+When the first look at urgency raised by an overdue register (below) does not
+show the load on track, the run's pace, overdue totals and sample start again
+from that movement; the time it has counted stands.
 `over_wh` and `over_expected_wh` are the energy measured and expected over every
 counted span, those it was held back in included and those with Low time not.
 `span_for` and `span_wh` are the time and the energy expected since the register

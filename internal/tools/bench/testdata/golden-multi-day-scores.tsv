@@ -1,0 +1,40 @@
+reference	import_value	0.300	export_value	0.050
+multi-deadline-just-achievable/1	unintended-import-wh	0.793	0.793	0.000	no change
+multi-deadline-just-achievable/1	intended-import-wh	4388.047	4388.047	0.000	no change
+multi-deadline-just-achievable/1	solar-used-wh	14686.855	14686.855	0.000	no change
+multi-deadline-just-achievable/1	missed-surplus-wh	1072.222	1072.222	0.000	no change
+multi-deadline-just-achievable/1	net-cost	-0.734	-0.734	0.000	no change
+multi-deadline-just-unachievable/1	unintended-import-wh	0.893	0.893	0.000	no change
+multi-deadline-just-unachievable/1	intended-import-wh	5280.366	5280.366	0.000	no change
+multi-deadline-just-unachievable/1	solar-used-wh	14636.103	14636.103	0.000	no change
+multi-deadline-just-unachievable/1	missed-surplus-wh	1040.714	1040.714	0.000	no change
+multi-deadline-just-unachievable/1	net-cost	-0.732	-0.732	0.000	no change
+multi-onoff-protections/1	unintended-import-wh	641.369	641.369	0.000	no change
+multi-onoff-protections/1	intended-import-wh	5308.510	5308.510	0.000	no change
+multi-onoff-protections/1	solar-used-wh	32785.524	32785.524	0.000	no change
+multi-onoff-protections/1	missed-surplus-wh	2818.450	2818.450	0.000	no change
+multi-onoff-protections/1	net-cost	-1.447	-1.447	0.000	no change
+multi-share-by-weight/1	unintended-import-wh	58.108	58.108	0.000	no change
+multi-share-by-weight/1	intended-import-wh	0.000	0.000	0.000	no change
+multi-share-by-weight/1	solar-used-wh	46711.993	46711.993	0.000	no change
+multi-share-by-weight/1	missed-surplus-wh	5199.618	5199.618	0.000	no change
+multi-share-by-weight/1	net-cost	-2.318	-2.318	0.000	no change
+multi-grid-first/1	unintended-import-wh	9.713	9.713	0.000	no change
+multi-grid-first/1	intended-import-wh	83.800	83.800	0.000	no change
+multi-grid-first/1	solar-used-wh	11057.244	11057.244	0.000	no change
+multi-grid-first/1	missed-surplus-wh	2437.437	2437.437	0.000	no change
+multi-grid-first/1	net-cost	-0.550	-0.550	0.000	no change
+total	unintended-import-wh	710.876	710.876	0.000	no change
+total	intended-import-wh	15060.723	15060.723	0.000	no change
+total	solar-used-wh	119877.717	119877.717	0.000	no change
+total	missed-surplus-wh	12568.441	12568.441	0.000	no change
+total	net-cost	-5.781	-5.781	0.000	no change
+multi-deadline-just-achievable/1	deadlines-met	1.000	1.000	0.000	no change
+multi-deadline-just-unachievable/1	deadlines-met	0.000	0.000	0.000	no change
+total	deadlines-met	1.000	1.000	0.000	no change
+multi-load	multi-deadline-just-achievable/1	PASS	deadlines met 1 of 1
+multi-load	multi-deadline-just-unachievable/1	PASS	deadlines met 0 of 1
+multi-load	multi-onoff-protections/1	PASS
+multi-load	multi-share-by-weight/1	PASS
+multi-load	multi-grid-first/1	PASS
+multi-load	total	deadlines met 1 of 2

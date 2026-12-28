@@ -28,7 +28,7 @@ options_considered:
     reason_rejected: the owner loses the record of what was left unmet, and the shortfall at the stop is useful when the stop was a mistake
 chosen: Record the occurrence as stopped, with the shortfall at the stop and the stop as its reason
 links:
-  - target: OBL-OBJECTIVE-001.C4
-    type: addresses
   - target: JRN-UNATTENDED-DAY-001.C3
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C8
     type: addresses

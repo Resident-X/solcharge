@@ -718,4 +718,23 @@ func TestRankingOfTwoBehavioursFollowsTheConfiguredValuesAndReverses(t *testing.
 	if got := rank(cross*3, siteExport); got != "better" {
 		t.Errorf("with the import value changed to cross the net costs the second behaviour ranks %q, want better", got)
 	}
+	// The export value alone crosses them too: below the value at which the
+	// solar given up is worth the import avoided the second ranks better,
+	// above it worse.
+	exportCross := siteImport * dU / dS
+	for _, x := range []struct {
+		name   string
+		export float64
+		want   string
+	}{
+		{"well below the crossing", exportCross / 2, "better"},
+		{"just below it", exportCross * 0.99, "better"},
+		{"at it", exportCross, "tie"},
+		{"just above it", exportCross * 1.01, "worse"},
+		{"well above it", exportCross * 2, "worse"},
+	} {
+		if got := rank(siteImport, x.export); got != x.want {
+			t.Errorf("with only the export value changed, %s, the second behaviour ranks %q, want %q", x.name, got, x.want)
+		}
+	}
 }

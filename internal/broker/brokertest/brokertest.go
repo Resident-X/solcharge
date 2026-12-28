@@ -143,6 +143,10 @@ type Proxy struct {
 	// at once, so a client that retries finds the path gone for as long as it
 	// stays down, not open again the moment it is cut.
 	refusing bool
+	// open is closed while the path carries what it is given, and not while
+	// it is silent; heard is called as it gives the broker anything.
+	open  chan struct{}
+	heard func()
 }
 
 // NewProxy runs a proxy to b until the test ends.
@@ -152,7 +156,8 @@ func NewProxy(tb testing.TB, b *Broker) *Proxy {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	p := &Proxy{URL: "tcp://" + ln.Addr().String(), ln: ln}
+	p := &Proxy{URL: "tcp://" + ln.Addr().String(), ln: ln, open: make(chan struct{})}
+	close(p.open)
 	target := strings.TrimPrefix(b.URL, "tcp://")
 	go func() {
 		for {
@@ -167,20 +172,95 @@ func NewProxy(tb testing.TB, b *Broker) *Proxy {
 				_ = c.Close()
 				continue
 			}
-			up, err := net.Dial("tcp", target)
-			if err != nil {
-				_ = c.Close()
-				continue
-			}
 			p.mu.Lock()
-			p.cs = append(p.cs, c, up)
+			p.cs = append(p.cs, c)
 			p.mu.Unlock()
-			go func() { _, _ = io.Copy(up, c); _ = up.Close() }()
-			go func() { _, _ = io.Copy(c, up); _ = c.Close() }()
+			go p.join(c, target)
 		}
 	}()
-	tb.Cleanup(func() { _ = ln.Close(); p.Cut() })
+	tb.Cleanup(func() { _ = ln.Close(); p.Cut(); p.Restore() })
 	return p
+}
+
+// join carries the connection c to the broker at target, once the path is not
+// silent.
+func (p *Proxy) join(c net.Conn, target string) {
+	<-p.gate()
+	up, err := net.Dial("tcp", target)
+	if err != nil {
+		_ = c.Close()
+		return
+	}
+	p.mu.Lock()
+	p.cs = append(p.cs, up)
+	p.mu.Unlock()
+	go p.carry(up, c, true)
+	go p.carry(c, up, false)
+}
+
+// carry copies from one end of a connection to the other, holding what it has
+// while the path is silent.
+func (p *Proxy) carry(to, from net.Conn, toBroker bool) {
+	defer func() { _ = to.Close() }()
+	b := make([]byte, 32*1024)
+	for {
+		n, err := from.Read(b)
+		if n > 0 {
+			<-p.gate()
+			if toBroker {
+				p.mu.Lock()
+				heard := p.heard
+				p.mu.Unlock()
+				if heard != nil {
+					heard()
+				}
+			}
+			if _, werr := to.Write(b[:n]); werr != nil {
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (p *Proxy) gate() chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.open
+}
+
+// Silence leaves the path silent, as a link does that carries nothing and says
+// nothing: every connection stays open, and what either end sends, or a new
+// connection, waits until [Proxy.Restore].
+func (p *Proxy) Silence() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	select {
+	case <-p.open:
+		p.open = make(chan struct{})
+	default:
+	}
+}
+
+// Restore ends [Proxy.Silence]: what waited is carried on.
+func (p *Proxy) Restore() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	select {
+	case <-p.open:
+	default:
+		close(p.open)
+	}
+}
+
+// OnHeard has fn called each time the path gives the broker anything, for a
+// test that times a silence from the last of them.
+func (p *Proxy) OnHeard(fn func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.heard = fn
 }
 
 // Cut ends every connection through the proxy at once; new ones are accepted.

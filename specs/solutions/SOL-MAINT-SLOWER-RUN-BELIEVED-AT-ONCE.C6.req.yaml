@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C6
+type: criterion
+title: Either load is commissioning-checked while the other stays controlled
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through a run of the program against simulated devices, the heater's commissioning check is repeated while the charger stays controlled, as the charger's is while the heater stays controlled (JRN-CONFIGURE-SITE-001.C7). Positive: the other load is commanded and drawing throughout. Near-miss: the checked load receives only the check's commands. Boundary: control of the checked load resumes when the check ends, and the check can be repeated.
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+    type: criterion-of

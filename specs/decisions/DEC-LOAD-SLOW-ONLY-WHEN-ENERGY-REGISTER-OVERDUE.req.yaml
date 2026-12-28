@@ -47,9 +47,9 @@ options_considered:
     reason_rejected: a second freeze would leave a healthy load importing to the end of the window
 chosen: Predict a load at its expected rate until its register should have moved, and drop urgency raised only by an overdue register once the register shows the load on track
 links:
-  - target: OBL-OBJECTIVE-001.C4
-    type: addresses
   - target: REQ-LATEST-START-001.C4
     type: addresses
   - target: REQ-LATE-DEADLINE-001.C3
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C8
     type: addresses

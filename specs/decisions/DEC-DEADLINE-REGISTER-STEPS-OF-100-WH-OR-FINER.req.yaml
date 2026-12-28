@@ -1,0 +1,37 @@
+id: DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER
+type: decision
+category: assumption
+title: A deadline is promised for a load whose energy register moves in steps of 100 Wh or finer
+status: active
+version: 1
+decided_by: david
+text: |
+  For now, a deadline is promised for a load whose energy register moves in steps of 100 Wh or finer and is reported at least every 30 seconds, whether or not it has moved, and whose normal runs deliver at least 500 Wh and last at least 10 minutes. A coarser or less often reported register, or shorter runs, are not supported for deadlines; the system does not detect them or warn about them.
+rationale: |
+  Owner, 2026-12-28: record the actual limit of the present design, whatever it is, for now. It is a measured limit, not a need of its own.
+
+  ## Measured
+  In the running program against simulated loads drawing 1.4 to 7 kW on a 100 Wh register, with a rate in use both faster than the load (15% to three times) and at the cautious default below it:
+  - Reported every 30 s with runs of at least 500 Wh and 10 minutes, every run taught, within 4% of the load's rate.
+  - With runs of only 500 Wh and 5 minutes, some slower runs taught nothing at every reporting interval, down to 10 s and on movement alone: the first part of a short run is spent bringing the offer down to what the load draws.
+  - Slower loads alone were learned from shorter runs (7 minutes at 30 s, 6 minutes at 10 s). At 30 s a load faster than the cautious default was not always learned from runs under 10 minutes, and at 60 s often not at all.
+  - Reported only when it moves, slower loads needed 12 minute runs and faster ones were often not learned.
+  - Coarser registers: with 500 Wh steps deadlines are missed; with 100 Wh steps they were met in the swept cases, bar one extreme case 1 Wh short.
+
+  ## Not measured
+  Real hardware; on/off loads; irregular or delayed reporting; loads outside 1.4 to 7 kW; surplus that varies within a run.
+options_considered:
+  - option: Promise deadlines only on registers of 100 Wh steps or finer, reported often enough, with normal runs of at least 500 Wh
+    reason_rejected: ""
+  - option: Make the scheduler work with coarse registers
+    reason_rejected: the owner accepts the measured limit for now
+chosen: Promise deadlines only on registers of 100 Wh steps or finer, reported often enough, with normal runs of at least 500 Wh
+links:
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: addresses
+  - target: PER-OWNER-001.C7
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C8
+    type: addresses
+  - target: JRN-UNATTENDED-DAY-001.C5
+    type: addresses

@@ -1,7 +1,7 @@
 id: JRN-UNATTENDED-DAY-001.C1
 type: criterion
 title: A day of variable solar and house load ends with every achievable need met
-status: active
+status: deprecated
 version: 1
 measurement_type: rate
 verification: test
@@ -10,3 +10,5 @@ text: |-
 links:
   - target: JRN-UNATTENDED-DAY-001
     type: criterion-of
+attributes:
+  deprecation_reason: 'Superseded by JRN-UNATTENDED-DAY-001.C5: a slower run is believed at once, bar the first deadline after a load slows'

@@ -30,5 +30,5 @@ chosen: Assume the site's import and export values are constant over time; time-
 links:
   - target: OBL-OBJECTIVE-001.C1
     type: addresses
-  - target: OBL-OBJECTIVE-001.C4
+  - target: OBL-OBJECTIVE-001.C8
     type: addresses
