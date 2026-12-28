@@ -147,8 +147,10 @@ func (l *Loop) progressOf(name string, out demand.Outcome, served []demand.Serve
 	}
 	// REQ-HA-LOAD-PROGRESS-001.C2: a load drawing and making progress shows
 	// the time at the rate it achieves, never above what it can draw now; the
-	// learned time stands before then. The plan, latest start and import need
-	// stay on the learned time (DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING).
+	// learned time stands before then. The plan's time to target stays on the
+	// learned time (DEC-EXPECTED-COMPLETION-SHOWS-ACHIEVED-RATE-WHEN-RUNNING);
+	// its latest start and import need also allow for a slower latest run
+	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 	st := l.stretchOf(name)
 	key := s.Key
 	if s.OneOff { // a one-off target replacing a standing demand is another demand

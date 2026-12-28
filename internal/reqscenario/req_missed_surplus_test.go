@@ -382,7 +382,7 @@ func TestSurplusHeldByAProtectionOrAHigherRankIsAttributedToIt(t *testing.T) {
 					t.Errorf("interval ending %v: %v Wh filed under %s of %v Wh missed, want both the room's %v Wh", to, got, protection, s.To.Load.TotalMissedWh-s.From.Load.TotalMissedWh, want)
 				}
 				held++
-			case from >= minOff+every:
+			case from >= minOff:
 				if got := grew(s, protection); got != 0 {
 					t.Errorf("interval ending %v: %v Wh filed under %s after it ended", to, got, protection)
 				}

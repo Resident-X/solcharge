@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -60,12 +61,16 @@ func TestASilentBrokerLinkShowsTheSiteAndEveryLoadUnavailable(t *testing.T) {
 		}
 
 		// Near-miss.
+		view.log = map[string][]string{}
 		r.proxy.Silence()
 		time.Sleep(time.Second)
 		r.proxy.Restore()
 		time.Sleep(within)
 		if got := status(); got != "online" {
 			t.Fatalf("after a second of silence the system is %q", got)
+		}
+		if got := view.log["solcharge/status"]; slices.Contains(got, "offline") {
+			t.Fatalf("a second of silence showed the system unavailable: %q", got)
 		}
 
 		// Positive and boundary.

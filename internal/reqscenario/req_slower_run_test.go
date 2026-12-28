@@ -95,6 +95,47 @@ func TestOneSlowerRunMovesTheNextLatestStart(t *testing.T) {
 	}
 }
 
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a slower run is believed at once on a
+// load whose rate is already learned too, where the learned rate still holds
+// the faster runs before it.
+func TestOneSlowerRunMovesTheLatestStartOfALearnedLoad(t *testing.T) {
+	t.Parallel()
+	const slowW = 1840
+	s := ranRig(t, "3000", 16, "23:30")
+	for range s.p.DeadlineRuns {
+		s.ran(slowRun, slowSurplusW, slowMostW)
+	}
+	s.startsAt(slowMostW, "after the configured number of normal runs")
+	s.ran(slowRun, slowSurplusW, slowW)
+	s.startsAt(slowW, "after one slow run of a learned load")
+}
+
+// DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: offered less than one step
+// under its most, a load counts as offered its most, so delivering less moves
+// the latest start. The load is seen to apply a coarser step than configured,
+// which holds its command less than one such step under the most.
+func TestARunOfferedLessThanAStepUnderTheMostReadsAsSlower(t *testing.T) {
+	t.Parallel()
+	const slowW = 1840
+	const most, offered, seenStepW = 15.5 * 230.0, 15 * 230.0, 230.0
+	s := ranRig(t, "3600", 16, "23:30", func(u *rs.Setup) { u.LoadHardLimitA = "15.5" })
+	// No earlier command, on the finer step, is left in force.
+	s.SetSurplus(0)
+	s.Run(2 * time.Minute)
+	s.ApplySteps(seenStepW / 230)
+	s.SetSurplus(slowSurplusW)
+	s.SetYield(slowW / offered * (1 + 1e-9))
+	s.Satisfy(false)
+	s.Run(10 * time.Minute)
+	if got := s.DrawW(); got != offered || !(got > most-seenStepW) {
+		t.Fatalf("premise: the load is offered %v W, want %v W, less than one step under %v W: %s", got, offered, most, s.Reason())
+	}
+	s.Run(slowRun)
+	s.Satisfy(true)
+	s.Run(30 * time.Second)
+	s.startsAt(slowW, "after a run offered less than a step under the most")
+}
+
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a run whose timing uncertainty is above
 // the limit changes nothing. On a 300 Wh register read every 75 s a run holding
 // one measured step of a slow load is too uncertain, and one holding two is
@@ -377,17 +418,18 @@ func TestPredictionConvergesOnASupportedRegister(t *testing.T) {
 	const rate = 2000.0
 	tol := probe.DeadlineTolerance
 	for _, c := range []struct {
-		name  string
-		trueW float64
-		early bool // within tolerance after one run fewer than the number
+		name                        string
+		cautiousW, targetKWh, trueW float64
+		early                       bool // within tolerance after one run fewer than the number
 	}{
-		{"positive: several times the default", slowMostW, false},
-		{"positive: slower than the default", 0.6 * rate, true},
-		{"near-miss: a little faster than the tolerance", rate * (1 + tol) * 1.05, false},
-		{"boundary: exactly the tolerance from the default", rate * (1 + tol), true},
+		// A lower default, and a target it can still reach by the deadline.
+		{"positive: several times the default", 1000, 8, slowMostW, false},
+		{"positive: slower than the default", rate, 12, 0.6 * rate, true},
+		{"near-miss: a little faster than the tolerance", rate, 12, rate * (1 + tol) * 1.05, false},
+		{"boundary: exactly the tolerance from the default", rate, 12, rate * (1 + tol), true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := supported(t, "2000", "16", 12)
+			s := supported(t, fmt.Sprint(c.cautiousW), "16", c.targetKWh)
 			check := func(want bool, after string) {
 				t.Helper()
 				p := s.Progress()

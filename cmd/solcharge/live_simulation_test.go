@@ -28,6 +28,8 @@ type view struct {
 	c    mqtt.Client
 	msgs chan [2]string
 	seen map[string]string
+	// log, once set, keeps every payload taken in, by topic.
+	log map[string][]string
 }
 
 func watchBroker(t *testing.T, b *brokertest.Broker) *view {
@@ -51,6 +53,9 @@ func (v *view) get(topic string) string {
 		select {
 		case m := <-v.msgs:
 			v.seen[m[0]] = m[1]
+			if v.log != nil {
+				v.log[m[0]] = append(v.log[m[0]], m[1])
+			}
 		default:
 			return v.seen[topic]
 		}

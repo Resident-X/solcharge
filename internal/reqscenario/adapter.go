@@ -925,6 +925,12 @@ func (r *Rig) Observe(o Observation) {
 	r.mu.Unlock()
 }
 
+// ApplySteps makes the load's driver report that the load applies its commands
+// in steps of a amperes, which reaches the loop as a real driver's observation
+// does, its decisions and what it learns from them alike. [Rig.Observe] feeds
+// the decision alone.
+func (r *Rig) ApplySteps(a float64) { r.car.SetObservedStepA(a) }
+
 // PeakCap sets the standing policy's peak-import cap, zero for none.
 func (r *Rig) PeakCap(w float64) { r.sim.SetPeakCap(w) }
 

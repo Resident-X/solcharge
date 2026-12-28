@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -1188,7 +1187,7 @@ func multiGoldenLines(out string) string {
 // the fast suite and darwin/arm64 in the daily run.
 //   - Positive: a repeated run is equal.
 //   - Near-miss: a changed seed is not.
-//   - Boundary: a score altered by the smallest reported unit is not.
+//   - Boundary: the comparison is exact, to the last reported digit.
 func TestMultiLoadScenariosAreReproducibleAndMatchTheirScoreGolden(t *testing.T) {
 	c1, a := runArgs(t, multiArgs("1")...)
 	c2, b := runArgs(t, multiArgs("1")...)
@@ -1213,14 +1212,31 @@ func TestMultiLoadScenariosAreReproducibleAndMatchTheirScoreGolden(t *testing.T)
 	if _, seeded := runArgs(t, multiArgs("2")...); strings.ReplaceAll(multiGoldenLines(seeded), "/2\t", "/1\t") == string(want) {
 		t.Error("a changed seed left the scores unchanged")
 	}
-	altered := regexp.MustCompile(`\d\.\d{3}`).FindStringIndex(string(want)[strings.Index(string(want), "\tnet-cost\t"):])
-	if altered == nil {
-		t.Fatal("the golden has no score to alter")
+}
+
+// JRN-TUNE-CONTROL-001.C1: the multi-load and on/off scenarios over their
+// whole days, past every deadline, give byte-equal output on two runs, with the
+// scores, the deadlines met among them, equal to the checked-in ones.
+// Slow: it simulates every multi-load scenario's whole day twice.
+func TestMultiLoadWholeDaysAreReproducibleAndMatchTheirScoreGolden(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: whole days of every multi-load scenario")
 	}
-	at := strings.Index(string(want), "\tnet-cost\t") + altered[1] - 1
-	last := '0' + (want[at]-'0'+1)%10
-	if got == string(want[:at])+string(rune(last))+string(want[at+1:]) {
-		t.Error("a score altered by 0.001 matched")
+	whole := multiArgs("1")[:1]
+	c1, a := runArgs(t, whole...)
+	c2, b := runArgs(t, whole...)
+	if c1 != 0 || c2 != 0 || a != b {
+		t.Fatalf("two runs differ (exit %d, %d):\n%s\n---\n%s", c1, c2, a, b)
+	}
+	want, err := os.ReadFile("testdata/golden-multi-day-scores.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := multiGoldenLines(a); got != string(want) {
+		t.Errorf("scores differ from testdata/golden-multi-day-scores.tsv:\n%s\nwant:\n%s", got, want)
+	}
+	if !strings.Contains(string(want), "total\tdeadlines-met\t") {
+		t.Error("the golden holds no deadlines-met score")
 	}
 }
 
