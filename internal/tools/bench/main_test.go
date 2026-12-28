@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1237,6 +1238,48 @@ func TestMultiLoadWholeDaysAreReproducibleAndMatchTheirScoreGolden(t *testing.T)
 	}
 	if !strings.Contains(string(want), "total\tdeadlines-met\t") {
 		t.Error("the golden holds no deadlines-met score")
+	}
+}
+
+// JRN-TUNE-CONTROL-001.C1: every condition class the generator declares, at one
+// seed over its whole day, past every deadline, gives byte-equal output on two
+// runs, with the scores equal to the checked-in ones on linux/amd64 and
+// darwin/arm64. The classes come from [scenario.Classes], so a class added
+// there fails this until its scores are pinned.
+// Slow: it simulates every class's whole day twice.
+func TestEveryScenarioClassWholeDayIsReproducibleAndMatchesItsScoreGolden(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: the whole day of every scenario class")
+	}
+	t.Setenv(realdays.Env, "")
+	// the two runs share nothing, so they run side by side to halve the wait
+	var out, errs [2]bytes.Buffer
+	var code [2]int
+	var wg sync.WaitGroup
+	for i := range code {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			code[i] = run([]string{"-scenarios=all"}, &out[i], &errs[i])
+		}()
+	}
+	wg.Wait()
+	a, b := out[0].String(), out[1].String()
+	if code[0] != 0 || code[1] != 0 || errs[0].Len() != 0 || errs[1].Len() != 0 || a != b {
+		t.Fatalf("two runs differ or fail (exit %d, %d; stderr %q, %q):\n%s\n---\n%s",
+			code[0], code[1], errs[0].String(), errs[1].String(), a, b)
+	}
+	want, err := os.ReadFile("testdata/golden-all-day-scores.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := multiGoldenLines(a); got != string(want) {
+		t.Errorf("scores differ from testdata/golden-all-day-scores.tsv:\n%s\nwant:\n%s", got, want)
+	}
+	for _, c := range scenario.Classes() {
+		if !strings.Contains(string(want), "\n"+c.Name+"/1\tnet-cost\t") {
+			t.Errorf("the golden holds no score of class %s", c.Name)
+		}
 	}
 }
 

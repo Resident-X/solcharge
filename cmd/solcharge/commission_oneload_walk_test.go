@@ -154,7 +154,8 @@ func TestWalkTheCheckRepeatedForOneLoadLeavesTheOthersControlled(t *testing.T) {
 
 // JRN-CONFIGURE-SITE-001.C7: the heater's check is repeated inside one running
 // system while the charger stays controlled.
-//   - Positive: the charger is commanded and draws throughout each check.
+//   - Positive: the charger is commanded throughout each check and its draw
+//     stays what it was as the check began, above its floor.
 //   - Near-miss: the heater receives only the check's commands while it is
 //     checked.
 //   - Boundary: control of the heater resumes when each check ends, and the
@@ -205,14 +206,25 @@ func TestWalkTheHeatersCheckIsRepeatedWhileTheChargerIsControlled(t *testing.T) 
 		if len(between(sendsOf(tap.events()), c.from, c.to)) == 0 {
 			t.Errorf("check %d: the charger was given no command while the heater was checked", i+1)
 		}
+		// What the charger drew as the check began, which it keeps throughout.
 		var n int
+		var before float64
+		var changed bool
 		for _, s := range r.sample {
-			if s.at.After(c.from) && !s.at.After(c.to) {
+			if !s.at.After(c.from) {
+				before = s.drawW
+				continue
+			}
+			if !s.at.After(c.to) {
 				n++
-				if !(s.drawW > 0) {
-					t.Errorf("check %d: at %s the charger drew nothing", i+1, s.at)
+				if s.drawW != before && !changed {
+					changed = true
+					t.Errorf("check %d: at %s the charger drew %v W, it drew %v W as the check began", i+1, s.at, s.drawW, before)
 				}
 			}
+		}
+		if !(before > relFloorW) {
+			t.Errorf("check %d: the charger drew %v W as the check began, so a cut to its %v W floor would not show", i+1, before, float64(relFloorW))
 		}
 		if n < 20 {
 			t.Errorf("check %d: only %d samples span the check", i+1, n)
