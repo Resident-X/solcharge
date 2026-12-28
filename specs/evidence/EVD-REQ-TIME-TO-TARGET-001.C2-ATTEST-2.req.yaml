@@ -1,0 +1,20 @@
+id: EVD-REQ-TIME-TO-TARGET-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-TIME-TO-TARGET-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-28T16:42:38Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-TIME-TO-TARGET-001.C2","synthesised_at":"2026-12-28T16:42:38.581216Z","entries":[{"input_id":"SOL-MAINT-SCENARIOS-DEADLINES-AND-LEARNED-TIME","kind":"solution","state":"satisfied","status":"active","artifact_version":"3fd46a44e1c43e97ddaa836019d400402aee99aa"},{"input_id":"SOL-MAINT-SCENARIOS-LATEST-START-REMAINING-CASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"738da0a0bcdbf350729a28c7db5a18513416379e"},{"input_id":"SOL-MAINT-SLOWER-LOAD-LEARNED-RELIABLY","kind":"solution","state":"satisfied","status":"active","artifact_version":"cccbc19086b707ccf1a3ea0f30c962ec69e8832d"},{"input_id":"SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/52315616043"},{"input_id":"SOL-MAINT-UNMOVED-ENERGY-REGISTER-IS-NOT-A-ZERO-RATE","kind":"solution","state":"satisfied","status":"active","artifact_version":"78529808c6b53d5fda313dd70279b62be88d4b71"},{"input_id":"SOL-MULTI-LOAD-DEADLINES","kind":"solution","state":"satisfied","status":"active","artifact_version":"31baa37e8284e2300cfbc653157f5b44fb616c6f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Re-judged against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY, blind refute pass upheld at 7783f670; full daily check 52325454665 at 3bd7e71b passed every job that got a runner, on both platforms. Proof: TestPredictionConvergesOnASupportedRegister: faster and slower loads, one-run-fewer near-miss, exact-tolerance boundary. A run here is one the learner counts; a held-back run teaches nothing (DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE).
+links:
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
