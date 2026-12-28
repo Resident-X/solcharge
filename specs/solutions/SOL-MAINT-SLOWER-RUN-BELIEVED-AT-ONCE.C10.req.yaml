@@ -2,11 +2,11 @@ id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C10
 type: criterion
 title: The prediction converges on a supported register
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |
-  Through the decision boundary, on a register moving in 100 Wh steps and reported every 30 seconds, with runs of at least 500 Wh and 10 minutes, the prediction for a load whose true rate differs from the cautious default is within the configured tolerance of the true time after the configured number of runs (REQ-TIME-TO-TARGET-001.C2). Positive: a load several times the default and a load slower than it. Near-miss: a load a little beyond the tolerance from the default is predicted outside it after one run fewer than the number. Boundary: a load exactly the tolerance from the default counts as within.
+  Through the decision boundary, on a register moving in 100 Wh steps and reported every 30 seconds, with runs of at least 500 Wh and 10 minutes, the prediction for a load whose true rate differs from the cautious default is within the configured tolerance of the true time after the configured number of runs (REQ-TIME-TO-TARGET-001.C2). Positive: a load several times the default and a load slower than it. Near-miss: a load faster than the default by a little more than the tolerance is predicted outside it after one run fewer than the number. Boundary: a load exactly the tolerance from the default counts as within.
 links:
   - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
     type: criterion-of
