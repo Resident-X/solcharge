@@ -1,0 +1,17 @@
+id: EVD-REQ-HA-UNAVAILABLE-001.C1-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-HA-UNAVAILABLE-001.C1 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-27T12:41:00Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: cmd/solcharge lost-link tests
+text: |-
+  Withdraws the attestation: the proof does not meet DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY. Within the configured time has no positive, near-miss or boundary case: every lost-link test closes or takes down the connection, and none leaves the link silent. A probe at 388d0103 found the behaviour holds.
+links:
+  - target: REQ-HA-UNAVAILABLE-001.C1
+    type: satisfies

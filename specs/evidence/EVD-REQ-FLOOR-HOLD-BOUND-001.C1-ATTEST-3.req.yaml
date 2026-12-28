@@ -1,0 +1,29 @@
+id: EVD-REQ-FLOOR-HOLD-BOUND-001.C1-ATTEST-3
+type: evidence
+title: Attestation of REQ-FLOOR-HOLD-BOUND-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T12:40:32Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-FLOOR-HOLD-BOUND-001.C1","synthesised_at":"2026-12-27T12:40:32.094625Z","entries":[{"input_id":"SOL-CORE-CUTS-CAPS-HOLDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-CUT-SEES-REDUCED-DRAW","kind":"solution","state":"satisfied","status":"active","artifact_version":"57c67908abf0b5c0a7b7c1b0eacdb70169ddc8ef"},{"input_id":"SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN","kind":"solution","state":"satisfied","status":"active","artifact_version":"d119f9665bde709f8ed1761c5673a776879b5e03"},{"input_id":"SOL-MULTI-LOAD-ON-OFF-CONTROLLER","kind":"solution","state":"satisfied","status":"active","artifact_version":"64e42c286d1a7fa965acaebfb49d3ba3ffd7bb64"},{"input_id":"SOL-REQSCEN-REDUCTIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"fdab9229239683412a89bd84aaa0321be2cfaaa1"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-FLOOR-HOLD-BOUND-001.C1, judged at 388d0103, where the full daily run including slow tests passed (https://github.com/Resident-X/solcharge/actions/runs/52099791860).
+
+  Judged again because these contributing inputs were added or changed: SOL-MAINT-HOLD-AT-FLOOR-WITHDRAWN.
+
+  Intent: the spell's unintended import reaching the configured amount stops the load, inside its protections. All cases present on both load kinds; the hold-at-floor withdrawal leaves the pause a zero limit, so 'stopped' holds for every accepted configuration. Acknowledged scope boundary: max-stops protection not exercised against this bound; with two loads the higher-ranked load's stop waits for the lower-ranked one to be reduced first (scratch probes: it follows within a decision).
+
+  Proof:
+  internal/reqscenario/req_floor_hold_bound_test.go::TestTheImportBoundStopsTheLoad (positive, half-amount near-miss, entitled-import near-miss, exact vs 1 W short boundary); on/off -> req_onoff_test.go::TestOnOffFloorHoldBounds; protections -> ::TestAFloorHoldBoundInsideTheMinimumOnTimeStopsWhenItEnds
+
+  Decision: attest, after an independent pass by a fresh agent that tried to refute it.
+links:
+  - target: REQ-FLOOR-HOLD-BOUND-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,29 @@
+id: EVD-JRN-OVERRIDE-001.C1-ATTEST-5
+type: evidence
+title: Attestation of JRN-OVERRIDE-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T12:40:21Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-OVERRIDE-001.C1","synthesised_at":"2026-12-27T12:40:21.499613Z","entries":[{"input_id":"SOL-MAINT-CARD-USES-EACH-LOADS-OWN-ONE-OFF-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ced915f9dac78b8b0977f2980cb11d42e03af9a9"},{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MAINT-FORCED-RUN-ENERGY-END-PROVEN-AT-THE-OUTPUT","kind":"solution","state":"satisfied","status":"active","artifact_version":"7c581d4b782b4e9381fa793f7a74f1d9257528cc"},{"input_id":"SOL-MAINT-FORCED-RUN-SESSION-END-PROVEN-AT-THE-OUTPUT","kind":"solution","state":"satisfied","status":"active","artifact_version":"2f4ff89764a1bdb2713d13e5e7f022af628da6ef"},{"input_id":"SOL-MAINT-LIMITED-FORCED-RUN-CHARGES-WHAT-FITS-AND-SAYS-WHY","kind":"solution","state":"satisfied","status":"active","artifact_version":"0821d372565a8bd4ef421b699e1eb11082b68c4c"},{"input_id":"SOL-MAINT-LOOP-HOLDS-ONE-OFF-REQUEST-BOOK","kind":"solution","state":"satisfied","status":"active","artifact_version":"bd90d070d7d8e94c2f8a2373ed4669aa16b7b6b4"},{"input_id":"SOL-MAINT-WALK-JOURNEYS-ON-THE-RELEASE","kind":"solution","state":"satisfied","status":"active","artifact_version":"10194caf0eaaeec8dbe71baee1483944c55d6ba8"},{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-OVERRIDE-001.C1, judged at 388d0103, where the full daily run including slow tests passed (https://github.com/Resident-X/solcharge/actions/runs/52099791860).
+
+  Judged again because these contributing inputs were added or changed: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.
+
+  Intent: a forced run runs at the requested power within load and site hard limits whatever the surplus, and returns to demands at its duration or energy, on cancel, or when the load becomes unavailable. Each clause is proven at the decision boundary by the tests above; nothing added since ATTEST-4 withdraws behaviour they rely on. Acknowledged scope boundary: a request below the load's lowest running power runs at that power (probed: 500 W runs at 1380 W; not asserted by the cited tests); a device protection time may delay the start; a policy import cap may reduce the draw (journey 2c).
+
+  Proof:
+  requested power whatever surplus, load hard limit -> internal/loop/request_scenarios_test.go::TestAForcedRunDrawsItsPowerWhateverTheSurplusWithinTheLoadsHardLimit (under/at/over, 0 and 6000 W); site limit -> ::TestAForcedRunIsHeldAtTheSitesHardLimit (under/at/over); duration end -> internal/reqscenario/req_forced_test.go::TestAForcedRunEndsAtItsDuration (positive/near/boundary); energy end -> internal/reqscenario/req_forced_energy_end_test.go::TestAForcedRunEndsAtItsEnergyAmount (100 Wh/1 Wh/0); cancel -> internal/loop/request_scenarios_test.go::TestCancellingAForcedRunReturnsTheLoadToItsDemandsAtOnce; unavailable -> ::TestAForcedRunEndsWhenTheLoadBecomesUnavailable and internal/reqscenario/req_forced_session_end_test.go (absence positive/near/boundary)
+
+  Decision: attest, after an independent pass by a fresh agent that tried to refute it.
+links:
+  - target: JRN-OVERRIDE-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

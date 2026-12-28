@@ -1,0 +1,31 @@
+id: EVD-OBL-USABILITY-001.C3-ATTEST-3
+type: evidence
+title: Attestation of OBL-USABILITY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T12:40:43Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-USABILITY-001.C3","synthesised_at":"2026-12-27T12:40:43.275872Z","entries":[{"input_id":"SOL-HA-POLICY-TODAY-AND-PREVIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"a2d251321c63621897afc6b8daea631715b13ce9"},{"input_id":"SOL-MAINT-CARD-AND-MESSAGES-SAY-WHAT-A-PERSON-NEEDS","kind":"solution","state":"satisfied","status":"active","artifact_version":"1053e8c03d1a839316a8cdc8b2d02bd2b6c447d6"},{"input_id":"SOL-MAINT-CARD-CLEARED-DURATION-FIELD-SENDS-WHAT-IT-SHOWS","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-CARD-CLEARED-POWER-FIELD-SENDS-WHAT-IT-SHOWS","kind":"solution","state":"satisfied","status":"active","artifact_version":"7dff609d243956bf2a4f24bb7f71ca6ccf1dbc29"},{"input_id":"SOL-MAINT-CARD-EDIT-DROPS-THE-PENDING-PREVIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"e40a6a151b22b8fc9ad8c112722743fbf48bab91"},{"input_id":"SOL-MAINT-CARD-POLICY-PREVIEW-SHOWS-WHAT-CHANGES","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-CARD-USES-EACH-LOADS-OWN-ONE-OFF-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ced915f9dac78b8b0977f2980cb11d42e03af9a9"},{"input_id":"SOL-MAINT-FORCED-RUN-PREVIEW-SAYS-WHEN-THE-LOAD-IS-HELD","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-FORCED-RUN-PREVIEW-STATES-THE-POWER-THE-LOAD-WILL-DRAW","kind":"solution","state":"satisfied","status":"active","artifact_version":"a8f870554655017e092fdbe9ae333518dbddad36"},{"input_id":"SOL-MAINT-HELD-PREVIEW-AND-CHECKS-THAT-SURVIVE-A-BUSY-MACHINE","kind":"solution","state":"satisfied","status":"active","artifact_version":"705fd1b9c7c5404926f9ea2f52871243b0481298"},{"input_id":"SOL-MAINT-PLAN-LIST-COUNTS-THE-BATTERY-IN-SHARE-GROUPS","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-PREVIEW-TEST-SNAPSHOTS-SETTLED-DECISIONS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ef20cdd2beefbe6261828e57d91a61f684065cc3"},{"input_id":"SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN","kind":"solution","state":"satisfied","status":"active","artifact_version":"a61ef7df5bf487c7939f3a290bc1e734b9e10f29"},{"input_id":"SOL-MAINT-PROGRAM-WALKS-POLICY-AND-LOAD-VIEW","kind":"solution","state":"satisfied","status":"active","artifact_version":"cd4fb118b271f460a134fd2792861ff9b5aa45ab"},{"input_id":"SOL-MAINT-RIG-WAITS-FOR-THE-DECISION-IN-FLIGHT","kind":"solution","state":"satisfied","status":"active","artifact_version":"fe4ae072cfd3d6b8ebd81c94249be80fcbb3cca3"},{"input_id":"SOL-MAINT-WITHDRAWAL-PREVIEWS-PROVEN-TO-SAY-WHAT-GOVERNS-NEXT","kind":"solution","state":"satisfied","status":"active","artifact_version":"fe1df3200d5d251483d0b948c840c17c29128e12"},{"input_id":"TSK-HOME-AUTOMATION","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-USABILITY-001.C3, judged at 388d0103, where the full daily run including slow tests passed (https://github.com/Resident-X/solcharge/actions/runs/52099791860).
+
+  Judged again because these contributing inputs were added or changed: SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN.
+
+  A person confirming a request or policy change on the card is first shown what the system expects to do, and nothing changes until Confirm. Proven through the card driven as a person drives it and the running program (tests above). Since ATTEST-2 the only related changes are card comments, end-stop/cancel-forced controls staying while a request is in force (they go through the same preview path) and the daily-run split now finished; the hold-at-floor withdrawal does not touch preview judgement. Enforcement: the preview tests above fail the build or daily run. Acknowledged scope boundary: plain home-automation buttons and number controls have no confirm step, so are outside what is confirmed (SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN); card tests run only on macOS.
+
+  Proof:
+  request previewed before confirm (card) -> internal/ha/card_logic_test.go::TestCardSendsEachActionAsAPreviewFirstAndTheRealCommandOnlyOnConfirm, near-miss TestCardConfirmsOnlyTheAcceptedAnswerToThePreviewItSends, edit TestCardLoadFormEditWithdrawsItsOwnPreviewOnly
+  each request kind says what happens, no effect until sent -> cmd/solcharge/program_walks_policy_view_test.go::TestEachRequestKindIsPreviewedWithNoEffectUntilItIsSentForReal; holds/boundaries held_preview*_test.go (TestPreviewsAtTheLossBound), withdrawal previews, forced_preview_test.go::TestAForcedRunPreviewStatesWhatTheLoadThenDraws
+  policy change -> TestCardPolicyPreviewShowsWhatEachDemandIsExpectedToDoToday, cmd/solcharge/policy_entry_test.go::TestThePolicyPreviewAndTodaysPlanWorkThroughTheWholeProgram
+
+  Decision: attest, after an independent pass by a fresh agent that tried to refute it.
+links:
+  - target: OBL-USABILITY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

@@ -1,0 +1,31 @@
+id: EVD-PER-MAINTAINER-001.C6-ATTEST-2
+type: evidence
+title: Attestation of PER-MAINTAINER-001.C6
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T12:43:17Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"PER-MAINTAINER-001.C6","synthesised_at":"2026-12-27T12:43:17.839807Z","entries":[{"input_id":"SOL-MAINT-BRANCH-PROTECTION-REQUIRES-CHECKS","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-RELEASE-NOTES-MERGE-TITLE-PINNED","kind":"solution","state":"satisfied","status":"active","artifact_version":"7a1c6159d2371b45b9fec15db2e6673ba0c8b54c"},{"input_id":"SOL-MAINT-RELEASE-PROVENANCE","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/51689240183 (check:round, pass, pull request head dd2ef5f7cbb407f539933fb4059b4bde589d7717); gh actions-lock --verify at that commit: ''All 8 workflows valid'', exit 0"},{"input_id":"SOL-MAINT-STATIC-ANALYSIS-GATE","kind":"solution","state":"satisfied","status":"active","artifact_version":"bc0130dbac961cef839dc46f43fdb5c81d93301c"},{"input_id":"SOL-MAINT-STATIC-ANALYSIS-SCENARIOS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f6cf3165884c5eb521682bc1b7115a89749e5194"},{"input_id":"SOL-PUBLIC-REPO-SETTINGS","kind":"solution","state":"satisfied","status":"active","artifact_version":"294b8a09b0accd3d5894c1fd2b9e187f434f3318"},{"input_id":"SOL-RELEASE-ON-DEMAND","kind":"solution","state":"satisfied","status":"active","artifact_version":"5efa9a9e0fa2aafdb2a3c77ed00057392a8af047"},{"input_id":"TSK-PUBLIC-PROJECT","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of PER-MAINTAINER-001.C6, judged at 388d0103, where the full daily run including slow tests passed (https://github.com/Resident-X/solcharge/actions/runs/52099791860).
+
+  Judged again because these contributing inputs were added or changed: SOL-MAINT-RELEASE-PROVENANCE.
+
+  Intent: main stays formatted, clean under the configured analysis and within bounds, exceptions only shrinking. Enforcement: the lint gate in check:round, required by the branch ruleset. The release-provenance workflow change kept the required check name. Acknowledged scope boundary: the gate covers the Go module; the dashboard card (ha-card/solcharge-card.js) and shell scripts have no formatter, analysis or size gate (read as outside 'the language'); test files are exempt from complexity/size/duplication by configuration; the ruleset does not require an up-to-date branch; the five exceptions name DEC-REBUILD-WITH-PREDECESSOR-PARITY, and no open work item deletes the oracle.
+
+  Proof:
+  reaches main only through checks -> live ruleset 'main merge gate' active, no bypass actors, requires 'check-round / check:round (linux/amd64)' (verified via gh api now)
+  formatted, defect classes, complexity/size at bound -> internal/tools/checks/lint_scenario_test.go::TestLintScenariosHoldEachClauseAtItsBound, ::TestLintGateEndToEnd
+  named exceptions, only removed -> lint_test.go::TestLintExceptionsAreNamedOwnedAndBounded, ::TestLintExceptionsOnlyShrinkAgainstMain, lintconfig_test.go::TestLintConfigOnlyTightensAgainstMain
+
+  Decision: attest, after an independent pass by a fresh agent that tried to refute it.
+links:
+  - target: PER-MAINTAINER-001.C6
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

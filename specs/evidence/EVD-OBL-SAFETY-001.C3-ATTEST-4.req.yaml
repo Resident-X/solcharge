@@ -1,0 +1,29 @@
+id: EVD-OBL-SAFETY-001.C3-ATTEST-4
+type: evidence
+title: Attestation of OBL-SAFETY-001.C3
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T12:40:30Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"OBL-SAFETY-001.C3","synthesised_at":"2026-12-27T12:40:30.361776Z","entries":[{"input_id":"SOL-CORE-REQUESTS-AND-DEVICE-LIMITS","kind":"solution","state":"satisfied","status":"active","artifact_version":"f4b2228ab00750aa007611479a06dbecd352b558"},{"input_id":"SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN","kind":"solution","state":"satisfied","status":"active","artifact_version":"c2812209f6ea882a8a2282831912759222b04664"},{"input_id":"SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN","kind":"solution","state":"satisfied","status":"active","artifact_version":"a61ef7df5bf487c7939f3a290bc1e734b9e10f29"},{"input_id":"SOL-MAINT-SAFETY-CHECK-GATES-LIMITS-AND-POLICY","kind":"solution","state":"satisfied","status":"active","artifact_version":"8f5cc118ac163a609b7ded281d475cabd4d49318"},{"input_id":"SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT","kind":"solution","state":"satisfied","status":"active","artifact_version":"b02c43a3f20c17da6442f3bfd327cefdab2c1ed1"},{"input_id":"SOL-REQSCEN-PROTECTIONS-REQUESTS","kind":"solution","state":"satisfied","status":"active","artifact_version":"ca05d70273472d67661b3fce2d5301d32b5308f7"},{"input_id":"TSK-CORE-PARITY","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-REQUIREMENT-SCENARIOS","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of OBL-SAFETY-001.C3, judged at 388d0103, where the full daily run including slow tests passed (https://github.com/Resident-X/solcharge/actions/runs/52099791860).
+
+  Judged again because these contributing inputs were added or changed: SOL-MAINT-LAST-OPEN-CRITERIA-PROVEN, SOL-MAINT-PREVIEWS-ROUNDING-REFUSALS-AND-DAILY-RUN, SOL-MAINT-WHOLE-AMPS-AFTER-DISAGREEMENT.
+
+  Intent: safety bounds come only from installation config and device declaration, and no run-time control moves one. Proven through configuration given/refused and commands out. Enforcement: gate - the named tests (slow ones in the daily full run). Acknowledged scope boundary: plausible ranges, fallback grace and fail-safe confirmation time have no run-time-control scenario because no control reaches them; review must check that a new run-time command or policy key sets none of the listed values.
+
+  Proof:
+  from installation config only, none defaulted -> internal/config/config_test.go::TestSafetyValuesHaveNoDefault, broker_test.go (solar freshness/plausible); protections only tightened -> ::TestProtectionsTightenNeverLoosen, cmd/solcharge/config_loosen_test.go::TestConfigurationNeverLoosensDeclaredProtectionsOrFailSafe (equal/tighter/looser); no command beyond -> internal/reqscenario/req_safety_bounds_test.go (import limit, limit time, freshness, min off; positive/near/boundary), cmd/solcharge/policy_hard_limit_protection_test.go::TestAPolicyAtTheHardLimitNeverLeadsACommandBeyondIt
+
+  Decision: attest, after an independent pass by a fresh agent that tried to refute it.
+links:
+  - target: OBL-SAFETY-001.C3
+    type: satisfies
+attributes:
+  attested_criterion_version: 2

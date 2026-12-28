@@ -1,0 +1,32 @@
+id: EVD-JRN-ADD-DEVICE-TYPE-001.C2-ATTEST-2
+type: evidence
+title: Attestation of JRN-ADD-DEVICE-TYPE-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T12:40:14Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"JRN-ADD-DEVICE-TYPE-001.C2","synthesised_at":"2026-12-27T12:40:14.540096Z","entries":[{"input_id":"SOL-MAINT-COMMISSION-UNREADABLE-ENERGY-IS-NO-ENERGY","kind":"solution","state":"unsatisfied","status":"deprecated","artifact_version":null},{"input_id":"SOL-MAINT-INSTALLED-DEVICE-CHARACTERISTICS","kind":"solution","state":"satisfied","status":"active","artifact_version":"https://github.com/Resident-X/solcharge/actions/runs/49450171702"},{"input_id":"SOL-MAINT-PROVE-COMMISSIONING-AND-CONFIGURATION","kind":"solution","state":"satisfied","status":"active","artifact_version":"2c8d16846457c0b90ce5f581e56b476fa210e99c"},{"input_id":"SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"c87a26fce74d431e83fcd987d44cd25a9b7d6f9c"},{"input_id":"SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT","kind":"solution","state":"satisfied","status":"active","artifact_version":"c713570556de40010266ed92c636ba125859053a"},{"input_id":"SOL-ONBOARD-PROFILE-ADAPTER","kind":"solution","state":"satisfied","status":"active","artifact_version":"9669373c29c99509ecbdcc31b6865951acba4f98"},{"input_id":"SOL-ONBOARD-PROFILE-FILES","kind":"solution","state":"satisfied","status":"active","artifact_version":"cea0771525760065932167bcb026d49952dfc1d3"},{"input_id":"SOL-RUN-INSTALLATION-CONFIG","kind":"solution","state":"satisfied","status":"active","artifact_version":"788791bd16f9230c5490bdfe91b0c53e6947f1a8"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of JRN-ADD-DEVICE-TYPE-001.C2, judged at 388d0103, where the full daily run including slow tests passed (https://github.com/Resident-X/solcharge/actions/runs/52099791860).
+
+  Judged again because these contributing inputs were added or changed: SOL-MAINT-COMMISSION-UNREADABLE-ENERGY-IS-NO-ENERGY, SOL-MAINT-PROVE-PROFILE-SUBSTITUTES-AND-SIMULATOR, SOL-MAINT-WALK-MAINTAINER-JOURNEYS-AT-THE-RELEASED-COMMIT.
+
+  A device type is supported only with a fail-safe its device enforces on its own. The registry and configuration loader refuse a compiled or profile declaration without a fail-safe or its lapse (internal/device::TestCompiledDeclarationsComplete, TestRegistryRefusesIncomplete; cmd/solcharge/TestProfileDeclarationItemsAreEachRequired). A commissioning run against a simulated device, for both the charger and a profile device, fails a fail-safe that does not engage or engages late, and a load without a pass is not started or raised. Acknowledged scope boundary: that a physical appliance enforces its fail-safe is confirmed per installation by its commissioning check; here only simulated devices are used.
+
+  Proof:
+  every compiled type declares a fail-safe and its lapse -> internal/device/device_test.go::TestCompiledDeclarationsComplete (gate), ::TestRegistryRefusesIncomplete, ::TestMissingNamesEachItem
+  a profile type cannot omit it (positive accepted / lapse alone missing / level 0) -> cmd/solcharge/profile_files_exact_test.go::TestProfileDeclarationItemsAreEachRequired; cmd/solcharge/profile_adapter_test.go::TestAFailSafeLevelOfZeroIsTheTightestNotAbsent
+  device enforces it without the system, compiled (as declared / at the time / late / ignored) -> internal/commission/check_test.go::TestFailSafeLaterThanDeclaredFailsNamingIt, ::TestEachDeviationFailsNamingIt, ::TestCheckEndsBelowFloorAfterFailSafeTime
+  same, profile device (ignored / late) -> internal/simprofile/simprofile_test.go and boundary_test.go fail-safe cases
+
+  Decision: attest, after an independent pass by a fresh agent that tried to refute it.
+links:
+  - target: JRN-ADD-DEVICE-TYPE-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1

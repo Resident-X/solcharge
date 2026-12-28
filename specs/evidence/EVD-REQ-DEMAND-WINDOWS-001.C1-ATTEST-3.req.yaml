@@ -1,0 +1,29 @@
+id: EVD-REQ-DEMAND-WINDOWS-001.C1-ATTEST-3
+type: evidence
+title: Attestation of REQ-DEMAND-WINDOWS-001.C1
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-27T12:40:35Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEMAND-WINDOWS-001.C1","synthesised_at":"2026-12-27T12:40:35.765679Z","entries":[{"input_id":"SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA","kind":"solution","state":"satisfied","status":"active","artifact_version":"bench tool run at 4a02b225d4b1443d69ed4e88bf5cd1604793a27a"},{"input_id":"SOL-MULTI-LOAD-DEMAND-MODEL","kind":"solution","state":"satisfied","status":"active","artifact_version":"ae860bae89134244904644b460f68bfc42444d8f"},{"input_id":"TSK-MULTI-LOAD-CONTROL","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEMAND-WINDOWS-001.C1, judged at 388d0103, where the full daily run including slow tests passed (https://github.com/Resident-X/solcharge/actions/runs/52099791860).
+
+  Judged again because these contributing inputs were added or changed: SOL-MAINT-CLOSING-PROOF-OF-OPEN-CRITERIA.
+
+  Intent: a demand is active exactly in its stated windows. Proven by commands and the published plan. A scratch mutation making control ignore the listed days fails scenarios in reqscenario and loop. Acknowledged scope boundary: the day-not-listed near-miss is asserted directly on the published plan, and on commands only incidentally.
+
+  Proof:
+  times to the second incl. past midnight, as commands -> internal/reqscenario/req_local_time_test.go::TestAWindowKeepsItsWallClockTimesAcrossAClockChange, ::TestAPastMidnightWindowSpanningTheClockChange...; day of week, overnight day attribution, start/end boundaries -> internal/loop/today_plan_test.go::TestTodaysPlanClassifiesAWindowByItsOwnDay...; whole day -> internal/loop/policy_plan_program_test.go::TestAWindowEndingAtMidnightIsJudgedForToday
+
+  Decision: attest, after an independent pass by a fresh agent that tried to refute it.
+links:
+  - target: REQ-DEMAND-WINDOWS-001.C1
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
