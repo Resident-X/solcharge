@@ -1,0 +1,26 @@
+id: DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER
+type: decision
+category: assumption
+title: A deadline is promised for a load whose energy register moves in steps of 100 Wh or finer
+status: active
+version: 1
+decided_by: david
+text: |
+  For now, a deadline is promised for a load whose energy register moves in steps of 100 Wh or finer, is reported when it moves or at least every 4 minutes, and whose normal runs deliver at least 500 Wh. A coarser register is not supported for deadlines; the system does not detect one or warn about it.
+rationale: |
+  Owner, 2026-12-28. This is the measured limit of the present design, not a need of its own: with 500 Wh steps deadlines are missed; with 100 Wh steps they were met in the swept cases, bar one extreme case 1 Wh short. The sweep was simulation only, and on/off loads were not measured.
+options_considered:
+  - option: Promise deadlines only on registers of 100 Wh steps or finer, reported often enough, with normal runs of at least 500 Wh
+    reason_rejected: ""
+  - option: Make the scheduler work with coarse registers
+    reason_rejected: the owner accepts the measured limit for now
+chosen: Promise deadlines only on registers of 100 Wh steps or finer, reported often enough, with normal runs of at least 500 Wh
+links:
+  - target: REQ-TIME-TO-TARGET-001.C2
+    type: addresses
+  - target: PER-OWNER-001.C7
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C8
+    type: addresses
+  - target: JRN-UNATTENDED-DAY-001.C5
+    type: addresses

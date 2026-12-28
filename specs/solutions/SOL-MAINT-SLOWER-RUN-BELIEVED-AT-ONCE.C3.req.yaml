@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C3
+type: criterion
+title: A run held below the load's most does not read as slower
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary, a run held by surplus, by an import cap or by a shared limit does not lower the rate in use, after a slow run has lowered it too. Positive: offered its most and delivering less, the load is followed down. Near-miss: offered one step under its most, it is not. Boundary: offered less than one step under its most counts as offered its most.
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+    type: criterion-of

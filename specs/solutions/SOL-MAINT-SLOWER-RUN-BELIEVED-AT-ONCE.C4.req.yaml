@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C4
+type: criterion
+title: A slower load on a supported register is learned and later deadlines are met
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary, on a register moving in 100 Wh steps and reported when it moves, a load that has come to deliver more slowly than the rate in use is learned from a run delivering at least 500 Wh and lasting at least the configured minimum run, and each later reachable deadline is met, at the load's lowest running power and at rates up to its highest. Near-miss: a run a step short of the minimum run teaches nothing. Boundary: a run delivering exactly 500 Wh and lasting the minimum run teaches.
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+    type: criterion-of

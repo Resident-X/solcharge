@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C1
+type: criterion
+title: A slower run is used for the next latest start after one run
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary, one counted run slower than the rate in use moves the next latest start to the one that run's rate gives, whether or not the load has yet run the configured number of times. Near-miss: a run below the minimum run, or one whose timing uncertainty is above the limit, changes nothing. Boundary: a run of exactly the minimum counts, and a run at exactly the rate in use leaves the latest start where it was. Before the configured number of runs, a slow run raises no miss alert.
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+    type: criterion-of

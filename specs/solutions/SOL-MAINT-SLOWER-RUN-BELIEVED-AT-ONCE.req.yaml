@@ -1,0 +1,61 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+type: deliverable
+category: solution
+title: A slower run is believed at once
+status: active
+version: 1
+text: |
+  A run that shows a load slower than the rate in use is believed at once, so the next latest start allows for it (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD), and the proof still missing for six criteria from the closure re-judgement is added. One PR.
+
+  ## Behaviour
+  Locus: Learner.Rate in internal/core/deadline/deadline.go gives the slower of the normal rule (the mean of the latest configured number of runs, or the cautious default before that many) and the latest counted sample. Its learned flag is unchanged: it still means the configured number of runs has counted, so one run of a load not yet learned does not make its prediction known and raises no miss alert. A load already learned is judged, and may be alerted, at the slower rate.
+
+  Rate is also the expected level used elsewhere in the learner: the level a run accrues at, whether a load is held back, the pace and overdue judgements, the timing uncertainty allowed a sample, and whether a run offered less than the most teaches. Test each with the lowered rate. Existing tests that expect a load slower than the rate in use to be followed only after the configured number of runs change with the rule.
+
+  Documents that describe learning follow (README if it says it, docs/SETUP.md, docs/MQTT.md, docs/STATE.md), including that a configured cautious rate must not be above what the load delivers.
+
+  ## Missing proof (tests only; a behaviour found wrong is fixed in place)
+  - REQ-HA-UNAVAILABLE-001.C1: a link left silent, not closed or taken down, within the configured time.
+  - JRN-CONFIGURE-SITE-001.C7: the commissioning check of the heater repeated while the charger stays controlled.
+  - OBL-OBJECTIVE-001.C1: the configured export value changed and the ranking following it; pricing solar at a constant must fail.
+  - OBL-OBJECTIVE-001.C2: missed surplus judged within load limits and device protections; filing surplus held by a protection or a higher-ranked demand as having no demand must fail.
+  - JRN-TUNE-CONTROL-001.C1 and PER-MAINTAINER-001.C1: the multi-load and on/off benchmark scenarios run twice with their scores pinned; scores differing between runs must fail.
+
+  ## Scope boundary
+  In: the rate rule, its tests, the documents and the proof above.
+  Out: any change to the cautious default or its check, the tolerance, the minimum run, the margin or how a sample is measured; detecting or warning of a coarse register; making coarse registers work (DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER).
+  Out: OBL-USABILITY-001.C5. Tests alone cannot prove it: progress figures and the plan list no decision freshness, so marking them stale needs a behaviour change.
+  Out: any attestation.
+
+  ## Known limit found while authoring
+  Learning from one run is narrower than the register the deadline promise covers. A run teaches only if it lasts the configured minimum run (at 5 minutes, 500 Wh at more than 6 kW never does) and its timing is certain enough. Probes of the learner on a 100 Wh register reported only every 4 minutes showed 500 Wh runs often teaching nothing above the lowest running power; reported when it moves, a slower load was learned from 500 Wh runs lasting the minimum. The criterion for the supported register therefore covers reporting on movement only. From the cautious default, a load much faster than it may also go unlearned on short runs, which costs grid and no deadline.
+
+  ## At close-out
+  PER-OWNER-001.C7, OBL-OBJECTIVE-001.C8 and JRN-UNATTENDED-DAY-001.C5 supersede PER-OWNER-001.C2, OBL-OBJECTIVE-001.C4 and JRN-UNATTENDED-DAY-001.C1. When this lands, deprecate the three old criteria and move the code comments that cite them to the successors.
+rationale: |
+  Forgetting a slower run when it ends starts the next deadline too late. The missing proof travels with the change so the criteria it touches can be judged once.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-OWNER-001.C7
+    type: targets
+  - target: OBL-OBJECTIVE-001.C8
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C5
+    type: targets
+  - target: REQ-HA-UNAVAILABLE-001.C1
+    type: targets
+  - target: JRN-CONFIGURE-SITE-001.C7
+    type: targets
+  - target: OBL-OBJECTIVE-001.C1
+    type: targets
+  - target: OBL-OBJECTIVE-001.C2
+    type: targets
+  - target: JRN-TUNE-CONTROL-001.C1
+    type: targets
+  - target: PER-MAINTAINER-001.C1
+    type: targets
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER
+    type: justified-by

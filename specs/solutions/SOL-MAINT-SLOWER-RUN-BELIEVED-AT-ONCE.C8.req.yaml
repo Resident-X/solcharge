@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C8
+type: criterion
+title: Missed surplus is judged within load limits and device protections
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary, surplus a load could not take within its limits and device protections is not counted as missed, and surplus held by a higher-ranked demand is attributed to that and never filed as having no demand (OBL-OBJECTIVE-001.C2). Positive: the load could have taken it. Near-miss: just short of what the limit or protection allows. Boundary: exactly at the limit, and at the moment the protection ends.
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+    type: criterion-of

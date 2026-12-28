@@ -12,8 +12,6 @@ text: |
 links:
   - target: PER-OWNER-001.C1
     type: derives-from
-  - target: PER-OWNER-001.C2
-    type: derives-from
   - target: DEF-SURPLUS
     type: uses-term
   - target: DEF-LOAD-CAUSED-IMPORT
@@ -26,3 +24,5 @@ links:
     type: uses-term
   - target: DEF-STANDING-POLICY
     type: uses-term
+  - target: PER-OWNER-001.C7
+    type: derives-from

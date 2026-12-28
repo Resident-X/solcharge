@@ -25,13 +25,13 @@ text: |
 links:
   - target: OBL-OBJECTIVE-001.C2
     type: derives-from
-  - target: OBL-OBJECTIVE-001.C4
-    type: derives-from
-  - target: PER-OWNER-001.C2
-    type: derives-from
   - target: DEF-SURPLUS
     type: uses-term
   - target: DEF-DEMAND
     type: uses-term
   - target: DEF-STANDING-POLICY
     type: uses-term
+  - target: PER-OWNER-001.C7
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C8
+    type: derives-from

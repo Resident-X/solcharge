@@ -30,5 +30,5 @@ chosen: Rely on the home-automation system's access control; bound every request
 links:
   - target: PER-HOUSEHOLD-001.C1
     type: addresses
-  - target: PER-OWNER-001.C2
+  - target: PER-OWNER-001.C7
     type: addresses

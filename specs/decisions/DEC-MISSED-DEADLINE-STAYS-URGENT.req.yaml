@@ -29,11 +29,11 @@ options_considered:
     reason_rejected: Leaves the need unmet into the evening on a cloudy day.
 chosen: Keep serving it as urgent until the target is reached or the window or session ends
 links:
-  - target: OBL-OBJECTIVE-001.C4
-    type: addresses
-  - target: JRN-UNATTENDED-DAY-001.C1
-    type: addresses
   - target: JRN-SET-POLICY-001.C7
     type: addresses
   - target: JRN-UNATTENDED-DAY-001.C4
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C8
+    type: addresses
+  - target: JRN-UNATTENDED-DAY-001.C5
     type: addresses

@@ -10,5 +10,5 @@ text: |
 links:
   - target: JRN-SET-POLICY-001.C1
     type: derives-from
-  - target: PER-OWNER-001.C2
+  - target: PER-OWNER-001.C7
     type: derives-from

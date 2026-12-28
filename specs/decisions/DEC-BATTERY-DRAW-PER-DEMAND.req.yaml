@@ -34,8 +34,6 @@ chosen: Each demand entitled to grid draw states whether a site battery's discha
 links:
   - target: OBL-OBJECTIVE-001.C1
     type: addresses
-  - target: OBL-OBJECTIVE-001.C4
-    type: addresses
   - target: DEF-SITE-BATTERY
     type: uses-term
   - target: DEF-DEMAND
@@ -47,4 +45,6 @@ links:
   - target: DEF-FORCED-RUN
     type: uses-term
   - target: DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED
+    type: addresses
+  - target: OBL-OBJECTIVE-001.C8
     type: addresses

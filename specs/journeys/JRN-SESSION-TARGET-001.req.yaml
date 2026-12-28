@@ -26,9 +26,9 @@ text: |
 links:
   - target: PER-HOUSEHOLD-001.C1
     type: derives-from
-  - target: OBL-OBJECTIVE-001.C4
-    type: derives-from
   - target: DEF-SESSION
     type: uses-term
   - target: DEF-DEMAND
     type: uses-term
+  - target: OBL-OBJECTIVE-001.C8
+    type: derives-from

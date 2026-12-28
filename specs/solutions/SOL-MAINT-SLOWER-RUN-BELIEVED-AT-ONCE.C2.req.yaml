@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C2
+type: criterion
+title: A faster rate waits for the configured number of runs
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary, one run faster than the rate in use does not move the rate past what the normal rule gives. A fast run after a slow one restores the normal rule only, never the fast run's own reading. Near-miss: one run fewer than the configured number of fast runs leaves the cautious default. Boundary: the run that completes the configured number brings the rate to the normal rule's.
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+    type: criterion-of

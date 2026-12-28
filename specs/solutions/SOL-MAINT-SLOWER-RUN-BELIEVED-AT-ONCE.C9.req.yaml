@@ -1,0 +1,12 @@
+id: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C9
+type: criterion
+title: Multi-load and on/off benchmark scenarios score the same on every run
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Each multi-load and on/off benchmark scenario run twice on the same version gives the same scores, equal to the checked-in ones, on every supported platform (JRN-TUNE-CONTROL-001.C1, PER-MAINTAINER-001.C1). Positive: a repeated run is equal. Near-miss: a changed seed is not. Boundary: a score altered by the smallest reported unit fails.
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
+    type: criterion-of
