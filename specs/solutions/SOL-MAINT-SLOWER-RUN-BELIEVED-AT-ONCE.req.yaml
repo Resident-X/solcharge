@@ -8,7 +8,7 @@ text: |
   A run that shows a load slower than the rate in use is believed at once, so the next latest start allows for it (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD), and the proof still missing for seven criteria from the closure re-judgement is added. One PR.
 
   ## Behaviour
-  Only the latest start, and the urgency judged from it, use the slower of the normal rule and the latest counted run. The learner's rate, what a run teaches, the expected finish and the will-miss verdict are unchanged.
+  Only the latest start, and the urgency judged from it, use the slower of the normal rule and the latest counted run. The learner's rate rule, the expected finish and the will-miss verdict are unchanged. What a run teaches changes only where a first look at overdue-register urgency fails: the spans up to that movement are not remembered (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 
   Placement: extend the existing seam with a start-only rate beside Learner.Effective in internal/core/deadline/deadline.go, the lower of the present rate and the latest sample, used only by PlanDemand: for the latest start; for the judgement of whether urgency came from an overdue register, or urgency raised by the remembered run is wrongly marked overdue and dropped; and capping the look that drops urgency at the latest sample, or it drops and raises again in one step. The plan's time to target, expected finish and met answer keep today's rate. No new state and no state-file change. Rejected: changing Learner.Rate, which feeds the verdict and what a run teaches, so it would move alerts and shown times and let a run held at a smaller offer teach a low rate; changing TimeToTarget, which also serves run stops, minimum-power demands and previews.
 

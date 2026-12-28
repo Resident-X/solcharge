@@ -574,7 +574,7 @@ func TestUnattendedDayRunsOnTheReleaseRigFromTheFileAlone(t *testing.T) {
 	}
 }
 
-// JRN-UNATTENDED-DAY-001.C1, .C5: every configured deadline demand on either load
+// JRN-UNATTENDED-DAY-001.C5: every configured deadline demand on either load
 // whose target is reachable by its deadline reaches it, judged by the
 // benchmark's own verdict; surplus alone could not meet them, so the program ran
 // each from the grid.
