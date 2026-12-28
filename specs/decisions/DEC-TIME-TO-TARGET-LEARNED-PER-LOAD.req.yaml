@@ -5,7 +5,7 @@ title: Time to target is learned per load from its completed runs, starting from
 status: active
 version: 3
 decided_by: david
-decided_on: "2026-12-28"
+decided_on: "2026-12-29"
 text: |
   Each load's rate towards its target is learned from that load's completed runs and kept across restarts; until enough runs exist a configured cautious default applies. A run that shows the load slower than the rate in use is believed at once, for the next latest start and the planning that follows from it, and for nothing else: the expected finish shown before any live measurement, and the warning that a deadline will be missed, keep the normal rule (the configured number of runs, else the default), with the live measurement of a run in progress as before. A faster rate is believed only after the configured number of runs, so one normal run after a slow one returns the latest start to the normal rule and never gives a faster reading than it.
 
@@ -13,13 +13,13 @@ text: |
 
   A configured cautious rate must not be above what the load delivers. The default, the load's lowest running power, never is.
 
-  Conditions the device reports that change its rate (such as ambient temperature) may enter the prediction. The latest start is re-derived from actual progress within a run, so a prediction that is somewhat too fast is corrected while the margin lasts; that does not cover every case. The first deadline after a load comes to deliver more slowly than it last did may be missed.
+  Conditions the device reports that change its rate (such as ambient temperature) may enter the prediction. The latest start is re-derived from actual progress within a run, so a prediction that is somewhat too fast is corrected while the margin lasts; that does not cover every case. A load that slows while it runs only on held-back surplus teaches nothing until it next runs at full power. So after a load comes to deliver more slowly, one deadline may be missed before the system has seen it run at full power since.
 rationale: |
   ## Context
   The latest start is only as good as the prediction behind it, and the owner sets deadlines expecting no daily attention. A slower rate already takes effect within the run that shows it; forgetting it when the run ends would start the next deadline too late. Amended by the owner, 2026-12-28.
 
   ## Trade-offs
-  Learning needs a few runs before it is accurate; the cautious default covers that period at some grid cost. Believing a slower run at once means a short run that tapers off makes the next deadline start earlier and may use some grid. The owner prefers a late warning to a false one: a remembered taper must not raise a false warning, so a load that has really slowed may be warned about only once it is measured again or enough runs have counted. The first deadline after a load comes to deliver more slowly than it last did may be missed when the margin does not cover it.
+  Learning needs a few runs before it is accurate; the cautious default covers that period at some grid cost. Believing a slower run at once means a short run that tapers off makes the next deadline start earlier and may use some grid. The owner prefers a late warning to a false one: a remembered taper must not raise a false warning, so a load that has really slowed may be warned about only once it is measured again or enough runs have counted. After a load comes to deliver more slowly, one deadline may be missed, when the margin does not cover it, before the system has seen it run at full power since. Accepted by the owner, 2026-12-29.
 
   ## Reversibility
   The prediction sits behind one seam; another method can replace it.
@@ -39,6 +39,8 @@ options_considered:
     reason_rejected: 'Not needed: the default is never above what the load delivers and commissioning already runs every load; it would draw grid earlier than needed.'
   - option: Plan every deadline for the slowest rate seen
     reason_rejected: Draws more grid every night to avoid one miss after a load slows.
+  - option: Learn from runs held back to surplus as well
+    reason_rejected: 'Tried: it misses small shortfalls, needs more stored state and starts some loads far too early.'
 chosen: Learn each load's rate from its own runs, from a cautious default, believing a slower run at once and a faster rate only after the configured number of runs
 links:
   - target: PER-OWNER-001.C7

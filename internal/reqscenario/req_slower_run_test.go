@@ -410,6 +410,37 @@ func TestTheShortestRunOnASupportedRegisterThatTeaches(t *testing.T) {
 	}
 }
 
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, PER-OWNER-001.C7, OBL-OBJECTIVE-001.C8,
+// JRN-UNATTENDED-DAY-001.C5: a load that comes to deliver more slowly while it
+// runs only on held-back surplus is not yet seen to, so the first deadline that
+// needs it at full power is missed, once: the next ones are met.
+func TestASlowdownOnHeldBackRunsCostsOneDeadline(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		yield   float64
+		surplus []float64 // each day's surplus
+		missed  int       // the day whose deadline is missed
+	}{
+		{"surplus days, then none", 0.5, []float64{2500, 2500, 2500, 0, 0, 0}, 3},
+		{"surplus days, then weaker ones", 0.7, []float64{2500, 2500, 1400, 1400, 1400, 0}, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := supported(t, "3600", "16", 8)
+			s.SetYield(c.yield)
+			for day, w := range c.surplus {
+				s.SetSurplus(w)
+				s.Satisfy(false)
+				runTo(s.Rig, decisionEvery, s.Epoch().Add(time.Duration(day)*24*time.Hour+23*time.Hour+31*time.Minute))
+				outs := s.Outcomes()
+				if len(outs) != day+1 || outs[day].Met == (day == c.missed) {
+					t.Fatalf("day %d: outcomes %+v, want only day %d missed", day+1, outs, c.missed+1)
+				}
+			}
+		})
+	}
+}
+
 // REQ-TIME-TO-TARGET-001.C2: on the supported register, with runs of 500 Wh and
 // 10 minutes or more, the prediction for a load whose true rate differs from
 // the cautious default is within the tolerance after the configured number of
