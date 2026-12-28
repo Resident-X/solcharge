@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  Through the decision boundary, on a register moving in 100 Wh steps and reported when it moves, a load that has come to deliver more slowly than the rate in use is learned from a run delivering at least 500 Wh and lasting at least the configured minimum run, and each later reachable deadline is met, at the load's lowest running power and at rates up to its highest. Near-miss: a run a step short of the minimum run teaches nothing. Boundary: a run delivering exactly 500 Wh and lasting the minimum run teaches.
+  Through the decision boundary, on a register moving in 100 Wh steps and reported every 30 seconds, a load that has come to deliver more slowly than the rate in use is learned from a run delivering at least 500 Wh and lasting at least 10 minutes, and each later reachable deadline is met, at loads from the lowest running power up (DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER). Positive: a load well slower than the rate in use, at a low and at a high draw. Near-miss: reported every 120 seconds, a load of 3.7 kW with a rate in use 15% faster is not learned from a 10 minute run. Boundary: reported exactly every 30 seconds, a run of exactly 10 minutes and at least 500 Wh teaches.
 links:
   - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE
     type: criterion-of
