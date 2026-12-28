@@ -7,7 +7,7 @@ import (
 	rs "github.com/Resident-X/solcharge/internal/reqscenario"
 )
 
-// PER-OWNER-001.C2: over four unattended days, with one demand for each weekday
+// PER-OWNER-001.C7: over four unattended days, with one demand for each weekday
 // from the configuration alone and no surplus, a demand with a deadline is met
 // on an easy day, and on a day whose target is all the load's limit can deliver
 // by the deadline. A target one decision step of that limit beyond is reported

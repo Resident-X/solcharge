@@ -160,17 +160,18 @@ func (s slowRig) checkWithin(trueW float64, want bool, after string) {
 	}
 }
 
-// REQ-TIME-TO-TARGET-001.C2: a load slower than expected and offered its most
-// is learned at what it then delivers, after the configured number of runs, on
-// a register reporting on movement or four times a step.
+// REQ-TIME-TO-TARGET-001.C2, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load
+// slower than expected and offered its most is allowed for at what it then
+// delivers from its first run, and after the configured number of runs, on a
+// register reporting on movement or four times a step.
 //   - Positive: slower by well over the tolerance, its offer brought down by the
 //     underdraw headroom; and drawing a little under each offer, its offer left
 //     at the most.
-//   - Near-miss: before the configured number of runs the prediction is still
-//     the cautious one, outside the tolerance for a load that slow.
+//   - Near-miss: before any run the prediction is still the cautious one,
+//     outside the tolerance for a load that slow.
 //   - Boundary: a load whose true time sits exactly the tolerance from the
-//     cautious prediction is within it at once, one a little beyond it only
-//     once learned.
+//     cautious prediction is within it before any run, one a little beyond it
+//     only once a run has counted.
 func TestASlowerLoadOfferedItsMostIsLearned(t *testing.T) {
 	t.Parallel()
 	tol := newSlowRig(t, promisedRegisters[0], 16).p.DeadlineTolerance
@@ -179,7 +180,7 @@ func TestASlowerLoadOfferedItsMostIsLearned(t *testing.T) {
 			name  string
 			trueW float64 // what it settles at drawing
 			share float64 // of each offer it takes; zero to draw trueW
-			early bool    // within tolerance before the configured runs
+			early bool    // within tolerance before any run
 		}{
 			{"far slower, the offer brought down to it", 1800, 0, false},
 			{"slower by twice the tolerance, the offer brought down to it", slowCautiousW * (1 - 2*tol), 0, false},
@@ -194,12 +195,13 @@ func TestASlowerLoadOfferedItsMostIsLearned(t *testing.T) {
 				if c.share > 0 {
 					capW = slowMostW
 				}
-				for i := 1; i < s.p.DeadlineRuns; i++ {
+				s.Satisfy(true)
+				s.Run(30 * time.Second)
+				s.checkWithin(c.trueW, c.early, "before any run")
+				for i := range s.p.DeadlineRuns {
 					s.run(slowRun, slowSurplusW, capW, c.share)
+					s.checkWithin(c.trueW, true, fmt.Sprintf("after %d runs", i+1))
 				}
-				s.checkWithin(c.trueW, c.early, "before the configured runs")
-				s.run(slowRun, slowSurplusW, capW, c.share)
-				s.checkWithin(c.trueW, true, "after the configured runs")
 			})
 		}
 	}
@@ -256,10 +258,8 @@ func TestRunsOfferedLessNeverWalkTheLearnedRateDown(t *testing.T) {
 }
 
 // REQ-TIME-TO-TARGET-001.C2: a slow load is learned where the allocator also
-// runs, the load slowing in
-// stages so that its offer follows its draw down.
-//   - Near-miss: before the configured number of runs it is still the cautious
-//     prediction.
+// runs, the load slowing in stages so that its offer follows its draw down.
+//   - Near-miss: before any run it is still the cautious prediction.
 func TestASlowerLoadSharingTheSiteIsLearned(t *testing.T) {
 	t.Parallel()
 	const trueW = 1800
@@ -271,12 +271,13 @@ func TestASlowerLoadSharingTheSiteIsLearned(t *testing.T) {
 				if site.name == "behind a battery" {
 					surplusW += batteryChargeW
 				}
-				for i := 1; i < s.p.DeadlineRuns; i++ {
+				s.Satisfy(true)
+				s.Run(30 * time.Second)
+				s.checkWithin(trueW, false, "before any run")
+				for i := range s.p.DeadlineRuns {
 					s.slowInTwoStages(slowRun, surplusW, trueW)
+					s.checkWithin(trueW, true, fmt.Sprintf("after %d runs", i+1))
 				}
-				s.checkWithin(trueW, false, "before the configured runs")
-				s.slowInTwoStages(slowRun, surplusW, trueW)
-				s.checkWithin(trueW, true, "after the configured runs")
 			})
 		}
 	}

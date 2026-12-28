@@ -557,7 +557,7 @@ func TestAOneOffTargetsRecordIsJudgedThroughTheLoopAtItsMetMissedAndStopCases(t 
 	})
 }
 
-// OBL-OBJECTIVE-001.C4: a deadline target reached by its deadline when
+// OBL-OBJECTIVE-001.C8: a deadline target reached by its deadline when
 // achievable. The draw is bounded by the load's configured hard limit alone:
 // the simulated load takes whatever it is commanded, and the one-off target is
 // asked from zero surplus, so the load draws from the grid at the limit from

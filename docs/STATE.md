@@ -101,7 +101,8 @@ targets, written with the energy section: `samples` is the rate, in watts of
 energy delivered, of each of its latest completed runs (at most
 `deadline_runs`), oldest first. Until the load has completed `deadline_runs` runs
 the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
-of `samples`.
+of `samples`. The latest start, and the urgency judged from it, also allow for the
+last of `samples` where that is slower; the verdict and the expected time do not.
 
 The run in progress is `in_run` and `run_for`, the time it has counted not held
 back and not discarded. The load is offered its most when commanded less than a

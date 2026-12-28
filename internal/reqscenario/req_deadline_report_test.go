@@ -7,7 +7,7 @@ import (
 	rs "github.com/Resident-X/solcharge/internal/reqscenario"
 )
 
-// JRN-UNATTENDED-DAY-001.C3, OBL-OBJECTIVE-001.C4: a deadline that a configured
+// JRN-UNATTENDED-DAY-001.C3, OBL-OBJECTIVE-001.C8: a deadline that a configured
 // limit makes unmeetable is reported, as the deadline-will-be-missed alert the
 // loop raises to the owner, before the deadline passes. The cause is a limit
 // of the configuration, never the clock or the simulated load, whose own cap is

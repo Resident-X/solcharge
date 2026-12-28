@@ -66,7 +66,8 @@ func benchTest(name string) walkStep {
 // control and adding a device type, each with the existing proof that reaches
 // it through the tools' outside (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
 var walkClauses = []walkClause{
-	{ID: "JRN-TUNE-CONTROL-001.C1", Steps: []walkStep{benchTest("TestBenchmarkIsReproducibleAndMatchesTheScoreGolden")}},
+	{ID: "JRN-TUNE-CONTROL-001.C1", Steps: []walkStep{benchTest("TestBenchmarkIsReproducibleAndMatchesTheScoreGolden"),
+		benchTest("TestMultiLoadScenariosAreReproducibleAndMatchTheirScoreGolden")}},
 	{ID: "JRN-TUNE-CONTROL-001.C2", Steps: []walkStep{benchTest("TestReportStatesTheReferenceValuesAndTotalDeadlines")}},
 	{ID: "JRN-TUNE-CONTROL-001.C3", Steps: []walkStep{benchTest("TestTuningSetsReportWhereTheCandidateLosesByBindingConstraint")}},
 	{ID: "JRN-TUNE-CONTROL-001.C4", Unproven: "it needs recorded days, which are private and not part of the repository; they are read from $SOLCHARGE_REAL_DAYS"},

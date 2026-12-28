@@ -294,7 +294,9 @@ func TestUrgencyFromAnOverdueRegisterEndsWhenTheLoadIsShownOnTrack(t *testing.T)
 			t.Fatalf("a slow first movement dropped the urgency: %+v", p)
 		}
 		r.Run(time.Minute) // past the write interval
-		r.RestartAfter(time.Minute, "", "")
+		// With no time down the run goes on: one ended by the gap would count,
+		// and be remembered as a slower run.
+		r.Restart()
 		r.SetSurplus(coarseSurplus)
 		r.Run(decisionEvery)
 		if !r.Progress().Urgent {

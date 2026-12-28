@@ -583,7 +583,7 @@ func walkHeaterFollows(t *testing.T, rel walkedRelease, seed *walkSeed) {
 
 // ---- JRN-UNATTENDED-DAY-001: a short real-time stretch of the day
 
-// JRN-UNATTENDED-DAY-001.C1, .C3, .C4: surplus arrives and the highest
+// JRN-UNATTENDED-DAY-001.C5, .C3, .C4: surplus arrives and the highest
 // priority demand starts; at its target the surplus moves to the next demand;
 // a deadline that cannot be met is reported before it passes, and after it the
 // load keeps drawing and is shown overdue.

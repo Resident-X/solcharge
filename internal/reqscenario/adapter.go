@@ -1545,7 +1545,7 @@ func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
 			r.mu.Lock()
 			r.noteAlerts(o.At, l.Alerts)
 			r.progress = append(r.progress, Progress{At: o.At, Demand: p.Demand, HasTarget: p.HasTarget, TargetWh: p.TargetWh,
-				DeliveredWh: p.DeliveredWh, Deadline: p.Deadline, LatestStart: p.LatestStart, Urgent: p.ImportNeeded, Overdue: p.Overdue})
+				DeliveredWh: p.DeliveredWh, Deadline: p.Deadline, LatestStart: p.LatestStart, Urgent: p.ImportNeeded, Overdue: p.Overdue, Expected: p.Expected})
 			r.outcomes = outs
 			var kinds []string
 			for _, al := range l.Alerts {
@@ -1562,8 +1562,9 @@ func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
 
 // Progress is the demand the load serves as a decision showed it: its target
 // and the energy delivered toward it, its deadline, the latest start, whether
-// the demand is urgent (the grid is drawn from to meet it) and whether the
-// deadline passed with the target short.
+// the demand is urgent (the grid is drawn from to meet it), whether the
+// deadline passed with the target short and when the target is expected to be
+// reached, zero where no time is shown.
 type Progress struct {
 	At                    time.Time
 	Demand                string
@@ -1571,6 +1572,7 @@ type Progress struct {
 	TargetWh, DeliveredWh float64
 	Deadline, LatestStart time.Time
 	Urgent, Overdue       bool
+	Expected              time.Time
 }
 
 // Outcome is the record of one ended deadline occurrence: met or missed, when
@@ -1638,6 +1640,11 @@ func (l *Load) RequestTarget(wh float64, by time.Time) error {
 // was made.
 func (r *Rig) RequestForcedFor(w float64, d time.Duration) error {
 	return r.lp.Request(carName, request.Request{Kind: request.Forced, W: w, For: d})
+}
+
+// AskForced is [Rig.AskForced] for the second load.
+func (l *Load) AskForced(w float64, d time.Duration) error {
+	return l.r.lp.Request(secondName, request.Request{Kind: request.Forced, W: w, For: d})
 }
 
 // WithdrawTarget withdraws the one-off target request through the loop's request

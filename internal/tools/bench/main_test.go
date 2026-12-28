@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -1154,6 +1155,72 @@ func TestBenchmarkIsReproducibleAndMatchesTheScoreGolden(t *testing.T) {
 	_, seeded := runArgs(t, "-scenarios=broken-summer/4,clear-equinox/1", "-from=10h30m", "-to=11h")
 	if goldenLines(seeded) == string(want) {
 		t.Error("a changed seed left the output unchanged")
+	}
+}
+
+// multiArgs is every multi-load class, the on/off load's among them, over a
+// fixed window of the day.
+func multiArgs(seed string) []string {
+	var ids []string
+	for _, c := range scenario.Classes() {
+		if c.Multi != "" {
+			ids = append(ids, c.Name+"/"+seed)
+		}
+	}
+	return []string{"-scenarios=" + strings.Join(ids, ","), "-from=11h", "-to=13h"}
+}
+
+// multiGoldenLines is [goldenLines] with the multi-load scores and verdicts.
+func multiGoldenLines(out string) string {
+	var b strings.Builder
+	b.WriteString(goldenLines(out))
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Split(l, "\t"); f[0] == "multi-load" || len(f) > 1 && f[1] == "deadlines-met" {
+			b.WriteString(l + "\n")
+		}
+	}
+	return b.String()
+}
+
+// JRN-TUNE-CONTROL-001.C1, PER-MAINTAINER-001.C1: each multi-load and on/off
+// scenario run twice gives byte-equal output, its scores equal to the
+// checked-in ones to the three decimals the report prints, on linux/amd64 in
+// the fast suite and darwin/arm64 in the daily run.
+//   - Positive: a repeated run is equal.
+//   - Near-miss: a changed seed is not.
+//   - Boundary: a score altered by the smallest reported unit is not.
+func TestMultiLoadScenariosAreReproducibleAndMatchTheirScoreGolden(t *testing.T) {
+	c1, a := runArgs(t, multiArgs("1")...)
+	c2, b := runArgs(t, multiArgs("1")...)
+	if c1 != 0 || c2 != 0 || a != b {
+		t.Fatalf("two runs differ (exit %d, %d):\n%s\n---\n%s", c1, c2, a, b)
+	}
+	want, err := os.ReadFile("testdata/golden-multi-scores.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := multiGoldenLines(a)
+	if got != string(want) {
+		t.Errorf("scores differ from testdata/golden-multi-scores.tsv:\n%s\nwant:\n%s", got, want)
+	}
+	for _, id := range multiArgs("1")[:1] {
+		for _, x := range strings.Split(strings.TrimPrefix(id, "-scenarios="), ",") {
+			if !strings.Contains(string(want), x+"\tnet-cost\t") {
+				t.Errorf("the golden holds no score of %s", x)
+			}
+		}
+	}
+	if _, seeded := runArgs(t, multiArgs("2")...); strings.ReplaceAll(multiGoldenLines(seeded), "/2\t", "/1\t") == string(want) {
+		t.Error("a changed seed left the scores unchanged")
+	}
+	altered := regexp.MustCompile(`\d\.\d{3}`).FindStringIndex(string(want)[strings.Index(string(want), "\tnet-cost\t"):])
+	if altered == nil {
+		t.Fatal("the golden has no score to alter")
+	}
+	at := strings.Index(string(want), "\tnet-cost\t") + altered[1] - 1
+	last := '0' + (want[at]-'0'+1)%10
+	if got == string(want[:at])+string(rune(last))+string(want[at+1:]) {
+		t.Error("a score altered by 0.001 matched")
 	}
 }
 

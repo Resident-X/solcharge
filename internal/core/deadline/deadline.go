@@ -243,6 +243,17 @@ func (l Learner) Effective(cfg Config) float64 {
 	return r
 }
 
+// remembered is rate, or the rate of the latest completed run that counted
+// where that is slower: what only the latest start, and the urgency judged from
+// it, allow for. A slower run is believed at once there, a faster one only
+// through [Learner.Rate] (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+func (l Learner) remembered(rate float64) float64 {
+	if n := len(l.Samples); n > 0 {
+		rate = math.Min(rate, l.Samples[n-1])
+	}
+	return rate
+}
+
 // Observe brings the learner up to date at now, on the load's cumulative
 // energy register, its measured draw in watts (drawFresh false when stale), what
 // was sent to it for the time since the last decision, and
@@ -804,7 +815,11 @@ type Judged struct {
 // movement counted whole after the raise, and drops if the latest start at the
 // rate that movement shows is still ahead; if not, the next such movement
 // decides on its own span, and there is no third look. Every such raise is
-// judged afresh (REQ-LATE-DEADLINE-001.C3). It is pure: it reads the learner and the
+// judged afresh (REQ-LATE-DEADLINE-001.C3).
+//
+// The latest start, and the urgency judged from it, also allow for the latest
+// counted run where that was slower; the time to target, the expected time and
+// whether it is met do not (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD). It is pure: it reads the learner and the
 // prior standing and writes nothing, so the decision step and a look at what
 // would happen share it (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 //
@@ -820,7 +835,9 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 	if st.Urgent && st.ByOverdue && f.Now.Before(deadline) && l.CountedExpectedWh > 0 &&
 		l.CountedAt.After(st.UrgentAt) && l.CountedAt.After(st.LookedAt) {
 		r, _ := l.Rate(cfg)
-		rate := math.Min(r, f.AchievableW) * math.Min(1, l.CountedWh/l.CountedExpectedWh)
+		// No faster than the latest run, or the urgency the look drops would
+		// be raised again at once.
+		rate := l.remembered(math.Min(r, f.AchievableW) * math.Min(1, l.CountedWh/l.CountedExpectedWh))
 		switch latest := LatestStart(deadline, timeAt(remainingWh, rate, f.AchievableW), f.OffLeft, cfg.Margin); {
 		case f.Now.Before(latest):
 			st, dropped = Standing{}, true
@@ -831,11 +848,15 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 		}
 	}
 	if !st.Urgent {
-		st.LatestStart = LatestStart(deadline, ttt, f.OffLeft, cfg.Margin)
+		startFrom := func(rate float64) time.Time {
+			return LatestStart(deadline, timeAt(remainingWh, l.remembered(rate), f.AchievableW), f.OffLeft, cfg.Margin)
+		}
+		st.LatestStart = startFrom(l.Effective(cfg))
 		if !f.Now.Before(st.LatestStart) {
 			st.Urgent, st.UrgentAt = true, f.Now
-			shown := LatestStart(deadline, timeAt(remainingWh, l.shown(cfg), f.AchievableW), f.OffLeft, cfg.Margin)
-			st.ByOverdue, st.LookedAt = f.Now.Before(shown), time.Time{}
+			// Only an overdue register's share of the raise is judged again:
+			// what the remembered run raised stays.
+			st.ByOverdue, st.LookedAt = f.Now.Before(startFrom(l.shown(cfg))), time.Time{}
 		}
 	}
 	j := Judged{Plan: Plan{Urgent: st.Urgent, LatestStart: st.LatestStart, UrgentAt: st.UrgentAt, Deadline: deadline,

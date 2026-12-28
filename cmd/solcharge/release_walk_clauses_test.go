@@ -147,7 +147,7 @@ func walkCommissionResolution(t *testing.T, rel walkedRelease) {
 
 // ---- JRN-UNATTENDED-DAY-001: surplus moves on, and overdue ends
 
-// JRN-UNATTENDED-DAY-001.C1: while a higher priority demand takes the surplus
+// JRN-UNATTENDED-DAY-001.C5: while a higher priority demand takes the surplus
 // the next waits and draws nothing, and once the first has reached its target
 // the surplus moves to it.
 func walkHandoff(t *testing.T, rel walkedRelease, seed *walkSeed) {
