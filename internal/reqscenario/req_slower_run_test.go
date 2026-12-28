@@ -108,6 +108,12 @@ func TestOneSlowerRunMovesTheLatestStartOfALearnedLoad(t *testing.T) {
 	s.startsAt(slowMostW, "after the configured number of normal runs")
 	s.ran(slowRun, slowSurplusW, slowW)
 	s.startsAt(slowW, "after one slow run of a learned load")
+	// The finish shown keeps the normal rule, the mean of the latest runs.
+	mean := (float64(s.p.DeadlineRuns-1)*slowMostW + slowW) / float64(s.p.DeadlineRuns)
+	s.expectsAt(mean, "after one slow run of a learned load")
+	if got := s.Alerts(); len(got) != 0 {
+		t.Errorf("alerts %+v, want none", got)
+	}
 }
 
 // DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE: offered less than one step
@@ -412,6 +418,10 @@ func TestTheShortestRunOnASupportedRegisterThatTeaches(t *testing.T) {
 //   - Near-miss: a load faster than the default by a little more than the
 //     tolerance is outside it after one run fewer.
 //   - Boundary: a load exactly the tolerance from the default is within it.
+//
+// Both the latest start and the finish shown are judged: the latest start
+// also allows for the latest run alone, so only the finish shows the mean a
+// slower load has been learned at.
 func TestPredictionConvergesOnASupportedRegister(t *testing.T) {
 	t.Parallel()
 	probe := supported(t, "2000", "16", 16).p
@@ -430,6 +440,17 @@ func TestPredictionConvergesOnASupportedRegister(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := supported(t, fmt.Sprint(c.cautiousW), "16", c.targetKWh)
+			// The finish shown keeps the cautious default until the configured
+			// number of runs, then the mean of them.
+			shown := func(want bool, after string) {
+				t.Helper()
+				p := s.Progress()
+				predicted := p.Expected.Sub(p.At)
+				truth := time.Duration((p.TargetWh - p.DeliveredWh) / c.trueW * float64(time.Hour))
+				if got := !p.Expected.IsZero() && math.Abs(float64(predicted-truth)) <= tol*float64(truth)*(1+1e-9); got != want {
+					t.Errorf("%s: finish shown in %v against the true %v: within %v, want %v", after, predicted, truth, got, want)
+				}
+			}
 			check := func(want bool, after string) {
 				t.Helper()
 				p := s.Progress()
@@ -444,8 +465,10 @@ func TestPredictionConvergesOnASupportedRegister(t *testing.T) {
 				s.ran(d, slowSurplusW, c.trueW)
 			}
 			check(c.early, "one run fewer than the number")
+			shown(math.Abs(c.cautiousW-c.trueW) <= tol*c.cautiousW*(1+1e-9), "one run fewer than the number")
 			s.ran(d, slowSurplusW, c.trueW)
 			check(true, "after the configured runs")
+			shown(true, "after the configured runs")
 		})
 	}
 }

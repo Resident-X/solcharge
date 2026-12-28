@@ -472,12 +472,17 @@ func (l Learner) teaches(cfg Config) (float64, bool) {
 	return 0, false
 }
 
-// RestartTotals starts the run's pace and overdue totals again, after a first
-// look that did not show the load on track, so the low span before it does not
-// slow the load afterwards (REQ-LATE-DEADLINE-001.C3). The minimum run already
-// counted and the run's learned sample stand.
+// RestartTotals starts the run's measurement again, after a first look that
+// did not show the load on track: its pace and overdue totals, and the sample
+// it would teach. The low span before may only be the register's, so it neither
+// slows the load afterwards nor is remembered however the run then ends, by
+// downtime, silence or a stop (REQ-LATE-DEADLINE-001.C3,
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD). The minimum run already counted stands.
 func (l *Learner) RestartTotals() {
 	l.MovedWh, l.MovedFor, l.OverWh, l.OverExpectedWh = 0, 0, 0, 0
+	l.SampleWh, l.SampleFor, l.FullUnsure, l.LastKind = 0, 0, 0, ""
+	l.Smaller = Tally{RunFor: l.Smaller.RunFor}
+	l.Low = Tally{RunFor: l.Low.RunFor}
 }
 
 // endRun completes the run in progress, keeping the rate it teaches, if any.
@@ -491,9 +496,9 @@ func (l *Learner) endRun(cfg Config) {
 		}
 	}
 	l.RestartTotals()
-	l.InRun, l.RunFor, l.SampleWh, l.SampleFor = false, 0, 0, 0
-	l.FullFor, l.FullUnsure, l.Smaller, l.Low = 0, 0, Tally{}, Tally{}
-	l.LastKind, l.AnchorGap, l.SpanSmaller, l.SpanLow = "", 0, false, false
+	l.InRun, l.RunFor = false, 0
+	l.FullFor, l.Smaller, l.Low = 0, Tally{}, Tally{}
+	l.AnchorGap, l.SpanSmaller, l.SpanLow = 0, false, false
 	l.SpanFor, l.SpanWh, l.UnmovedWh, l.Recent = 0, 0, 0, nil
 	l.Anchored, l.Discarded, l.Below, l.RunRead = false, false, false, false
 }

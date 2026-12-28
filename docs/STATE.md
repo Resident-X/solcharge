@@ -131,6 +131,9 @@ accuracy.
 `run_for`, `wh`, `for`, `unsure`) those kinds' time, measured energy, time and
 uncertainty. `last_kind` is the kind of the latest measured span, `anchor_gap`
 the time between the readings before the one that began the span in progress.
+When the first look at urgency raised by an overdue register (below) does not
+show the load on track, the run's pace, overdue totals and sample start again
+from that movement; the time it has counted stands.
 `over_wh` and `over_expected_wh` are the energy measured and expected over every
 counted span, those it was held back in included and those with Low time not.
 `span_for` and `span_wh` are the time and the energy expected since the register

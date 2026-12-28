@@ -3,11 +3,13 @@ type: decision
 category: tactical
 title: Time to target is learned per load from its completed runs, starting from a cautious default
 status: active
-version: 2
+version: 3
 decided_by: david
 decided_on: "2026-12-28"
 text: |
   Each load's rate towards its target is learned from that load's completed runs and kept across restarts; until enough runs exist a configured cautious default applies. A run that shows the load slower than the rate in use is believed at once, for the next latest start and the planning that follows from it, and for nothing else: the expected finish shown before any live measurement, and the warning that a deadline will be missed, keep the normal rule (the configured number of runs, else the default), with the live measurement of a run in progress as before. A faster rate is believed only after the configured number of runs, so one normal run after a slow one returns the latest start to the normal rule and never gives a faster reading than it.
+
+  What a run teaches, and so what is remembered from it, comes only from spans measured from one energy register movement to a later one, however the run ends (downtime, a lost or re-established link, a pause or stop of the load). The unmoved time since the last movement and any span with a decision gap or a register restart are never part of it, time with the load held back teaches nothing, and a change of demand ends no run. Where the first look at urgency raised by an overdue register does not show the load on track, the spans up to that movement are dropped from what the run teaches, as they are from its pace, so only spans measured after it teach; the minimum run already counted stands. So a low span that may only be the register's is not remembered and cannot keep or re-raise the urgency that a second look drops, while a load that really is slower is learned from the spans that follow. Accepted: a run with nothing measurable after such a look teaches nothing.
 
   A configured cautious rate must not be above what the load delivers. The default, the load's lowest running power, never is.
 

@@ -1648,11 +1648,6 @@ func (r *Rig) RequestForcedFor(w float64, d time.Duration) error {
 	return r.lp.Request(carName, request.Request{Kind: request.Forced, W: w, For: d})
 }
 
-// AskForced is [Rig.AskForced] for the second load.
-func (l *Load) AskForced(w float64, d time.Duration) error {
-	return l.r.lp.Request(secondName, request.Request{Kind: request.Forced, W: w, For: d})
-}
-
 // WithdrawTarget withdraws the one-off target request through the loop's request
 // path, leaving the load's session as it is.
 func (r *Rig) WithdrawTarget() error { return r.lp.Withdraw(carName, request.Goal) }

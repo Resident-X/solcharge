@@ -520,8 +520,12 @@ type's own value, and the keys of a load commanded in watts end `_w` instead of 
   power. A standing demand's `deadline` is a time of day after its window's start and no later than its end, and the
   demand needs a `target_kwh`; `tuning.deadline_margin` brings the grid's start forward of the latest moment that
   still reaches it. A `cautious_rate_w` you set must not be above what the load delivers; the lowest running power
-  never is. A run that shows the load slower than the rate in use brings the next grid start forward at once, while
-  the expected time and the will-miss alert keep the learned or cautious rate.
+  never is. A run that shows the load slower than the rate in use is allowed for at once: the next demand's latest
+  start moves earlier, so the grid, if surplus has not met the target by then, is drawn sooner. The expected time and
+  the will-miss alert keep the learned or cautious rate.
+- Deadlines are supported only where the load's energy register moves in steps of 100 Wh or finer and is reported at
+  least every 30 seconds, moved or not, and where a normal run delivers at least 500 Wh and lasts at least 10 minutes.
+  Outside that a deadline may be missed, and nothing detects or warns of it. A shorter run may teach nothing.
 
 A charger may be given a `hard_limit_a` up to 80 A, the most its signalling can express; set it from the charger's
 rating.
