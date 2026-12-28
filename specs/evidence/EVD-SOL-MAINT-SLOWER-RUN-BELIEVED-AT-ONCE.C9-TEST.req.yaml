@@ -1,0 +1,15 @@
+id: EVD-SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C9-TEST
+type: evidence
+title: Multi-load benchmark scores match their golden on linux/amd64 and darwin/arm64
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-28T15:24:24Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: https://github.com/Resident-X/solcharge/actions/runs/52315616043
+links:
+  - target: SOL-MAINT-SLOWER-RUN-BELIEVED-AT-ONCE.C9
+    type: satisfies
