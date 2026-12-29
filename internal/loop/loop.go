@@ -895,6 +895,10 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 			// reduced nor offered spare surplus by the allocator.
 			ld.CannotReduce, ld.TakesSpare, ld.Satisfied = true, false, false
 		}
+		ld.Forced = in.Request.Kind == core.RequestForced || in.Standing.RunW > 0
+		ld.Protected = ld.HeldBy != "" && ld.CmdW > 0
+		ld.ClaimW = p.cfg.ClaimW(in, p.prev, ld.TakesSpare, ld.HeldBy != "" && ld.CmdW <= 0, ld.Protected, now)
+		_, ld.CountA, ld.AmpsPerW = snap.SiteCount(p.name)
 		loads[i] = ld
 	}
 	// Each load is counted at its draw when the site measurement was taken,
@@ -903,10 +907,21 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	// (REQ-NO-OVERSTATED-SURPLUS-001.C4,
 	// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 	surplus, paired, ok := ps[0].cfg.Site.PairedSurplus(ps[0].in.Site, draws, now)
+	room := allocate.Room{}
+	room.HardA, _, _ = snap.SiteCount(ps[0].name)
+	// Under an import cap the loads may draw the cap less what the grid meter
+	// shows beyond their own paired draw; a battery's discharge is not counted.
+	if c := ps[0].cfg.LowestCap(ps[0].in.PeakCapW); c > 0 && ok && paired {
+		drawn := surplus + ps[0].in.Site.Grid.Value
+		if ps[0].cfg.Site.BatteryDeclared {
+			drawn += ps[0].in.Site.Battery.Value
+		}
+		room.Capped, room.CapW = true, math.Max(c+drawn-ps[0].in.Site.Grid.Value, 0)
+	}
 	if batteryMember {
 		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
 	}
-	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay, ExportMarginW: marginW}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, Unpaired: ok && !paired, MidChange: midChange}, loads)
+	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay, ExportMarginW: marginW}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, Unpaired: ok && !paired, MidChange: midChange, Room: room}, loads)
 	l.alloc = st
 	for i := range ps {
 		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}

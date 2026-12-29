@@ -59,7 +59,8 @@ func everyFieldSet(t *testing.T, now time.Time) core.State {
 		Retries: 1, RetriedAt: now.Add(-3 * time.Minute), NotResponding: true,
 		SelfStopped: true, SelfStops: []time.Time{now.Add(-time.Minute)}, SelfStopPending: true, StopSatisfied: true,
 		DrawW: 1900, DrawSeen: true,
-		Link: coretest.T0,
+		CapClaim: core.CapClaim{Held: true, CappedW: 9000, HighW: 1600},
+		Link:     coretest.T0,
 	}
 	v := reflect.ValueOf(&prev).Elem()
 	for i := range v.NumField() {
@@ -80,6 +81,8 @@ func everyFieldSet(t *testing.T, now time.Time) core.State {
 			t.Fatalf("State.%s is zero: give it a non-zero value here", name)
 		}
 	}
+	// A cap's memory is of the session it is in.
+	prev.CapClaim.Session = prev.SessionStart
 	return prev
 }
 

@@ -182,6 +182,7 @@ func (k continuousController) observe(c observeCtx) {
 	// (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 	holds := c.cmdW > 0 && !c.lapsed && !c.prev.Command.Keep()
 	c.next.Control = c.prev.Control.Observe(k.ctl, c.cmdW, c.in.LoadDraw, c.drawFresh, holds, c.now)
+	c.next.CapClaim = c.prev.CapClaim.observe(k.ctl.ToleranceW, *c.next, c.in, c.drawFresh)
 	w := c.advance(func(at time.Time) site.Commands { return c.next.Control.Commanded(k.ctl, at) }, k.ctl.Keep())
 	c.next.Control = c.next.Control.Settle(k.ctl, w, c.now)
 }

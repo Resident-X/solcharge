@@ -73,6 +73,18 @@ type Load struct {
 	// minimum (an on/off load) never sets it
 	// (DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN).
 	Satisfied bool
+	// ClaimW is what the load claims of the room under the site's limits: the
+	// highest level it could be commanded now were the limits to leave it all
+	// the room, zero where it would be commanded nothing.
+	ClaimW float64
+	// Forced is set for a load under a forced run.
+	Forced bool
+	// Protected is set for a running load a device protection forbids a stop.
+	Protected bool
+	// CountA is what the load is counted at against the site's hard limit, and
+	// AmpsPerW the amps a watt of it draws; zero for a load that takes no
+	// room.
+	CountA, AmpsPerW float64
 }
 
 // holdsFloor is whether the load is satisfied and offered power: its grant is
@@ -132,6 +144,10 @@ const (
 	// ceiling: the grant is what it was, and the decision names the protection
 	// (DEF-BINDING-CONSTRAINT, JRN-REVIEW-ENERGY-001.C1).
 	WaitProtection
+	// WaitRoom: the site's hard limit leaves no room for more.
+	WaitRoom
+	// WaitCapRoom: the import cap in force leaves no room for more.
+	WaitCapRoom
 )
 
 // Grant is what the allocator lets one load do.
@@ -200,6 +216,8 @@ type Pool struct {
 	// (REQ-GIVE-WAY-001.C2). A stale reading (OK false, Unpaired false)
 	// breaks the run (OBL-SAFETY-001.C1, REQ-SUSTAINED-SURPLUS-001.C1).
 	Unpaired bool
+	// Room is what the site's limits leave the loads.
+	Room Room
 }
 
 // Allocate is the allocation for loads, given in the installation's order.
@@ -244,24 +262,67 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 			}
 		}
 		holdUnpaired(loads, res.Grants)
+		fitNow(pool.Room, loads, res.RaiseOrder, res.Grants)
 		return res, next
 	}
 	allocatePaired(cfg, st, now, pool, loads, order, res.Grants, next)
+	fitNow(pool.Room, loads, res.RaiseOrder, res.Grants)
 	return res, next
 }
 
 // allocatePaired is the allocation of a pool whose site and load measurements
 // pair: grants are filled in and next carries the give-way times.
 func allocatePaired(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, next State) {
-	rem := unclaimedSurplus(loads, pool)
-	covered := claimGuaranteed(loads, order, &rem)
-	grantSpare(cfg.ExportMarginW, loads, order, covered, &rem, grants)
-	for i, l := range loads {
-		if l.holdsFloor() {
-			grants[i].CeilW, grants[i].Wait, grants[i].Why = l.FloorW, WaitNone, ""
+	limited, short := entitle(cfg, pool, loads, order, grants)
+	giveWay(cfg, st, now, pool, limited, order, grants, short, next)
+}
+
+// entitle fills grants with what each load is entitled to: its share of the
+// surplus and its guaranteed draw, within the room the site's limits leave. It
+// gives the loads with their guaranteed draws held to that room, and which
+// loads the room holds below what they would otherwise be given.
+func entitle(cfg Config, pool Pool, loads []Load, order []int, grants []Grant) ([]Load, []bool) {
+	short := make([]bool, len(loads))
+	grant := func(loads []Load, grants []Grant, b *budget) {
+		rem := unclaimedSurplus(loads, pool)
+		covered := claimGuaranteed(loads, order, &rem)
+		grantSpare(cfg.ExportMarginW, loads, order, covered, &rem, grants, b)
+		for i, l := range loads {
+			if l.holdsFloor() {
+				grants[i].CeilW, grants[i].Wait, grants[i].Why = l.FloorW, WaitNone, ""
+			}
 		}
 	}
-	giveWay(cfg, st, now, pool, loads, order, grants, next)
+	if !pool.Room.any() {
+		grant(loads, grants, nil)
+		return loads, short
+	}
+	free := append([]Grant(nil), grants...)
+	grant(loads, free, nil)
+	g, b := entitleGuaranteed(pool.Room, loads, order)
+	limited := slicesCloneLoads(loads)
+	for i := range limited {
+		if g[i] < math.Min(limited[i].GuaranteedW, limited[i].ClaimW)-roomEps || !(limited[i].ClaimW > 0) {
+			limited[i].GuaranteedW = g[i]
+		}
+		grants[i].CeilW = math.Max(limited[i].GuaranteedW, 0)
+	}
+	grant(limited, grants, b)
+	for i, l := range loads {
+		want := math.Min(free[i].CeilW, math.Max(l.ClaimW, 0))
+		if !(l.ClaimW > 0) || !(grants[i].CeilW < want-math.Max(l.StepW, 1)/2) {
+			continue
+		}
+		short[i] = true
+		if grants[i].Wait == WaitProtection {
+			continue
+		}
+		grants[i].Wait, grants[i].Why = WaitRoom, "limited by the site's hard limit"
+		if pool.Room.Capped && g[i] < math.Min(l.GuaranteedW, l.ClaimW) && pool.Room.CapW < pool.Room.HardA/math.Max(l.AmpsPerW, roomEps) {
+			grants[i].Wait, grants[i].Why = WaitCapRoom, "limited by the import cap in force"
+		}
+	}
+	return limited, short
 }
 
 // urgentRankBase lifts an urgent demand's rank above any listed one.
@@ -308,7 +369,7 @@ func claimGuaranteed(loads []Load, order []int, rem *float64) []float64 {
 // (REQ-RAISE-BOUND-001.C1, OBL-OBJECTIVE-001.C3): a running load's floor and a
 // sole load's reserved start need, which holds the margin already, are
 // judged on the raw surplus.
-func grantSpare(marginW float64, loads []Load, order []int, covered []float64, rem *float64, grants []Grant) {
+func grantSpare(marginW float64, loads []Load, order []int, covered []float64, rem *float64, grants []Grant, b *budget) {
 	n := len(loads)
 	var spareHolders []string
 	for k := 0; k < n; {
@@ -333,7 +394,16 @@ func grantSpare(marginW float64, loads []Load, order []int, covered []float64, r
 			members = append(members, i)
 		}
 		remBefore := *rem
-		take := share(marginW, loads, members, *rem)
+		take := share(marginW, loads, members, *rem, b)
+		fitsW := map[int]float64{}
+		for _, i := range members {
+			fitsW[i] = b.fitsW(loads, i)
+		}
+		for _, i := range members {
+			if b != nil {
+				b.leftA -= b.useA(loads, i, take[i])
+			}
+		}
 		var held []string
 		for _, i := range members {
 			used := take[i]
@@ -355,7 +425,12 @@ func grantSpare(marginW float64, loads []Load, order []int, covered []float64, r
 				// What is reserved to start it lowers other loads' ceilings only: its
 				// own grant is as it was, the level its start may go to out of the
 				// surplus (an on/off load's is its floor).
-				g.CeilW = l.GuaranteedW + roundDown(math.Min(math.Max(remBefore-marginW, 0), math.Max(l.MaxW-l.GuaranteedW, 0)), l.StepW)
+				g.CeilW = l.GuaranteedW + roundDown(math.Min(math.Min(math.Max(remBefore-marginW, 0), math.Max(l.MaxW-l.GuaranteedW, 0)), fitsW[i]+roomEps), l.StepW)
+				if b != nil {
+					// The room it may start into is taken, not the surplus
+					// reserved to start it.
+					b.leftA += b.useA(loads, i, take[i]) - b.useA(loads, i, g.CeilW-l.GuaranteedW)
+				}
 			}
 			if l.MaxW > 0 && g.CeilW > l.MaxW {
 				g.CeilW = l.MaxW
@@ -381,8 +456,15 @@ func grantSpare(marginW float64, loads []Load, order []int, covered []float64, r
 
 // giveWay holds a load above its ceiling to it only for a higher-ranked demand
 // that wants more, and only once that has persisted; next carries the times.
-func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, next State) {
+func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, short []bool, next State) {
 	alt := pendingCeilings(cfg, st, now, pool, loads, order, grants)
+	// Where the loads are counted above the hard limit, those above their
+	// entitlement are lowered at once.
+	counted := 0.0
+	for _, l := range loads {
+		counted += l.CountA
+	}
+	over := pool.Room.HardA > 0 && counted > pool.Room.HardA+roomEps
 	for i, l := range loads {
 		g := &grants[i]
 		if !(g.CeilW < l.CmdW) || l.CannotReduce || l.holdsFloor() {
@@ -393,6 +475,19 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			continue
 		}
 		wanted := wantedBy(loads, order, grants, l)
+		byRoom := false
+		if short[i] {
+			// Above its entitlement under a limit, it gives way once another
+			// load that is not a forced run is entitled to more than it has,
+			// whatever their ranks.
+			if w := roomWantedBy(loads, order, grants, l); w != "" {
+				wanted, byRoom = w, true
+			}
+			if over && l.CmdW > 0 {
+				delete(next.Since, l.Name)
+				continue
+			}
+		}
 		if wanted == "" {
 			g.CeilW = l.CmdW // nothing above it needs the surplus: its own control judges it
 			delete(next.Since, l.Name)
@@ -413,6 +508,8 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			// starve itself.
 			g.CeilW, g.Wait = l.CmdW, WaitAwaiting
 			g.Why = "waiting for a site measurement that no load was mid-change at"
+		} else if now.Sub(since) < cfg.GiveWay && byRoom {
+			g.CeilW = l.CmdW
 		} else if now.Sub(since) < cfg.GiveWay {
 			// The surplus has not persisted: no give-way yet. The load takes
 			// what its own control would get were the waiting higher-ranked
@@ -431,7 +528,7 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			why += ". " + l.Name + " " + l.HeldBy
 		}
 		for j, o := range loads {
-			if wants(o, grants[j], l) && grants[j].Wait != WaitAwaiting {
+			if (wants(o, grants[j], l) || byRoom && roomWants(o, grants[j], l)) && grants[j].Wait != WaitAwaiting {
 				grants[j].Wait, grants[j].Why = WaitGiveWay, why
 			}
 		}
@@ -460,6 +557,22 @@ func wantedBy(loads []Load, order []int, grants []Grant, l Load) string {
 		o := loads[j]
 		if wants(o, grants[j], l) {
 			return o.Name
+		}
+	}
+	return ""
+}
+
+// roomWants is whether load o, granted g, is entitled to more than it has and
+// so waits for the room l holds.
+func roomWants(o Load, g Grant, l Load) bool {
+	return o.Name != l.Name && !o.Forced && o.ClaimW > 0 && g.CeilW > o.CmdW
+}
+
+// roomWantedBy names the first load waiting for room l holds.
+func roomWantedBy(loads []Load, order []int, grants []Grant, l Load) string {
+	for _, j := range order {
+		if roomWants(loads[j], grants[j], l) {
+			return loads[j].Name
 		}
 	}
 	return ""
@@ -507,7 +620,7 @@ func pendingCeilings(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 	}
 	rem := unclaimedSurplus(alt, pool)
 	covered := claimGuaranteed(alt, order, &rem)
-	grantSpare(cfg.ExportMarginW, alt, order, covered, &rem, ag)
+	grantSpare(cfg.ExportMarginW, alt, order, covered, &rem, ag, nil)
 	kept := 0.0
 	for _, i := range pend {
 		if ag[i].CeilW < loads[i].CmdW {
@@ -578,7 +691,7 @@ func waitFor(loads []Load, i int, covered []float64, spareHolders, members []str
 // turn (REQ-START-SUSTAINED-001.C3). A share a member cannot use goes to the
 // others (REQ-GUARANTEED-DRAW-FIRST-001.C4). Shares are in whole steps, rounded
 // down, so the split holds within a step of the load.
-func share(marginW float64, loads []Load, members []int, rem float64) map[int]float64 {
+func share(marginW float64, loads []Load, members []int, rem float64, b *budget) map[int]float64 {
 	out := map[int]float64{}
 	if len(members) == 0 || rem <= 0 {
 		return out
@@ -586,19 +699,28 @@ func share(marginW float64, loads []Load, members []int, rem float64) map[int]fl
 	// Only a rank of one is reserved a start need: members of a group start on
 	// their own floor share, alongside those running (REQ-START-SUSTAINED-001.C3).
 	sole := len(members) == 1
-	active := startable(loads, members, rem)
+	active := startable(loads, members, rem, b)
 	for len(active) > 0 {
 		lo, hi := map[int]float64{}, map[int]float64{}
 		sumLo := 0.0
 		for _, i := range active {
 			l := loads[i]
 			room := math.Max(l.MaxW-l.GuaranteedW, 0)
+			if b != nil {
+				if f := b.fitsW(loads, i); f < room {
+					room = roundDown(f+roomEps, l.StepW)
+				}
+			}
 			if l.ReserveW > 0 && l.running() {
 				room = math.Min(room, math.Max(l.ReserveW-l.GuaranteedW, 0))
 			}
 			hi[i] = room
 			if sole && l.starting() {
+				// Reserved its start need where its floor fits the room.
 				hi[i] = l.StartNeedW
+				if b != nil && math.Max(l.FloorW-l.GuaranteedW, 0) > math.Min(b.extraW[i], b.fitsW(loads, i))+roomEps {
+					hi[i] = 0
+				}
 			}
 			if l.running() {
 				lo[i] = math.Min(math.Max(l.FloorW-l.GuaranteedW, 0), room)
@@ -613,18 +735,30 @@ func share(marginW float64, loads []Load, members []int, rem float64) map[int]fl
 			spare = math.Max(rem-marginW, math.Min(rem, sumLo))
 		}
 		var s map[int]float64
-		if sumLo > rem {
+		roomShort := false
+		if b != nil {
+			loA := 0.0
+			for _, i := range active {
+				loA += b.useA(loads, i, lo[i])
+			}
+			roomShort = loA > b.leftA+roomEps
+		}
+		if sumLo > rem || roomShort {
 			// The surplus cannot hold every running member at its floor:
 			// those first in the installation's order keep it.
 			s = map[int]float64{}
 			left := rem
+			leftA := math.Inf(1)
+			if b != nil {
+				leftA = b.leftA
+			}
 			for _, i := range active {
-				if lo[i] > 0 && lo[i] <= left {
-					s[i], left = lo[i], left-lo[i]
+				if a := b.useA(loads, i, lo[i]); lo[i] > 0 && lo[i] <= left && a <= leftA+roomEps {
+					s[i], left, leftA = lo[i], left-lo[i], leftA-a
 				}
 			}
 		} else {
-			s = fill(loads, active, lo, hi, spare)
+			s = fill(loads, active, lo, hi, spare, b)
 		}
 		worst := largestStartDeficit(loads, active, s, sole)
 		if worst >= 0 {
@@ -635,7 +769,7 @@ func share(marginW float64, loads []Load, members []int, rem float64) map[int]fl
 		}
 		settleShares(loads, active, s, sole, out)
 		if !sole {
-			reserveStarts(loads, active, lo, hi, rem, out)
+			reserveStarts(loads, active, lo, hi, rem, out, b)
 		}
 		return out
 	}
@@ -653,9 +787,18 @@ func share(marginW float64, loads []Load, members []int, rem float64) map[int]fl
 // in share can still hold a member off whose share would not reach its floor,
 // and nothing lowers for a member that is not granted
 // (REQ-START-SUSTAINED-001.C3, DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
-func startable(loads []Load, members []int, rem float64) []int {
+func startable(loads []Load, members []int, rem float64, b *budget) []int {
 	out := make([]int, 0, len(members))
 	avail := rem
+	leftA := math.Inf(1)
+	if b != nil {
+		leftA = b.leftA
+		for _, i := range members {
+			if l := loads[i]; !l.off() {
+				leftA -= b.useA(loads, i, math.Max(l.FloorW-l.GuaranteedW, 0))
+			}
+		}
+	}
 	for _, i := range members {
 		if l := loads[i]; !l.off() {
 			avail -= math.Max(l.FloorW-l.GuaranteedW, 0)
@@ -677,6 +820,13 @@ func startable(loads []Load, members []int, rem float64) []int {
 		if stopped || avail < stacked+part+math.Max(tail, t) {
 			stopped = true // every member after it needs more
 			continue
+		}
+		// Off, it has a share only where its floor fits the room beside the
+		// floors of the members running (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
+		if a := b.useA(loads, i, part); a > leftA+roomEps {
+			continue
+		} else {
+			leftA -= a
 		}
 		stacked, tail = stacked+part, math.Max(tail, t)
 		out = append(out, i)
@@ -743,7 +893,7 @@ func settleShares(loads []Load, active []int, s map[int]float64, sole bool, out 
 // are lowered no further than their floors, which startable has kept covered,
 // and no more than the share took from them, so the group never takes more than
 // rem; once the member runs there is no reserve and the weights apply.
-func reserveStarts(loads []Load, active []int, lo, hi map[int]float64, rem float64, out map[int]float64) {
+func reserveStarts(loads []Load, active []int, lo, hi map[int]float64, rem float64, out map[int]float64, b *budget) {
 	var running []int
 	stacked, tail := 0.0, 0.0
 	for _, i := range active {
@@ -770,7 +920,7 @@ func reserveStarts(loads []Load, active []int, lo, hi map[int]float64, rem float
 	if sum <= room {
 		return
 	}
-	for i, v := range fill(loads, running, lo, hi, room) {
+	for i, v := range fill(loads, running, lo, hi, room, b) {
 		out[i] = math.Min(out[i], math.Max(roundDown(v, loads[i].StepW), lo[i]))
 	}
 }
@@ -778,13 +928,23 @@ func reserveStarts(loads []Load, active []int, lo, hi map[int]float64, rem float
 // fill is the weighted split of rem within [lo, hi] per member: the share of
 // each is its weight times one factor, held to its bounds, with the factor
 // found so the shares sum to rem or every member is at its upper bound.
-func fill(loads []Load, active []int, lo, hi map[int]float64, rem float64) map[int]float64 {
+func fill(loads []Load, active []int, lo, hi map[int]float64, rem float64, b *budget) map[int]float64 {
+	overRoom := func(m map[int]float64) bool {
+		if b == nil {
+			return false
+		}
+		a := 0.0
+		for _, i := range active {
+			a += b.useA(loads, i, m[i])
+		}
+		return a > b.leftA+roomEps
+	}
 	sumHi := 0.0
 	for _, i := range active {
 		sumHi += hi[i]
 	}
 	out := map[int]float64{}
-	if sumHi <= rem {
+	if sumHi <= rem && !overRoom(hi) {
 		for _, i := range active {
 			out[i] = hi[i]
 		}
@@ -798,16 +958,16 @@ func fill(loads []Load, active []int, lo, hi map[int]float64, rem float64) map[i
 		}
 		return m, t
 	}
-	a, b := 0.0, rem/minWeight(loads, active)+1
+	lowF, highF := 0.0, rem/minWeight(loads, active)+1
 	for range 80 {
-		mid := (a + b) / 2
-		if _, t := at(mid); t > rem {
-			b = mid
+		mid := (lowF + highF) / 2
+		if m, t := at(mid); t > rem || overRoom(m) {
+			highF = mid
 		} else {
-			a = mid
+			lowF = mid
 		}
 	}
-	out, _ = at(a)
+	out, _ = at(lowF)
 	return out
 }
 
