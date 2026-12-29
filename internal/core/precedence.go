@@ -78,6 +78,8 @@ const (
 	ruleOneChange
 	ruleBatteryHold
 	ruleUncommissioned
+	ruleSelfStopped
+	ruleIdle
 	ruleForcedRoom
 	ruleAllocRoom
 	ruleAllocCapRoom
@@ -236,6 +238,9 @@ func init() {
 		// The load gate neither starts nor raises a load with no passing
 		// commissioning check; the bar keeps it from taking room.
 		{claim: claimBounds, rule: ruleUncommissioned, binding: BindingUncommissioned, phase: phaseRecord},
+		// The other bars no rule above names ([tick.nameBar]).
+		{claim: claimBounds, rule: ruleSelfStopped, binding: BindingSelfStopped, phase: phaseRecord},
+		{claim: claimBounds, rule: ruleIdle, binding: BindingIdle, phase: phaseRecord},
 		// Hard limits, then the overrides that settle the command under them: a
 		// running load lifted to its floor, a standing command kept, neither ever
 		// over the limit.

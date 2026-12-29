@@ -46,6 +46,8 @@ var reasons = map[Binding]string{
 	BindingOneChange:           "Another load is started or raised first.",
 	BindingSiteHardLimit:       "The site's hard limit holds the load down.",
 	BindingUncommissioned:      uncommissionedWords,
+	BindingSelfStopped:         selfStoppedWords,
+	BindingIdle:                satisfiedWords,
 	BindingBattery:             "The battery is covering the site's draw. This demand is kept off it. The load draws only solar surplus until the battery stops discharging.",
 }
 

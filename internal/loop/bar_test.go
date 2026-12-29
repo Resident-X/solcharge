@@ -186,6 +186,9 @@ func TestALoadNotRestartedAgainIsToldAsBeforeAndWaitsForNone(t *testing.T) {
 			d.to(5*time.Minute + time.Duration(i)*12*time.Minute)
 		}
 		d.to(110 * time.Minute)
+		// REQ-LOSS-BY-CONSTRAINT-001.C1: with the heater holding the room it
+		// is told why it is off, and no limit.
+		told(t, d, "car", "The load stopped by itself. It is not restarted again.")
 		for _, l := range d.latest.Loads {
 			if l.Name != "car" {
 				continue
@@ -198,5 +201,15 @@ func TestALoadNotRestartedAgainIsToldAsBeforeAndWaitsForNone(t *testing.T) {
 			}
 		}
 		d.loop.Stop()
+	}
+}
+
+// told asserts the start of the load's reason.
+func told(t *testing.T, d *duo, name, reason string) {
+	t.Helper()
+	for _, l := range d.latest.Loads {
+		if l.Name == name && !strings.HasPrefix(l.Reason, reason) {
+			t.Errorf("the %s is told %q, want %q", name, l.Reason, reason)
+		}
 	}
 }

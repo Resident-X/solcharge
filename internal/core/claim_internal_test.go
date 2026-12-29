@@ -53,6 +53,8 @@ func TestAnEndedUnderdrawCapKeepsTheClaimUntilTheLoadShowsMore(t *testing.T) {
 // where [Config.ClaimW] applies it.
 var claimReflected = map[ruleID]string{
 	ruleUncommissioned: "barred from taking room by Config.ClaimW",
+	ruleSelfStopped:    "barred from taking room by Config.ClaimW",
+	ruleIdle:           "held to the floor it is held at by Config.ClaimW",
 	ruleLost:           "not reducible: claims nothing",
 	ruleFault:          "not reducible: claims nothing",
 	ruleAlternative:    "not reducible: claims nothing",

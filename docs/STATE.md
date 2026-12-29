@@ -72,6 +72,8 @@ unintended import and missed surplus) are these, and no others:
 - `battery-covering-draw`
 - `site-hard-limit`
 - `not-commissioned`
+- `stopped-by-itself`
+- `idle`
 
 ## The demand-windows section
 

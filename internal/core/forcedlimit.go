@@ -582,21 +582,6 @@ func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
 	return run.held(cfg.forcedHold(k, in, prev, g, power, w, now), w)
 }
 
-// nameUncommissioned names the missing commissioning pass where it is what
-// keeps the load down: the decision would start or raise it, or it is owed a
-// guaranteed draw above what it runs at. A lost, faulted or unavailable load
-// and a household's stop are named ahead of it (REQ-LOSS-BY-CONSTRAINT-001.C1).
-func (t *tick) nameUncommissioned(d *Decision) {
-	if !t.in.Uncommissioned || !t.in.Available || t.in.Fault || t.in.Request.Kind == RequestStop {
-		return
-	}
-	if !(d.Command.W() > t.cmdW) && !(t.cfg.GuaranteedLevelW(t.in, t.prev, t.now) > t.cmdW) {
-		return
-	}
-	d.Limit, d.Binding = ForcedLimit{}, bindingOfRule(ruleUncommissioned)
-	d.Reason = reason(d.Binding, d.Hold, t.cfg.Zone)
-}
-
 // nameForcedLimit gives the decision the limit that holds its forced run, and
 // the words for it. Stale data, faults, a lost link, protections and an
 // unconfirmed fail-safe outrank them

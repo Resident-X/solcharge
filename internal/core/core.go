@@ -270,6 +270,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/allocate"
@@ -324,6 +325,11 @@ const (
 	// BindingUncommissioned: the load has no passing commissioning check, so
 	// the load gate neither starts nor raises it.
 	BindingUncommissioned Binding = "not-commissioned"
+	// BindingSelfStopped: the load stopped by itself and its restart is not
+	// due, or it is not restarted again.
+	BindingSelfStopped Binding = "stopped-by-itself"
+	// BindingIdle: the load reports it wants nothing.
+	BindingIdle Binding = "idle"
 )
 
 // Bindings returns the documented binding-constraint set.
@@ -332,7 +338,8 @@ func Bindings() []Binding {
 		BindingMaximum, BindingUnconfirmed, BindingHeadroom, BindingAwaitingLoadReading, BindingImportCap,
 		BindingImportCut, BindingCycling, BindingRequest, BindingScheduledRun, BindingNoDemand, BindingProtection, BindingAlternative, BindingLost,
 		BindingFault, BindingFailSafe, BindingGuaranteedDraw, BindingHigherRank, BindingSharedRank, BindingGiveWay, BindingOneChange, BindingBattery,
-		BindingSiteHardLimit, BindingUncommissioned}
+		BindingSiteHardLimit, BindingUncommissioned,
+		BindingSelfStopped, BindingIdle}
 }
 
 // instruction is which kind of instruction a [Command] is.
@@ -873,12 +880,22 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 		// (REQ-LOSS-BY-CONSTRAINT-001.C1).
 		d.Binding, d.Reason = BindingSiteHardLimit, reason(BindingSiteHardLimit, nil, cfg.Zone)
 	}
+	t.nameBar(&d)
 	// A limited forced run keeps its own words, with what ends a one-off
 	// request and no standing demand's sentence.
 	if !d.Limit.Holds() {
 		sayWhatGoverns(&d, in, now, cfg.Zone)
 	} else if req, scheduled := effectiveRequest(in); !scheduled && req.Ends != "" {
 		d.Reason += " It holds " + req.Ends + "."
+	}
+	if d.StoppedByItself {
+		// Said over whatever else the reason names
+		// (REQ-SELF-STOPPED-LOAD-001.C3).
+		rest := d.Reason
+		if d.Binding == BindingSelfStopped {
+			rest = strings.TrimPrefix(rest, selfStoppedWords)
+		}
+		d.Reason = strings.TrimSpace(selfStopWords(d, cfg.Zone) + strings.TrimSpace(rest))
 	}
 	return d, t.next
 }
@@ -1520,11 +1537,9 @@ func (t *tick) record() {
 	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, entitled, now)
 	cfg.countSelfStops(prev, next, t.selfStopped, cfg.stoppedAfterRunning(next.Protect, in), in, now)
 	t.nameForcedLimit(&d)
-	t.nameUncommissioned(&d)
 	if t.selfStopped && !t.resumed {
 		d.StoppedByItself = true
 		d.RestartAt, d.RestartSpent = cfg.restartDue(next, now)
-		d.Reason = selfStopWords(d, cfg.Zone) + d.Reason
 	}
 	d.Conditions = Conditions{Fault: in.Fault, Idle: in.Satisfied, NotResponding: next.NotResponding,
 		KeepsStopping:       cfg.keepsStopping(next.SelfStops, next.SelfStopPending),

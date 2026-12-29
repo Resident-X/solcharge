@@ -21,6 +21,8 @@ type Bar struct {
 	// Idle says the load reports it wants nothing; it claims the floor it is
 	// held at.
 	Idle bool
+	// Hold is what the bar was judged from, which names it.
+	Hold ForcedHold
 }
 
 // Shut reports whether the load can take no room now by anything but its
@@ -44,7 +46,9 @@ func (b Bar) LeavesTime(by time.Time) bool {
 // Bar is what bars the load from taking room at now.
 func (cfg Config) Bar(in Inputs, prev State, now time.Time) Bar {
 	h := cfg.lasting(cfg.down(in, now), in, prev, now)
-	b := Bar{Open: h.Lost || h.Fault || in.Uncommissioned || h.RestartSpent, Absent: h.Unavailable, Idle: in.Satisfied}
+	h.Uncommissioned = in.Uncommissioned
+	h.Stopped = in.Request.Kind == RequestStop
+	b := Bar{Open: h.Lost || h.Fault || h.Uncommissioned || h.RestartSpent, Absent: h.Unavailable, Idle: in.Satisfied}
 	until := func(t time.Time) {
 		if t.After(b.Until) {
 			b.Until = t
@@ -58,7 +62,69 @@ func (cfg Config) Bar(in Inputs, prev State, now time.Time) Bar {
 	if h.SelfStopped && !h.RestartSpent {
 		until(h.RestartAt)
 	}
+	b.Hold = h
 	return b
+}
+
+// nameBar tells a load under a bar ([Config.Bar]) the bar: in place of a site
+// room limit, and where the load would be started or raised or is owed a
+// guaranteed draw above what it runs at. Of several the first in
+// [ForcedHold.Reason]'s order is named; an out-of-date reading and an
+// unconfirmed fail-safe keep their place in it, ahead of a protection time, a
+// restart and an idle report
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+// REQ-LOSS-BY-CONSTRAINT-001.C1).
+func (t *tick) nameBar(d *Decision) {
+	bar := t.cfg.Bar(t.in, t.prev, t.now)
+	h := bar.Hold
+	// A self-stop found at this decision is not yet in the state before it.
+	if d.StoppedByItself && (d.RestartSpent || !d.RestartAt.IsZero()) {
+		h.SelfStopped, h.RestartSpent = true, d.RestartSpent
+	}
+	if !bar.Shut() && !bar.Idle && !h.SelfStopped {
+		return
+	}
+	// A stop a protection still delays is not yet a bar, and a reduction made
+	// for import over the site's limit is what was done to the load, not room
+	// it was refused.
+	if h.Stopped && d.Command.W() > 0 || t.p.limited && d.Binding == bindingOfRule(ruleLimitReduction) {
+		return
+	}
+	room := d.Binding == BindingSiteHardLimit || d.Binding == BindingImportCap
+	owed := d.Command.W() > t.cmdW || t.cfg.GuaranteedLevelW(t.in, t.prev, t.now) > t.cmdW
+	if !room && !owed {
+		return
+	}
+	var id ruleID
+	switch {
+	case h.Lost:
+		id = ruleLost
+	case h.Fault:
+		id = ruleFault
+	case h.Unavailable:
+		id = ruleUnavailable
+	case h.Stopped:
+		id = ruleRequest
+	case h.Uncommissioned:
+		id = ruleUncommissioned
+	case d.Binding == BindingStale || d.Binding == BindingFailSafe:
+		return
+	case h.RestartSpent:
+		id = ruleSelfStopped
+	case h.Protection.What != "" && !h.Protection.Ends.IsZero():
+		id, d.Hold = ruleProtection, &h.Protection
+	case h.SelfStopped:
+		id = ruleSelfStopped
+	case h.Satisfied:
+		id = ruleIdle
+	default:
+		return
+	}
+	d.Limit, d.Binding = ForcedLimit{}, bindingOfRule(id)
+	d.Reason = reason(d.Binding, d.Hold, t.cfg.Zone)
+	if h.Stopped && id == ruleRequest {
+		d.Reason = stoppedWords
+	}
 }
 
 // NoRoom reports whether the load's floor does not fit in what is left of the
