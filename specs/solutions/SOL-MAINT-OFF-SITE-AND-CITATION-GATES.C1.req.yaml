@@ -1,4 +1,4 @@
-id: SOL-MAINT-OFF-SITE-CARD-AND-CITATION-GATES.C1
+id: SOL-MAINT-OFF-SITE-AND-CITATION-GATES.C1
 type: criterion
 title: A loop that can reach a connection fails the build
 status: active
@@ -8,5 +8,5 @@ verification: test
 text: |-
   The build's checks fail when the decision loop comes to depend, directly or through another package, on code that opens or waits on a connection. Positive: an import of a package that dials. Near-miss: an import of a package that only holds data passes. Boundary: a dependency reached only through a second package. A run with the outside consumer blocked takes its decisions on time. Out of scope: any off-site feature, and what its failure removes.
 links:
-  - target: SOL-MAINT-OFF-SITE-CARD-AND-CITATION-GATES
+  - target: SOL-MAINT-OFF-SITE-AND-CITATION-GATES
     type: criterion-of

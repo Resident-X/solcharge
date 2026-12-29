@@ -1,0 +1,17 @@
+id: EVD-REQ-GUARANTEED-DRAW-FIRST-001.C2-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-GUARANTEED-DRAW-FIRST-001.C2 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-29T00:44:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: probe through the decision boundary at 4f80720d
+text: |-
+  Withdraws the attestation. Probe through the decision boundary: with a forced 3 kW run on one load under a 25 A site hard limit and 12 kW of surplus, the higher-ranked surplus demand drew nothing for an hour; with a 40 A limit it drew 4600 W. Surplus beyond the guaranteed draw was not offered to it, with room for more than its floor.
+links:
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C2
+    type: satisfies

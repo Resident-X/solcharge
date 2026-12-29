@@ -19,6 +19,7 @@ text: |
   - How the owner states which loads are simulated, given that a simulated load's entry differs from the real one only in where it is reached.
   - Whether simulated draw counts against the site's hard limit and import limit for the real loads (counting it holds real loads back for power nothing draws; not counting it makes the trial behave unlike the installed site).
   - How a simulated load is commissioned in such a run, a real one being checked only on the installer's request.
+  - How a real load's import is split between solar and grid when a simulated load's draw is in the measurement it is judged on.
   - What becomes of a simulated load's energy totals and learned rates when its real device is installed.
 
   ## Scope boundary

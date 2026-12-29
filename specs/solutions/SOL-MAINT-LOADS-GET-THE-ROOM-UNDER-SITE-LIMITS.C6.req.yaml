@@ -1,12 +1,12 @@
 id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C6
 type: criterion
-title: A run offered less than the most never lowers the learned rate
+title: A load that becomes available takes the room at once
 status: active
 version: 1
 measurement_type: binary
 verification: test
 text: |-
-  Through the decision boundary, after enough runs for a learned rate, one of them faster than the rest, a run offered less than the load's most that delivers at or above the rate in use does not lower the rate the next prediction uses, as the MQTT contract says. Positive: the oldest kept run is the fastest. Near-miss: a run offered the load's most that is slower does lower it. Boundary: a smaller offer delivering exactly the rate in use. Out of scope: the cautious default and how a run is measured.
+  Through the decision boundary, after surplus for both has lasted past the configured time under a site hard limit, a load that becomes available starts at once at the highest level that fits, without waiting for the surplus to persist again. Positive: the lower-ranked load becomes available beside a running higher-ranked one with room above its floor. Near-miss: room one control step below its floor, so it does not start. Boundary: room exactly its floor. Out of scope: how long a higher-ranked load takes to make another give way.
 links:
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: criterion-of

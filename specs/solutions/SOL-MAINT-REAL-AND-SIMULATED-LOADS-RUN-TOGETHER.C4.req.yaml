@@ -1,0 +1,12 @@
+id: SOL-MAINT-REAL-AND-SIMULATED-LOADS-RUN-TOGETHER.C4
+type: criterion
+title: Simulated draw stays out of a real load's kept records
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  In a mixed run a real load's kept energy, sessions and learned rate come only from what its own measurements give, and no simulated draw is counted into them or into the recorded site measurements. Positive: a real load run beside a drawing simulated one. Near-miss: an ordinary run keeps the same records as today. Boundary: after a restart, and after the load stops being simulated elsewhere in the run, the real load's records are unchanged. Out of scope: the split of a real load's import between solar and grid, open in the solution.
+links:
+  - target: SOL-MAINT-REAL-AND-SIMULATED-LOADS-RUN-TOGETHER
+    type: criterion-of
