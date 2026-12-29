@@ -305,6 +305,7 @@ func CoreConfig(k Tick) (core.Config, error) {
 			FloorW:    k.FloorA * v,
 			Draw:      site.Bounds{MaxAge: k.drawMaxAge(), Min: k.Fixed.MinDrawW, Max: k.Fixed.MaxDrawW},
 			FailSafeW: k.FloorA * v,
+			OwnMaxW:   k.MaxA * v,
 		},
 		Control: continuous.Config{
 			MaxW:          k.MaxA * v,

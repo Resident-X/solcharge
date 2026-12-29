@@ -717,6 +717,9 @@
         "deadline_min_run": {
           "$ref": "#/$defs/duration"
         },
+        "house_load_mean_time": {
+          "$ref": "#/$defs/duration"
+        },
         "deadline_record_len": {
           "type": "integer",
           "exclusiveMinimum": 0

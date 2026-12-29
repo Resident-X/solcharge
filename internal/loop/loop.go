@@ -251,6 +251,17 @@ type Loop struct {
 	// decision, at the voltage that decision's command was reckoned at.
 	most  map[string]commandable
 	books map[string]*deadline.Book
+	// house is the site's house load over houseOver, planW the level each
+	// load's latest start assumes, others what each load's deadline is to the
+	// others' starts, forced the loads under a forced run at the last
+	// decision, and held the level a site limit holds each load at.
+	snap      load.Snapshot
+	house     houseLoad
+	houseOver time.Duration
+	planW     map[string]float64
+	others    map[string]otherDeadline
+	forced    map[string]bool
+	held      map[string]float64
 	// deadlined is the loads whose learned rate and deadline occurrences are
 	// kept in the state file: those with a standing target demand and those
 	// a one-off deadline has been asked of. Every load is planned toward a
@@ -301,6 +312,11 @@ func New(o Options) *Loop {
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, noProg: map[string]noProgressSpell{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
 		lastD:       map[string]core.Decision{},
 		offeredMost: map[string]bool{},
+		houseOver:   o.Loads.Tuning().HouseLoadMeanTime,
+		planW:       map[string]float64{},
+		others:      map[string]otherDeadline{},
+		forced:      map[string]bool{},
+		held:        map[string]float64{},
 		reqs:        map[string]request.Book{},
 		holds:       map[string][]request.Kind{},
 		learnedNow:  map[string]onoff.Saved{},
@@ -704,6 +720,7 @@ func (l *Loop) decide() {
 	// clock read it at.
 	snap := l.o.Loads.Snapshot()
 	now := snap.Time()
+	l.snap = snap
 	l.smu.Lock()
 	l.began = now
 	l.smu.Unlock()
@@ -713,6 +730,16 @@ func (l *Loop) decide() {
 		l.smu.Unlock()
 	}()
 	var ps []pending
+	// The planning steps below read each load's room, so it is worked out
+	// first, from the loads as they stand.
+	var before []pending
+	for _, n := range l.o.Loads.Names() {
+		cfg := snap.Config(n)
+		in, _ := l.requestsAt(n, snap.Inputs(n), cfg, l.reportedLevel(n, snap, cfg, now), now)
+		before = append(before, pending{name: n, cfg: cfg, in: in, prev: l.stateOf(n, cfg)})
+	}
+	l.observeHouse(snap, before, now)
+	l.planningW(snap, before, now)
 	for _, n := range l.o.Loads.Names() {
 		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.foldChecked(n, snap), claimed: l.o.Loads.Claimed(n)}
 		// The inputs carry the load's standing demands and its accepted one-off
@@ -722,6 +749,9 @@ func (l *Loop) decide() {
 		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now, ov)
 		l.progress[n] = l.progress[n].underRequest(p.in.Request)
 		ps = append(ps, p)
+	}
+	for _, p := range ps {
+		l.forced[p.name] = p.in.Request.Kind == core.RequestForced || p.in.Standing.RunW > 0
 	}
 	// REQ-NO-OVERSTATED-SURPLUS-001.C2: a site measurement taken while any
 	// other load was mid-change justifies no start or raise, so each load's
@@ -1127,8 +1157,12 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 	facts := deadline.Facts{Now: now, AchievableW: achievable, OffLeft: cfg.OffLeft(prev, now),
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound,
-		Stopped: in.Request.Kind == core.RequestStop}
+		Stopped: in.Request.Kind == core.RequestStop, StartW: l.planW[name], MostW: cfg.CeilingW()}
+	rank := l.rankOf(name, served)
+	snapshot := l.snap
+	facts.Lead = func(by time.Time) time.Duration { return l.lead(name, rank, snapshot, in.PeakCapW, cfg, by) }
 	plans := book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
+	l.noteDeadline(name, rank, plans)
 	for _, p := range plans {
 		if p.LookFailed {
 			lr.RestartTotals()
@@ -1176,6 +1210,15 @@ func (l *Loop) sentTo(name string, cfg core.Config, in core.Inputs, prev core.St
 		l.offeredMost[name] = false
 	}
 	sent.HeadroomOnly = l.offeredMost[name]
+	// A run a site limit holds, or that the underdraw headroom then lowered
+	// from there, is remembered by the share it delivers of that room.
+	switch b := l.lastD[name].Binding; {
+	case b == core.BindingSiteHardLimit || b == core.BindingImportCap:
+		l.held[name] = sent.W
+	case !prev.ByHeadroom && b != core.BindingHeadroom:
+		delete(l.held, name)
+	}
+	sent.HeldW = l.held[name]
 	return sent
 }
 
@@ -1314,6 +1357,10 @@ func (l *Loop) restoreDeadlines() {
 			}
 		}
 	}
+	var house houseLoad
+	if ok, err := f.Get(HouseLoadSection, &house); ok && err == nil {
+		l.house = house
+	}
 	var books map[string]*deadline.Book
 	if ok, err := f.Get(DeadlinesSection, &books); ok && err == nil {
 		for n, v := range books {
@@ -1384,6 +1431,11 @@ func (l *Loop) persist(now time.Time) {
 		}
 	}
 	l.putDeadlines()
+	if len(l.books) > 0 {
+		if err := l.saver.PutSection(HouseLoadSection, l.house); err != nil {
+			l.written(err)
+		}
+	}
 }
 
 // putDeadlines hands the writer the learned rates and deadline occurrences of
@@ -1692,3 +1744,20 @@ func (r *reporter) close() {
 	}
 	<-r.done
 }
+
+// rankOf is the highest rank of the standing demands the served deadlines are
+// of, below every listed one where none of them is listed.
+func (l *Loop) rankOf(name string, served []demand.Served) int {
+	rank := urankUnlisted
+	for _, d := range demand.DeadlinesOf(served) {
+		for _, e := range l.standing[name] {
+			if e.Name == d.Key && e.Rank > 0 {
+				rank = min(rank, e.Rank)
+			}
+		}
+	}
+	return rank
+}
+
+// urankUnlisted ranks a demand the priority list does not name.
+const urankUnlisted = 1 << 20

@@ -127,6 +127,24 @@ type Learner struct {
 	HaveWh  bool      `json:"have_wh,omitempty"`
 	RegAt   time.Time `json:"reg_at,omitzero"`
 	RunRead bool      `json:"run_read,omitempty"`
+	// Held is the run's measurement of the energy it delivered while a site
+	// limit held it, against what the room the limit left allowed, and
+	// HeldShare the share of the latest run a limit held: it moves the latest
+	// start alone, never the rate or the expected finish
+	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+	Held      HeldRun `json:"held,omitzero"`
+	HeldShare float64 `json:"held_share,omitempty"`
+}
+
+// HeldRun is what a run held by a site limit has delivered: SpanFor and
+// SpanWh the time and allowed energy held since the register last moved, and
+// For, AllowedWh and DeliveredWh those of the spans wholly held.
+type HeldRun struct {
+	SpanFor     time.Duration `json:"span_for,omitempty"`
+	SpanWh      float64       `json:"span_wh,omitempty"`
+	For         time.Duration `json:"for,omitempty"`
+	AllowedWh   float64       `json:"allowed_wh,omitempty"`
+	DeliveredWh float64       `json:"delivered_wh,omitempty"`
 }
 
 // Tally is what a run has of one kind of span: the time counted of that kind,
@@ -230,6 +248,10 @@ type Sent struct {
 	W, CmdW, MostW, StepW float64
 	HeadroomOnly          bool
 	IdleW                 float64
+	// HeldW is the level a site limit held the load at, zero where none did:
+	// an import cap or the site's hard limit, or the underdraw headroom after
+	// one of them.
+	HeldW float64
 }
 
 // Effective is the rate the next prediction uses: the load's rate, or slower
@@ -325,6 +347,10 @@ func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float
 	if !wasRunning {
 		return
 	}
+	if sent.HeldW > 0 {
+		l.Held.SpanFor += dt
+		l.Held.SpanWh += sent.HeldW * dt.Hours()
+	}
 	l.SpanFor += dt
 	l.SpanWh += iv.Wh
 	l.Discarded = l.Discarded || iv.Discarded
@@ -396,6 +422,13 @@ func (l *Learner) register(cfg Config, now time.Time, reg Register) {
 	case d > 0:
 		l.StepWh = max(l.StepWh, d)
 		took, expected := l.SpanFor-tail.For, l.SpanWh-tail.Wh
+		// Held for all of the span but what falls after the reading.
+		if l.Anchored && took > 0 && l.Held.SpanFor >= l.SpanFor {
+			l.Held.For += took
+			l.Held.AllowedWh += l.Held.SpanWh * float64(took) / float64(l.Held.SpanFor)
+			l.Held.DeliveredWh += d
+		}
+		l.Held.SpanFor, l.Held.SpanWh = 0, 0
 		measured := l.Anchored && !l.Discarded && took > 0 && (expected > 0 || l.SpanLow)
 		if measured && !l.SpanLow {
 			l.CountedWh, l.CountedExpectedWh, l.CountedAt = d, expected, now
@@ -495,6 +528,10 @@ func (l *Learner) endRun(cfg Config) {
 			l.Samples = append([]float64(nil), l.Samples[len(l.Samples)-keep:]...)
 		}
 	}
+	if h := l.Held; h.For >= cfg.MinRun && h.AllowedWh > 0 {
+		l.HeldShare = math.Min(h.DeliveredWh/h.AllowedWh, 1)
+	}
+	l.Held = HeldRun{}
 	l.RestartTotals()
 	l.InRun, l.RunFor = false, 0
 	l.FullFor, l.Smaller, l.Low = 0, Tally{}, Tally{}
@@ -558,6 +595,15 @@ type Facts struct {
 	// can delay a start.
 	AchievableW float64
 	OffLeft     time.Duration
+	// StartW is the level a latest start assumes the load can be given in the
+	// room the site's limits leave it, and MostW the most the load may be
+	// commanded to; zero StartW for AchievableW. Lead, where set, is how much
+	// earlier than that the start for a deadline is due, to leave time for
+	// other loads' deadlines that do not fit beside it
+	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3). The
+	// verdict and the times shown read AchievableW alone.
+	StartW, MostW float64
+	Lead          func(deadline time.Time) time.Duration
 	// DrawW is the load's measured draw, valid when DrawFresh.
 	DrawW     float64
 	DrawFresh bool
@@ -834,6 +880,22 @@ type Judged struct {
 // supplies.
 func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh float64, prior Standing, surplusW *float64) Judged {
 	_ = surplusW
+	room := f.AchievableW
+	if f.StartW > 0 {
+		room = f.StartW
+	}
+	// latestAt is the latest start at the rate given: held by a limit, the
+	// load delivers the share of the room's energy its latest held run did.
+	latestAt := func(rate float64) time.Time {
+		if f.StartW > 0 && f.StartW < f.MostW && l.HeldShare > 0 && l.HeldShare < 1 {
+			rate = math.Min(rate, room) * l.HeldShare
+		}
+		latest := LatestStart(deadline, timeAt(remainingWh, rate, room), f.OffLeft, cfg.Margin)
+		if f.Lead != nil {
+			latest = latest.Add(-f.Lead(deadline))
+		}
+		return latest
+	}
 	ttt := l.TimeToTarget(cfg, remainingWh, f.AchievableW)
 	st := prior
 	dropped, lookFailed := false, false
@@ -842,8 +904,8 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 		r, _ := l.Rate(cfg)
 		// No faster than the latest run, or the urgency the look drops would
 		// be raised again at once.
-		rate := l.remembered(math.Min(r, f.AchievableW) * math.Min(1, l.CountedWh/l.CountedExpectedWh))
-		switch latest := LatestStart(deadline, timeAt(remainingWh, rate, f.AchievableW), f.OffLeft, cfg.Margin); {
+		rate := l.remembered(math.Min(r, room) * math.Min(1, l.CountedWh/l.CountedExpectedWh))
+		switch latest := latestAt(rate); {
 		case f.Now.Before(latest):
 			st, dropped = Standing{}, true
 		case st.LookedAt.IsZero():
@@ -854,7 +916,7 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 	}
 	if !st.Urgent {
 		startFrom := func(rate float64) time.Time {
-			return LatestStart(deadline, timeAt(remainingWh, l.remembered(rate), f.AchievableW), f.OffLeft, cfg.Margin)
+			return latestAt(l.remembered(rate))
 		}
 		st.LatestStart = startFrom(l.Effective(cfg))
 		if !f.Now.Before(st.LatestStart) {

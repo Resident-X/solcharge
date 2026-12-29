@@ -119,6 +119,11 @@ type Tuning struct {
 	DeadlineMinRun    time.Duration
 	DeadlineRecordLen int
 
+	// HouseLoadMeanTime is the recent time the mean house load is taken over
+	// for the room an import cap leaves a latest start
+	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+	HouseLoadMeanTime time.Duration
+
 	// BrokerKeepAlive is how often the broker link proves itself alive to the
 	// broker; the broker publishes the system's last-will, marking the site
 	// and every load unavailable, once it has heard nothing for 1.5 times
@@ -200,6 +205,7 @@ var tuningRecord = []tuningEntry{
 	{"deadline_margin", 15 * time.Minute, true, func(t *Tuning) any { return &t.DeadlineMargin }},
 	{"deadline_runs", 3, false, func(t *Tuning) any { return &t.DeadlineRuns }},
 	{"deadline_min_run", 5 * time.Minute, false, func(t *Tuning) any { return &t.DeadlineMinRun }},
+	{"house_load_mean_time", 30 * time.Minute, false, func(t *Tuning) any { return &t.HouseLoadMeanTime }},
 	{"deadline_record_len", 20, false, func(t *Tuning) any { return &t.DeadlineRecordLen }},
 	{"broker_keepalive", 30 * time.Second, false, func(t *Tuning) any { return &t.BrokerKeepAlive }},
 	{"recording_reorder_window", 100 * time.Millisecond, true, func(t *Tuning) any { return &t.RecordingReorderWindow }},

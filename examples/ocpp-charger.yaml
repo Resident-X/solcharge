@@ -427,6 +427,9 @@ loads:
 #   deadline_runs: 3
 #   # How long a run must last to count.
 #   deadline_min_run: 5m
+#   # The recent time the mean house load is taken over, for the room an
+#   # import cap leaves a load when its latest start is worked out.
+#   house_load_mean_time: 30m
 #   # How many ended deadline occurrences' records of each load are kept.
 #   deadline_record_len: 20
 #   # How often the system proves its link to the broker alive. The broker

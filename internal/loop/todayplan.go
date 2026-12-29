@@ -91,6 +91,10 @@ type TodayDemand struct {
 // todayFacts are what a look at today needs of one load, all of it read, none
 // written: a decision and a preview both build it, from the loop's own records.
 type todayFacts struct {
+	// startW and lead are what a latest start is worked out from, as the
+	// decision's are.
+	startW  float64
+	lead    func(time.Time) time.Duration
 	zone    *time.Location
 	now     time.Time
 	cfg     core.Config
@@ -228,7 +232,8 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 	case remaining <= 0:
 		td.HasVerdict, td.Met, td.Reached = true, true, true
 	case !by.IsZero():
-		facts := deadline.Facts{Now: at, AchievableW: f.cfg.AchievableW(f.in), OffLeft: f.cfg.OffLeft(f.prev, at)}
+		facts := deadline.Facts{Now: at, AchievableW: f.cfg.AchievableW(f.in), OffLeft: f.cfg.OffLeft(f.prev, at),
+			StartW: f.startW, MostW: f.cfg.CeilingW(), Lead: f.lead}
 		var prior deadline.Standing
 		if occ := f.pending(e.Name, s); occ != nil && td.State == TodayActive {
 			prior = occ.Standing()
@@ -324,7 +329,7 @@ func (l *Loop) todayFor(name string, entries []demand.Entry, ov demand.Override,
 	if len(entries) == 0 {
 		return nil
 	}
-	f := todayFacts{zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
+	f := todayFacts{startW: l.planW[name], lead: l.leadFor(name, snap.cfg, snap.in), zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
 	if snap.recap {
 		f.live = Progress{}
 	}
@@ -711,7 +716,8 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 // factsAhead is what a look at the next decision's plan reads of the load. The
 // caller holds mu.
 func (l *Loop) factsAhead(name string, cfg core.Config, in core.Inputs, now time.Time) deadline.Facts {
-	return deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now)}
+	return deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now),
+		StartW: l.planW[name], MostW: cfg.CeilingW(), Lead: l.leadFor(name, cfg, in)}
 }
 
 // planAhead is the decision's planning step for one demand, read only: from

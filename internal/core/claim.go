@@ -90,3 +90,26 @@ func (cfg Config) ClaimW(in Inputs, prev State, takesSpare, heldOff, heldOn bool
 	}
 	return w
 }
+
+// PlanningW is the level a latest start assumes the load can be given: the
+// most it may be commanded to, within what the site's limits leave it, and at
+// least its floor. Under an import cap that is the cap less the mean house
+// load, counting on no solar or battery, and less the forced runs on other
+// loads; under the site's hard limit, siteW in this load's watts and zero for
+// none, the limit less those runs (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD,
+// REQ-LATEST-START-001.C3).
+func (cfg Config) PlanningW(in Inputs, siteW, houseW, forcedW float64) float64 {
+	w := cfg.CeilingW()
+	if c := lowestCap(cfg.ImportLimitW, in.PeakCapW); c > 0 {
+		w = math.Min(w, c-houseW-forcedW)
+	}
+	if siteW > 0 {
+		w = math.Min(w, siteW-forcedW)
+	}
+	if w < cfg.CeilingW() {
+		if step := cfg.StepW(); step > 0 {
+			w = math.Floor(w/step+1e-9) * step
+		}
+	}
+	return math.Max(w, cfg.Load.FloorW)
+}
