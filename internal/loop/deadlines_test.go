@@ -430,6 +430,12 @@ func newDuoIn(t *testing.T, start time.Time, demands, priority string, decl prot
 // newDuoWith is newDuoIn with the heater's declaration adjusted first.
 func newDuoWith(t *testing.T, start time.Time, demands, priority string, decl protect.Declared, dir string, tweak func(*device.Declaration)) *duo {
 	t.Helper()
+	return newDuoSite(t, start, demands, priority, decl, dir, tweak, fixture)
+}
+
+// newDuoSite is newDuoWith on the site's installation text given.
+func newDuoSite(t *testing.T, start time.Time, demands, priority string, decl protect.Declared, dir string, tweak func(*device.Declaration), siteText string) *duo {
+	t.Helper()
 	hd := heater()
 	tweak(&hd)
 	hd.Protections = &decl
@@ -437,7 +443,7 @@ func newDuoWith(t *testing.T, start time.Time, demands, priority string, decl pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := fixture + heaterLoad + "standing_policy:\n  demands:\n" + demands + "  priority:\n" + priority
+	text := siteText + heaterLoad + "standing_policy:\n  demands:\n" + demands + "  priority:\n" + priority
 	inst, rep := config.Parse([]byte(text), reg)
 	if len(rep) > 0 {
 		t.Fatal(rep.Error())

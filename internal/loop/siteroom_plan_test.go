@@ -1,0 +1,77 @@
+package loop_test
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/device"
+	"github.com/Resident-X/solcharge/internal/loop"
+	"github.com/Resident-X/solcharge/internal/simsite"
+	"github.com/Resident-X/solcharge/internal/state"
+)
+
+// learned writes a state directory in which the car is known to deliver its
+// full 4600 W.
+func learned(t *testing.T, share float64) string {
+	t.Helper()
+	dir := t.TempDir()
+	f, err := state.Empty().With(loop.LearnedRateSection, map[string]deadline.Learner{"car": {Samples: []float64{4600, 4600, 4600}, HeldShare: share}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Write(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// cappedDuo is the car and an idle heater under the import cap given, the
+// car's 8 kWh demand due at 18:00, no solar and a steady house load.
+func cappedDuo(t *testing.T, dir string, capW, houseW float64) *duo {
+	t.Helper()
+	text := strings.Replace(fixture, "import_limit_w: 0", "import_limit_w: "+strconv.FormatFloat(capW, 'f', -1, 64), 1)
+	d := newDuoSite(t, t0, evening[len("  demands:\n"):], "    - {load: car, demand: by evening}\n", protect.Declared{}, dir,
+		func(*device.Declaration) {}, text)
+	d.site.SetHouse(simsite.Constant(houseW))
+	d.site.SetSolar(simsite.Constant(0))
+	return d
+}
+
+// REQ-LATEST-START-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load that
+// has learned its full rate starts for a deadline at the rate the room under
+// the import cap leaves it, the cap less the mean house load rounded down to a
+// level it can be given: 2500 W less 500 W is 1955 W, 4 h 5 m 32 s of 8 kWh,
+// due at 13:39:28 with the 15 minute margin. With room for its full power it
+// starts when it would with no cap, at 16:00:39. Each meets the deadline.
+func TestTheLatestStartAllowsForTheRoomUnderAnImportCap(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		capW  float64
+		start time.Duration
+	}{
+		{"positive: room between the floor and full power", 2500, 2*time.Hour + 39*time.Minute + 28*time.Second},
+		{"near-miss: room for full power", 6000, 5*time.Hour + 39*time.Second},
+		{"near-miss: no cap", 0, 5*time.Hour + 39*time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := cappedDuo(t, learned(t, 0), c.capW, 500)
+			d.loop.Start()
+			if car, _ := d.to(c.start - time.Minute); car != 0 {
+				t.Errorf("a minute before the latest start the car draws %v W, want none", car)
+			}
+			if car, _ := d.to(c.start + time.Minute); car <= 0 {
+				t.Errorf("a minute after the latest start the car draws nothing")
+			}
+			d.to(7*time.Hour + time.Minute)
+			d.loop.Stop()
+			if recs := d.records(t, "car"); len(recs) != 1 || !recs[0].Met {
+				t.Errorf("records %+v, want one, met", recs)
+			}
+		})
+	}
+}
