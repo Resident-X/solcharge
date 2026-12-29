@@ -2,11 +2,11 @@ id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C9
 type: criterion
 title: The documents say how site limits affect learning and the start
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  docs/MQTT.md no longer says a run offered less never lowers the learned rate; it says such a run can lower it by displacing a faster run from those kept. Where it says when the grid starts, it says the start allows for the room under the site's limits, the recent mean house load, other loads' deadlines, and a slower delivery seen while a limit held the load. docs/STATE.md describes the kept mean and the held-run share. A check fails if the old sentence returns or any of these statements is missing.
+  docs/MQTT.md no longer says a run offered less never lowers the learned rate; it says such a run can lower it by displacing a faster run from those kept. Where it says when the grid starts, it says the start allows for the room under the site's limits, the recent mean house load, other loads' deadlines, and a slower delivery seen while a limit held the load. docs/STATE.md describes the kept mean and the held-run share. A check fails if the old sentence returns or any of these statements is missing. Out of scope: the rest of the documents' wording.
 links:
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: criterion-of
