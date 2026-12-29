@@ -6,7 +6,7 @@ version: 1
 measurement_type: binary
 verification: test
 text: |
-  A simulated charger can be set to charge at its own maximum under any limit that does not state one phase. Set so, and driven by the system, it draws no more than its floor from a session that starts before anything above the floor is commanded, no more than each limit commanded afterwards, and no more than its floor once the system stops refreshing. Sent the same limits without a phase count, or with three, it draws its own maximum, which shows that the deviation is real. Scope: the simulated charge point's deviation and the tests that drive the system against it. Out of scope: any other new deviation, and a real charger.
+  A simulated charger can be set to charge at its own maximum under any limit in force that does not state one phase, a zero-amp limit included. Set so, and driven by the system, it draws no more than its floor from a session that starts once the fail-safe is installed and before anything above the floor is commanded; no more than each limit commanded afterwards, a pause included, where the limits are below its own maximum; and no more than its floor once the declared fail-safe time has passed without a refresh, holding the last limit until then. The same limits put back on the charger with the phase count removed, and with three in its place, make it draw its own maximum, which shows that the deviation is real. Scope: the simulated charge point's deviation, set through its Go interface as its other deviations are, and the tests that drive the system against it. Out of scope: any other new deviation, setting it from the simulation mode's configuration, and a real charger.
 links:
   - target: SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES
     type: criterion-of

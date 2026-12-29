@@ -3,10 +3,14 @@ type: decision
 category: tactical
 title: The charger driver is a lenient OCPP-J 1.6 central system
 status: active
-version: 2
+version: 3
 decided_by: david
 text: |
   The charger driver is an OCPP-J 1.6 central system: the charger opens a WebSocket connection to the system, which then reads and commands it with the 1.6 core and smart-charging messages. The driver accepts unknown actions and fields leniently (it answers an unsupported action as not implemented rather than dropping the link), sends one call at a time with a configured timeout, and on every new connection installs the device's own default charging limit as its fail-safe before any command. Every above-floor limit is sent so that it lapses to that fail-safe within the declared time unless refreshed, so a stopped system leaves the charger at no more than its floor. A command also starts the tolerated clock skew before it is sent, with its lapse that much later, so a charger whose clock is behind by up to that skew has it in force at once and it still lapses at the same instant. A charger takes its clock from times given in whole seconds, so one a little behind is normal; a start of "now" left the fail-safe governing, through a pause too, for as long as the charger lagged.
+
+  Every period of every charging limit states the phase count of the load's configured variant. The standard has three phases assumed where a count is needed and none is given. A limit in amps is per phase, so a charger that follows the standard draws no more without one; but an owner of a single-phase charger suspects a three-phase limit of causing an unrestricted charge and a fault, and stating the true count costs nothing.
+
+  The live limit is a default charging profile, not a transaction profile. The standard has the default profile govern a transaction that has no profile of its own, and the driver clears transaction profiles when the link is established. One mechanism then covers a session already running, one that starts later and the fail-safe beneath both. This is revisited if a commissioning check on a real charger shows that a limit changed during a session is not followed.
 rationale: |
   ## Context
   The wallboxes this system targets speak OCPP-J 1.6, and the predecessor hand-rolled a small, lenient 1.6 central system that its simulator shared; its live defects were protocol-level and reproduced by that simulator.
@@ -19,6 +23,9 @@ rationale: |
 
   ## Consequences
   The simulated charger is an OCPP-J 1.6 charge point. Charger-side settings (the default profile, the heartbeat interval) are the driver's declaration and configuration, not core behaviour.
+
+  ## Transaction profiles
+  A transaction profile at a fixed high stack level is what one integration for a single-phase charger sends, so that its limit overrides the charger's own settings. It was considered for the live limit and rejected: a charger may accept fewer levels than the fixed one, it can only be set while a transaction runs and needs that transaction's id, and nothing yet shows that a default profile is not followed.
 options_considered:
   - option: OCPP-J 1.6 central system
     reason_rejected: ""

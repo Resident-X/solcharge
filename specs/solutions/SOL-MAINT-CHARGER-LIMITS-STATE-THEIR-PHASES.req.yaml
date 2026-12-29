@@ -18,12 +18,22 @@ text: |
   - The phase count is part of the charger type's variant declaration, with its ground recorded beside it, not a constant in the driver and not a new installation setting.
   - The simulated charger can be set to charge at its own maximum under any limit that does not state one phase.
 
-  ## Changed as part of this build
-  - DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM gains two readings. First, every limit states its phase count, and why. Second, the live limit is a default charging profile and not a transaction profile at a high stack level: the standard has the default profile govern a transaction that has no profile of its own, the driver clears transaction profiles when the link is established, and a fixed high level may be above what a charger accepts. It is revisited only if a commissioning check on a real charger shows that a limit changed during a session is not followed.
+  ## Placement
+  Extends existing seams and creates none.
+  - The phase count is a field of the device type's variant, set to one on the charger's single-phase variant with its ground beside it. The driver already holds the configured variant and reads it from there.
+  - The completeness check over declarations gains one item: a variant of a type driven over OCPP that declares no phase count. Asking every type for one is rejected, since each device profile would be refused until it gained a key that nothing reads. Other places that build a variant leave the count undeclared, and nothing reads it there.
+  - Both places the driver builds a charging profile, the fail-safe and the live limit with its lapse, state the count on every period.
+  - The deviation sits where the simulated charger works out the limit in force, so its limit, its reported offered current and its draw agree. Putting it in the draw alone is rejected for that reason.
+  - Rejected: a constant in the driver, which goes wrong silently when a second variant arrives; a configuration key, since a variant already says it.
+
+  ## Settled
+  - Kept commissioning passes stand. A pass records the variant's name and not its data, and no limit, protection or characteristic changes.
+  - The charger driver decision records both readings: every limit states its phase count, and the live limit is a default charging profile and not a transaction profile at a fixed high level. The second is revisited only if a commissioning check on a real charger shows that a limit changed during a session is not followed.
+  - The predecessor always stated one phase, so nothing diverges from it.
 
   ## Scope boundary
-  In: the phase count on every limit, its place in the variant declaration, the simulated deviation, the decision's two readings.
-  Out: transaction profiles. Out: a variant of several phases, counting draw on several phases, and switching phases (REQ-MULTI-PHASE-LOAD-001). Out: any new installation setting. Out: withdrawing a kept commissioning pass, since no limit, protection or characteristic changes.
+  In: the phase count on every limit, its place in the variant declaration and the completeness check, the simulated deviation.
+  Out: transaction profiles. Out: a variant of several phases, counting draw on several phases, and switching phases, which their own requirement holds. Out: any new installation setting.
 rationale: |
   ## Why
   REQ-LINK-ESTABLISHMENT-001.C2 holds a load at no more than its floor until its fail-safe is confirmed. A charger that accepts the fail-safe but mishandles it for want of a phase count is not held there, and the system would believe it was. The fix is small and has to land before a real charger is connected, because the first limit is sent at connection.
@@ -41,4 +51,10 @@ links:
   - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
     type: justified-by
   - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by
+  - target: REQ-DEVICE-DECLARATION-001.C1
+    type: targets
+  - target: DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
