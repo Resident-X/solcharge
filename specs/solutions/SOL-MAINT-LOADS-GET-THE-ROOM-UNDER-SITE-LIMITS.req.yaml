@@ -25,8 +25,6 @@ text: |
   - How a slowdown is seen for a load that never gets its full draw because of the import limit. DEC-TIME-TO-TARGET-LEARNED-PER-LOAD rejects learning from runs held back to surplus and is silent on runs held by an import limit; if the answer changes what that decision says, amend it.
   - How the members of one share group divide the room under a site hard limit, following how they split spare surplus (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
 
-  Any fault the combined-conditions proof assigns here is in this scope.
-
   ## Scope boundary
   In: the site hard limit shared between loads, the latest start under site limits, learning under an import limit, the reason and attribution for a load held by the site hard limit, the document correction.
   Out: changing any limit, the standing policy's order, the cautious default, the deadline margin or the give-way time.
@@ -73,5 +71,7 @@ links:
     type: targets
   - target: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
     type: derives-from
-  - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
-    type: depends-on
+  - target: PER-OWNER-001.C1
+    type: targets
+  - target: PER-OWNER-001.C3
+    type: targets

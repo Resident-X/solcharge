@@ -19,8 +19,6 @@ text: |
   - How the view presents more than one demand of a load that will miss or is overdue (one statement for the load, or one per demand). It must name each demand.
   - Whether an out-of-date delivered or progress figure is shown marked as stale or as unavailable.
 
-  Any fault the combined-conditions proof assigns here is in this scope.
-
   ## Scope boundary
   In: the statements, alerts and states above, their gates, and documents that describe them.
   Out: changing when a load is started, raised or cut, except that a reached level target stays reached. Out: the learned rate and latest start, and registers coarser than DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER supports. Out: new controls, and card layout beyond what these statements need. Out: any attestation.
@@ -67,3 +65,5 @@ links:
     type: depends-on
   - target: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
     type: derives-from
+  - target: PER-INSTALLER-001.C1
+    type: targets

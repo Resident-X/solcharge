@@ -1,13 +1,13 @@
 id: TSK-MAINT-FIRST-RELEASE-CLOSURE.C2
 type: criterion
-title: Every requirement criterion is attested on current inputs, bar those open only for want of several-phase loads
+title: Every requirement criterion is attested on current inputs, bar the two for several-phase loads
 status: active
 version: 1
 measurement_type: binary
 verification: inspection
 closes_by: direct_evidence
 text: |-
-  Every requirement, obligation, journey and persona criterion is attested on its current inputs, the persona and journey criteria that close from beneath and those whose inputs this work changed included. The only exceptions are the criteria that cannot be met solely because the system does not control a load drawing on several phases: those of the requirement for such loads, and the persona criteria it derives from, where nothing else beneath them is open. Today these are REQ-MULTI-PHASE-LOAD-001.C1 and .C2, PER-OWNER-001.C1 and .C3, and PER-INSTALLER-001.C1.
+  Every requirement, obligation, journey and persona criterion is attested on its current inputs, the persona and journey criteria that close from beneath and those whose inputs this work changed included. The only exceptions are REQ-MULTI-PHASE-LOAD-001.C1 and .C2, loads drawing on several phases being a known gap. A persona criterion above them, PER-OWNER-001.C1 and .C3 and PER-INSTALLER-001.C1, is judged on its own statement, for the load types the system supports, once everything else beneath it is closed.
 links:
   - target: TSK-MAINT-FIRST-RELEASE-CLOSURE
     type: criterion-of

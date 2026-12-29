@@ -15,7 +15,7 @@ text: |
 
   ## Changed as part of this build
   - DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT says the control mode never starts a simulator and the simulation mode never controls a real device. Amend it.
-  - REQ-LIVE-SIMULATION-001.C2 says live simulation never commands a real device. Supersede it with what still holds: no simulated device reaches a real one and no real measurement is altered.
+  - REQ-LIVE-SIMULATION-001.C2 says live simulation never commands a real device. Supersede it with a criterion that keeps what still holds: no simulated device reaches a real one, no real measurement another consumer receives is altered, and the run refuses to start when a simulated device or its combined measurements would use the same source or destination as a real measurement or real device in the installation configuration. This build targets the replacement in place of the superseded criterion.
 
   ## Already answered
   - Simulated draw counts against the site's limits for every load, the system controlling a simulated load as if it were installed (REQ-LIVE-SIMULATION-001.C1).

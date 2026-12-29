@@ -6,11 +6,23 @@ version: 1
 measurement_type: binary
 verification: test
 text: |-
-  Each of these two-load combinations runs through the decision boundary in virtual time. Pairings: P1 two continuous loads; P2 continuous ranked above on/off; P3 on/off ranked above continuous; P4 two continuous loads in one share group. Limits: H a site hard limit, I a site import limit, each set so there is room for one load at its most and the other above its floor but below its most. Demands: D1 surplus only on both; D2 forced run on the higher; D3 forced run on the lower; D4 deadline on the higher; D5 deadline on the lower; D6 forced run on one and deadline on the other.
+  Each of these two-load combinations runs through the decision boundary in virtual time.
+  Pairings: P1 two continuous loads; P2 continuous ranked above on/off; P3 on/off ranked above continuous; P4 two continuous loads in one share group, equal weights under H and unequal under I.
+  Limits: H a site hard limit, I a site import limit, each set so there is room for one load at its most and the other above its floor but below its most.
+  Demands: D1 surplus only on both; D2 forced run on the higher; D3 forced run on the lower; D4 deadline on the higher; D5 deadline on the lower; D6 forced run on one and deadline on the other. A forced run ends, and a deadline and its latest start fall, within the run.
   Set A, 48: P1-P4 x H,I x D1-D6, readings fresh, with surplus for both under H and a house load that makes the limit bind under I.
   Set B, 24: P1,P2 x H,I x D1,D6 x site meter silent, one load's meter silent, a load unavailable then available again.
   Set C, 6: P1 x D1-D6 with no limit, as the control.
   Set D, 8: P1,P2 x H,I x D1,D4 with a steady house load leaving surplus below the two loads' sum.
+  Set E, 62, one event each:
+  - E1 a peak-import cap below the import limit, in force with a house load: P1,P2 x D2,D3,D4 (6).
+  - E2 surplus falling and rising, with a change shorter than the configured time, a fall leaving less than the higher load's floor, one leaving room below a floor, and one leaving export within the margin: P1-P4 x H,I x D1,D6 (16).
+  - E3 a load drawing by its own choice: P1,P2 x H,I x D1 (4).
+  - E4 a load drawing less than commanded: P1,P2 x H,I x D1,D2 (8).
+  - E5 a deadline load's register slowing: P1,P2 x H,I x D4,D5 (8).
+  - E6 a load's link lost and restored: P1,P2 x H,I x D1,D3 (8).
+  - E7 a deadline demand arriving after its latest start: P1,P2 x H,I x D1 (4).
+  - E8 the standing policy changed during the run, its order or what it allows: P1,P2 x H,I x D1,D2 (8).
   Out of scope: more than two loads, a site battery, restarts, and any other combination.
 links:
   - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
