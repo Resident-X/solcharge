@@ -2,11 +2,11 @@ id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C5
 type: criterion
 title: A load held by an import cap or the site hard limit that slows misses at most one deadline
 status: active
-version: 5
+version: 6
 measurement_type: binary
 verification: test
 text: |-
-  Through the decision boundary in virtual time, a load always held below full power by an import cap, or by the site hard limit, comes to deliver more slowly by more than the learning tolerance, with the target still reachable and its held runs long and finely enough timed to teach a rate; at most one deadline is missed and every later one is met, whatever room later days have, with a case for each limit. A run that delivered less than both what it was offered and the learned rate, by more than the learning tolerance, brings later latest starts forward, whatever room they have, until a run shows otherwise. Positive: with and without house load under the import cap, with room the same each day and room varying from day to day, for a load that takes a share of what it is offered and for one held to a fixed power. Near-miss: a load that takes all it is offered, up to its learned rate, and does not slow starts no earlier over the same days. Boundary: a slowdown that leaves the target exactly reachable. Out of scope: a slowdown within the learning tolerance, and any change to the learned rate.
+  Through the decision boundary in virtual time, a load held below full power by an import cap or the site hard limit comes to deliver more slowly, with the target still reachable and its runs long enough to measure; at most one deadline is missed and every later one is met, whatever room later days have, with a case for each limit. After a missed deadline, later starts are planned on what the load managed, until a run shows it can do more. Positive: with and without house load, for a load that takes a share of what it is offered and one held to a fixed power. Near-miss: a load that has never finished late starts exactly when it would with nothing remembered. Boundary: a slowdown that leaves the target exactly reachable. Out of scope: house load that changes during a run, and any change to the learned rate.
 links:
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: criterion-of
