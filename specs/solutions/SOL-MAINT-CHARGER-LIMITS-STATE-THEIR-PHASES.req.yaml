@@ -21,15 +21,20 @@ text: |
   ## Placement
   Extends existing seams and creates none.
   - The phase count is a field of the device type's variant, set to one on the charger's single-phase variant with its ground beside it. The driver already holds the configured variant and reads it from there.
-  - The completeness check over declarations gains one item: a variant of a type driven over OCPP that declares no phase count. Asking every type for one is rejected, since each device profile would be refused until it gained a key that nothing reads. Other places that build a variant leave the count undeclared, and nothing reads it there.
+  - The completeness check over declarations gains one item: a variant of a type driven over OCPP that declares no phase count. Asking every type for one is rejected, since each device profile would be refused until it gained a key that nothing reads. Other places that build a variant leave the count undeclared, and nothing reads it there. A test declaration that copies the charger's and replaces its variants keeps the protocol, so it has to state a count.
+  - The message type for one period of a charging schedule, shared by the driver and the simulated charger, gains the count as an optional value, so the simulated charger can tell a missing count from a stated one.
   - Both places the driver builds a charging profile, the fail-safe and the live limit with its lapse, state the count on every period.
   - The deviation sits where the simulated charger works out the limit in force, so its limit, its reported offered current and its draw agree. Putting it in the draw alone is rejected for that reason.
   - Rejected: a constant in the driver, which goes wrong silently when a second variant arrives; a configuration key, since a variant already says it.
 
   ## Settled
+  - When a limit lapses does not change: the driver's present lapse, within the declared fail-safe time whatever the tolerated clock skew, stands.
   - Kept commissioning passes stand. A pass records the variant's name and not its data, and no limit, protection or characteristic changes.
   - The charger driver decision records both readings: every limit states its phase count, and the live limit is a default charging profile and not a transaction profile at a fixed high level. The second is revisited only if a commissioning check on a real charger shows that a limit changed during a session is not followed.
   - The predecessor always stated one phase, so nothing diverges from it.
+
+  ## Code locus
+  internal/device (the variant, the completeness check, the charger's declaration), internal/ocpp/ocppj (the period message), internal/ocpp (the fail-safe and the live limit), internal/simcp (the limit in force).
 
   ## Scope boundary
   In: the phase count on every limit, its place in the variant declaration and the completeness check, the simulated deviation.
