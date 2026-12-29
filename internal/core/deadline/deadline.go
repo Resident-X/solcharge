@@ -127,24 +127,30 @@ type Learner struct {
 	HaveWh  bool      `json:"have_wh,omitempty"`
 	RegAt   time.Time `json:"reg_at,omitzero"`
 	RunRead bool      `json:"run_read,omitempty"`
-	// Held is the run's measurement of the energy it delivered while a site
-	// limit held it, against what the room the limit left allowed, and
-	// HeldShare the share of the latest run a limit held: it moves the latest
-	// start alone, never the rate or the expected finish
-	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
-	Held      HeldRun `json:"held,omitzero"`
-	HeldShare float64 `json:"held_share,omitempty"`
+	// Held is the run's measurement of the energy it delivered against what it
+	// was offered. HeldShare and HeldCeilingW are what is remembered of a
+	// shortfall, the share of the offer and the power delivered, zero for
+	// none: they move the latest start alone, never the rate or the expected
+	// finish (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+	Held         HeldRun `json:"held,omitzero"`
+	HeldShare    float64 `json:"held_share,omitempty"`
+	HeldCeilingW float64 `json:"held_ceiling_w,omitempty"`
 }
 
-// HeldRun is what a run held by a site limit has delivered: SpanFor and
-// SpanWh the time and allowed energy held since the register last moved, and
-// For, AllowedWh and DeliveredWh those of the spans wholly held.
+// HeldRun is what a run has delivered while offered a level held by a site
+// limit, or its most: SpanFor and SpanWh the time and offered energy so since
+// the register last moved, and For, AllowedWh and DeliveredWh those of the
+// spans wholly so.
 type HeldRun struct {
 	SpanFor     time.Duration `json:"span_for,omitempty"`
 	SpanWh      float64       `json:"span_wh,omitempty"`
 	For         time.Duration `json:"for,omitempty"`
 	AllowedWh   float64       `json:"allowed_wh,omitempty"`
 	DeliveredWh float64       `json:"delivered_wh,omitempty"`
+	// Unsure is the timing uncertainty of those spans, and Open whether the
+	// latest span measured was one, so that the next continues its stretch.
+	Unsure time.Duration `json:"unsure,omitempty"`
+	Open   bool          `json:"open,omitempty"`
 }
 
 // Tally is what a run has of one kind of span: the time counted of that kind,
@@ -347,9 +353,15 @@ func (l *Learner) count(cfg Config, now time.Time, dt time.Duration, drawW float
 	if !wasRunning {
 		return
 	}
-	if sent.HeldW > 0 {
+	// Offered the level a site limit held it at, or else its most: an interval
+	// with neither, or with the load not drawing, leaves the span out.
+	offerW := sent.HeldW
+	if offerW <= 0 && most && sent.W > 0 {
+		offerW = sent.MostW
+	}
+	if offerW > 0 && drawW > sent.IdleW {
 		l.Held.SpanFor += dt
-		l.Held.SpanWh += sent.HeldW * dt.Hours()
+		l.Held.SpanWh += offerW * dt.Hours()
 	}
 	l.SpanFor += dt
 	l.SpanWh += iv.Wh
@@ -422,13 +434,17 @@ func (l *Learner) register(cfg Config, now time.Time, reg Register) {
 	case d > 0:
 		l.StepWh = max(l.StepWh, d)
 		took, expected := l.SpanFor-tail.For, l.SpanWh-tail.Wh
-		// Held for all of the span but what falls after the reading.
-		if l.Anchored && took > 0 && l.Held.SpanFor >= l.SpanFor {
+		// Offered for all of the span but what falls after the reading.
+		offered := l.Anchored && took > 0 && l.Held.SpanFor >= l.SpanFor
+		if offered {
+			if !l.Held.Open {
+				l.Held.Unsure += l.stretchDelay(cfg, true)
+			}
 			l.Held.For += took
 			l.Held.AllowedWh += l.Held.SpanWh * float64(took) / float64(l.Held.SpanFor)
 			l.Held.DeliveredWh += d
 		}
-		l.Held.SpanFor, l.Held.SpanWh = 0, 0
+		l.Held.SpanFor, l.Held.SpanWh, l.Held.Open = 0, 0, offered
 		measured := l.Anchored && !l.Discarded && took > 0 && (expected > 0 || l.SpanLow)
 		if measured && !l.SpanLow {
 			l.CountedWh, l.CountedExpectedWh, l.CountedAt = d, expected, now
@@ -465,10 +481,7 @@ func (l *Learner) sample(cfg Config, wh float64, took time.Duration) {
 	}
 	var delay time.Duration
 	if kind != l.LastKind {
-		delay = l.AnchorGap
-		if expected, _ := l.Rate(cfg); kind != spanSmaller && l.StepWh > 0 && expected > 0 {
-			delay = min(delay, timeAt(l.StepWh, expected, expected)/4)
-		}
+		delay = l.stretchDelay(cfg, kind != spanSmaller)
 	}
 	l.LastKind = kind
 	l.SampleWh += wh
@@ -481,6 +494,17 @@ func (l *Learner) sample(cfg Config, wh float64, took time.Duration) {
 	case spanLow:
 		l.Low.Wh, l.Low.For, l.Low.Unsure = l.Low.Wh+wh, l.Low.For+took, l.Low.Unsure+delay
 	}
+}
+
+// stretchDelay is the timing uncertainty an unbroken stretch of measured spans
+// adds: the gap between register readings before it, bounded to a quarter of
+// the time one step takes at the expected rate where bounded.
+func (l Learner) stretchDelay(cfg Config, bounded bool) time.Duration {
+	delay := l.AnchorGap
+	if expected, _ := l.Rate(cfg); bounded && l.StepWh > 0 && expected > 0 {
+		delay = min(delay, timeAt(l.StepWh, expected, expected)/4)
+	}
+	return delay
 }
 
 // teaches is the rate the run in progress teaches, that of the first of its
@@ -516,20 +540,21 @@ func (l *Learner) RestartTotals() {
 	l.SampleWh, l.SampleFor, l.FullUnsure, l.LastKind = 0, 0, 0, ""
 	l.Smaller = Tally{RunFor: l.Smaller.RunFor}
 	l.Low = Tally{RunFor: l.Low.RunFor}
+	l.Held = HeldRun{SpanFor: l.Held.SpanFor, SpanWh: l.Held.SpanWh}
 }
 
 // endRun completes the run in progress, keeping the rate it teaches, if any.
 // The learned step is kept.
 func (l *Learner) endRun(cfg Config) {
+	// Before this run's rate is added: the shortfall is judged against the
+	// rate that was in use.
+	l.remember(cfg)
 	if rate, ok := l.teaches(cfg); l.InRun && ok {
 		l.Samples = append(l.Samples, rate)
 		keep := max(cfg.Runs, 1)
 		if len(l.Samples) > keep {
 			l.Samples = append([]float64(nil), l.Samples[len(l.Samples)-keep:]...)
 		}
-	}
-	if h := l.Held; h.For >= cfg.MinRun && h.AllowedWh > 0 {
-		l.HeldShare = math.Min(h.DeliveredWh/h.AllowedWh, 1)
 	}
 	l.Held = HeldRun{}
 	l.RestartTotals()
@@ -538,6 +563,48 @@ func (l *Learner) endRun(cfg Config) {
 	l.AnchorGap, l.SpanSmaller, l.SpanLow = 0, false, false
 	l.SpanFor, l.SpanWh, l.UnmovedWh, l.Recent = 0, 0, 0, nil
 	l.Anchored, l.Discarded, l.Below, l.RunRead = false, false, false, false
+}
+
+// remember judges the run against what it was offered, for the latest start
+// alone (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD). A shortfall of more than half
+// the tolerance, below the offer and the rate both, is remembered by its share
+// of the offer and its power; one that delivers the remembered share again
+// never lowers the power, nor brings back one given up. Any other run raises
+// what is remembered. With nothing remembered, a smaller shortfall is within
+// half the tolerance of the whole, so nothing is kept of it.
+func (l *Learner) remember(cfg Config) {
+	h := l.Held
+	// A run too short, or too uncertain in its timing to teach, says nothing.
+	if h.For <= 0 || h.For < cfg.MinRun || h.AllowedWh <= 0 ||
+		float64(h.Unsure) > cfg.Tolerance*float64(h.For)*(1+1e-9) {
+		return
+	}
+	offered, delivered := h.AllowedWh/h.For.Hours(), h.DeliveredWh/h.For.Hours()
+	share, band := math.Min(delivered/offered, 1), cfg.Tolerance/2
+	rate, _ := l.Rate(cfg)
+	short := delivered < math.Min(offered, rate)*(1-band)
+	again := l.HeldShare > 0 && math.Abs(share-l.HeldShare) <= band
+	switch {
+	case short && !again:
+		l.HeldShare, l.HeldCeilingW = share, delivered
+		return
+	case l.HeldShare <= 0:
+		return
+	case again:
+		if l.HeldCeilingW > 0 {
+			l.HeldCeilingW = math.Max(l.HeldCeilingW, delivered)
+		}
+	case delivered > l.HeldCeilingW*(1+cfg.Tolerance):
+		l.HeldCeilingW = 0
+	}
+	if short {
+		l.HeldShare = share
+	} else {
+		l.HeldShare = math.Max(l.HeldShare, share)
+	}
+	if l.HeldCeilingW == 0 && l.HeldShare >= 1-band {
+		l.HeldShare = 0
+	}
 }
 
 // TimeToTarget is how long the load is predicted to need to deliver
@@ -887,13 +954,16 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 	if f.StartW > 0 {
 		room = f.StartW
 	}
-	// latestAt is the latest start at the rate given: held by a limit, the
-	// load delivers no more than the share of the room's energy its latest
-	// held run did. The share is of the room, so it is taken off the room and
-	// never off a rate the load has already been learned to stay under.
+	// latestAt is the latest start at the rate given, and no faster than what
+	// is remembered of a shortfall: the share of the room and the power. The
+	// share is taken off the room, never off a rate the load has already been
+	// learned to stay under.
 	runAt := func(rate float64) time.Duration {
-		if f.StartW > 0 && f.StartW < f.MostW && l.HeldShare > 0 && l.HeldShare < 1 {
+		if l.HeldShare > 0 {
 			rate = math.Min(rate, room*l.HeldShare)
+		}
+		if l.HeldCeilingW > 0 {
+			rate = math.Min(rate, l.HeldCeilingW)
 		}
 		return timeAt(remainingWh, rate, room)
 	}

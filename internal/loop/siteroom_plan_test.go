@@ -89,7 +89,7 @@ func TestTheLatestStartAllowsForTheRoomUnderAnImportCap(t *testing.T) {
 // only 80 % of what the room allowed is remembered by that share, and the next
 // latest start under the cap allows for it: 8 kWh at 80 % of 1955 W is due at
 // 12:38:05, an hour and a minute earlier, and is met by a car that slow. With
-// room for the load's full power the share moves nothing.
+// room for the load's full power the share counts too: 80 % of 4600 W.
 func TestASlowRunHeldByTheCapBringsTheNextStartForward(t *testing.T) {
 	t.Parallel()
 	slow := func(dir string, capW float64) *duo {
@@ -124,7 +124,7 @@ func TestASlowRunHeldByTheCapBringsTheNextStartForward(t *testing.T) {
 		met   bool
 	}{
 		{"positive: held by the cap", 2500, time.Hour + 38*time.Minute + 5*time.Second, true},
-		{"near-miss: room for full power", 6000, 5*time.Hour + 39*time.Second, false},
+		{"room for full power", 6000, 4*time.Hour + 34*time.Minute + 34*time.Second, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := learned(t, 0.8)
@@ -500,13 +500,11 @@ func TestALaterLoadHoldingTheRoomAndTheEarlierOneAreBothMet(t *testing.T) {
 	}
 }
 
-// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: the share a
-// held run delivered counts too where a forced run on another load leaves the
-// car less than its most of 4600 W under the hard limit: beside a 2000 W run
-// under 20 A the car has 2300 W (the run counted at the heater's 10 A), and at a
-// share of 0.8 starts for 8 kWh as at 1840 W. Room for its full power, with
-// exactly that left or with no run, moves nothing; a step less and the share
-// counts.
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: a remembered
+// share counts whatever room the start has, a forced run on another load
+// leaving it or not: beside a 2000 W run under 20 A the car has 2300 W (the run
+// counted at the heater's 10 A), and at a share of 0.8 starts for 8 kWh as at
+// 1840 W; with room for its full 4600 W, as at 3680 W.
 func TestAHeldShareCountsWhereAForcedRunHoldsTheRoom(t *testing.T) {
 	t.Parallel()
 	run := "  forced_runs:\n    - name: heat\n      load: heater\n      days: [mon]\n      from: \"09:00\"\n      until: \"19:00\"\n      power_w: 2000\n"
@@ -518,9 +516,9 @@ func TestAHeldShareCountsWhereAForcedRunHoldsTheRoom(t *testing.T) {
 		atW            float64
 	}{
 		{"positive: the run leaves less than the car's most", 20, carEvening + run, priority, 2300 * 0.8},
-		{"boundary: the run leaves exactly its most", 30, carEvening + run, priority, 4600},
-		{"near-miss: a step less than its most", 6785.0 / 230, carEvening + run, priority, 4485 * 0.8},
-		{"near-miss: no run", 20, carEvening, carFirst, 4600},
+		{"boundary: the run leaves exactly its most", 30, carEvening + run, priority, 4600 * 0.8},
+		{"a step less than its most", 6785.0 / 230, carEvening + run, priority, 4485 * 0.8},
+		{"no run", 20, carEvening, carFirst, 4600 * 0.8},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -621,7 +619,7 @@ func TestALoadThatAlwaysDeliversLessIsNotDiscountedTwice(t *testing.T) {
 		yield      float64
 		share, atW float64
 	}{
-		{"its own draw limit", 3680, 1, 3680.0 / 4140, 3680},
+		{"its own draw limit", 3680, 1, 0, 3680},
 		{"its own losses", 0, 0.8, 0.8, 3312},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -739,16 +737,7 @@ func TestAStaleBatteryReadingDoesNotShiftTheHouseLoad(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			text := strings.Replace(limited(0, 4500), "ocpp:\n", batteryBlock+"ocpp:\n", 1)
-			d := newDuoSite(t, t0, carEvening+"      from_battery: false\n", carFirst, protect.Declared{}, learned(t, 0), func(*device.Declaration) {}, text)
-			d.site.SetHouse(simsite.Constant(500))
-			d.site.SetSolar(simsite.Constant(0))
-			d.site.SetBattery(simsite.Constant(1000))
-			if c.silent {
-				d.site.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, From: t0.Add(10 * time.Minute), To: t0.Add(2 * time.Hour), Target: simsite.TargetBattery}})
-			}
-			d.loop.Start()
-			d.to(10 * time.Minute)
+			d := batteryDuo(t, 500, c.silent)
 			d.site.SetBattery(simsite.Constant(0))
 			// Past the recent time the mean is taken over.
 			d.to(time.Hour)
@@ -759,4 +748,21 @@ func TestAStaleBatteryReadingDoesNotShiftTheHouseLoad(t *testing.T) {
 			}
 		})
 	}
+}
+
+// batteryDuo is the car under a 4500 W cap with a battery discharging 1000 W,
+// run for ten minutes; where silent, the battery's reading then falls silent.
+func batteryDuo(t *testing.T, houseW float64, silent bool) *duo {
+	t.Helper()
+	text := strings.Replace(limited(0, 4500), "ocpp:\n", batteryBlock+"ocpp:\n", 1)
+	d := newDuoSite(t, t0, carEvening+"      from_battery: false\n", carFirst, protect.Declared{}, learned(t, 0), func(*device.Declaration) {}, text)
+	d.site.SetHouse(simsite.Constant(houseW))
+	d.site.SetSolar(simsite.Constant(0))
+	d.site.SetBattery(simsite.Constant(1000))
+	if silent {
+		d.site.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, From: t0.Add(10 * time.Minute), To: t0.Add(2 * time.Hour), Target: simsite.TargetBattery}})
+	}
+	d.loop.Start()
+	d.to(10 * time.Minute)
+	return d
 }

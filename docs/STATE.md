@@ -107,12 +107,16 @@ the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
 of `samples`. The latest start, and the urgency judged from it, also allow for the
 last of `samples` where that is slower; the verdict and the expected time do not.
 
-`held_share` is the share of the energy its room allowed that the latest run
-held by an import cap or the site's hard limit delivered; it brings the latest
-start forward while the limits leave the load less than its most, and changes no
-rate. `held` is that measurement for the run in progress: `span_for` and
-`span_wh` the held time and allowed energy since the energy meter last moved, and
-`for`, `allowed_wh` and `delivered_wh` those of the steps wholly held.
+`held_share` and `held_ceiling_w` are what is remembered of a run that delivered
+less than it was offered (the level an import cap or the site's hard limit held
+it at, or else its most): the share of the offer it delivered, and the power in
+watts. Either is absent for none. The latest start assumes no more than the
+room, the room times the share, and that power; neither changes a rate. Later
+runs raise or drop them. `held` is that measurement for the run in progress:
+`span_for` and `span_wh` the offered time and energy since the energy meter last
+moved, `for`, `allowed_wh` and `delivered_wh` those of the steps wholly
+offered, `unsure` their timing uncertainty (above the learning tolerance of the
+time, the run is not judged) and `open` whether the latest step was one.
 
 `sections.house-load` is the site's house load over the recent time
 (`house_load_mean_time`), written with the time-to-target section: `minutes`

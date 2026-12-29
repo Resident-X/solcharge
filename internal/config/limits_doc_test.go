@@ -37,7 +37,7 @@ func TestTheDocumentsStateWhatTheLatestStartAllowsFor(t *testing.T) {
 			t.Errorf("docs/MQTT.md states %q %d times, want it wherever it says when the grid starts", want, n)
 		}
 	}
-	for _, want := range []string{"`sections.house-load`", "house_load_mean_time", "`held_share`"} {
+	for _, want := range []string{"`sections.house-load`", "house_load_mean_time", "`held_share`", "`held_ceiling_w`"} {
 		if !strings.Contains(state, want) {
 			t.Errorf("docs/STATE.md does not describe %s", want)
 		}
