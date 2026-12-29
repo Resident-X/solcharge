@@ -75,3 +75,62 @@ func TestTheLatestStartAllowsForTheRoomUnderAnImportCap(t *testing.T) {
 		})
 	}
 }
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a run an import cap holds that delivers
+// only 80 % of what the room allowed is remembered by that share, and the next
+// latest start under the cap allows for it: 8 kWh at 80 % of 1955 W is due at
+// 12:38:05, an hour and a minute earlier, and is met by a car that slow. With
+// room for the load's full power the share moves nothing.
+func TestASlowRunHeldByTheCapBringsTheNextStartForward(t *testing.T) {
+	t.Parallel()
+	slow := func(dir string, capW float64) *duo {
+		d := cappedDuo(t, dir, capW, 500)
+		d.car.SetYield(0.8)
+		d.loop.Start()
+		return d
+	}
+	first := learned(t, 0)
+	d := slow(first, 2500)
+	d.to(8 * time.Hour)
+	d.loop.Stop()
+	if recs := d.records(t, "car"); len(recs) != 1 || recs[0].Met {
+		t.Fatalf("records %+v, want the first deadline missed by the slow car", recs)
+	}
+	f, err := state.Read(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rates map[string]deadline.Learner
+	if ok, err := f.Get(loop.LearnedRateSection, &rates); !ok || err != nil {
+		t.Fatalf("no learned rate section: %v %v", ok, err)
+	}
+	share := rates["car"].HeldShare
+	if share < 0.77 || share > 0.83 {
+		t.Fatalf("the held run is remembered at a share of %v, want 0.8", share)
+	}
+	for _, c := range []struct {
+		name  string
+		capW  float64
+		start time.Duration
+		met   bool
+	}{
+		{"positive: held by the cap", 2500, time.Hour + 38*time.Minute + 5*time.Second, true},
+		{"near-miss: room for full power", 6000, 5*time.Hour + 39*time.Second, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := learned(t, 0.8)
+			d := slow(dir, c.capW)
+			if car, _ := d.to(c.start - 2*time.Minute); car != 0 {
+				t.Errorf("two minutes before the latest start the car draws %v W, want none", car)
+			}
+			if car, _ := d.to(c.start + 2*time.Minute); car <= 0 {
+				t.Errorf("two minutes after the latest start the car draws nothing")
+			}
+			d.to(8 * time.Hour)
+			d.loop.Stop()
+			if recs := d.records(t, "car"); c.met && (len(recs) != 1 || !recs[0].Met) {
+				t.Errorf("records %+v, want one, met", recs)
+			}
+		})
+	}
+}
