@@ -493,6 +493,42 @@ func TestALaterLoadHoldingTheRoomAndTheEarlierOneAreBothMet(t *testing.T) {
 	}
 }
 
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: the share a
+// held run delivered counts too where a forced run on another load leaves the
+// car less than its most of 4600 W under the hard limit: beside a 2000 W run
+// under 20 A the car has 2300 W (the run counted at the heater's 10 A), and at a
+// share of 0.8 starts for 8 kWh as at 1840 W. Room for its full power, with
+// exactly that left or with no run, moves nothing; a step less and the share
+// counts.
+func TestAHeldShareCountsWhereAForcedRunHoldsTheRoom(t *testing.T) {
+	t.Parallel()
+	run := "  forced_runs:\n    - name: heat\n      load: heater\n      days: [mon]\n      from: \"09:00\"\n      until: \"19:00\"\n      power_w: 2000\n"
+	priority := "    - {load: heater, demand: heat}\n" + carFirst
+	for _, c := range []struct {
+		name           string
+		limitA         float64
+		demands, order string
+		atW            float64
+	}{
+		{"positive: the run leaves less than the car's most", 20, carEvening + run, priority, 2300 * 0.8},
+		{"boundary: the run leaves exactly its most", 30, carEvening + run, priority, 4600},
+		{"near-miss: a step less than its most", 6785.0 / 230, carEvening + run, priority, 4485 * 0.8},
+		{"near-miss: no run", 20, carEvening, carFirst, 4600},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			d := siteDuo(t, c.limitA, 0, 500, c.demands, c.order, learned(t, 0.8))
+			d.loop.Start()
+			d.to(time.Minute)
+			d.loop.Stop()
+			want := atLatest(8000, c.atW)
+			if got := d.latestStart(t, "car"); got.Sub(want).Abs() > time.Second {
+				t.Errorf("the latest start is %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: a load held by
 // a site limit that comes to deliver more slowly misses at most once: the share
 // that run delivered brings every later start forward. One that does not slow

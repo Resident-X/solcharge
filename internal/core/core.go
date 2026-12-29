@@ -718,10 +718,10 @@ type State struct {
 	// fault until the load is next commanded to run: that command is at no
 	// more than its floor. Empty for none.
 	Restart Binding
-	// Available is the load's last known availability, kept while it is lost;
 	// CapClaim is what the load's claim of the site's room keeps from an
 	// underdraw cap that has ended.
 	CapClaim CapClaim
+	// Available is the load's last known availability, kept while it is lost.
 	// SessionStart is when it last became available, the start of its
 	// current session.
 	Available    bool

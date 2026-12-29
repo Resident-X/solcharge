@@ -1,6 +1,7 @@
 package loop_test
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -288,6 +289,78 @@ func TestAnUnderdrawingForcedRunLeavesTheRest(t *testing.T) {
 				}
 			}
 			d.loop.Stop()
+		})
+	}
+}
+
+const shareGroup = "    - group:\n        - {load: car, demand: car solar%s}\n        - {load: van, demand: van solar}\n"
+
+// REQ-SURPLUS-PASSES-ON-001.C2,
+// DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: two members of a share
+// group split the room under the hard limit by their weights, what one cannot
+// take above its most going to the other. At weights 2 to 1 the lighter
+// member's share reaches its 1380 W floor at 4140 W of room; one control step
+// less and only the heavier runs.
+func TestAShareGroupSplitsTheHardLimitsRoomByWeight(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		weight   string // the car's; the van's is 1
+		limitW   float64
+		car, van float64
+	}{
+		{"positive: weights 2 to 1", ", weight: 2", 6900, 4600, 2300},
+		{"near-miss: equal weights", "", 6900, 3450, 3450},
+		{"positive: weights 1 to 3", ", weight: 0.333334", 6900, 2300, 4600},
+		{"boundary: the lighter share exactly its floor", ", weight: 2", 3 * 1380, 2760, 1380},
+		{"near-miss: the lighter share under its floor", ", weight: 2", 3*1380 - 115, 4025, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := limitedPairWith(t, c.limitW, daytime("car solar", "car")+daytime("van solar", "van"), "",
+				fmt.Sprintf(shareGroup, c.weight))
+			car, van := p.within(t, 10*time.Minute, c.limitW)
+			p.loop.Stop()
+			if car != c.car || van != c.van {
+				t.Errorf("the members draw %v W and %v W, want %v and %v", car, van, c.car, c.van)
+			}
+		})
+	}
+}
+
+// REQ-SURPLUS-PASSES-ON-001.C2,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: an off member of a share
+// group whose floor fits the hard limit's room only once the running member
+// gives way starts after it has, at the give-way time and no sooner. A step
+// below room for both floors it never starts.
+func TestAnOffMemberStartsAfterTheRunningMemberGivesWay(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		limitW   float64
+		car, van float64
+	}{
+		{"positive: room well above both floors", 5520, 2760, 2760},
+		{"boundary: room exactly both floors", 2 * 1380, 1380, 1380},
+		{"near-miss: a step below both floors", 2*1380 - 115, 0, 2645},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := limitedPairWith(t, c.limitW, window("car solar", "car", "11:10")+daytime("van solar", "van"), "",
+				fmt.Sprintf(shareGroup, ""))
+			// The car's demand begins ten minutes in; the give-way time is the
+			// loads' start time, 2 minutes.
+			due := 10*time.Minute + 2*time.Minute
+			alone := min(c.limitW, 4600)
+			if car, van := p.within(t, due-5*time.Second, c.limitW); car != 0 || van != alone {
+				t.Fatalf("short of the give-way time the members draw %v W and %v W, want 0 and %v", car, van, alone)
+			}
+			car, van := p.within(t, 10*time.Second, c.limitW)
+			p.loop.Stop()
+			if car != c.car || van != c.van {
+				t.Errorf("after the give-way time the members draw %v W and %v W, want %v and %v", car, van, c.car, c.van)
+			}
 		})
 	}
 }
