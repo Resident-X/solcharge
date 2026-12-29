@@ -98,10 +98,15 @@ func (l *Loop) observeHouse(snap load.Snapshot, ps []pending, now time.Time) {
 // longest start time among the loads.
 func giveWayTime(ps []pending) time.Duration {
 	var d time.Duration
-	for _, p := range ps {
-		d = max(d, p.cfg.Control.StartTime, p.cfg.OnOff.StartTime)
+	for i := range ps {
+		d = max(d, startTime(&ps[i].cfg))
 	}
 	return d
+}
+
+// startTime is how long the load takes to start.
+func startTime(cfg *core.Config) time.Duration {
+	return max(cfg.Control.StartTime, cfg.OnOff.StartTime)
 }
 
 // shown is one load as a decision or a look ahead is shown it: its inputs, with
@@ -122,10 +127,13 @@ type shown struct {
 // (DEC-LAYERED-PURE-DECISION-CORE). The caller holds mu.
 func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadline.Outlook {
 	mean, zone := l.house.mean(now, l.houseOver), l.o.Loads.Zone()
-	var ps []pending
-	var out []deadline.OutlookLoad
-	for _, s := range loads {
-		ps = append(ps, pending{cfg: s.cfg})
+	var giveWay time.Duration
+	out := make([]deadline.OutlookLoad, 0, len(loads))
+	// By place, not by value: a load shown is large, and every decision builds
+	// an outlook.
+	for i := range loads {
+		s := &loads[i]
+		giveWay = max(giveWay, startTime(&s.cfg))
 		limitA, _, perW := snap.SiteCount(s.name)
 		occ := l.windowOcc(s.name)
 		served := demand.ServedDemands(zone, s.entries, occ, now, s.ov)
@@ -186,7 +194,7 @@ func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadlin
 			},
 		})
 	}
-	return deadline.NewOutlook(giveWayTime(ps), out)
+	return deadline.NewOutlook(giveWay, out)
 }
 
 // shownAhead is every load as a look ahead is shown it: under the standing

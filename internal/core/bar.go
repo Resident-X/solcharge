@@ -104,36 +104,47 @@ func (t *tick) nameBar(d *Decision) {
 	if !room && !owed {
 		return
 	}
-	var id ruleID
-	switch {
-	case h.Lost:
-		id = ruleLost
-	case h.Fault:
-		id = ruleFault
-	case h.Unavailable:
-		id = ruleUnavailable
-	case h.Stopped:
-		id = ruleRequest
-	case h.Uncommissioned:
-		id = ruleUncommissioned
-	case d.Binding == BindingStale || d.Binding == BindingFailSafe:
+	id, ok := namedBar(h, d.Binding)
+	if !ok {
 		return
-	case h.RestartSpent:
-		id = ruleSelfStopped
-	case h.Protection.What != "" && !h.Protection.Ends.IsZero():
-		id, d.Hold = ruleProtection, &h.Protection
-	case h.SelfStopped:
-		id = ruleSelfStopped
-	case h.Satisfied:
-		id = ruleIdle
-	default:
-		return
+	}
+	if id == ruleProtection {
+		d.Hold = &h.Protection
 	}
 	d.Limit, d.Binding = ForcedLimit{}, bindingOfRule(id)
 	d.Reason = reason(d.Binding, d.Hold, t.cfg.Zone)
 	if h.Stopped && id == ruleRequest {
 		d.Reason = stoppedWords
 	}
+}
+
+// namedBar is the rule of the bar h a decision bound by binding is told, and
+// whether it is told one: the first in [ForcedHold.Reason]'s order, with an
+// out-of-date reading and an unconfirmed fail-safe keeping their place.
+func namedBar(h ForcedHold, binding Binding) (ruleID, bool) {
+	switch {
+	case h.Lost:
+		return ruleLost, true
+	case h.Fault:
+		return ruleFault, true
+	case h.Unavailable:
+		return ruleUnavailable, true
+	case h.Stopped:
+		return ruleRequest, true
+	case h.Uncommissioned:
+		return ruleUncommissioned, true
+	case binding == BindingStale || binding == BindingFailSafe:
+	case h.RestartSpent:
+		return ruleSelfStopped, true
+	case h.Protection.What != "" && !h.Protection.Ends.IsZero():
+		return ruleProtection, true
+	case h.SelfStopped:
+		return ruleSelfStopped, true
+	case h.Satisfied:
+		return ruleIdle, true
+	}
+	var none ruleID
+	return none, false
 }
 
 // NoRoom reports whether the load's floor does not fit in what is left of the

@@ -1522,19 +1522,7 @@ func (t *tick) record() {
 	if d.Command.W() > 0 && !d.Command.Keep() {
 		next.Restart = "" // the restart or resume at no more than the floor is made
 	}
-	entitled := !d.Command.Keep() && d.Command.W() >= cfg.Load.FloorW
-	if t.selfStopped {
-		// Judged from what its demand would start, not from the command sent
-		// while its restart is held (REQ-SELF-STOPPED-LOAD-001.C2).
-		entitled = t.entitled
-		// A load not restarted again takes no room from the others, so what
-		// its demand would start is what it is entitled to, not what is left
-		// beside them (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
-		if a := in.Alloc; a.Set && next.Retries >= cfg.RetryCount && a.CeilW >= cfg.Load.FloorW {
-			entitled = true
-		}
-	}
-	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, entitled, now)
+	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, t.entitledToRun(d.Command), now)
 	cfg.countSelfStops(prev, next, t.selfStopped, cfg.stoppedAfterRunning(next.Protect, in), in, now)
 	t.nameForcedLimit(&d)
 	if t.selfStopped && !t.resumed {
@@ -1563,6 +1551,21 @@ func (t *tick) record() {
 	next.Command = d.Command
 	next.ByHeadroom = t.drawFresh && cfg.byHeadroom(prev, *next, in, d.Command.W())
 	t.d = d
+}
+
+// entitledToRun is whether the load, commanded cmd, is entitled to run, which
+// its retries are judged on.
+func (t *tick) entitledToRun(cmd Command) bool {
+	cfg, a := t.cfg, t.in.Alloc
+	if !t.selfStopped {
+		return !cmd.Keep() && cmd.W() >= cfg.Load.FloorW
+	}
+	// Judged from what its demand would start, not from the command sent
+	// while its restart is held (REQ-SELF-STOPPED-LOAD-001.C2). A load not
+	// restarted again takes no room from the others, so what its demand would
+	// start is what it is entitled to, not what is left beside them
+	// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+	return t.entitled || a.Set && t.next.Retries >= cfg.RetryCount && a.CeilW >= cfg.Load.FloorW
 }
 
 // lost reports whether the load is lost at now: it has never reported, or its

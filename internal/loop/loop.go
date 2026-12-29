@@ -732,7 +732,7 @@ func (l *Loop) decide() {
 	// Every load's records are brought up to date before any load is planned,
 	// so the one outlook reads them as a look ahead after this decision does.
 	l.observeHouse(snap, ps, now)
-	var all []shown
+	all := make([]shown, 0, len(ps))
 	for i, p := range ps {
 		l.observeRecords(p, snap, overrides[i], now)
 		all = append(all, shown{name: p.name, cfg: p.cfg, in: p.in, prev: p.prev, ov: overrides[i], entries: l.standing[p.name]})

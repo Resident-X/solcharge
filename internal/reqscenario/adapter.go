@@ -1175,8 +1175,13 @@ func (r *Rig) Delivered() []Delivery { return deliveredBy(r.car) }
 
 // deliveredBy is every command a simulated load received after the gate.
 func deliveredBy(sim *loadtest.Simulated) []Delivery {
-	var out []Delivery
-	for _, d := range sim.Sent() {
+	sent := sim.Sent()
+	if len(sent) == 0 {
+		return nil
+	}
+	// Sized once: a scenario reads this often over a long run.
+	out := make([]Delivery, 0, len(sent))
+	for _, d := range sent {
 		out = append(out, Delivery{At: d.At, W: d.Cmd.W, Kept: d.Cmd.Kind == load.Keep})
 	}
 	return out
