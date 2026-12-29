@@ -1,0 +1,44 @@
+id: SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES
+type: deliverable
+category: solution
+title: Every charging limit sent to a charger states how many phases it is for
+status: active
+version: 1
+text: |
+  Every charging limit the system sends a charger says how many phases it is for, so a charger never has to assume. One PR.
+
+  ## Found
+  - No charging limit the charger driver sends states a phase count: not the fail-safe installed when the link is established, not the live limit, not the lapse to the fail-safe inside it. OCPP 1.6 says three phases are assumed where a count is needed and none is given.
+  - A limit in amps is per phase, so a charger that follows the standard draws no more for the omission. The risk is firmware that mishandles a three-phase limit on a single-phase unit: an owner of a single-phase charger suspects one of an unrestricted charge and a charger fault. That is a suspicion, not a proven cause.
+  - The predecessor always stated one phase for this reason and its simulated charger could show the fault. The rebuild carried over neither.
+  - The fail-safe goes out as soon as a charger connects, before any commissioning check could notice that the charger does not hold it.
+
+  ## Behaviour
+  - Every period of every charging limit sent to a charger states the phase count of the load's configured variant: the fail-safe, the live limit, a pause and the lapse. The single-phase variant states one.
+  - The phase count is part of the charger type's variant declaration, with its ground recorded beside it, not a constant in the driver and not a new installation setting.
+  - The simulated charger can be set to charge at its own maximum under any limit that does not state one phase.
+
+  ## Changed as part of this build
+  - DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM gains two readings. First, every limit states its phase count, and why. Second, the live limit is a default charging profile and not a transaction profile at a high stack level: the standard has the default profile govern a transaction that has no profile of its own, the driver clears transaction profiles when the link is established, and a fixed high level may be above what a charger accepts. It is revisited only if a commissioning check on a real charger shows that a limit changed during a session is not followed.
+
+  ## Scope boundary
+  In: the phase count on every limit, its place in the variant declaration, the simulated deviation, the decision's two readings.
+  Out: transaction profiles. Out: a variant of several phases, counting draw on several phases, and switching phases (REQ-MULTI-PHASE-LOAD-001). Out: any new installation setting. Out: withdrawing a kept commissioning pass, since no limit, protection or characteristic changes.
+rationale: |
+  ## Why
+  REQ-LINK-ESTABLISHMENT-001.C2 holds a load at no more than its floor until its fail-safe is confirmed. A charger that accepts the fail-safe but mishandles it for want of a phase count is not held there, and the system would believe it was. The fix is small and has to land before a real charger is connected, because the first limit is sent at connection.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: REQ-LINK-ESTABLISHMENT-001.C2
+    type: targets
+  - target: REQ-DEVICE-SIMULATOR-001.C2
+    type: targets
+  - target: DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM
+    type: justified-by
+  - target: DEC-CHARGER-ADMISSION-AND-PAUSE
+    type: justified-by
+  - target: DEC-DEVICE-TYPE-FIXES-ONLY-WHAT-EVERY-DEVICE-SHARES
+    type: justified-by
+  - target: DEC-MAINTENANCE-CONTINUOUS-LANE
+    type: justified-by

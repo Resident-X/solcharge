@@ -1,0 +1,12 @@
+id: SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES.C2
+type: criterion
+title: A charger that charges unrestricted unless told one phase stays within what it is sent
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  A simulated charger can be set to charge at its own maximum under any limit that does not state one phase. Set so, and driven by the system, it draws no more than its floor from a session that starts before anything above the floor is commanded, no more than each limit commanded afterwards, and no more than its floor once the system stops refreshing. Sent the same limits without a phase count, or with three, it draws its own maximum, which shows that the deviation is real. Scope: the simulated charge point's deviation and the tests that drive the system against it. Out of scope: any other new deviation, and a real charger.
+links:
+  - target: SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES
+    type: criterion-of
