@@ -101,9 +101,12 @@ type FailSafe struct {
 // variant states the nominal voltage it runs at and the plausible range of a
 // voltage it reports; a reported voltage outside that range is not believed,
 // and the range's low end is the lowest voltage the load can plausibly run at.
+// Phases is how many phases a charging limit sent to a device of the variant
+// is for; zero is not declared, as for a type that is sent no such limit.
 type Variant struct {
 	Name                 string
 	NominalV, MinV, MaxV float64
+	Phases               int
 }
 
 // Declaration is a device type's declaration (DEF-DEVICE-TYPE).
@@ -215,6 +218,9 @@ func (d Declaration) Missing() []string {
 		add(pos(v.NominalV), fmt.Sprintf("variant %s nominal voltage", name))
 		add(pos(v.MinV) && pos(v.MaxV) && v.MinV <= v.NominalV && v.NominalV <= v.MaxV,
 			fmt.Sprintf("variant %s plausible voltage range", name))
+		// Every charging limit sent over OCPP states it; no other type is
+		// sent one.
+		add(d.Protocol != OCPP16 || v.Phases > 0, fmt.Sprintf("variant %s phase count", name))
 	}
 	return m
 }

@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES-C2-TEST
+type: evidence
+title: test evidence for SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-29T11:24:56.840872Z"
+artifact:
+  kind: external
+  reference: internal/ocpp/phases_test.go::TestAChargerNeedingOnePhaseStaysWithinWhatItIsSent,TestOnePhaseDeviationSwitchedDuringASession
+  artifact_version: 16a4551e19653776c40499f60a65a162c4d920f2
+attested_by: crun-d7892223b314bd78
+links:
+  - target: SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES.C2
+    type: satisfies

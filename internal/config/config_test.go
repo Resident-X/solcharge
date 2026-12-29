@@ -339,7 +339,7 @@ func wattHeater() device.Declaration {
 	d.Min, d.Max, d.Resolution = 1000, 3600, 100
 	d.FailSafe = &device.FailSafe{After: 5 * time.Minute, MaxLevel: 0}
 	d.Measurements = []device.Report{{Name: device.MeasureDraw}, {Name: device.MeasureVoltage}, {Name: device.MeasureEnergy}}
-	d.Variants = []device.Variant{{Name: "fixed", NominalV: 230, MinV: 200, MaxV: 255}}
+	d.Variants = []device.Variant{{Name: "fixed", NominalV: 230, MinV: 200, MaxV: 255, Phases: 1}}
 	return d
 }
 

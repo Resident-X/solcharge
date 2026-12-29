@@ -59,10 +59,13 @@ func TestMissingNamesEachItem(t *testing.T) {
 		}},
 		{"variants", func(d *Declaration) { d.Variants = nil }},
 		{"variant single-phase nominal voltage", func(d *Declaration) {
-			d.Variants = []Variant{{Name: "single-phase", MinV: 180, MaxV: 270}}
+			d.Variants = []Variant{{Name: "single-phase", MinV: 180, MaxV: 270, Phases: 1}}
 		}},
 		{"variant single-phase plausible voltage range", func(d *Declaration) {
-			d.Variants = []Variant{{Name: "single-phase", NominalV: 230}}
+			d.Variants = []Variant{{Name: "single-phase", NominalV: 230, Phases: 1}}
+		}},
+		{"variant single-phase phase count", func(d *Declaration) {
+			d.Variants = []Variant{{Name: "single-phase", NominalV: 230, MinV: 180, MaxV: 270}}
 		}},
 	} {
 		d := Charger
@@ -99,6 +102,41 @@ func TestChargerDeclaration(t *testing.T) {
 	}
 	if d.FailSafe.MaxLevel > d.Min {
 		t.Errorf("the charger's fail-safe draws %g A, above its floor %g A", d.FailSafe.MaxLevel, d.Min)
+	}
+}
+
+// REQ-DEVICE-DECLARATION-001.C1: a type driven over OCPP is sent charging
+// limits, so each of its variants states a phase count, one being enough; a
+// type that is sent none, a device profile's among them, is not asked for one.
+func TestPhaseCountAskedOfOCPPTypesOnly(t *testing.T) {
+	const item = "variant single-phase phase count"
+	if v, _ := Charger.Variant("single-phase"); v.Phases != 1 {
+		t.Errorf("the single-phase variant declares %d phases, want 1", v.Phases)
+	}
+	with := func(n int) Declaration {
+		d := Charger
+		d.Variants = []Variant{{Name: "single-phase", NominalV: 230, MinV: 180, MaxV: 270, Phases: n}}
+		return d
+	}
+	if m := with(1).Missing(); len(m) != 0 {
+		t.Errorf("boundary, one phase: Missing() = %q", m)
+	}
+	if _, err := NewRegistry(with(0)); err == nil || !strings.Contains(err.Error(), item) {
+		t.Errorf("no phase count over OCPP: NewRegistry = %v, want %q named", err, item)
+	}
+	two := with(1)
+	two.Variants = append(two.Variants, Variant{Name: "other", NominalV: 230, MinV: 180, MaxV: 270})
+	if m := two.Missing(); !slices.Equal(m, []string{"variant other phase count"}) {
+		t.Errorf("a second variant without a count: Missing() = %q", m)
+	}
+	profile := with(0)
+	profile.Source, profile.Protocol = DeviceProfile, ""
+	compiled := with(0)
+	compiled.Protocol = ""
+	for name, d := range map[string]Declaration{"a device profile's type": profile, "a compiled type sent no charging limit": compiled} {
+		if m := d.Missing(); len(m) != 0 {
+			t.Errorf("%s with no phase count: Missing() = %q, want nothing", name, m)
+		}
 	}
 }
 

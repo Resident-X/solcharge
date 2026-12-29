@@ -330,6 +330,8 @@ type TriggerMessageReq struct {
 type ChargingSchedulePeriod struct {
 	StartPeriod int     `json:"startPeriod"`
 	Limit       float64 `json:"limit"`
+	// NumberPhases is how many phases the limit is for; zero is not stated.
+	NumberPhases int `json:"numberPhases,omitempty"`
 }
 
 // ChargingSchedule is a profile's schedule.
