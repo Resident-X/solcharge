@@ -69,8 +69,9 @@ func (h *houseLoad) mean(now time.Time, over time.Duration) float64 {
 
 // observeHouse counts the snapshot's house load: the grid's import with the
 // solar and any battery discharge, less what the controlled loads draw, never
-// below nothing; with no solar reading it is the net import
-// (DEF-HOUSE-LOAD). The caller holds mu.
+// below nothing; with no solar reading it is the net import, and a battery
+// whose measurement is stale does not discharge or charge
+// (DEF-HOUSE-LOAD, DEF-STALE-MEASUREMENT). The caller holds mu.
 func (l *Loop) observeHouse(snap load.Snapshot, ps []pending, now time.Time) {
 	if len(ps) == 0 {
 		return
@@ -83,7 +84,7 @@ func (l *Loop) observeHouse(snap load.Snapshot, ps []pending, now time.Time) {
 	if !in.PV.Received.IsZero() && now.Sub(in.PV.Received) <= cfg.Site.Grid.MaxAge {
 		w += in.PV.Value
 	}
-	if cfg.Site.BatteryDeclared {
+	if cfg.Site.BatteryDeclared && cfg.Site.Battery.Fresh(in.Battery, now) {
 		w += in.Battery.Value
 	}
 	for _, p := range ps {

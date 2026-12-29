@@ -888,10 +888,12 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 		room = f.StartW
 	}
 	// latestAt is the latest start at the rate given: held by a limit, the
-	// load delivers the share of the room's energy its latest held run did.
+	// load delivers no more than the share of the room's energy its latest
+	// held run did. The share is of the room, so it is taken off the room and
+	// never off a rate the load has already been learned to stay under.
 	runAt := func(rate float64) time.Duration {
 		if f.StartW > 0 && f.StartW < f.MostW && l.HeldShare > 0 && l.HeldShare < 1 {
-			rate = math.Min(rate, room) * l.HeldShare
+			rate = math.Min(rate, room*l.HeldShare)
 		}
 		return timeAt(remainingWh, rate, room)
 	}

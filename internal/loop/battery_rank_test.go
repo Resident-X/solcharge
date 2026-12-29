@@ -10,7 +10,10 @@ import (
 )
 
 // batterySite is the fixture's site with a battery declared beside the grid.
-var batterySite = strings.Replace(fixture, "ocpp:\n", `  battery:
+var batterySite = strings.Replace(fixture, "ocpp:\n", batteryBlock+"ocpp:\n", 1)
+
+// batteryBlock declares the battery under the site.
+const batteryBlock = `  battery:
     power:
       topic: meter/battery
       unit: W
@@ -21,8 +24,7 @@ var batterySite = strings.Replace(fixture, "ocpp:\n", `  battery:
       unit: percent
       freshness: 5m
       plausible: {min_pct: 0, max_pct: 100}
-ocpp:
-`, 1)
+`
 
 // ranked is the battery's entry in the priority list, below its 80 % threshold
 // (its state of charge is unknown on the simulated site, which is below).

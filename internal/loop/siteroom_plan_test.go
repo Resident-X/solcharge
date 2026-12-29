@@ -1,6 +1,7 @@
 package loop_test
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,8 +21,14 @@ import (
 // full 4600 W.
 func learned(t *testing.T, share float64) string {
 	t.Helper()
+	return knownAt(t, 4600, share)
+}
+
+// knownAt is learned with the car known to deliver rateW.
+func knownAt(t *testing.T, rateW, share float64) string {
+	t.Helper()
 	dir := t.TempDir()
-	f, err := state.Empty().With(loop.LearnedRateSection, map[string]deadline.Learner{"car": {Samples: []float64{4600, 4600, 4600}, HeldShare: share}})
+	f, err := state.Empty().With(loop.LearnedRateSection, map[string]deadline.Learner{"car": {Samples: []float64{rateW, rateW, rateW}, HeldShare: share}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -597,6 +604,86 @@ func TestASlowedLoadMissesAtMostOneDeadline(t *testing.T) {
 	}
 }
 
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: the share a
+// held run delivered is of the energy the room allowed, so a load already
+// learned to deliver less than it is commanded is not discounted twice. The
+// car is learned at 3680 W and the 4700 W cap leaves it 4140 W, above that and
+// below its most. One that draws no more than its own 3680 W, and never slows,
+// starts on the second day as on the first. One that delivers 80 % of whatever
+// it is commanded delivers 3312 W in that room, and the second day is planned
+// at that, not at 80 % of its learned rate.
+func TestALoadThatAlwaysDeliversLessIsNotDiscountedTwice(t *testing.T) {
+	t.Parallel()
+	demands := strings.Replace(carEvening, "days: [mon]", "days: [mon, tue]", 1)
+	for _, c := range []struct {
+		name       string
+		ownW       float64
+		yield      float64
+		share, atW float64
+	}{
+		{"its own draw limit", 3680, 1, 3680.0 / 4140, 3680},
+		{"its own losses", 0, 0.8, 0.8, 3312},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := knownAt(t, 3680, 0)
+			d := siteDuo(t, 0, 4700, 500, demands, carFirst, dir)
+			d.car.Cap(c.ownW)
+			d.car.SetYield(c.yield)
+			d.loop.Start()
+			// The meter is read every 30 s, inside its 50 s freshness, to
+			// 10:00 local on Tuesday, the demand's window open.
+			stop := d.site.Meter(30*time.Second, func(site.Reading) { d.loop.Measured() })
+			d.clock.Advance(23*time.Hour - d.clock.Now().Sub(t0))
+			stop()
+			got := d.latestStart(t, "car")
+			d.loop.Stop()
+			f, err := state.Read(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rates map[string]deadline.Learner
+			if ok, err := f.Get(loop.LearnedRateSection, &rates); !ok || err != nil {
+				t.Fatalf("no learned rate section: %v %v", ok, err)
+			}
+			if share := rates["car"].HeldShare; math.Abs(share-c.share) > 0.02 {
+				t.Fatalf("the held run is remembered at a share of %v, want about %v: the case proves nothing", share, c.share)
+			}
+			// A share is read from a whole run, so to a few minutes.
+			if want := atLatest(8000, c.atW).Add(24 * time.Hour); got.Sub(want).Abs() > 5*time.Minute {
+				t.Errorf("on the second day the latest start is %v, want about %v", got, want)
+			}
+		})
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: the share moves the start only where
+// the room times it is below the learned rate. Learned at 3680 W with 4140 W
+// of room, a share of eight ninths allows exactly that.
+func TestAHeldShareMovesTheStartOnlyBelowTheLearnedRate(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name       string
+		share, atW float64
+	}{
+		{"boundary: room times share is the learned rate", 3680.0 / 4140, 3680},
+		{"near-miss: just above it", 0.9, 3680},
+		{"positive: below it", 0.85, 4140 * 0.85},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			d := siteDuo(t, 0, 4700, 500, carEvening, carFirst, knownAt(t, 3680, c.share))
+			d.loop.Start()
+			d.to(time.Minute)
+			d.loop.Stop()
+			want := atLatest(8000, c.atW)
+			if got := d.latestStart(t, "car"); got.Sub(want).Abs() > time.Second {
+				t.Errorf("the latest start is %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a preview of a reordered policy gives
 // the latest start the decision gives once that policy is in force, at the
 // ranks the previewed policy sets.
@@ -635,4 +722,41 @@ func TestAPreviewOfAReorderedPolicyRanksUnderIt(t *testing.T) {
 		}
 	}
 	t.Error("the preview shows no deadline for the car")
+}
+
+// DEF-HOUSE-LOAD, DEF-STALE-MEASUREMENT: a stale battery reading is no part of
+// the mean house load. The battery discharges 1000 W, then idles; where its
+// reading fell silent on the discharge the mean is still the 500 W house load,
+// and the start is planned at the room that leaves under the 4500 W cap.
+func TestAStaleBatteryReadingDoesNotShiftTheHouseLoad(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		silent bool
+	}{
+		{"positive: the reading is stale", true},
+		{"near-miss: the reading is fresh", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			text := strings.Replace(limited(0, 4500), "ocpp:\n", batteryBlock+"ocpp:\n", 1)
+			d := newDuoSite(t, t0, carEvening+"      from_battery: false\n", carFirst, protect.Declared{}, learned(t, 0), func(*device.Declaration) {}, text)
+			d.site.SetHouse(simsite.Constant(500))
+			d.site.SetSolar(simsite.Constant(0))
+			d.site.SetBattery(simsite.Constant(1000))
+			if c.silent {
+				d.site.SetMeterFaults([]simsite.MeterFault{{Kind: simsite.FaultSilent, From: t0.Add(10 * time.Minute), To: t0.Add(2 * time.Hour), Target: simsite.TargetBattery}})
+			}
+			d.loop.Start()
+			d.to(10 * time.Minute)
+			d.site.SetBattery(simsite.Constant(0))
+			// Past the recent time the mean is taken over.
+			d.to(time.Hour)
+			d.loop.Stop()
+			want := atLatest(8000, 3910)
+			if got := d.latestStart(t, "car"); got.Sub(want).Abs() > time.Second {
+				t.Errorf("the latest start is %v, want %v", got, want)
+			}
+		})
+	}
 }

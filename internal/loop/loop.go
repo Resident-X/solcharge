@@ -1218,10 +1218,13 @@ func (l *Loop) sentTo(name string, cfg core.Config, in core.Inputs, prev core.St
 	}
 	sent.HeadroomOnly = l.offeredMost[name]
 	// A run a site limit holds, or that the underdraw headroom then lowered
-	// from there, is remembered by the share it delivers of that room.
+	// from there, is remembered by the share it delivers of that room. A load
+	// drawing less than the room is waited on to confirm the change before the
+	// headroom lowers it, and the command is still the room's while it is.
 	switch b := l.lastD[name].Binding; {
 	case b == core.BindingSiteHardLimit || b == core.BindingImportCap:
 		l.held[name] = sent.W
+	case b == core.BindingUnconfirmed && prev.Command.W() == l.held[name]:
 	case !prev.ByHeadroom && b != core.BindingHeadroom:
 		delete(l.held, name)
 	}
