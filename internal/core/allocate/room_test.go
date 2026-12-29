@@ -137,3 +137,28 @@ func TestASurplusDemandTakesOnlyTheSurplusDrawnPartOfAMinimumPowerHolder(t *test
 		t.Errorf("after the give-way time the holder has %v W, want its minimum power of 1380 W", got[1][1])
 	}
 }
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: under an import cap an
+// urgent demand takes the room a minimum power holds, after the give-way time
+// and not before.
+func TestRoomUnderAnImportCapIsGivenUpToAnUrgentDemand(t *testing.T) {
+	urgent := roomLoad("urgent", 1, 0)
+	urgent.GuaranteedW, urgent.Urgent = 4600, true
+	holder := roomLoad("holder", 2, 2300)
+	holder.GuaranteedW, holder.TakesSpare, holder.ClaimW = 2300, false, 2300
+	loads := []allocate.Load{urgent, holder}
+	cfg := allocate.Config{GiveWay: roomGiveWay}
+	pool := allocate.Pool{OK: true, Room: allocate.Room{Capped: true, CapW: 4600}}
+	t0 := time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC)
+	st := allocate.State{}
+	for _, c := range []struct {
+		after  time.Duration
+		holder float64
+	}{{0, 2300}, {roomGiveWay - time.Second, 2300}, {roomGiveWay, 0}} {
+		var res allocate.Result
+		res, st = allocate.Allocate(cfg, st, t0.Add(c.after), pool, loads)
+		if got := res.Grants[1].CeilW; got != c.holder {
+			t.Errorf("%v after the urgent demand asks, the holder has %v W, want %v W", c.after, got, c.holder)
+		}
+	}
+}

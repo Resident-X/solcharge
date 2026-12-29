@@ -282,3 +282,22 @@ func TestALoadBecomingAvailableStartsAtOnceInTheRoomLeft(t *testing.T) {
 		})
 	}
 }
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: where the load beside a
+// forced run falls for lack of surplus, the run rises into the room it leaves
+// and keeps it.
+func TestAForcedRunRisesIntoTheRoomASurplusLoadLeaves(t *testing.T) {
+	const limit = 4600 + 2300
+	p := limitedPairWith(t, limit, daytime("car solar", "car"), "  forced_runs:\n"+forcedRun("van", "11:10"),
+		"    - {load: van, demand: run van}\n    - {load: car, demand: car solar}\n")
+	p.within(t, 9*time.Minute, limit)
+	if car, vanW := p.within(t, 10*time.Minute, limit); car != 4600 || vanW != 2300 {
+		t.Fatalf("beside the car the run is at %v W and the car %v W, want 2300 and 4600", vanW, car)
+	}
+	p.site.SetSolar(simsite.Constant(500))
+	_, vanW := p.within(t, 20*time.Minute, limit)
+	p.loop.Stop()
+	if vanW != 4600 {
+		t.Errorf("with the surplus gone the run draws %v W, want its full 4600 W", vanW)
+	}
+}
