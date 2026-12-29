@@ -107,25 +107,28 @@ the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
 of `samples`. The latest start, and the urgency judged from it, also allow for the
 last of `samples` where that is slower; the verdict and the expected time do not.
 
-`held_share`, `held_ceiling_w` and `held_wh` are what is remembered of a late
-finish: when a deadline passes with the target short and no stop in force, the
-share of the offer (the level an import cap or the site's hard limit held the
-load at, or else its most) that the latest measured run of that occurrence
-delivered, its power in watts, each the lower of the whole run and its latest
-stretch long enough to measure, and the energy that run had delivered. Each is
-absent for none. The latest start assumes no more than the room, the room times
-the share, and that power; none of them changes a rate. A later measured run
-that delivered at least `held_wh` raises the share or power where it delivered
-more over the whole of it. `last_run` is the latest measured run: its `share`
+`held_share` and `held_ceiling_w` are what is remembered of a late finish: when a
+deadline passes with the target short and no stop in force, the share of the
+offer (the level an import cap or the site's hard limit held the load at, or else
+its most) that the latest measured run of that occurrence delivered, and its
+power in watts, each the lower of the whole run and its latest stretch long
+enough to measure. Each is absent for none. `later_run` is the measured run since
+then that delivered the most energy, in the fields of `last_run`; a new late
+finish removes it. A demand with no more than its `wh` still to deliver is
+planned on its `share` and `watts`, a larger one on `held_share` and
+`held_ceiling_w`. The latest start assumes no more than the room, the room times
+the share, and that power; none of them changes a rate. `last_run` is the latest measured run: its `share`
 and power `watts` as a whole, `low_share` and `low_watts` the lower with its
-latest stretch, the energy `wh`, and `at`, when it was last seen. `held` is that
+latest stretch, all the energy
+it delivered `wh`, and `at`, when it was last seen. `held` is that
 measurement for the run in progress: `span_for` and `span_wh` the offered time
 and energy since the energy meter last moved, `for`, `allowed_wh` and
 `delivered_wh` those of the steps wholly offered, `unsure` their timing
 uncertainty (above the learning tolerance of the time, the run is not judged),
 `open` whether the latest step was one, `latest` the latest of those steps,
 `stretch_share` and `stretch_w` what the latest stretch long enough delivered,
-and `late` whether the run has finished late.
+`late` whether the run has finished late, and `run_wh` all the energy the run
+has delivered.
 
 `sections.house-load` is the site's house load over the recent time
 (`house_load_mean_time`), written with the time-to-target section: `minutes`

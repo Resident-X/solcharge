@@ -130,19 +130,20 @@ type Learner struct {
 	// Held is the run's measurement of the energy it delivered against what it
 	// was offered, and LastRun the latest run it measured. HeldShare and
 	// HeldCeilingW are what is remembered of a late finish, the share of the
-	// offer and the power delivered, zero for none: they move the latest start
-	// alone, never the rate or the expected finish. HeldWh is the energy the
-	// late run had delivered (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+	// offer and the power delivered, zero for none. LaterRun is the measured
+	// run since that delivered the most energy, and stands in their place for
+	// a demand of no more than it. They move the latest start alone, never the
+	// rate or the expected finish (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 	Held         HeldRun  `json:"held,omitzero"`
 	LastRun      Measured `json:"last_run,omitzero"`
 	HeldShare    float64  `json:"held_share,omitempty"`
 	HeldCeilingW float64  `json:"held_ceiling_w,omitempty"`
-	HeldWh       float64  `json:"held_wh,omitempty"`
+	LaterRun     Measured `json:"later_run,omitzero"`
 }
 
 // Measured is what one run delivered: the share of what it was offered and the
 // power, over the whole of it and, Low, the lower of that and its latest
-// stretch long enough to measure; the energy, and when the run was last seen.
+// stretch long enough to measure; all the energy it delivered, and when the run was last seen.
 type Measured struct {
 	Share    float64   `json:"share,omitempty"`
 	W        float64   `json:"watts,omitempty"`
@@ -174,6 +175,8 @@ type HeldRun struct {
 	StretchShare float64       `json:"stretch_share,omitempty"`
 	StretchW     float64       `json:"stretch_w,omitempty"`
 	Late         bool          `json:"late,omitempty"`
+	// RunWh is all the run has delivered, the spans not measured included.
+	RunWh float64 `json:"run_wh,omitempty"`
 }
 
 // OfferedSpan is the time, offered and delivered energy of measured spans; Unsure
@@ -503,6 +506,10 @@ func (l *Learner) register(cfg Config, now time.Time, reg Register) {
 		l.SpanSmaller, l.SpanLow = tail.Smaller, tail.Low
 		l.Anchored, l.UnmovedWh, l.AnchorGap = anchored, 0, gap
 	}
+	// What the run delivered is the whole rise of the register, measured or not.
+	if d := reg.Wh - l.LastWh; l.HaveWh && l.InRun && d > 0 {
+		l.Held.RunWh += d
+	}
 	switch d := reg.Wh - l.LastWh; {
 	case !l.HaveWh || !l.RunRead || d < 0: // a first reading, or a restarted register
 		next(false)
@@ -612,7 +619,7 @@ func (l *Learner) RestartTotals() {
 	l.SampleWh, l.SampleFor, l.FullUnsure, l.LastKind = 0, 0, 0, ""
 	l.Smaller = Tally{RunFor: l.Smaller.RunFor}
 	l.Low = Tally{RunFor: l.Low.RunFor}
-	l.Held = HeldRun{SpanFor: l.Held.SpanFor, SpanWh: l.Held.SpanWh}
+	l.Held = HeldRun{SpanFor: l.Held.SpanFor, SpanWh: l.Held.SpanWh, RunWh: l.Held.RunWh}
 }
 
 // endRun completes the run in progress, keeping the rate it teaches, if any.
@@ -643,7 +650,7 @@ func (l *Learner) measured(cfg Config) (Measured, bool) {
 	if !measurable(cfg, h.For, h.Unsure, h.AllowedWh) {
 		return Measured{}, false
 	}
-	m := Measured{Share: math.Min(h.DeliveredWh/h.AllowedWh, 1), W: h.DeliveredWh / h.For.Hours(), Wh: h.DeliveredWh, At: l.LastAt}
+	m := Measured{Share: math.Min(h.DeliveredWh/h.AllowedWh, 1), W: h.DeliveredWh / h.For.Hours(), Wh: h.RunWh, At: l.LastAt}
 	m.LowShare, m.LowW = m.Share, m.W
 	if h.StretchW > 0 {
 		m.LowShare, m.LowW = math.Min(m.Share, h.StretchShare), math.Min(m.W, h.StretchW)
@@ -652,25 +659,24 @@ func (l *Learner) measured(cfg Config) (Measured, bool) {
 }
 
 // keepRun keeps the ending run's measurement. Where a late finish is
-// remembered, a later run that delivered at least as much energy raises each
-// part of it that it delivered more of over the whole of it
-// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+// remembered, a later run that delivered at least as much energy as any since
+// it is kept beside it (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 func (l *Learner) keepRun(cfg Config) {
 	m, ok := l.measured(cfg)
 	if !ok {
 		return
 	}
 	l.LastRun = m
-	if l.HeldShare > 0 && !l.Held.Late && m.Wh >= l.HeldWh*(1-1e-9) {
-		l.HeldShare = math.Max(l.HeldShare, m.Share)
-		l.HeldCeilingW = math.Max(l.HeldCeilingW, m.W)
+	if l.HeldShare > 0 && !l.Held.Late && m.Wh >= l.LaterRun.Wh*(1-1e-9) {
+		l.LaterRun = m
 	}
 }
 
 // late remembers, for an occurrence begun at since whose deadline passed with
 // its target short, what its latest measured run delivered: the run in
 // progress so far, or else the last one seen after the occurrence began. With
-// neither, what was remembered stays (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+// neither, what was remembered stays; a new late finish replaces both it and
+// the later run (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 func (l *Learner) late(cfg Config, since time.Time) {
 	m, ok := l.measured(cfg)
 	if ok {
@@ -679,7 +685,7 @@ func (l *Learner) late(cfg Config, since time.Time) {
 		m, ok = l.LastRun, l.LastRun.At.After(since)
 	}
 	if ok {
-		l.HeldShare, l.HeldCeilingW, l.HeldWh = m.LowShare, m.LowW, m.Wh
+		l.HeldShare, l.HeldCeilingW, l.LaterRun = m.LowShare, m.LowW, Measured{}
 	}
 }
 
@@ -1031,15 +1037,20 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 		room = f.StartW
 	}
 	// latestAt is the latest start at the rate given, and no faster than what
-	// is remembered of a late finish: the share of the room and the power. The
-	// share is taken off the room, never off a rate the load has already been
-	// learned to stay under.
+	// is remembered of a late finish: the share of the room and the power, or
+	// those of a later run that delivered at least what is still to deliver.
+	// The share is taken off the room, never off a rate the load has already
+	// been learned to stay under.
+	share, ceilingW := l.HeldShare, l.HeldCeilingW
+	if remainingWh <= l.LaterRun.Wh*(1+1e-9) {
+		share, ceilingW = l.LaterRun.Share, l.LaterRun.W
+	}
 	runAt := func(rate float64) time.Duration {
-		if l.HeldShare > 0 {
-			rate = math.Min(rate, room*l.HeldShare)
+		if share > 0 {
+			rate = math.Min(rate, room*share)
 		}
-		if l.HeldCeilingW > 0 {
-			rate = math.Min(rate, l.HeldCeilingW)
+		if ceilingW > 0 {
+			rate = math.Min(rate, ceilingW)
 		}
 		return timeAt(remainingWh, rate, room)
 	}

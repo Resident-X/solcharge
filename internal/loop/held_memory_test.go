@@ -1,6 +1,7 @@
 package loop_test
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -59,6 +60,13 @@ type midDay func(t *testing.T, i int, d *duo, midnight time.Duration, to func(ti
 // longest run, so a miss is never from starting the loop too late.
 func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay, during ...midDay) heldRun {
 	t.Helper()
+	return runHeldTargets(t, hardA, learnedW, days, nil, during...)
+}
+
+// runHeldTargets is runHeldDays with each day's target in kWh, 8 where kwh is
+// nil.
+func runHeldTargets(t *testing.T, hardA, learnedW float64, days []heldDay, kwh []float64, during ...midDay) heldRun {
+	t.Helper()
 	dir := knownAt(t, learnedW, 0)
 	daily := "  demands:\n    - name: by evening\n      load: car\n      days: [mon, tue, wed, thu, fri, sat, sun]\n" +
 		"      from: \"00:00\"\n      until: \"19:00\"\n      target_kwh: 8\n      deadline: \"18:00\"\n"
@@ -66,6 +74,9 @@ func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay, during .
 	var d *duo
 	for i, day := range days {
 		limitA, capW, demands, priority := hardA, 0.0, daily[len("  demands:\n"):], carFirst
+		if kwh != nil {
+			demands = strings.Replace(demands, "target_kwh: 8", fmt.Sprintf("target_kwh: %g", kwh[i]), 1)
+		}
 		switch {
 		case hardA == 0 && day.roomW > 0:
 			capW = day.roomW + 500
@@ -263,8 +274,8 @@ func TestAFixedPowerNearTheRoomIsLateOnlyOnce(t *testing.T) {
 	}
 }
 
-// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: what is remembered of a late finish rises
-// once a run shows the load can do more: a load that speeds up, and one that tapered once,
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a later run as large takes the place of
+// what is remembered of a late finish once it shows the load can do more: a load that speeds up, and one that tapered once,
 // are planned from the room again.
 func TestARememberedLateFinishRisesOnceARunShowsMore(t *testing.T) {
 	t.Parallel()
@@ -381,7 +392,7 @@ func TestALoadSlowingPartwayThroughARunIsLateOnlyOnce(t *testing.T) {
 }
 
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a short run at full speed, delivering
-// less than the late run did, does not raise what a late finish taught.
+// less than the demand, does not stand for it.
 func TestAShortTopUpDoesNotRaiseARememberedLateFinish(t *testing.T) {
 	t.Parallel()
 	slows := halvesAfter(40*time.Minute, func(int) bool { return true }, false)
@@ -402,10 +413,27 @@ func TestAShortTopUpDoesNotRaiseARememberedLateFinish(t *testing.T) {
 	}
 }
 
+// REQ-LATEST-START-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a met day
+// shows what the load does over the energy it delivered and no more: a larger
+// demand is still planned on what the late finish managed, so it is met.
+func TestAMetSmallerDayDoesNotUndoTheMemoryForALargerOne(t *testing.T) {
+	t.Parallel()
+	slows := func(t *testing.T, _ int, d *duo, _ time.Duration, to func(time.Duration)) {
+		d.car.SetYield(1)
+		to(d.latestStart(t, "car").Add(40 * time.Minute).Sub(t0))
+		d.car.SetYield(0.45)
+	}
+	full := heldCar{1, 0}
+	r := runHeldTargets(t, 0, 4600, daysOf(full, 4200, 4200, 4200, 4200), []float64{8, 8, 8, 12}, slows)
+	if r.met[0] || r.misses() != 1 {
+		t.Errorf("met %v, want only the first day missed", r.met)
+	}
+}
+
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load that tapers at the end of a run,
-// late once because it was plugged in late, is planned early for one day: the
-// next run delivers as much as the late one, and raises the memory over the
-// whole of it.
+// late once because it was plugged in late, is planned early for one day of a
+// same-sized demand: the next run delivers that much, and the days after are
+// planned on what it managed.
 func TestATaperingLoadLateForAnotherReasonStartsEarlyOnce(t *testing.T) {
 	t.Parallel()
 	day := 24 * time.Hour
