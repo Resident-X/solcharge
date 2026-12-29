@@ -20,11 +20,12 @@ text: |
   - A load that becomes available takes the room there is at once.
   - Document correction: docs/MQTT.md says a run offered less than the load's most never lowers the learned rate. Through the window of kept runs it can, when such a run displaces a faster one. The document is corrected to say so; the rule does not change.
 
-  ## Open, to settle before or during the build (not decided by the graph)
-  - What house load the latest start assumes for the hours ahead. House load can change after the latest start; no design can promise a target that later load makes unreachable.
+  ## Settled at the build's readiness step
+  - What house load the latest start assumes for the hours ahead, within what the deadline criteria require. No design can promise a target that house load rising later makes unreachable.
   - How a slowdown is seen for a load that never gets its full draw because of the import limit. DEC-TIME-TO-TARGET-LEARNED-PER-LOAD rejects learning from runs held back to surplus and is silent on runs held by an import limit; if the answer changes what that decision says, amend it.
+  - How the members of one share group divide the room under a site hard limit, following how they split spare surplus (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
 
-  - How the members of one share group divide the room under a site hard limit. The graph settles how they split spare surplus (equally or by weight, an unusable share passing on: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS), not room under a limit.
+  Any fault the combined-conditions proof assigns here is in this scope.
 
   ## Scope boundary
   In: the site hard limit shared between loads, the latest start under site limits, learning under an import limit, the reason and attribution for a load held by the site hard limit, the document correction.
@@ -36,8 +37,6 @@ text: |
 rationale: |-
   The three faults share one cause: what a load can receive under the site's limits is known where a command is refused, but not where surplus is shared or a start is planned. Fixing them apart would rework the same seam.
 links:
-  - target: DEL-MAINTENANCE.C1
-    type: derives-from
   - target: JRN-UNATTENDED-DAY-001.C5
     type: targets
   - target: OBL-OBJECTIVE-001.C8
@@ -72,5 +71,7 @@ links:
     type: targets
   - target: JRN-SESSION-TARGET-001.C6
     type: targets
-  - target: PER-OWNER-001.C1
-    type: targets
+  - target: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
+    type: derives-from
+  - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
+    type: depends-on

@@ -1,0 +1,17 @@
+id: SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C1
+type: criterion
+title: The named combinations run through the decision boundary
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Each of these two-load combinations runs through the decision boundary in virtual time. Pairings: P1 two continuous loads; P2 continuous ranked above on/off; P3 on/off ranked above continuous; P4 two continuous loads in one share group. Limits: H a site hard limit, I a site import limit, each set so there is room for one load at its most and the other above its floor but below its most. Demands: D1 surplus only on both; D2 forced run on the higher; D3 forced run on the lower; D4 deadline on the higher; D5 deadline on the lower; D6 forced run on one and deadline on the other.
+  Set A, 48: P1-P4 x H,I x D1-D6, readings fresh, with surplus for both under H and a house load that makes the limit bind under I.
+  Set B, 24: P1,P2 x H,I x D1,D6 x site meter silent, one load's meter silent, a load unavailable then available again.
+  Set C, 6: P1 x D1-D6 with no limit, as the control.
+  Set D, 8: P1,P2 x H,I x D1,D4 with a steady house load leaving surplus below the two loads' sum.
+  Out of scope: more than two loads, a site battery, restarts, and any other combination.
+links:
+  - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
+    type: criterion-of

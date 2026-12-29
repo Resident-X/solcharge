@@ -1,0 +1,12 @@
+id: SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C3
+type: criterion
+title: A fault found withdraws the attestation and joins a closure solution
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  Every criterion a combination contradicts has its attestation withdrawn and the failing combination written into the scope of one of the other closure solutions, which lands its check with the fix. No new node is made. Positive: a fault found is in one solution's targets. Near-miss: a failure of the test itself is fixed here and withdraws nothing. Boundary: a fault already known, such as the site hard limit shared between loads, is noted against the solution that holds it. Out of scope: fixing any behaviour.
+links:
+  - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
+    type: criterion-of

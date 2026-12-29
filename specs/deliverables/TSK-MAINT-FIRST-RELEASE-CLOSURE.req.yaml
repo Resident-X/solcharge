@@ -1,0 +1,20 @@
+id: TSK-MAINT-FIRST-RELEASE-CLOSURE
+type: deliverable
+category: task
+title: Every requirement criterion the first release was to deliver is closed
+status: active
+level: task
+version: 1
+text: |
+  Close every requirement criterion that the first release was to deliver. The faults and missing proof found when the release's criteria were judged are fixed, after a bounded proof of combined conditions has looked for more of the same kind, and every criterion is then judged on current inputs.
+
+  Order: the combined-conditions proof, then loads under site limits, then the household view and the real-and-simulated run. The gates stand alone.
+
+  Loads drawing on several phases are a known gap and stay open.
+rationale: |-
+  Faults that no test had combined overturned criteria already attested, so closing them one by one as found does not converge. One plan with a finite proof first, a stated exception and one closing judgement does.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by

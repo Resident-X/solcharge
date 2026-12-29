@@ -15,9 +15,11 @@ text: |
   - A refused command with more than one thing wrong is told each of them, and a command sent by hand is told in the same words with no internal field name.
   - Every live figure a person sees about a load (delivered, progress, expected completion) is current or shown as stale or unavailable while the load's meter is silent, and the freshness gate covers these figures, not only measurements. Kept records, such as totals and past outcomes, are not live figures. Found by reading, not yet reproduced: reproduce it first, and say if it does not hold.
 
-  ## Open, not decided by the graph
+  ## Settled at the build's readiness step
   - How the view presents more than one demand of a load that will miss or is overdue (one statement for the load, or one per demand). It must name each demand.
   - Whether an out-of-date delivered or progress figure is shown marked as stale or as unavailable.
+
+  Any fault the combined-conditions proof assigns here is in this scope.
 
   ## Scope boundary
   In: the statements, alerts and states above, their gates, and documents that describe them.
@@ -25,8 +27,6 @@ text: |
 rationale: |-
   Each fault is something a household member reads or relies on, all on the same view and messages, so one walk of them proves the set and the three household and owner goals can then be judged.
 links:
-  - target: DEL-MAINTENANCE.C1
-    type: derives-from
   - target: JRN-UNATTENDED-DAY-001.C3
     type: targets
   - target: JRN-UNATTENDED-DAY-001.C4
@@ -63,5 +63,7 @@ links:
     type: justified-by
   - target: DEC-DEADLINE-REGISTER-STEPS-OF-100-WH-OR-FINER
     type: justified-by
-  - target: PER-INSTALLER-001.C1
-    type: targets
+  - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
+    type: depends-on
+  - target: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
+    type: derives-from

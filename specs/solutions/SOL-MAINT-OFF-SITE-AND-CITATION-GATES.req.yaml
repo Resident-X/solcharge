@@ -19,8 +19,6 @@ text: |
 rationale: |-
   Both are build gates and nothing else, so they can land together without touching control behaviour.
 links:
-  - target: DEL-MAINTENANCE.C1
-    type: derives-from
   - target: OBL-LOCAL-CORE-001.C3
     type: targets
   - target: PER-MAINTAINER-001.C7
@@ -31,3 +29,5 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
+  - target: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
+    type: derives-from

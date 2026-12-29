@@ -1,0 +1,122 @@
+id: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
+type: deliverable
+category: solution
+title: Combined conditions are proven for the criteria they bear on
+status: active
+version: 1
+text: |
+  A bounded proof of combined conditions, built before the fixes: two faults that no test had combined overturned nine attested criteria. It ships tests only. One PR.
+
+  ## What is judged
+  Selection rule: an attested requirement, obligation or journey criterion whose stated outcome one load can change for another, or a site hard limit or import limit can change for a load. The targets are that set. Criteria already open for a known fault are held by the solution that fixes them.
+
+  ## Scope boundary
+  In: the named combinations, their checks, and what the scenario harness needs to express them; combinations too slow for a build are marked slow.
+  Out: any change in behaviour; any combination not named; a site battery; more than two loads. Out: any attestation.
+rationale: |-
+  Looking for the rest of this kind of fault once, over a named set, lets the fixes be sized on what is really broken and stops the closing judgement finding faults one at a time.
+links:
+  - target: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
+    type: derives-from
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: OBL-OBJECTIVE-001.C5
+    type: targets
+  - target: OBL-OBJECTIVE-001.C6
+    type: targets
+  - target: OBL-OBJECTIVE-001.C7
+    type: targets
+  - target: OBL-SAFETY-001.C1
+    type: targets
+  - target: OBL-SAFETY-001.C8
+    type: targets
+  - target: OBL-SAFETY-001.C9
+    type: targets
+  - target: OBL-SAFETY-001.C15
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C2
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C3
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C1
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C2
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C3
+    type: targets
+  - target: REQ-RAISE-BOUND-001.C1
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C1
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C3
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C1
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C2
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C3
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-002.C1
+    type: targets
+  - target: JRN-OVERRIDE-001.C1
+    type: targets
+  - target: JRN-OVERRIDE-001.C7
+    type: targets
+  - target: JRN-OVERRIDE-001.C8
+    type: targets
+  - target: JRN-SET-POLICY-001.C4
+    type: targets
+  - target: JRN-SET-POLICY-001.C8
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C1
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C3
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C4
+    type: targets
+  - target: REQ-GIVE-WAY-001.C1
+    type: targets
+  - target: REQ-GIVE-WAY-001.C2
+    type: targets
+  - target: REQ-SURPLUS-PASSES-ON-001.C1
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C1
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C3
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C2
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C5
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C1
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C2
+    type: targets
+  - target: REQ-ENTITLEMENT-OWN-LOAD-001.C1
+    type: targets
+  - target: REQ-LOST-LOAD-001.C2
+    type: targets
+  - target: REQ-LOST-LOAD-001.C4
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C1
+    type: targets
+  - target: REQ-LATEST-START-001.C1
+    type: targets
+  - target: REQ-LATEST-START-001.C2
+    type: targets
+  - target: REQ-DEADLINE-OUTCOME-001.C1
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C1
+    type: targets
