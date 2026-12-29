@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C6
+type: criterion
+title: A load that becomes available takes the room at once
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the decision boundary, after surplus for both has lasted past the configured time under a site hard limit, a load that becomes available starts at once at the highest level that fits, without waiting for the surplus to persist again. Positive: the lower-ranked load becomes available beside a running higher-ranked one with room above its floor. Near-miss: room one control step below its floor, so it does not start. Boundary: room exactly its floor. Out of scope: how long a higher-ranked load takes to make another give way.
+links:
+  - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
+    type: criterion-of

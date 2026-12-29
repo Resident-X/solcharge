@@ -1,0 +1,33 @@
+id: SOL-MAINT-OFF-SITE-AND-CITATION-GATES
+type: deliverable
+category: solution
+title: The off-site and citation gates
+status: active
+version: 1
+text: |
+  The standing obligations on off-site features and on citations are enforced by build gates. One PR.
+
+  ## Behaviour
+  - A change that lets the decision loop reach code that can open a connection or wait on one fails the build, and an outside consumer that is blocked, slow or failing never delays a decision.
+  - Every test either cites a living node or is on a named list of tests that verify no rule, which only shrinks; a test that does neither fails the build. Tests that verify a rule and cite nothing today are cited, not listed.
+
+  That an off-site feature's failure removes only what it adds is already proven (TestLosingAnOffSiteClientRemovesOnlyWhatItAdded). The dashboard card's citations are already gated (TestEveryCardRuleCitesALivingNode).
+
+  ## Scope boundary
+  In: the two gates and the citations they demand, each proven to fail on a breaking change.
+  Out: a mechanical check that every rule in product code is cited; that stays judged by inspection. Out: any change in behaviour. Out: the card's format, analysis and size, which the static-analysis gate does not cover. Out: any off-site feature. Out: any attestation.
+rationale: |-
+  Both are build gates and nothing else, so they can land together without touching control behaviour.
+links:
+  - target: OBL-LOCAL-CORE-001.C3
+    type: targets
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
+    type: derives-from

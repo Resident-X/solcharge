@@ -1,0 +1,12 @@
+id: SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C3
+type: criterion
+title: A fault found is fixed in place or becomes its own solution
+status: active
+version: 1
+measurement_type: binary
+verification: inspection
+text: |-
+  Every criterion a combination contradicts is fixed in place with the check that found it. Only where the fix is too large for this PR is the attestation withdrawn and a maintenance solution made under the closure task that targets the criterion. Positive: a fault fixed here passes its combination. Near-miss: a failure of the test itself is corrected and withdraws nothing. Boundary: no combination is left failing or skipped without either a fix or its own solution. Out of scope: faults in combinations not named, and any new attestation.
+links:
+  - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
+    type: criterion-of

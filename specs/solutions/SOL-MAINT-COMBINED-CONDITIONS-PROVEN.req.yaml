@@ -1,0 +1,155 @@
+id: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
+type: deliverable
+category: solution
+title: Combined conditions are proven for the criteria they bear on
+status: active
+version: 1
+text: |
+  A bounded proof of combined conditions, built after the site limits are fixed: two faults that no test had combined overturned nine attested criteria, so the same kind is looked for once over a named set. A fault it finds is fixed here. One PR.
+
+  ## What is judged
+  A chosen list of attested criteria, each exercised by a named combination:
+  - JRN-OVERRIDE-001 .C1, .C7, .C8
+  - JRN-SET-POLICY-001 .C4, .C8
+  - OBL-OBJECTIVE-001 .C5, .C6, .C7
+  - OBL-SAFETY-001 .C1, .C8, .C9, .C15
+  - REQ-CAP-REDUCTION-001 .C2, .C3
+  - REQ-DEADLINE-OUTCOME-001 .C1
+  - REQ-ENTITLEMENT-OWN-LOAD-001 .C1
+  - REQ-GIVE-WAY-001 .C1, .C2
+  - REQ-GUARANTEED-DRAW-FIRST-001 .C1, .C3, .C4
+  - REQ-IMPORT-CONSERVATION-001 .C1
+  - REQ-IMPORT-CUT-001 .C1, .C3
+  - REQ-INTENDED-IMPORT-001 .C2, .C5
+  - REQ-LATE-DEADLINE-001 .C1
+  - REQ-LATEST-START-001 .C1, .C2
+  - REQ-LIMITED-FORCED-RUN-001 .C1, .C2, .C3
+  - REQ-LIMITED-FORCED-RUN-002 .C1
+  - REQ-LOSS-BY-CONSTRAINT-001 .C2
+  - REQ-LOST-LOAD-001 .C2, .C4
+  - REQ-MISSED-SURPLUS-001 .C2
+  - REQ-NO-OVERSTATED-SURPLUS-001 .C1, .C4
+  - REQ-RAISE-BOUND-001 .C1
+  - REQ-RAISE-UNDER-CAP-001 .C1, .C2, .C3
+  - REQ-START-SUSTAINED-001 .C1, .C3
+  - REQ-SURPLUS-PASSES-ON-001 .C1
+  - REQ-UNCOMMANDED-DRAW-001 .C1, .C2
+  - REQ-UNDERDRAW-HEADROOM-001 .C1
+
+  Not looked at: anything about a site battery, restarts, commissioning, more than two loads, or the time within which a reduction is commanded and its override of device protections.
+
+  ## A fault found
+  It is fixed in place, in this PR, with its check. Only a fault too large for that has its attestation withdrawn and becomes its own maintenance solution under the closure task, which lands the check with the fix.
+
+  ## Scope boundary
+  In: the named combinations, their checks, what the scenario harness needs to express them, and fixes for the faults they find; combinations too slow for a build are marked slow.
+  Out: any combination not named. Out: any new attestation.
+rationale: |-
+  Looking for the rest of this kind of fault once, over a named set, stops the closing judgement finding faults one at a time. After the site-limit fix, so that the known faults do not hide others.
+links:
+  - target: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
+    type: derives-from
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by
+  - target: DEC-REQUIREMENT-SCENARIO-HARNESS
+    type: justified-by
+  - target: OBL-OBJECTIVE-001.C5
+    type: targets
+  - target: OBL-OBJECTIVE-001.C6
+    type: targets
+  - target: OBL-OBJECTIVE-001.C7
+    type: targets
+  - target: OBL-SAFETY-001.C1
+    type: targets
+  - target: OBL-SAFETY-001.C8
+    type: targets
+  - target: OBL-SAFETY-001.C9
+    type: targets
+  - target: OBL-SAFETY-001.C15
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C2
+    type: targets
+  - target: REQ-CAP-REDUCTION-001.C3
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C1
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C2
+    type: targets
+  - target: REQ-RAISE-UNDER-CAP-001.C3
+    type: targets
+  - target: REQ-RAISE-BOUND-001.C1
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C1
+    type: targets
+  - target: REQ-IMPORT-CUT-001.C3
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C1
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C2
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-001.C3
+    type: targets
+  - target: REQ-LIMITED-FORCED-RUN-002.C1
+    type: targets
+  - target: JRN-OVERRIDE-001.C1
+    type: targets
+  - target: JRN-OVERRIDE-001.C7
+    type: targets
+  - target: JRN-OVERRIDE-001.C8
+    type: targets
+  - target: JRN-SET-POLICY-001.C4
+    type: targets
+  - target: JRN-SET-POLICY-001.C8
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C1
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C3
+    type: targets
+  - target: REQ-GUARANTEED-DRAW-FIRST-001.C4
+    type: targets
+  - target: REQ-GIVE-WAY-001.C1
+    type: targets
+  - target: REQ-GIVE-WAY-001.C2
+    type: targets
+  - target: REQ-SURPLUS-PASSES-ON-001.C1
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C1
+    type: targets
+  - target: REQ-START-SUSTAINED-001.C3
+    type: targets
+  - target: REQ-MISSED-SURPLUS-001.C2
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C2
+    type: targets
+  - target: REQ-IMPORT-CONSERVATION-001.C1
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C2
+    type: targets
+  - target: REQ-INTENDED-IMPORT-001.C5
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C1
+    type: targets
+  - target: REQ-NO-OVERSTATED-SURPLUS-001.C4
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C1
+    type: targets
+  - target: REQ-UNCOMMANDED-DRAW-001.C2
+    type: targets
+  - target: REQ-ENTITLEMENT-OWN-LOAD-001.C1
+    type: targets
+  - target: REQ-LOST-LOAD-001.C2
+    type: targets
+  - target: REQ-LOST-LOAD-001.C4
+    type: targets
+  - target: REQ-LATE-DEADLINE-001.C1
+    type: targets
+  - target: REQ-LATEST-START-001.C1
+    type: targets
+  - target: REQ-LATEST-START-001.C2
+    type: targets
+  - target: REQ-DEADLINE-OUTCOME-001.C1
+    type: targets
+  - target: REQ-UNDERDRAW-HEADROOM-001.C1
+    type: targets
+  - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
+    type: depends-on

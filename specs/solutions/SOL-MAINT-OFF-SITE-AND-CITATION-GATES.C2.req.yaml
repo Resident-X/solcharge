@@ -1,0 +1,12 @@
+id: SOL-MAINT-OFF-SITE-AND-CITATION-GATES.C2
+type: criterion
+title: A test with no living citation and no listing fails the build
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The build's checks fail for a test that neither cites a living node nor is on the named list, and for a list that gains an entry or keeps one that no longer matches an uncited test. Positive: a new uncited test, and one citing only a work item or a deprecated node. Near-miss: a listed test that verifies no rule passes. Boundary: a test whose only citation is a bare criterion number fails. Out of scope: whether a cited node is the right one, and product code.
+links:
+  - target: SOL-MAINT-OFF-SITE-AND-CITATION-GATES
+    type: criterion-of

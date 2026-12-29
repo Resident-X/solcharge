@@ -31,8 +31,8 @@ file holds only the session steps and the operator's pause policy, never a copy 
    in the main checkout (when the script is missing, say so and give no counts). It prints three counts, each with
    the criteria behind it:
    - **Changed since last attested:** what is linked to the criterion differs from its newest attestation.
-   - **Never attested:** queued for attestation, with no attestation record.
-   - **Withdrawn or failed:** the newest attestation record is a failure or has been expired.
+   - **Open, never attested:** a requirement criterion the graph lists as a gap, with no attestation record.
+   - **Open, withdrawn or failed:** a requirement criterion the graph lists as a gap, whose record no longer holds.
 
    Do not report the queue's own re-attestation flags: the engine keeps flagging an older record after a newer
    one covers the same criterion, and nothing dismisses the flag.

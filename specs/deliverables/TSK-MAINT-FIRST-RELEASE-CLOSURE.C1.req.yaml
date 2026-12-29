@@ -1,0 +1,13 @@
+id: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
+type: criterion
+title: Every known fault and missing proof against the first release is fixed and proven
+status: active
+version: 1
+measurement_type: binary
+verification: test
+closes_by: cascade
+text: |-
+  Each fault and each missing proof recorded against a requirement criterion that the first release was to deliver is fixed or supplied, and proven through its behaviour.
+links:
+  - target: TSK-MAINT-FIRST-RELEASE-CLOSURE
+    type: criterion-of

@@ -1,0 +1,12 @@
+id: SOL-MAINT-REAL-AND-SIMULATED-LOADS-RUN-TOGETHER.C1
+type: criterion
+title: A real and a simulated load share the site surplus
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A run of the program on live measurements with one real-interface load and one simulated load controls both under one standing policy, the simulated draw counted beside the real. Positive: surplus for both serves both. Near-miss: surplus for one serves the higher-ranked, whichever of the two is simulated. Boundary: with no load declared simulated the run is the ordinary control run, and with all declared it is the trial as today. Out of scope: mixed runs on generated measurements.
+links:
+  - target: SOL-MAINT-REAL-AND-SIMULATED-LOADS-RUN-TOGETHER
+    type: criterion-of

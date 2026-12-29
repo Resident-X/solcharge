@@ -1,0 +1,12 @@
+id: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS.C4
+type: criterion
+title: A failed commissioning check is explained in plain words
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the running program, a load whose commissioning check failed shows a reason in plain words with no finding code and no command, and the plain-words gate fails where such text reaches a person. Positive: each kind of failure the check reports. Near-miss: a load with no check yet keeps its own reason. Boundary: a failure with several findings. Out of scope: what the check judges.
+links:
+  - target: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS
+    type: criterion-of

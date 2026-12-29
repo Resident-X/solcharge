@@ -1,0 +1,12 @@
+id: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS.C1
+type: criterion
+title: Every demand that will miss or is overdue is said
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the running program, a load holding two live deadline demands alerts and shows overdue for each that will miss or has passed short, including the one not being served. Positive: an unreachable earlier deadline behind a higher-ranked later one. Near-miss: the other demand on track raises nothing. Boundary: a demand short exactly at its deadline instant follows the same rule as a served one, and one the household stopped is never overdue. Out of scope: when a demand is judged missed, and how the demands are laid out on the card.
+links:
+  - target: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS
+    type: criterion-of

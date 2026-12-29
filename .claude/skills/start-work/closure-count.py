@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Closure line for /start-work: what really needs attesting.
+"""Closure line for /start-work: what is open and what needs attesting again.
 
 The engine flags an older attestation record for good, even after a newer one
 covers the same criterion, so its queue counts cannot be read directly. This
@@ -7,7 +7,6 @@ judges each criterion by its newest attestation record instead.
 
 Run from the repository root, with the graph index built.
 """
-import datetime
 import glob
 import json
 import re
@@ -24,8 +23,6 @@ def inputs(entries):
     return {(e["input_id"], e.get("state"), e.get("artifact_version"))
             for e in entries if e.get("status") != "deprecated"}
 
-
-now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 live = set()
 for path in glob.glob("specs/**/*.C*.req.yaml", recursive=True):
@@ -52,21 +49,31 @@ current = {}
 for entry in sorted(queue, key=lambda e: e["enqueued_at"]):
     current[entry["parent_criterion_id"]] = entry["payload"]["entries"]
 
-withdrawn, changed = [], []
+# What is open comes from the graph: the queue holds only criteria whose inputs
+# are all in, so it misses those still waiting on something beneath them.
+gaps = json.loads(subprocess.check_output(
+    ["./engine/staircase", "--format", "json", "gaps"]))["data"]
+open_now = {
+    g["criterion"]["id"]
+    for key in ("gaps", "coverage_pending", "review_ready", "violated")
+    for g in gaps[key]
+}
+requirement_chain = set()
+for folder in ("requirements", "obligations", "journeys", "personas"):
+    for path in glob.glob("specs/%s/*.C*.req.yaml" % folder):
+        requirement_chain.add(field(open(path).read(), "id"))
+open_now &= live & requirement_chain
+
+changed = []
 for crit, (_, text) in sorted(newest.items()):
-    until = field(text, "valid_until")
-    if field(text, "result") != "pass" or (until[:1].isdigit() and until <= now):
-        withdrawn.append(crit)
-        continue
     ref = re.search(r"reference: '(\{.*\})'", text)
-    if crit in current and ref:
+    if crit not in open_now and crit in current and ref:
         recorded = json.loads(ref.group(1).replace("''", "'"))["entries"]
         if inputs(recorded) != inputs(current[crit]):
             changed.append(crit)
 
-never = sorted(c for c in current if c in live and c not in newest)
-
-for label, crits in (("Changed since last attested", changed),
-                     ("Never attested", never),
-                     ("Withdrawn or failed", withdrawn)):
+for label, crits in (
+        ("Changed since last attested", changed),
+        ("Open, never attested", sorted(open_now - set(newest))),
+        ("Open, withdrawn or failed", sorted(open_now & set(newest)))):
     print("%s: %d %s" % (label, len(crits), " ".join(crits)))

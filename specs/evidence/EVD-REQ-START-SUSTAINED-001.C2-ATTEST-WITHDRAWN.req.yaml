@@ -1,0 +1,17 @@
+id: EVD-REQ-START-SUSTAINED-001.C2-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-START-SUSTAINED-001.C2 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-29T00:44:19Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: probe through the decision boundary at 4f80720d
+text: |-
+  Withdraws the attestation. Probe through the decision boundary: two loads under a 32 A site hard limit with 12 kW of surplus. One load was made unavailable while the other drew 4600 W, then available again with room above its floor. It did not start in thirty minutes; with a 40 A limit it started after three seconds.
+links:
+  - target: REQ-START-SUSTAINED-001.C2
+    type: satisfies

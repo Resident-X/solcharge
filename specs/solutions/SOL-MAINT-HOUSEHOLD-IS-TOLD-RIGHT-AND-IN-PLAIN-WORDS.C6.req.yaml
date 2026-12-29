@@ -1,0 +1,12 @@
+id: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS.C6
+type: criterion
+title: No live figure of a silent meter is shown as current
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the running program, while a load's meter is silent its delivered, progress and expected completion figures are shown stale or unavailable once the freshness bound has passed, and the freshness gate fails for a live figure that carries no freshness. Positive: delivered and progress. Near-miss: a value that does not come from that meter stays. Boundary: a reading exactly at the bound. Out of scope: kept records, and values the site meter alone gives.
+links:
+  - target: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS
+    type: criterion-of

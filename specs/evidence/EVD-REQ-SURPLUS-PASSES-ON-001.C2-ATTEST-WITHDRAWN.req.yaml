@@ -1,0 +1,17 @@
+id: EVD-REQ-SURPLUS-PASSES-ON-001.C2-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-SURPLUS-PASSES-ON-001.C2 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-29T00:24:04Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: probe through the decision boundary at 4f80720d
+text: |-
+  Withdraws the attestation. Probe through the decision boundary: two loads under a 32 A site hard limit with 12 kW of surplus. The first drew 4600 W, the second nothing with 2760 W of room, far above its 1380 W floor. Surplus the higher-ranked load could not take, being at its maximum, did not go to the next-ranked demand.
+links:
+  - target: REQ-SURPLUS-PASSES-ON-001.C2
+    type: satisfies
