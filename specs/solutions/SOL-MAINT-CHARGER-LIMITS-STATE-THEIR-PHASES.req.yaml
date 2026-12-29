@@ -63,3 +63,7 @@ links:
     type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
+brief_confirmation:
+  confirmer: claude-sonnet independent reviewer
+  fingerprint: 562ed529a2bbe1bea9feeaa92bd364c9d0437cab983dcb22228685472aeb372f
+  gating_profile: ""
