@@ -568,8 +568,9 @@ func (l *Learner) endRun(cfg Config) {
 // remember judges the run against what it was offered, for the latest start
 // alone (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD). A shortfall of more than the
 // tolerance, below the offer and the rate both, replaces what is remembered by
-// its share of the offer and its power. Any other run raises the share, and
-// drops the power once it delivers more than it by the tolerance.
+// its share of the offer and its power. Any other run raises both to what it
+// delivered. The power is forgotten within the tolerance of the learned rate,
+// and then the share within the tolerance of the whole.
 func (l *Learner) remember(cfg Config) {
 	h := l.Held
 	// A run too short, or too uncertain in its timing to teach, says nothing.
@@ -587,10 +588,13 @@ func (l *Learner) remember(cfg Config) {
 	if l.HeldShare <= 0 {
 		return
 	}
-	if delivered > l.HeldCeilingW*(1+cfg.Tolerance) {
+	l.HeldShare = math.Max(l.HeldShare, share)
+	if l.HeldCeilingW > 0 {
+		l.HeldCeilingW = math.Max(l.HeldCeilingW, delivered)
+	}
+	if l.HeldCeilingW >= rate*(1-cfg.Tolerance)*(1-1e-9) {
 		l.HeldCeilingW = 0
 	}
-	l.HeldShare = math.Max(l.HeldShare, share)
 	if l.HeldCeilingW == 0 && l.HeldShare >= 1-cfg.Tolerance {
 		l.HeldShare = 0
 	}

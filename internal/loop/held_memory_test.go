@@ -333,6 +333,45 @@ func TestASlowdownSeenAtFullPowerCountsUnderALaterLimit(t *testing.T) {
 	}
 }
 
+// REQ-LATEST-START-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a slowed load
+// that partly recovers, seen on a day whose room is all it now takes, is still
+// planned no faster than it has delivered since, so it misses only once.
+func TestAPartlyRecoveredLoadMissesOnlyOnce(t *testing.T) {
+	t.Parallel()
+	partly := heldCar{1, 3450}
+	for _, c := range []struct {
+		name string
+		slow heldCar
+	}{{"a fixed power", heldCar{1, 1800}}, {"a share", heldCar{0.4, 0}}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := runHeldDays(t, 0, 4600, []heldDay{{4500, c.slow}, {3450, partly}, {4500, partly}, {4500, partly}})
+			if r.misses() > 1 || !r.met[2] || !r.met[3] {
+				t.Errorf("met %v, want at most one miss, none after the recovery", r.met)
+			}
+		})
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a slowed load back at its learned rate is
+// planned from the room again.
+func TestAFullyRecoveredLoadForgetsItsShortfall(t *testing.T) {
+	t.Parallel()
+	full := heldCar{1, 0}
+	for _, c := range []struct {
+		name string
+		slow heldCar
+	}{{"a fixed power", heldCar{1, 1800}}, {"a share", heldCar{0.4, 0}}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := runHeldDays(t, 0, 4600, []heldDay{{4500, c.slow}, {4500, full}, {4500, full}})
+			if got, want := r.starts[2], roomStart(2, 4600, 4500); got.Sub(want).Abs() > time.Second {
+				t.Errorf("day 3: the latest start is %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: the accepted cost. A load that takes a
 // steady share of its offer, after a day with less room, starts earlier than it
 // needs, until a larger room shows its share again.
