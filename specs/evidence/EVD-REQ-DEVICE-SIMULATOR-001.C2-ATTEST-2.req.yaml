@@ -1,0 +1,44 @@
+id: EVD-REQ-DEVICE-SIMULATOR-001.C2-ATTEST-2
+type: evidence
+title: Attestation of REQ-DEVICE-SIMULATOR-001.C2
+status: active
+version: 1
+result: pass
+method: analysis
+observed_at: "2026-12-29T11:35:09Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: '{"schema_version":"1","parent_criterion_id":"REQ-DEVICE-SIMULATOR-001.C2","synthesised_at":"2026-12-29T11:35:09.306162Z","entries":[{"input_id":"SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES","kind":"solution","state":"satisfied","status":"active","artifact_version":"16a4551e19653776c40499f60a65a162c4d920f2"},{"input_id":"SOL-ONBOARD-PROFILE-SIMULATOR-AND-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"c7cc411550b6d3b2a6c8752af235981c2cb3e829"},{"input_id":"SOL-RUN-COMMISSIONING-CHECK","kind":"solution","state":"satisfied","status":"active","artifact_version":"88b4bab6996922a0bc709b0f9a8ca2d9e6f0e658"},{"input_id":"SOL-RUN-OCPP-CHARGER-AND-SIMULATOR","kind":"solution","state":"satisfied","status":"active","artifact_version":"7331a0e74c0450d5f61e1d74af2cede0ab1b5fcb"},{"input_id":"TSK-DEVICE-ONBOARDING","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null},{"input_id":"TSK-RUNNING-SYSTEM","kind":"deliverable","state":"satisfied","status":"active","artifact_version":null}]}'
+attested_by: david
+text: |-
+  Tier 2 attestation of REQ-DEVICE-SIMULATOR-001.C2.
+
+  Final-state intent: every deviation the safety and commissioning criteria guard against can be set on each simulated device, and in each case the system reports it or falls back as required.
+
+  Composition: the contributing solutions and tasks the engine cites in this evidence's composition summary. Judged again because one more contributes: a simulated charger that charges unrestricted under a limit not stating one phase.
+
+  Intent fit: judged on 2026-12-29 against DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY by an independent reviewer asked to refute it, who read the deciding tests and ran them without -short (all passed). Reviewer's clause table:
+
+  | clause (deviation) | test (`internal/…`) | cases | outside ok? |
+  |---|---|---|---|
+  | Link loss | `ocpp/deviations_test.go::TestDeviationLinkLoss`; `simprofile::TestLinkLossIsAnInterruptionAndANewEstablishment` | on: reported, then lost after the loss bound and not commanded | yes |
+  | Implausible reports | `TestDeviationImplausibleReports`; `simprofile::TestEveryGuardedDeviationIsReported` | out of range and NaN: held at no more than the floor | yes |
+  | Refused commands | `TestDeviationRefusedCommands`; simprofile table | refused is reported; accepted again clears it | yes |
+  | Slow response, coarse resolution, site or energy disagreement | `commission/check_test.go::TestEachDeviationFailsNamingIt`; simprofile table | each is named and the check ends at no more than the floor; `TestWellBehaved…` is the clean run | yes |
+  | Ignored fail-safe | same two tests | named; no command above the smallest step over the floor | yes |
+  | Self-made state changes | `TestDeviationSelfMadeStateChanges`; `simprofile::TestAStateChangeTheDeviceMakesItselfIsReported` | vehicle stops or unplugs; device starts by itself | yes |
+  | Faults | `TestDeviationFault`; simprofile table | reported, commanded to zero | yes |
+  | Limit not stating one phase (new) | `ocpp/phases_test.go::TestAChargerNeedingOnePhaseStaysWithinWhatItIsSent`, `TestOnePhaseDeviationSwitchedDuringASession` | positive: held at each limit and at the floor after lapse; near-miss: 0 or 3 phases draws 32 A; boundary: 1 s before lapse and at lapse | yes |
+  | Phase count on every limit (supports the row above) | `TestEveryChargingLimitStatesOnePhase`, `TestTheDeclaredPhaseCountIsSent`, `device::TestPhaseCountAskedOfOCPPTypesOnly` | first link, new link, pause, refresh, lapse period; a declared count of 2 is sent as 2 | yes |
+
+  The phase deviation is met by prevention: the system states one phase, so the charger stays within what it is sent and nothing needs reporting. A profile device needs no matching deviation, since only a type driven over OCPP is sent a limit that states phases.
+
+  Acknowledged scope boundary: the charger's slow-response and ignored-fail-safe cases are slow tests, which run in the daily full run and on demand.
+
+  Decision: attest. No unstated gap against the criterion's final-state intent.
+links:
+  - target: REQ-DEVICE-SIMULATOR-001.C2
+    type: satisfies
+attributes:
+  attested_criterion_version: 1
