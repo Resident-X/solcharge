@@ -1,6 +1,7 @@
 package deadline
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -61,8 +62,8 @@ type Outlooked struct {
 	By      time.Time
 	RunTime time.Duration
 
-	in      OutlookLoad
-	latest  time.Time // the latest start of that deadline
+	in      *OutlookLoad // as shown, not copied: every decision builds an outlook
+	latest  time.Time    // the latest start of that deadline
 	giveWay time.Duration
 }
 
@@ -72,15 +73,24 @@ type Outlooked struct {
 // that, once more with theirs, since an urgent demand governs ahead of a
 // scheduled run.
 func NewOutlook(giveWay time.Duration, loads []OutlookLoad) Outlook {
-	urgent := map[string]map[string]bool{}
-	for _, ld := range loads {
-		urgent[ld.Name] = map[string]bool{}
+	urgent := make(map[string]map[string]bool, len(loads))
+	for i := range loads {
+		ld := &loads[i]
+		if len(ld.Demands) == 0 {
+			continue
+		}
+		urgent[ld.Name] = make(map[string]bool, len(ld.Demands))
 		for _, d := range ld.Demands {
 			urgent[ld.Name][d.Key] = d.Prior.Urgent
 		}
 	}
 	o, after := outlookUnder(giveWay, loads, urgent)
-	for _, ld := range loads {
+	for i := range loads {
+		ld := &loads[i]
+		// The same urgencies give the same forced run, so it is not asked again.
+		if maps.Equal(after[ld.Name], urgent[ld.Name]) {
+			continue
+		}
 		if w, forced := ld.Forced(after[ld.Name]); forced != o.loads[ld.Name].Forced || w != o.loads[ld.Name].ForcedW {
 			o, _ = outlookUnder(giveWay, loads, after)
 			break
@@ -92,11 +102,13 @@ func NewOutlook(giveWay time.Duration, loads []OutlookLoad) Outlook {
 // outlookUnder is the outlook with the urgency given deciding the forced runs,
 // and the urgency its plans come to.
 func outlookUnder(giveWay time.Duration, loads []OutlookLoad, urgent map[string]map[string]bool) (Outlook, map[string]map[string]bool) {
-	o := Outlook{loads: map[string]*Outlooked{}}
-	for _, ld := range loads {
+	o := Outlook{loads: make(map[string]*Outlooked, len(loads))}
+	ranked := make([]*Outlooked, len(loads))
+	for i := range loads {
+		ld := &loads[i]
 		x := &Outlooked{in: ld, AmpsPerW: ld.AmpsPerW, giveWay: giveWay}
 		x.ForcedW, x.Forced = ld.Forced(urgent[ld.Name])
-		o.loads[ld.Name] = x
+		o.loads[ld.Name], ranked[i] = x, x
 	}
 	for _, x := range o.loads {
 		otherW, otherA := 0.0, 0.0
@@ -123,18 +135,25 @@ func outlookUnder(giveWay time.Duration, loads []OutlookLoad, urgent map[string]
 	}
 	// A lead reads the latest start only of a load ranked higher, so in rank
 	// order each is there when it is read.
-	ranked := slices.Clone(loads)
-	slices.SortStableFunc(ranked, func(a, b OutlookLoad) int { return a.Rank - b.Rank })
-	after := map[string]map[string]bool{}
-	for _, ld := range ranked {
-		x := o.loads[ld.Name]
-		after[ld.Name] = map[string]bool{}
-		for _, d := range ld.Demands {
-			after[ld.Name][d.Key] = x.plan(d, o.Lead(ld.Name)).Urgent
+	slices.SortStableFunc(ranked, func(a, b *Outlooked) int { return a.in.Rank - b.in.Rank })
+	after := make(map[string]map[string]bool, len(loads))
+	for _, x := range ranked {
+		first, ok := x.first()
+		if !ok {
+			continue
 		}
-		if d, ok := x.first(); ok {
-			x.latest = x.plan(d, o.Lead(ld.Name)).LatestStart
+		name := x.in.Name
+		lead := o.Lead(name)
+		after[name] = make(map[string]bool, len(x.in.Demands))
+		var latest time.Time
+		for _, d := range x.in.Demands {
+			p := x.plan(d, lead)
+			after[name][d.Key] = p.Urgent
+			if d == first {
+				latest = p.LatestStart
+			}
 		}
+		x.latest = latest
 	}
 	return o, after
 }

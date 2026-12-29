@@ -109,7 +109,9 @@ func (t *tick) nameBar(d *Decision) {
 		return
 	}
 	if id == ruleProtection {
-		d.Hold = &h.Protection
+		// A copy, so that only a decision told a protection allocates.
+		p := h.Protection
+		d.Hold = &p
 	}
 	d.Limit, d.Binding = ForcedLimit{}, bindingOfRule(id)
 	d.Reason = reason(d.Binding, d.Hold, t.cfg.Zone)

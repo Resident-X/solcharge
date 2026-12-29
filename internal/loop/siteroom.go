@@ -111,12 +111,13 @@ func startTime(cfg *core.Config) time.Duration {
 
 // shown is one load as a decision or a look ahead is shown it: its inputs, with
 // the requests and the import cap being shown, its standing demands and its
-// one-off target.
+// one-off target. They are large and every decision builds an outlook, so it
+// points to them; the outlook only reads them.
 type shown struct {
 	name    string
-	cfg     core.Config
-	in      core.Inputs
-	prev    core.State
+	cfg     *core.Config
+	in      *core.Inputs
+	prev    *core.State
 	ov      demand.Override
 	entries []demand.Entry
 }
@@ -129,11 +130,9 @@ func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadlin
 	mean, zone := l.house.mean(now, l.houseOver), l.o.Loads.Zone()
 	var giveWay time.Duration
 	out := make([]deadline.OutlookLoad, 0, len(loads))
-	// By place, not by value: a load shown is large, and every decision builds
-	// an outlook.
 	for i := range loads {
 		s := &loads[i]
-		giveWay = max(giveWay, startTime(&s.cfg))
+		giveWay = max(giveWay, startTime(s.cfg))
 		limitA, _, perW := snap.SiteCount(s.name)
 		occ := l.windowOcc(s.name)
 		served := demand.ServedDemands(zone, s.entries, occ, now, s.ov)
@@ -141,12 +140,12 @@ func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadlin
 		// no other load, draws nothing, holds no room from another and is
 		// kept time only for what follows the bar
 		// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
-		bar := s.cfg.Bar(s.in, s.prev, now)
+		bar := s.cfg.Bar(*s.in, *s.prev, now)
 		siteA := math.Inf(1)
 		if limitA > 0 {
 			siteA = limitA
 		}
-		_, never := s.cfg.NoRoom(s.in, s.cfg.CapRoomW(s.in, 0, 0), siteA, perW)
+		_, never := s.cfg.NoRoom(*s.in, s.cfg.CapRoomW(*s.in, 0, 0), siteA, perW)
 		barred, cmdW := never || bar.Shut() || bar.Idle, s.prev.Command.W()
 		if barred {
 			cmdW = 0
@@ -170,15 +169,15 @@ func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadlin
 		}
 		out = append(out, deadline.OutlookLoad{
 			Name: s.name, Rank: rankOf(s.entries, served),
-			CapW: s.cfg.CapRoomW(s.in, mean, 0), LimitA: limitA, AmpsPerW: perW,
-			Level: s.cfg.PlanningW, CmdW: cmdW, Cfg: s.cfg.Deadline, Learner: lr,
-			Facts:   deadline.Facts{Now: now, AchievableW: s.cfg.AchievableW(s.in), OffLeft: s.cfg.OffLeft(s.prev, now), MostW: s.cfg.CeilingW()},
+			CapW: s.cfg.CapRoomW(*s.in, mean, 0), LimitA: limitA, AmpsPerW: perW,
+			Level: func(roomW float64) float64 { return s.cfg.PlanningW(roomW) }, CmdW: cmdW, Cfg: s.cfg.Deadline, Learner: lr,
+			Facts:   deadline.Facts{Now: now, AchievableW: s.cfg.AchievableW(*s.in), OffLeft: s.cfg.OffLeft(*s.prev, now), MostW: s.cfg.CeilingW()},
 			Demands: open,
 			Forced: func(urgent map[string]bool) (float64, bool) {
 				if barred {
 					return 0, false
 				}
-				in := s.in
+				in := *s.in
 				if in.Request.Kind != core.RequestForced {
 					plans := map[string]deadline.Plan{}
 					for k, u := range urgent {
@@ -188,9 +187,9 @@ func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadlin
 					if !(run.RunW > 0) {
 						return 0, false
 					}
-					in = governedBy(in, run, s.cfg)
+					in = governedBy(in, run, *s.cfg)
 				}
-				return s.cfg.GuaranteedLevelW(in, s.prev, now), true
+				return s.cfg.GuaranteedLevelW(in, *s.prev, now), true
 			},
 		})
 	}
@@ -207,7 +206,8 @@ func (l *Loop) shownAhead(snap load.Snapshot, now time.Time, entries func(string
 		sess, ended := l.sessionAt(n, cfg, in, now)
 		_, v := book(n).At(now, l.o.Loads.Zone(), sess, ended, cfg.Load.Conversion())
 		ov := l.overrideOf(n, v, sess, cfg, l.reportedLevel(n, snap, cfg, now))
-		out = append(out, shown{name: n, cfg: cfg, in: requested(in, v), prev: l.states[n], ov: ov, entries: entries(n)})
+		in, prev := requested(in, v), l.states[n]
+		out = append(out, shown{name: n, cfg: &cfg, in: &in, prev: &prev, ov: ov, entries: entries(n)})
 	}
 	return out
 }

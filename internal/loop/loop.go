@@ -720,9 +720,9 @@ func (l *Loop) decide() {
 		l.began = time.Time{}
 		l.smu.Unlock()
 	}()
-	var ps []pending
-	var overrides []demand.Override
-	for _, n := range l.o.Loads.Names() {
+	names := l.o.Loads.Names()
+	ps, overrides := make([]pending, 0, len(names)), make([]demand.Override, 0, len(names))
+	for _, n := range names {
 		p := pending{name: n, cfg: snap.Config(n), in: l.judgedInputs(n, snap), prev: l.foldChecked(n, snap), claimed: l.o.Loads.Claimed(n)}
 		// The inputs carry the load's accepted one-off request, if any.
 		var ov demand.Override
@@ -733,9 +733,10 @@ func (l *Loop) decide() {
 	// so the one outlook reads them as a look ahead after this decision does.
 	l.observeHouse(snap, ps, now)
 	all := make([]shown, 0, len(ps))
-	for i, p := range ps {
-		l.observeRecords(p, snap, overrides[i], now)
-		all = append(all, shown{name: p.name, cfg: p.cfg, in: p.in, prev: p.prev, ov: overrides[i], entries: l.standing[p.name]})
+	for i := range ps {
+		p := &ps[i]
+		l.observeRecords(*p, snap, overrides[i], now)
+		all = append(all, shown{name: p.name, cfg: &p.cfg, in: &p.in, prev: &p.prev, ov: overrides[i], entries: l.standing[p.name]})
 	}
 	look := l.outlook(snap, all, now)
 	for i := range ps {

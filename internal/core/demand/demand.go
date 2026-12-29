@@ -544,8 +544,20 @@ type live struct {
 // the view and the deadline model cannot name different demands
 // (REQ-HA-LOAD-PROGRESS-001.C1, DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION).
 func liveEntries(loc *time.Location, entries []Entry, occ map[string]Occurrence, now time.Time, ov Override, less func(a, b Entry) bool) (lives []live, replaced bool) {
-	ranked := slices.Clone(entries)
-	sort.SliceStable(ranked, func(i, j int) bool { return less(ranked[i], ranked[j]) })
+	ranked := entries
+	// Entries are read only, so those already in order are not copied.
+	if !slices.IsSortedFunc(entries, func(a, b Entry) int {
+		switch {
+		case less(a, b):
+			return -1
+		case less(b, a):
+			return 1
+		}
+		return 0
+	}) {
+		ranked = slices.Clone(entries)
+		sort.SliceStable(ranked, func(i, j int) bool { return less(ranked[i], ranked[j]) })
+	}
 	for _, e := range ranked {
 		start, end, ok := e.Schedule.Active(loc, now)
 		if !ok {
