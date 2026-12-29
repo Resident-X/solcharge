@@ -1,12 +1,12 @@
 package loop
 
 import (
-	"math"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/demand"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/load"
 )
 
@@ -34,6 +34,7 @@ type houseLoad struct {
 func (h *houseLoad) add(at time.Time, w float64, over time.Duration) {
 	if at.After(h.Read) {
 		h.Read = at
+		h.Minutes = h.since(at, over)
 		m := at.Truncate(time.Minute)
 		if n := len(h.Minutes); n == 0 || !h.Minutes[n-1].At.Equal(m) {
 			h.Minutes = append(h.Minutes, houseMinute{At: m})
@@ -43,15 +44,20 @@ func (h *houseLoad) add(at time.Time, w float64, over time.Duration) {
 	}
 }
 
-// mean is the mean of the readings no older than over at now, zero with none.
-func (h *houseLoad) mean(now time.Time, over time.Duration) float64 {
+// since is the minutes no older than over at now.
+func (h *houseLoad) since(now time.Time, over time.Duration) []houseMinute {
 	i := 0
 	for i < len(h.Minutes) && now.Sub(h.Minutes[i].At) > over {
 		i++
 	}
-	h.Minutes = h.Minutes[i:]
+	return h.Minutes[i:]
+}
+
+// mean is the mean of the readings no older than over at now, zero with none.
+// It changes nothing, so a look ahead reads it too.
+func (h *houseLoad) mean(now time.Time, over time.Duration) float64 {
 	sum, n := 0.0, 0
-	for _, m := range h.Minutes {
+	for _, m := range h.since(now, over) {
 		sum, n = sum+m.SumW, n+m.N
 	}
 	if n == 0 {
@@ -97,128 +103,85 @@ func giveWayTime(ps []pending) time.Duration {
 	return d
 }
 
-// planningW records what every latest start reads of this decision, so that
-// today's plan and the previews read the same: the room each load has, the
-// level it can be given there, and the give-way time. The caller holds mu.
-func (l *Loop) planningW(snap load.Snapshot, ps []pending, now time.Time) {
-	mean := l.house.mean(now, l.houseOver)
-	// A scheduled run is read as the last decision saw it; a one-off forced
-	// request counts at once.
-	forced := map[string]float64{}
-	for _, p := range ps {
-		forced[p.name] = l.forcedW[p.name]
-		if p.in.Request.Kind == core.RequestForced {
-			forced[p.name] = p.cfg.GuaranteedLevelW(p.in, p.prev, now)
-		}
-	}
-	l.giveWay = giveWayTime(ps)
-	for _, p := range ps {
-		l.cmdW[p.name] = p.prev.Command.W()
-		var room planRoom
-		limitA, _, perW := snap.SiteCount(p.name)
-		room.aW = perW
-		otherW, otherA := 0.0, 0.0
-		for n, w := range forced {
-			if n != p.name {
-				_, _, per := snap.SiteCount(n)
-				otherW, otherA = otherW+w, otherA+w*per
+// shown is one load as a decision or a look ahead is shown it: its inputs, with
+// the requests and the import cap being shown, its standing demands and its
+// one-off target.
+type shown struct {
+	name    string
+	cfg     core.Config
+	in      core.Inputs
+	prev    core.State
+	ov      demand.Override
+	entries []demand.Entry
+}
+
+// outlook is what every latest start reads of the loads shown, derived from
+// them and from the records of what has happened, none of which it changes, so
+// the decision, today's plan and the previews give one latest start
+// (DEC-LAYERED-PURE-DECISION-CORE). The caller holds mu.
+func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadline.Outlook {
+	mean, zone := l.house.mean(now, l.houseOver), l.o.Loads.Zone()
+	var ps []pending
+	var out []deadline.OutlookLoad
+	for _, s := range loads {
+		ps = append(ps, pending{cfg: s.cfg})
+		limitA, _, perW := snap.SiteCount(s.name)
+		occ := l.windowOcc(s.name)
+		served := demand.ServedDemands(zone, s.entries, occ, now, s.ov)
+		var open []deadline.OpenDemand
+		f := todayFacts{book: l.books[s.name]}
+		for _, d := range demand.DeadlinesOf(served) {
+			p := f.pending(d.Key, d.Start)
+			if p != nil && p.Done || d.DeliveredWh >= d.TargetWh {
+				continue
 			}
+			o := deadline.OpenDemand{Demand: d}
+			if p != nil {
+				o.Prior = p.Standing()
+			}
+			open = append(open, o)
 		}
-		room.capW, room.leftA = p.cfg.CapRoomW(p.in, mean, otherW), math.Inf(1)
-		roomW := room.capW
-		if limitA > 0 && perW > 0 {
-			room.leftA = limitA - otherA
-			roomW = math.Min(roomW, room.leftA/perW)
+		var lr deadline.Learner
+		if x := l.learners[s.name]; x != nil {
+			lr = *x
 		}
-		l.rooms[p.name] = room
-		l.planW[p.name] = p.cfg.PlanningW(roomW)
+		out = append(out, deadline.OutlookLoad{
+			Name: s.name, Rank: rankOf(s.entries, served),
+			CapW: s.cfg.CapRoomW(s.in, mean, 0), LimitA: limitA, AmpsPerW: perW,
+			Level: s.cfg.PlanningW, CmdW: s.prev.Command.W(), Cfg: s.cfg.Deadline, Learner: lr,
+			Facts:   deadline.Facts{Now: now, AchievableW: s.cfg.AchievableW(s.in), OffLeft: s.cfg.OffLeft(s.prev, now), MostW: s.cfg.CeilingW()},
+			Demands: open,
+			Forced: func(urgent map[string]bool) (float64, bool) {
+				in := s.in
+				if in.Request.Kind != core.RequestForced {
+					plans := map[string]deadline.Plan{}
+					for k, u := range urgent {
+						plans[k] = deadline.Plan{Urgent: u}
+					}
+					run := demand.ResolveWithPlans(zone, s.entries, occ, now, s.ov, plans)
+					if !(run.RunW > 0) {
+						return 0, false
+					}
+					in = governedBy(in, run, s.cfg)
+				}
+				return s.cfg.GuaranteedLevelW(in, s.prev, now), true
+			},
+		})
 	}
+	return deadline.NewOutlook(giveWayTime(ps), out)
 }
 
-// planRoom is what the site's limits leave one load for its latest start: the
-// watts under an import cap and the amps under the site's hard limit, each
-// +Inf for none, with the load's amps per watt as the hard limit counts it.
-type planRoom struct {
-	capW, leftA, aW float64
-}
-
-// fitsBeside reports whether the named load at its planning level and another,
-// n, at w watts are within its room together. The hard limit is judged in
-// amps, as each load is counted against it: a watt of one load need not be the
-// same current as a watt of another.
-func (l *Loop) fitsBeside(name, n string, w float64) bool {
-	const roundW = 0.5
-	r, own := l.rooms[name], l.planW[name]
-	return own+w <= r.capW+roundW && own*r.aW+w*l.rooms[n].aW <= r.leftA+roundW*r.aW
-}
-
-// other is what one load's deadline is to another's latest start.
-type otherDeadline struct {
-	by, latest time.Time
-	takes      time.Duration
-	// keys name the demands it is ranked by ([rankOf]).
-	keys []demand.Served
-	w    float64
-}
-
-// noteDeadline keeps what another load's latest start reads of this one's
-// plans. The caller holds mu.
-func (l *Loop) noteDeadline(name string, served []demand.Served, plans map[string]deadline.Plan) {
-	delete(l.others, name)
-	var first deadline.Plan
-	for _, p := range plans {
-		if first.Deadline.IsZero() || p.Deadline.Before(first.Deadline) {
-			first = p
-		}
+// shownAhead is every load as a look ahead is shown it: under the standing
+// demands, request books and import cap given. The caller holds mu.
+func (l *Loop) shownAhead(snap load.Snapshot, now time.Time, entries func(string) []demand.Entry, book func(string) request.Book, peakCapW float64) []shown {
+	var out []shown
+	for _, n := range l.o.Loads.Names() {
+		cfg, in := snap.Config(n), snap.Inputs(n)
+		in.PeakCapW = peakCapW
+		sess, ended := l.sessionAt(n, cfg, in, now)
+		_, v := book(n).At(now, l.o.Loads.Zone(), sess, ended, cfg.Load.Conversion())
+		ov := l.overrideOf(n, v, sess, cfg, l.reportedLevel(n, snap, cfg, now))
+		out = append(out, shown{name: n, cfg: cfg, in: requested(in, v), prev: l.states[n], ov: ov, entries: entries(n)})
 	}
-	if !first.Deadline.IsZero() && first.RunTime < deadline.Forever {
-		l.others[name] = otherDeadline{by: first.Deadline, latest: first.LatestStart, takes: first.RunTime, keys: served, w: l.planW[name]}
-	}
-}
-
-// lead is how much earlier the named load's latest start for a deadline at by
-// is due, for the other loads' deadlines that the site's limits do not let run
-// beside it: the other's whole run where it is due no later, and the part
-// before by of one that ranks higher (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
-// Ranks are read from standing, the standing demands the look is taken under.
-// The caller holds mu.
-func (l *Loop) lead(name string, rank int, by time.Time, standing standingOf) time.Duration {
-	if _, ok := l.rooms[name]; !ok {
-		return 0
-	}
-	var lead time.Duration
-	// Where another load holds the room now, it gives it up only after the
-	// give-way time.
-	for n, w := range l.cmdW {
-		if n != name && w > 0 && !l.forced[n] && !l.fitsBeside(name, n, w) {
-			lead = l.giveWay
-		}
-	}
-	for n, o := range l.others {
-		if n == name || l.fitsBeside(name, n, o.w) {
-			continue
-		}
-		switch {
-		case !o.by.After(by):
-			lead += o.takes
-		case rankOf(standing(n), o.keys) < rank && o.latest.Before(by):
-			lead += min(o.takes, by.Sub(o.latest))
-		}
-	}
-	return lead
-}
-
-// standingOf gives a load's standing demands: those in force, or those of a
-// policy being previewed.
-type standingOf func(load string) []demand.Entry
-
-// inForceStanding is the standing demands in force. The caller holds mu.
-func (l *Loop) inForceStanding(name string) []demand.Entry { return l.standing[name] }
-
-// leadFor is [Loop.lead] for the named load serving served under standing, at
-// the rank a decision under them uses, so a look ahead and the decision give
-// one latest start. The caller holds mu.
-func (l *Loop) leadFor(name string, served []demand.Served, standing standingOf) func(time.Time) time.Duration {
-	rank := rankOf(standing(name), served)
-	return func(by time.Time) time.Duration { return l.lead(name, rank, by, standing) }
+	return out
 }

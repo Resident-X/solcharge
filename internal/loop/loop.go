@@ -251,24 +251,13 @@ type Loop struct {
 	// decision, at the voltage that decision's command was reckoned at.
 	most  map[string]commandable
 	books map[string]*deadline.Book
-	// house is the site's house load over houseOver. rooms, planW and
-	// giveWay are what the latest decision's latest starts read, kept for
-	// today's plan and the previews: each load's room under the site's limits,
-	// the level it can be given there and
-	// the give-way time. others is what each load's deadline is to the others'
-	// starts, forced and forcedW the loads under a forced run at the last
-	// decision and the level of each, and held the level a site limit holds each load at.
-	snap      load.Snapshot
+	// house is the site's house load over houseOver
+	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 	house     houseLoad
 	houseOver time.Duration
-	planW     map[string]float64
-	rooms     map[string]planRoom
-	giveWay   time.Duration
-	cmdW      map[string]float64
-	others    map[string]otherDeadline
-	forced    map[string]bool
-	forcedW   map[string]float64
-	held      map[string]float64
+	snap      load.Snapshot
+	// held is the level a site limit holds each load at.
+	held map[string]float64
 	// deadlined is the loads whose learned rate and deadline occurrences are
 	// kept in the state file: those with a standing target demand and those
 	// a one-off deadline has been asked of. Every load is planned toward a
@@ -320,12 +309,6 @@ func New(o Options) *Loop {
 		lastD:       map[string]core.Decision{},
 		offeredMost: map[string]bool{},
 		houseOver:   o.Loads.Tuning().HouseLoadMeanTime,
-		planW:       map[string]float64{},
-		rooms:       map[string]planRoom{},
-		cmdW:        map[string]float64{},
-		others:      map[string]otherDeadline{},
-		forced:      map[string]bool{},
-		forcedW:     map[string]float64{},
 		held:        map[string]float64{},
 		reqs:        map[string]request.Book{},
 		holds:       map[string][]request.Kind{},
@@ -740,32 +723,27 @@ func (l *Loop) decide() {
 		l.smu.Unlock()
 	}()
 	var ps []pending
-	// The planning steps below read each load's room, so it is worked out
-	// first, from the loads as they stand.
-	var before []pending
-	for _, n := range l.o.Loads.Names() {
-		cfg := snap.Config(n)
-		in, _ := l.requestsAt(n, snap.Inputs(n), cfg, l.reportedLevel(n, snap, cfg, now), now)
-		before = append(before, pending{name: n, cfg: cfg, in: in, prev: l.stateOf(n, cfg)})
-	}
-	l.observeHouse(snap, before, now)
-	l.planningW(snap, before, now)
+	var overrides []demand.Override
 	for _, n := range l.o.Loads.Names() {
 		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.foldChecked(n, snap), claimed: l.o.Loads.Claimed(n)}
-		// The inputs carry the load's standing demands and its accepted one-off
-		// request, if any.
+		// The inputs carry the load's accepted one-off request, if any.
 		var ov demand.Override
 		p.in, ov = l.requestsAt(n, p.in, p.cfg, l.reportedLevel(n, snap, p.cfg, now), now)
-		p.in = l.withStanding(n, snap, p.in, p.prev, p.cfg, now, ov)
-		l.progress[n] = l.progress[n].underRequest(p.in.Request)
-		ps = append(ps, p)
+		ps, overrides = append(ps, p), append(overrides, ov)
 	}
-	for _, p := range ps {
-		l.forced[p.name] = p.in.Request.Kind == core.RequestForced || p.in.Standing.RunW > 0
-		l.forcedW[p.name] = 0
-		if l.forced[p.name] {
-			l.forcedW[p.name] = p.cfg.GuaranteedLevelW(p.in, p.prev, now)
-		}
+	// Every load's records are brought up to date before any load is planned,
+	// so the one outlook reads them as a look ahead after this decision does.
+	l.observeHouse(snap, ps, now)
+	var all []shown
+	for i, p := range ps {
+		l.observeRecords(p, snap, overrides[i], now)
+		all = append(all, shown{name: p.name, cfg: p.cfg, in: p.in, prev: p.prev, ov: overrides[i], entries: l.standing[p.name]})
+	}
+	look := l.outlook(snap, all, now)
+	for i := range ps {
+		p := &ps[i]
+		p.in = l.withStanding(p.name, snap, p.in, p.prev, p.cfg, now, overrides[i], look)
+		l.progress[p.name] = l.progress[p.name].underRequest(p.in.Request)
 	}
 	// REQ-NO-OVERSTATED-SURPLUS-001.C2: a site measurement taken while any
 	// other load was mid-change justifies no start or raise, so each load's
@@ -1094,7 +1072,7 @@ func (l *Loop) restoreWindows() {
 // sessions of one occurrence adds up. A load with no standing demands is left as
 // it was (DEC-STANDING-POLICY-STARTS-FROM-CONFIG-NEUTRAL-WHEN-UNSET). The caller
 // holds mu.
-func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override) core.Inputs {
+func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, prev core.State, cfg core.Config, now time.Time, ov demand.Override, look deadline.Outlook) core.Inputs {
 	entries := l.standing[name]
 	l.stretchOf(name).Begin()     // ends the stretch unless the last decision served a target and observed it
 	l.progress[name] = Progress{} // this tick's demand only, none until one is served
@@ -1107,20 +1085,18 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 		// still open when its session ended or it was withdrawn: closing it
 		// leaves its record (REQ-DEADLINE-OUTCOME-001.C1).
 		if b := l.books[name]; b != nil && len(b.Pending) > 0 {
-			l.planDeadlines(name, r, in, prev, cfg, snap.SentW(name), drawFresh, nil, zone, now)
+			l.planDeadlines(name, r, in, cfg, drawFresh, nil, zone, now, look)
 		}
 		return in
 	}
 	if tr == nil { // a one-off target served as a demand of its own
 		tr = &demand.Tracker{}
-	} else {
-		tr.Observe(zone, entries, now, r.Energy.Value, energyReadable(r.Energy), drawFresh && r.Draw.Value > 0, l.bound)
 	}
 	served := demand.ServedDemands(zone, entries, tr.Occ, now, ov)
-	plans := l.planDeadlines(name, r, in, prev, cfg, snap.SentW(name), drawFresh, served, zone, now)
+	plans := l.planDeadlines(name, r, in, cfg, drawFresh, served, zone, now, look)
 	in.Standing = demand.ResolveWithPlans(zone, entries, tr.Occ, now, ov, plans)
 	l.progress[name] = l.progressOf(name, in.Standing, served, plans, cfg, in, zone, now, drawFresh && r.Draw.Value > 0)
-	l.today[name] = l.todayFor(name, entries, ov, todaySnap{now: now, cfg: cfg, in: in, prev: prev})
+	l.today[name] = l.todayFor(name, entries, ov, todaySnap{now: now, cfg: cfg, in: in, prev: prev, look: look})
 	in.AllowanceW = in.Standing.AllowanceW
 	if in.Standing.Urgent {
 		// An urgent demand's guaranteed draw is the most its load can draw, so
@@ -1129,6 +1105,29 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 		in.AllowanceW = math.Max(in.AllowanceW, cfg.AchievableW(in))
 	}
 	return in
+}
+
+// observeRecords counts what the decision saw of one load into the records its
+// plans read: the energy and running time of each window's occurrence and the
+// learned rate. It is taken for a load with standing demands, a one-off target
+// or an occurrence still open. The caller holds mu.
+func (l *Loop) observeRecords(p pending, snap load.Snapshot, ov demand.Override, now time.Time) {
+	entries := l.standing[p.name]
+	if b := l.books[p.name]; len(entries) == 0 && ov.TargetWh <= 0 && (b == nil || len(b.Pending) == 0) {
+		return
+	}
+	r, _ := snap.Report(p.name)
+	drawFresh := p.cfg.DrawFresh(r.Draw, now)
+	if tr := l.windows[p.name]; tr != nil && (len(entries) > 0 || ov.TargetWh > 0) {
+		tr.Observe(l.o.Loads.Zone(), entries, now, r.Energy.Value, energyReadable(r.Energy), drawFresh && r.Draw.Value > 0, l.bound)
+	}
+	lr := l.learners[p.name]
+	if lr == nil {
+		return
+	}
+	reg := deadline.Register{Wh: r.Energy.Value, At: r.Energy.Received, MaxAge: p.cfg.Load.Draw.MaxAge,
+		Fresh: core.EnergyUsable(r.Energy, now, p.cfg.Load.Draw.MaxAge)}
+	lr.Observe(p.cfg.Deadline, now, reg, r.Draw.Value, l.sentTo(p.name, p.cfg, p.in, p.prev, snap.SentW(p.name)), drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
 }
 
 // energyReadable reports whether a load's cumulative energy reading is a
@@ -1140,21 +1139,18 @@ func energyReadable(e site.Reading) bool {
 	return !e.Received.IsZero() && !math.IsNaN(e.Value) && !math.IsInf(e.Value, 0)
 }
 
-// planDeadlines brings the load's learned rate and deadline occurrences up to
-// date at the decision and gives each deadline demand's plan: its latest start
-// from the energy still to deliver, the learned rate, what the load can draw and
-// the declared minimum off time still to pass, and whether it is urgent
+// planDeadlines brings the load's deadline occurrences up to date at the
+// decision and gives each deadline demand's plan: its latest start from the
+// energy still to deliver, the learned rate, what the outlook leaves the load
+// and the declared minimum off time still to pass, and whether it is urgent
 // (REQ-LATEST-START-001, REQ-LATE-DEADLINE-001). A load with no deadline demand
 // has none. The caller holds mu.
-func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev core.State, cfg core.Config, sentW float64,
-	drawFresh bool, served []demand.Served, zone *time.Location, now time.Time) map[string]deadline.Plan {
+func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, cfg core.Config, drawFresh bool,
+	served []demand.Served, zone *time.Location, now time.Time, look deadline.Outlook) map[string]deadline.Plan {
 	book, lr := l.books[name], l.learners[name]
 	if book == nil {
 		return nil
 	}
-	reg := deadline.Register{Wh: r.Energy.Value, At: r.Energy.Received, MaxAge: cfg.Load.Draw.MaxAge,
-		Fresh: core.EnergyUsable(r.Energy, now, cfg.Load.Draw.MaxAge)}
-	lr.Observe(cfg.Deadline, now, reg, r.Draw.Value, l.sentTo(name, cfg, in, prev, sentW), drawFresh, drawFresh && r.Draw.Value > 0, l.bound)
 	achievable := cfg.AchievableW(in)
 	// A load commanded the most it can draw is held there by its limit: the
 	// import cap where that is what bounds it, and its full draw otherwise,
@@ -1166,13 +1162,11 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 			binding = core.BindingImportCap
 		}
 	}
-	facts := deadline.Facts{Now: now, AchievableW: achievable, OffLeft: cfg.OffLeft(prev, now),
+	facts := deadline.Facts{Now: now, AchievableW: achievable, OffLeft: cfg.OffLeft(l.stateOf(name, cfg), now),
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound,
-		Stopped: in.Request.Kind == core.RequestStop, StartW: l.planW[name], MostW: cfg.CeilingW()}
-	facts.Lead = l.leadFor(name, served, l.inForceStanding)
+		Stopped: in.Request.Kind == core.RequestStop, StartW: look.Load(name).StartW, MostW: cfg.CeilingW(), Lead: look.Lead(name)}
 	plans := book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
-	l.noteDeadline(name, served, plans)
 	for _, p := range plans {
 		if p.LookFailed {
 			lr.RestartTotals()
