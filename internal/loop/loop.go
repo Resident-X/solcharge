@@ -251,10 +251,10 @@ type Loop struct {
 	// decision, at the voltage that decision's command was reckoned at.
 	most  map[string]commandable
 	books map[string]*deadline.Book
-	// house is the site's house load over houseOver. rooms, planW, ranks and
+	// house is the site's house load over houseOver. rooms, planW and
 	// giveWay are what the latest decision's latest starts read, kept for
 	// today's plan and the previews: each load's room under the site's limits,
-	// the level it can be given there, the rank of its deadline demands and
+	// the level it can be given there and
 	// the give-way time. others is what each load's deadline is to the others'
 	// starts, forced and forcedW the loads under a forced run at the last
 	// decision and the level of each, and held the level a site limit holds each load at.
@@ -263,7 +263,6 @@ type Loop struct {
 	houseOver time.Duration
 	planW     map[string]float64
 	rooms     map[string]planRoom
-	ranks     map[string]int
 	giveWay   time.Duration
 	cmdW      map[string]float64
 	others    map[string]otherDeadline
@@ -323,7 +322,6 @@ func New(o Options) *Loop {
 		houseOver:   o.Loads.Tuning().HouseLoadMeanTime,
 		planW:       map[string]float64{},
 		rooms:       map[string]planRoom{},
-		ranks:       map[string]int{},
 		cmdW:        map[string]float64{},
 		others:      map[string]otherDeadline{},
 		forced:      map[string]bool{},
@@ -955,7 +953,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	room.HardA, _, _ = snap.SiteCount(ps[0].name)
 	// Under an import cap the loads may draw the cap less what the grid meter
 	// shows beyond their own paired draw; a battery's discharge is not counted.
-	if c := ps[0].cfg.LowestCap(ps[0].in.PeakCapW); c > 0 && ok && paired {
+	if c := ps[0].cfg.LowestCap(ps[0].in.PeakCapW); c > 0 && ok {
 		drawn := surplus + ps[0].in.Site.Grid.Value
 		if ps[0].cfg.Site.BatteryDeclared {
 			drawn += ps[0].in.Site.Battery.Value
@@ -1172,11 +1170,9 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound,
 		Stopped: in.Request.Kind == core.RequestStop, StartW: l.planW[name], MostW: cfg.CeilingW()}
-	rank := l.rankOf(name, served)
-	l.ranks[name] = rank
-	facts.Lead = func(by time.Time) time.Duration { return l.lead(name, rank, by) }
+	facts.Lead = l.leadFor(name, served, l.inForceStanding)
 	plans := book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
-	l.noteDeadline(name, rank, plans)
+	l.noteDeadline(name, served, plans)
 	for _, p := range plans {
 		if p.LookFailed {
 			lr.RestartTotals()
@@ -1760,10 +1756,10 @@ func (r *reporter) close() {
 
 // rankOf is the highest rank of the standing demands the served deadlines are
 // of, below every listed one where none of them is listed.
-func (l *Loop) rankOf(name string, served []demand.Served) int {
+func rankOf(entries []demand.Entry, served []demand.Served) int {
 	rank := urankUnlisted
 	for _, d := range demand.DeadlinesOf(served) {
-		for _, e := range l.standing[name] {
+		for _, e := range entries {
 			if e.Name == d.Key && e.Rank > 0 {
 				rank = min(rank, e.Rank)
 			}

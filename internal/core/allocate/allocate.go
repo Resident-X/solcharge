@@ -254,7 +254,9 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 			// (REQ-GIVE-WAY-001.C2, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 			scratch := State{Since: map[string]time.Time{}}
 			judged := append([]Grant(nil), res.Grants...)
-			allocatePaired(cfg, st, now, Pool{W: pool.W, OK: true, MidChange: pool.MidChange}, loads, order, judged, scratch)
+			asPaired := pool
+			asPaired.OK, asPaired.Unpaired = true, false
+			allocatePaired(cfg, st, now, asPaired, loads, order, judged, scratch)
 			for k, v := range st.Since {
 				if _, kept := scratch.Since[k]; kept {
 					next.Since[k] = v

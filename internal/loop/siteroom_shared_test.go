@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/allocate"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -112,8 +113,8 @@ func TestAHouseLoadRiseWithinTheImportCapChangesNeitherLoad(t *testing.T) {
 }
 
 // cappedBeside is the car ranked first and the heater, both on deadlines they
-// are urgent for, under the limits given, the car drawing no more than 2000 W.
-func cappedBeside(t *testing.T, text string) *duo {
+// are urgent for, under the limits given, the car drawing no more than capW.
+func cappedBeside(t *testing.T, text string, capW float64) *duo {
 	t.Helper()
 	demands := strings.Replace(strings.Replace(evening, "target_kwh: 8", "target_kwh: 60", 1), "  demands:\n", "", 1) +
 		strings.Replace(strings.Replace(heaterBy1530, "target_kwh: 4", "target_kwh: 20", 1), `"15:30"`, `"18:00"`, 1)
@@ -121,7 +122,7 @@ func cappedBeside(t *testing.T, text string) *duo {
 		protect.Declared{}, t.TempDir(), func(*device.Declaration) {}, text)
 	d.site.SetHouse(simsite.Constant(0))
 	d.site.SetSolar(simsite.Constant(0))
-	d.car.Cap(2000)
+	d.car.Cap(capW)
 	d.loop.Start()
 	return d
 }
@@ -139,25 +140,28 @@ func TestAnUnderdrawingGuaranteedDrawLeavesTheRestUntilItShowsMore(t *testing.T)
 		text string
 	}{{"hard limit", limited(22, 0)}, {"import cap", limited(0, 5060)}} {
 		for _, c := range []struct {
-			name   string
-			capW   float64
-			heater float64
+			name          string
+			first, capped float64 // what the car is capped at before and after
+			car           float64 // what it draws while capped
+			heater        float64
 		}{
-			{"near-miss: a rise of the tolerance", 2000 + 345, 2000},
-			{"positive: it draws all it is offered again", 0, 0},
+			{"near-miss: a rise of the tolerance", 2000, 2000 + 345, 2000, 2000},
+			{"positive: it draws all it is offered again", 2000, 0, 2000, 0},
+			{"the capped level is the floor", 1380, 1380, 1380, 2000},
+			{"drawing below its floor, capped at it", 1000, 1000, 1000, 2000},
 		} {
 			t.Run(lim.name+", "+c.name, func(t *testing.T) {
-				d := cappedBeside(t, lim.text)
+				d := cappedBeside(t, lim.text, c.first)
 				for _, at := range []time.Duration{10 * time.Minute, 20 * time.Minute, 30 * time.Minute} {
-					if car, heater := d.to(at); car != 2000 || heater != 2000 {
-						t.Fatalf("at %v the loads draw %v W and %v W, want 2000 each", at, car, heater)
+					if car, heater := d.to(at); car != c.car || heater != 2000 {
+						t.Fatalf("at %v the loads draw %v W and %v W, want %v and 2000", at, car, heater, c.car)
 					}
 				}
-				d.car.Cap(c.capW)
+				d.car.Cap(c.capped)
 				_, heater := d.to(45 * time.Minute)
 				d.loop.Stop()
 				if heater != c.heater {
-					t.Errorf("with the car capped at %v W (0 for none) the heater draws %v W, want %v", c.capW, heater, c.heater)
+					t.Errorf("with the car capped at %v W (0 for none) the heater draws %v W, want %v", c.capped, heater, c.heater)
 				}
 			})
 		}
@@ -184,5 +188,106 @@ func TestAHolderKeepsItsFloorForItsMinimumOnTime(t *testing.T) {
 	d.loop.Stop()
 	if heater != 0 || car != 4600 {
 		t.Errorf("after the minimum on time the loads draw %v W and %v W, want 4600 and 0", car, heater)
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME, REQ-GIVE-WAY-001.C2: the
+// holder gives way at exactly the give-way time, although the waiting load
+// already runs at the part that fits and its draw is not yet measured, and
+// although one decision in the wait had unpaired measurements. It holds for a
+// surplus demand, and for a minimum power and a lower-ranked urgent demand
+// against a minimum power under either limit.
+func TestTheHolderGivesWayAtTheGiveWayTime(t *testing.T) {
+	t.Parallel()
+	const giveWay = 2 * time.Minute
+	from := 10 * time.Minute
+	held := window("van min", "van", "09:00") + "      minimum_power_w: 2300\n"
+	higher := window("car min", "car", "11:10") + "      minimum_power_w: 4600\n"
+	urgent := window("car due", "car", "11:10") + "      target_kwh: 40\n      deadline: \"12:00\"\n"
+	carMin := "    - {load: car, demand: car min}\n    - {load: van, demand: van min}\n"
+	carDue := "    - {load: van, demand: van min}\n    - {load: car, demand: car due}\n"
+	type scenario struct {
+		name, text, demands, priority string
+		solarW, limitW, holderW       float64
+	}
+	cases := []scenario{{"a surplus demand, hard limit", limited(6900/230.0, 0),
+		window("car solar", "car", "11:10") + daytime("van solar", "van"), twoSolar, 12000, 6900, 4600}}
+	for _, lim := range []struct {
+		name, text string
+		limitW     float64
+	}{{"hard limit", limited(20, 0), 4600}, {"import cap", limited(0, 4600), 9200}} {
+		cases = append(cases,
+			scenario{"a minimum power, " + lim.name, lim.text, higher + held, carMin, 0, lim.limitW, 2300},
+			scenario{"a lower-ranked urgent demand, " + lim.name, lim.text, urgent + held, carDue, 0, lim.limitW, 2300})
+	}
+	for _, c := range cases {
+		for _, unpaired := range []bool{false, true} {
+			name := c.name
+			if unpaired {
+				name += ", one unpaired decision"
+			}
+			t.Run(name, func(t *testing.T) {
+				p := newPairOn(t, c.text+van, c.demands, "", c.priority)
+				house := 500.0
+				if c.solarW == 0 {
+					house = 0
+				}
+				p.site.SetHouse(simsite.Constant(house))
+				p.site.SetSolar(simsite.Constant(c.solarW))
+				p.loop.Start()
+				p.within(t, from+time.Minute, c.limitW)
+				if unpaired {
+					p.van.Silence()
+					p.within(t, 5*time.Second, c.limitW)
+					p.van.Resume()
+					p.within(t, 4*time.Minute-5*time.Second, c.limitW)
+				} else {
+					p.within(t, 4*time.Minute, c.limitW)
+				}
+				p.loop.Stop()
+				var lowered time.Time
+				awaited := false
+				for _, x := range p.rec["van"].decisions() {
+					if x.at.Before(t0.Add(from)) {
+						continue
+					}
+					awaited = awaited || x.at.Before(t0.Add(from+giveWay)) && x.in.Alloc.Grant.Wait == allocate.WaitAwaiting
+					if lowered.IsZero() && x.cmd.W() < c.holderW {
+						lowered = x.at
+					}
+				}
+				if want := t0.Add(from + giveWay); !lowered.Equal(want) {
+					t.Errorf("the holder is lowered at %v, want %v", lowered, want)
+				}
+				if unpaired && !awaited {
+					t.Error("no decision in the wait was unpaired")
+				}
+			})
+		}
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a forced run that draws less
+// than offered leaves the rest, which the load beside keeps while the draw is
+// unchanged.
+func TestAnUnderdrawingForcedRunLeavesTheRest(t *testing.T) {
+	t.Parallel()
+	run := "  forced_runs:\n" + forcedRun("car", "09:00")
+	water := strings.Replace(strings.Replace(strings.Replace(heaterBy1530, "target_kwh: 4", "target_kwh: 20", 1), `"15:30"`, `"18:00"`, 1), "  demands:\n", "", 1)
+	for _, capW := range []float64{2000, 1380} {
+		t.Run(strconv.FormatFloat(capW, 'f', -1, 64), func(t *testing.T) {
+			d := newDuoSite(t, t0, water+run, "    - {load: car, demand: run car}\n    - {load: heater, demand: water}\n",
+				protect.Declared{}, t.TempDir(), func(*device.Declaration) {}, limited(22, 0))
+			d.site.SetHouse(simsite.Constant(0))
+			d.site.SetSolar(simsite.Constant(0))
+			d.car.Cap(capW)
+			d.loop.Start()
+			for _, at := range []time.Duration{10 * time.Minute, 20 * time.Minute, 30 * time.Minute} {
+				if car, heater := d.to(at); car != capW || heater != 2000 {
+					t.Fatalf("at %v the loads draw %v W and %v W, want %v and 2000", at, car, heater, capW)
+				}
+			}
+			d.loop.Stop()
+		})
 	}
 }

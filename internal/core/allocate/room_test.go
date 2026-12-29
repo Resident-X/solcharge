@@ -190,3 +190,35 @@ func TestAClaimUnderTheHardLimitIsNoMoreThanTheImportCapEntitles(t *testing.T) {
 		}
 	}
 }
+
+// REQ-GIVE-WAY-001.C2, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a
+// decision whose measurements do not pair, in the middle of the wait, keeps
+// the give-way time of a load held only for room, under either limit: the
+// holder gives way at the time it would have.
+func TestAnUnpairedDecisionKeepsTheWaitForRoom(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		room allocate.Room
+	}{
+		{"hard limit", allocate.Room{HardA: 20 + 1e-9}},
+		{"import cap", allocate.Room{Capped: true, CapW: 4600}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			urgent := roomLoad("urgent", 1, 0)
+			urgent.GuaranteedW, urgent.Urgent = 4600, true
+			holder := roomLoad("holder", 2, 2300)
+			holder.GuaranteedW, holder.TakesSpare, holder.ClaimW = 2300, false, 2300
+			loads := []allocate.Load{urgent, holder}
+			cfg := allocate.Config{GiveWay: roomGiveWay}
+			paired := allocate.Pool{OK: true, Room: c.room}
+			unpaired := allocate.Pool{Unpaired: true, Room: c.room}
+			t0 := time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC)
+			_, st := allocate.Allocate(cfg, allocate.State{}, t0, paired, loads)
+			_, st = allocate.Allocate(cfg, st, t0.Add(roomGiveWay/2), unpaired, loads)
+			res, _ := allocate.Allocate(cfg, st, t0.Add(roomGiveWay), paired, loads)
+			if got := res.Grants[1].CeilW; got != 0 {
+				t.Errorf("at the give-way time the holder has %v W, want it lowered", got)
+			}
+		})
+	}
+}

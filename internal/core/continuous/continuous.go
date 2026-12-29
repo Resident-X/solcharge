@@ -363,11 +363,17 @@ func (s State) Observe(cfg Config, cmdW float64, draw site.Reading, fresh, holds
 	return s
 }
 
-// SeenToFollow reports whether the load's draw has been measured, after the
-// response time of the last change of its command, at cmdW within the
-// tolerance or above it (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
-func (s State) SeenToFollow(cfg Config, cmdW float64, draw site.Reading) bool {
-	return !draw.Received.IsZero() && cfg.Responded(s.changedAt(), draw.Received) && draw.Value >= cmdW-cfg.ToleranceW
+// SeenNotFollowing reports whether the load is measured not to follow its
+// last command cmdW: a measurement taken after the response time of the last
+// change shows it drawing below cmdW less the tolerance. With none since that
+// change, it is what the measurements last showed: seen drawing under its
+// command and not since seen following. A wait for a measurement alone is no
+// evidence (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+func (s State) SeenNotFollowing(cfg Config, cmdW float64, draw site.Reading) bool {
+	if !draw.Received.IsZero() && cfg.Responded(s.changedAt(), draw.Received) {
+		return cfg.Band(draw.Value, cmdW) < 0
+	}
+	return !s.UnderSince.IsZero()
 }
 
 // MidChange reports whether a site measurement received at the given time is

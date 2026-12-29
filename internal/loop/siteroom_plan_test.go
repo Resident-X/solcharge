@@ -227,6 +227,9 @@ func TestTheRoomALatestStartAssumes(t *testing.T) {
 		{"near-miss: a watt less than full power", 5099, carEvening, 4485},
 		{"a forced run on the other load is taken off", 4500, carEvening + heaterRun, 1955},
 		{"near-miss: the same with no forced run", 4500, carEvening, 3910},
+		{"boundary: room exactly the floor", 1880, carEvening, 1380},
+		{"room below the floor, planned at the floor", 1500, carEvening, 1380},
+		{"house load above the cap, planned at the floor", 400, carEvening, 1380},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			priority := carFirst
@@ -548,4 +551,44 @@ func TestASlowedLoadMissesAtMostOneDeadline(t *testing.T) {
 			}
 		})
 	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a preview of a reordered policy gives
+// the latest start the decision gives once that policy is in force, at the
+// ranks the previewed policy sets.
+func TestAPreviewOfAReorderedPolicyRanksUnderIt(t *testing.T) {
+	t.Parallel()
+	demands := strings.Replace(carEvening, `"18:00"`, `"17:00"`, 1) + heaterDue("4", "18:00")
+	first := "    - {load: car, demand: by evening}\n    - {load: heater, demand: water}\n"
+	reordered := "    - {load: heater, demand: water}\n    - {load: car, demand: by evening}\n"
+	start := func(priority string) (*duo, time.Time) {
+		d := siteDuo(t, 0, 3000, 500, demands, priority, learned(t, 0))
+		d.loop.Start()
+		d.to(10 * time.Minute)
+		return d, d.latestStart(t, "car")
+	}
+	other, want := start(reordered)
+	other.loop.Stop()
+	d, was := start(first)
+	defer d.loop.Stop()
+	if was.Equal(want) {
+		t.Fatalf("both orders start the car at %v: the case cannot tell them apart", was)
+	}
+	reg, err := device.NewRegistry(append(device.Compiled().All(), heater())...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, rep := config.Parse([]byte(limited(0, 3000)+heaterLoad+"standing_policy:\n  demands:\n"+demands+"  priority:\n"+reordered), reg)
+	if len(rep) > 0 {
+		t.Fatal(rep.Error())
+	}
+	for _, r := range d.loop.PreviewPolicy(inst.Policy()) {
+		if r.Load == "car" && !r.Deadline.IsZero() {
+			if r.GridFrom.Sub(want).Abs() > time.Second {
+				t.Errorf("the preview starts the grid at %v, the decision under that order at %v", r.GridFrom, want)
+			}
+			return
+		}
+	}
+	t.Error("the preview shows no deadline for the car")
 }

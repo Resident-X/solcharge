@@ -78,8 +78,8 @@ func (cfg Config) ClaimW(in Inputs, prev State, takesSpare, heldOff, heldOn bool
 			case prev.CapClaim.Held:
 				w = math.Min(w, ctl.CapW(prev.CapClaim.HighW))
 			}
-			if on && !prev.Control.Capped && !prev.Control.SeenToFollow(ctl, cmdW, in.LoadDraw) {
-				// Not yet seen to follow its last command: it claims that.
+			if on && !prev.Control.Capped && prev.Control.SeenNotFollowing(ctl, cmdW, in.LoadDraw) {
+				// Measured not to follow its last command: it claims that.
 				w = math.Min(w, cmdW)
 			}
 		}

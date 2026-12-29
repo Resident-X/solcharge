@@ -6,6 +6,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/deadline"
+	"github.com/Resident-X/solcharge/internal/core/demand"
 	"github.com/Resident-X/solcharge/internal/load"
 )
 
@@ -113,7 +114,7 @@ func (l *Loop) planningW(snap load.Snapshot, ps []pending, now time.Time) {
 	l.giveWay = giveWayTime(ps)
 	for _, p := range ps {
 		l.cmdW[p.name] = p.prev.Command.W()
-		room := planRoom{aW: math.Inf(1)}
+		var room planRoom
 		limitA, _, perW := snap.SiteCount(p.name)
 		room.aW = perW
 		otherW, otherA := 0.0, 0.0
@@ -155,13 +156,14 @@ func (l *Loop) fitsBeside(name, n string, w float64) bool {
 type otherDeadline struct {
 	by, latest time.Time
 	takes      time.Duration
-	rank       int
-	w          float64
+	// keys name the demands it is ranked by ([rankOf]).
+	keys []demand.Served
+	w    float64
 }
 
 // noteDeadline keeps what another load's latest start reads of this one's
 // plans. The caller holds mu.
-func (l *Loop) noteDeadline(name string, rank int, plans map[string]deadline.Plan) {
+func (l *Loop) noteDeadline(name string, served []demand.Served, plans map[string]deadline.Plan) {
 	delete(l.others, name)
 	var first deadline.Plan
 	for _, p := range plans {
@@ -170,7 +172,7 @@ func (l *Loop) noteDeadline(name string, rank int, plans map[string]deadline.Pla
 		}
 	}
 	if !first.Deadline.IsZero() && first.RunTime < deadline.Forever {
-		l.others[name] = otherDeadline{by: first.Deadline, latest: first.LatestStart, takes: first.RunTime, rank: rank, w: l.planW[name]}
+		l.others[name] = otherDeadline{by: first.Deadline, latest: first.LatestStart, takes: first.RunTime, keys: served, w: l.planW[name]}
 	}
 }
 
@@ -178,8 +180,9 @@ func (l *Loop) noteDeadline(name string, rank int, plans map[string]deadline.Pla
 // is due, for the other loads' deadlines that the site's limits do not let run
 // beside it: the other's whole run where it is due no later, and the part
 // before by of one that ranks higher (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+// Ranks are read from standing, the standing demands the look is taken under.
 // The caller holds mu.
-func (l *Loop) lead(name string, rank int, by time.Time) time.Duration {
+func (l *Loop) lead(name string, rank int, by time.Time, standing standingOf) time.Duration {
 	if _, ok := l.rooms[name]; !ok {
 		return 0
 	}
@@ -198,19 +201,24 @@ func (l *Loop) lead(name string, rank int, by time.Time) time.Duration {
 		switch {
 		case !o.by.After(by):
 			lead += o.takes
-		case o.rank < rank && o.latest.Before(by):
+		case rankOf(standing(n), o.keys) < rank && o.latest.Before(by):
 			lead += min(o.takes, by.Sub(o.latest))
 		}
 	}
 	return lead
 }
 
-// leadFor is [Loop.lead] for the named load at the rank its latest decision
-// used. The caller holds mu.
-func (l *Loop) leadFor(name string) func(time.Time) time.Duration {
-	rank, ok := l.ranks[name]
-	if !ok {
-		rank = urankUnlisted
-	}
-	return func(by time.Time) time.Duration { return l.lead(name, rank, by) }
+// standingOf gives a load's standing demands: those in force, or those of a
+// policy being previewed.
+type standingOf func(load string) []demand.Entry
+
+// inForceStanding is the standing demands in force. The caller holds mu.
+func (l *Loop) inForceStanding(name string) []demand.Entry { return l.standing[name] }
+
+// leadFor is [Loop.lead] for the named load serving served under standing, at
+// the rank a decision under them uses, so a look ahead and the decision give
+// one latest start. The caller holds mu.
+func (l *Loop) leadFor(name string, served []demand.Served, standing standingOf) func(time.Time) time.Duration {
+	rank := rankOf(standing(name), served)
+	return func(by time.Time) time.Duration { return l.lead(name, rank, by, standing) }
 }

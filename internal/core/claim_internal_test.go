@@ -64,7 +64,7 @@ var claimReflected = map[ruleID]string{
 	ruleProtection:   "heldOff and heldOn",
 	ruleRequest:      "the effective request and its level",
 	ruleScheduledRun: "the guaranteed level",
-	ruleController:   "the ceiling, the floor, the underdraw cap and the command not yet followed",
+	ruleController:   "the ceiling, the floor, the underdraw cap and the command not followed",
 }
 
 // DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a rule classified as
@@ -87,33 +87,39 @@ func TestEveryRuleThatBoundsAClaimIsAppliedByIt(t *testing.T) {
 	}
 }
 
-// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a load not yet seen to
-// follow its last command claims that command: until its draw is measured
-// after the response time of the change, at the command within the tolerance.
-func TestALoadNotYetSeenToFollowClaimsItsCommand(t *testing.T) {
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a load measured, after the
+// response time of its last change, drawing below its command less the
+// tolerance claims that command until it is measured following it; with no
+// such measurement yet its claim is not lowered.
+func TestOnlyALoadMeasuredNotToFollowClaimsItsCommand(t *testing.T) {
 	cfg := testCfg()
 	cfg.Kind = KindContinuous
 	const response, tol, cmd = 10 * time.Second, 300.0, 2000.0
-	prev := State{Command: Hold(cmd), Control: continuous.State{Commands: []continuous.Commanded{{At: t0, W: cmd}}}}
 	for _, c := range []struct {
-		name   string
-		drawW  float64
-		taken  time.Duration
-		follow bool
+		name    string
+		drawW   float64
+		taken   time.Duration
+		under   bool // seen under its command before this change
+		lowered bool
 	}{
-		{"near-miss: inside the response time", cmd, response - time.Second, false},
-		{"boundary: exactly the response time", cmd, response, false},
-		{"positive: after the response time", cmd, response + time.Nanosecond, true},
-		{"boundary: the tolerance below the command", cmd - tol, 2 * response, true},
-		{"near-miss: a watt further below", cmd - tol - 1, 2 * response, false},
+		{"near-miss: under inside the response time", 0, response - time.Second, false, false},
+		{"boundary: under at exactly the response time", 0, response, false, false},
+		{"positive: under after the response time", 0, response + time.Nanosecond, false, true},
+		{"boundary: the tolerance below the command", cmd - tol, 2 * response, false, false},
+		{"near-miss: a watt further below", cmd - tol - 1, 2 * response, false, true},
+		{"seen under, no measurement since the change", cmd, response, true, true},
+		{"seen under, then measured following", cmd, 2 * response, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			prev := State{Command: Hold(cmd), Control: continuous.State{Commands: []continuous.Commanded{{At: t0, W: cmd}}}}
+			if c.under {
+				prev.Control.UnderSince = t0.Add(-time.Second)
+			}
 			now := t0.Add(c.taken)
-			in := freshAt(now, 0, c.drawW)
-			got := cfg.ClaimW(in, prev, true, false, false, now)
-			want := cmd
-			if c.follow {
-				want = cfg.CeilingW()
+			got := cfg.ClaimW(freshAt(now, 0, c.drawW), prev, true, false, false, now)
+			want := cfg.CeilingW()
+			if c.lowered {
+				want = cmd
 			}
 			if got != want {
 				t.Errorf("the claim is %v W, want %v W", got, want)
