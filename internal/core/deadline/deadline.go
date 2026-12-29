@@ -131,20 +131,25 @@ type Learner struct {
 	// was offered, and LastRun the latest run it measured. HeldShare and
 	// HeldCeilingW are what is remembered of a late finish, the share of the
 	// offer and the power delivered, zero for none: they move the latest start
-	// alone, never the rate or the expected finish
-	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+	// alone, never the rate or the expected finish. HeldWh is the energy the
+	// late run had delivered (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 	Held         HeldRun  `json:"held,omitzero"`
 	LastRun      Measured `json:"last_run,omitzero"`
 	HeldShare    float64  `json:"held_share,omitempty"`
 	HeldCeilingW float64  `json:"held_ceiling_w,omitempty"`
+	HeldWh       float64  `json:"held_wh,omitempty"`
 }
 
-// Measured is what one run delivered: the share of what it was offered, the
-// power, and when the run was last seen.
+// Measured is what one run delivered: the share of what it was offered and the
+// power, over the whole of it and, Low, the lower of that and its latest
+// stretch long enough to measure; the energy, and when the run was last seen.
 type Measured struct {
-	Share float64   `json:"share,omitempty"`
-	W     float64   `json:"watts,omitempty"`
-	At    time.Time `json:"at,omitzero"`
+	Share    float64   `json:"share,omitempty"`
+	W        float64   `json:"watts,omitempty"`
+	LowShare float64   `json:"low_share,omitempty"`
+	LowW     float64   `json:"low_watts,omitempty"`
+	Wh       float64   `json:"wh,omitempty"`
+	At       time.Time `json:"at,omitzero"`
 }
 
 // HeldRun is what a run has delivered while offered a level held by a site
@@ -161,6 +166,67 @@ type HeldRun struct {
 	// latest span measured was one, so that the next continues its stretch.
 	Unsure time.Duration `json:"unsure,omitempty"`
 	Open   bool          `json:"open,omitempty"`
+	// Latest is the latest of those spans, no more than a stretch long enough
+	// to measure needs, and StretchShare and StretchW what the latest such
+	// stretch delivered. Late is whether this run has finished late, so that it
+	// does not also raise what that left remembered.
+	Latest       []OfferedSpan `json:"latest,omitempty"`
+	StretchShare float64       `json:"stretch_share,omitempty"`
+	StretchW     float64       `json:"stretch_w,omitempty"`
+	Late         bool          `json:"late,omitempty"`
+}
+
+// OfferedSpan is the time, offered and delivered energy of measured spans; Unsure
+// is the timing uncertainty an unbroken stretch beginning with the span would
+// add, and Joined whether it continues the one before.
+type OfferedSpan struct {
+	For         time.Duration `json:"for,omitempty"`
+	AllowedWh   float64       `json:"allowed_wh,omitempty"`
+	DeliveredWh float64       `json:"delivered_wh,omitempty"`
+	Unsure      time.Duration `json:"unsure,omitempty"`
+	Joined      bool          `json:"joined,omitempty"`
+}
+
+// measurable is whether the time is long enough, and sure enough in its
+// timing, to say what was delivered in it.
+func measurable(cfg Config, took, unsure time.Duration, allowedWh float64) bool {
+	return took > 0 && took >= cfg.MinRun && allowedWh > 0 &&
+		float64(unsure) <= cfg.Tolerance*float64(took)*(1+1e-9)
+}
+
+// total is the spans taken together.
+func total(spans []OfferedSpan) OfferedSpan {
+	var t OfferedSpan
+	for i, s := range spans {
+		t.For += s.For
+		t.AllowedWh += s.AllowedWh
+		t.DeliveredWh += s.DeliveredWh
+		if i == 0 || !s.Joined {
+			t.Unsure += s.Unsure
+		}
+	}
+	return t
+}
+
+// add takes a span offered for the whole of it.
+func (h *HeldRun) add(cfg Config, s OfferedSpan) {
+	s.Joined = h.Open
+	if !s.Joined {
+		h.Unsure += s.Unsure
+	}
+	h.For += s.For
+	h.AllowedWh += s.AllowedWh
+	h.DeliveredWh += s.DeliveredWh
+	h.Latest = append(h.Latest[:len(h.Latest):len(h.Latest)], s)
+	for len(h.Latest) > 1 {
+		if t := total(h.Latest[1:]); !measurable(cfg, t.For, t.Unsure, t.AllowedWh) {
+			break
+		}
+		h.Latest = h.Latest[1:]
+	}
+	if t := total(h.Latest); measurable(cfg, t.For, t.Unsure, t.AllowedWh) {
+		h.StretchShare, h.StretchW = t.DeliveredWh/t.AllowedWh, t.DeliveredWh/t.For.Hours()
+	}
 }
 
 // Tally is what a run has of one kind of span: the time counted of that kind,
@@ -447,12 +513,8 @@ func (l *Learner) register(cfg Config, now time.Time, reg Register) {
 		// Offered for all of the span but what falls after the reading.
 		offered := l.Anchored && took > 0 && l.Held.SpanFor >= l.SpanFor
 		if offered {
-			if !l.Held.Open {
-				l.Held.Unsure += l.stretchDelay(cfg, true)
-			}
-			l.Held.For += took
-			l.Held.AllowedWh += l.Held.SpanWh * float64(took) / float64(l.Held.SpanFor)
-			l.Held.DeliveredWh += d
+			l.Held.add(cfg, OfferedSpan{For: took, DeliveredWh: d, Unsure: l.stretchDelay(cfg, true),
+				AllowedWh: l.Held.SpanWh * float64(took) / float64(l.Held.SpanFor)})
 		}
 		l.Held.SpanFor, l.Held.SpanWh, l.Held.Open = 0, 0, offered
 		measured := l.Anchored && !l.Discarded && took > 0 && (expected > 0 || l.SpanLow)
@@ -578,15 +640,20 @@ func (l *Learner) endRun(cfg Config) {
 func (l *Learner) measured(cfg Config) (Measured, bool) {
 	h := l.Held
 	// A run too short, or too uncertain in its timing to teach, says nothing.
-	if h.For <= 0 || h.For < cfg.MinRun || h.AllowedWh <= 0 ||
-		float64(h.Unsure) > cfg.Tolerance*float64(h.For)*(1+1e-9) {
+	if !measurable(cfg, h.For, h.Unsure, h.AllowedWh) {
 		return Measured{}, false
 	}
-	return Measured{Share: math.Min(h.DeliveredWh/h.AllowedWh, 1), W: h.DeliveredWh / h.For.Hours(), At: l.LastAt}, true
+	m := Measured{Share: math.Min(h.DeliveredWh/h.AllowedWh, 1), W: h.DeliveredWh / h.For.Hours(), Wh: h.DeliveredWh, At: l.LastAt}
+	m.LowShare, m.LowW = m.Share, m.W
+	if h.StretchW > 0 {
+		m.LowShare, m.LowW = math.Min(m.Share, h.StretchShare), math.Min(m.W, h.StretchW)
+	}
+	return m, true
 }
 
 // keepRun keeps the ending run's measurement. Where a late finish is
-// remembered, the run raises each part of it that it delivered more of
+// remembered, a later run that delivered at least as much energy raises each
+// part of it that it delivered more of over the whole of it
 // (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 func (l *Learner) keepRun(cfg Config) {
 	m, ok := l.measured(cfg)
@@ -594,7 +661,7 @@ func (l *Learner) keepRun(cfg Config) {
 		return
 	}
 	l.LastRun = m
-	if l.HeldShare > 0 {
+	if l.HeldShare > 0 && !l.Held.Late && m.Wh >= l.HeldWh*(1-1e-9) {
 		l.HeldShare = math.Max(l.HeldShare, m.Share)
 		l.HeldCeilingW = math.Max(l.HeldCeilingW, m.W)
 	}
@@ -606,11 +673,13 @@ func (l *Learner) keepRun(cfg Config) {
 // neither, what was remembered stays (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 func (l *Learner) late(cfg Config, since time.Time) {
 	m, ok := l.measured(cfg)
-	if !ok {
+	if ok {
+		l.Held.Late = true
+	} else {
 		m, ok = l.LastRun, l.LastRun.At.After(since)
 	}
 	if ok {
-		l.HeldShare, l.HeldCeilingW = m.Share, m.W
+		l.HeldShare, l.HeldCeilingW, l.HeldWh = m.LowShare, m.LowW, m.Wh
 	}
 }
 

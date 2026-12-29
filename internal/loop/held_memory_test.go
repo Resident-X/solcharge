@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -46,13 +47,17 @@ func slowTicks(text string) string {
 	return "tuning:\n  decision_bound: 4m\n  alert_time: 10m\n" + strings.Replace(text, "freshness: 50s", "freshness: 10m", 1)
 }
 
+// midDay acts on day i while it runs: to advances the day to an offset from t0,
+// and midnight is the offset the day began at.
+type midDay func(t *testing.T, i int, d *duo, midnight time.Duration, to func(time.Duration))
+
 // runHeldDays runs each day on the loop restarted over the same state, so each
 // may have its own room: under the import cap with 500 W of house load, or,
 // with hardA set, under that hard limit of the site, where a day with less than
 // the most room has a forced run of the heater holding 2300 W of it. The car
 // starts knowing learnedW. Each day begins at midnight, early enough for the
 // longest run, so a miss is never from starting the loop too late.
-func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay) heldRun {
+func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay, during ...midDay) heldRun {
 	t.Helper()
 	dir := knownAt(t, learnedW, 0)
 	daily := "  demands:\n    - name: by evening\n      load: car\n      days: [mon, tue, wed, thu, fri, sat, sun]\n" +
@@ -86,6 +91,9 @@ func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay) heldRun 
 		d.loop.Start()
 		to(midnight + 5*time.Minute)
 		r.starts = append(r.starts, d.latestStart(t, "car"))
+		for _, f := range during {
+			f(t, i, d, midnight, to)
+		}
 		to(at + 8*time.Hour + 5*time.Minute)
 		d.loop.Stop()
 	}
@@ -326,6 +334,104 @@ func TestAPartlyRecoveredLoadMissesOnlyOnce(t *testing.T) {
 				t.Errorf("met %v, want at most one miss, none after the recovery", r.met)
 			}
 		})
+	}
+}
+
+// halvesAfter has the car take all it is offered until it has run for after
+// from the day's latest start, then half of it: on the days slows says, and on
+// the others half or all of it as halved says.
+func halvesAfter(after time.Duration, slows func(int) bool, halved bool) midDay {
+	return func(t *testing.T, i int, d *duo, _ time.Duration, to func(time.Duration)) {
+		if !slows(i) {
+			if halved {
+				d.car.SetYield(0.5)
+			}
+			return
+		}
+		d.car.SetYield(1)
+		to(d.latestStart(t, "car").Add(after).Sub(t0))
+		d.car.SetYield(0.5)
+	}
+}
+
+// REQ-LATEST-START-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load that
+// slows partway through a run and stays slow is late on that day alone: the
+// start is planned on what it managed at the end of the run, not on the run's
+// average.
+func TestALoadSlowingPartwayThroughARunIsLateOnlyOnce(t *testing.T) {
+	t.Parallel()
+	full := heldCar{1, 0}
+	for _, c := range []struct {
+		name  string
+		roomW float64
+		car   midDay
+	}{
+		{"75 minutes into day 1, under a cap", 4200, halvesAfter(75*time.Minute, func(i int) bool { return i == 0 }, true)},
+		{"75 minutes into day 1, unlimited", 0, halvesAfter(75*time.Minute, func(i int) bool { return i == 0 }, true)},
+		{"40 minutes into every run", 4200, halvesAfter(40*time.Minute, func(int) bool { return true }, false)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := runHeldDays(t, 0, 4600, daysOf(full, c.roomW, c.roomW, c.roomW), c.car)
+			if r.met[0] || r.misses() != 1 {
+				t.Errorf("met %v, want only the first day missed", r.met)
+			}
+		})
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a short run at full speed, delivering
+// less than the late run did, does not raise what a late finish taught.
+func TestAShortTopUpDoesNotRaiseARememberedLateFinish(t *testing.T) {
+	t.Parallel()
+	slows := halvesAfter(40*time.Minute, func(int) bool { return true }, false)
+	topUp := func(t *testing.T, i int, d *duo, midnight time.Duration, to func(time.Duration)) {
+		if i != 3 {
+			return
+		}
+		d.car.SetYield(1)
+		to(midnight + time.Hour)
+		if err := d.loop.Request("car", request.Request{Kind: request.Forced, W: 4600, For: 20 * time.Minute}); err != nil {
+			t.Fatal(err)
+		}
+		to(midnight + 2*time.Hour)
+	}
+	r := runHeldDays(t, 0, 4600, daysOf(heldCar{1, 0}, 4200, 4200, 4200, 4200, 4200, 4200), topUp, slows)
+	if r.met[0] || r.misses() != 1 {
+		t.Errorf("met %v, want only the first day missed", r.met)
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load that tapers at the end of a run,
+// late once because it was plugged in late, is planned early for one day: the
+// next run delivers as much as the late one, and raises the memory over the
+// whole of it.
+func TestATaperingLoadLateForAnotherReasonStartsEarlyOnce(t *testing.T) {
+	t.Parallel()
+	day := 24 * time.Hour
+	taper := func(t *testing.T, i int, d *duo, midnight time.Duration, to func(time.Duration)) {
+		d.car.SetYield(1)
+		from := d.latestStart(t, "car").Add(90 * time.Minute).Sub(t0)
+		if i == 0 {
+			// Unplugged until two hours before the deadline.
+			d.car.Plug(false)
+			to(midnight + 6*time.Hour)
+			d.car.Plug(true)
+			from = midnight + 7*time.Hour + 30*time.Minute
+		}
+		to(from)
+		d.car.SetYield(0.4)
+	}
+	r := runHeldDays(t, 0, 4600, daysOf(heldCar{1, 0}, 4200, 4200, 4200), taper)
+	if r.met[0] || r.misses() != 1 {
+		t.Fatalf("met %v, want only the first day missed", r.met)
+	}
+	plain := roomStart(0, 4600, 4200)
+	if early := plain.Add(day).Sub(r.starts[1]); early < time.Hour {
+		t.Errorf("day 2: the latest start is only %v early", early)
+	}
+	if early := plain.Add(2 * day).Sub(r.starts[2]); early > 45*time.Minute {
+		t.Errorf("day 3: the latest start is still %v early", early)
 	}
 }
 
