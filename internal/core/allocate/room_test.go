@@ -1,0 +1,139 @@
+package allocate_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/allocate"
+)
+
+const roomGiveWay = 3 * time.Minute
+
+// roomLoad is a surplus load of 1380 W to 4600 W in 115 W steps at 230 V,
+// commanded and drawing cmdW, claiming its maximum.
+func roomLoad(name string, rank int, cmdW float64) allocate.Load {
+	return allocate.Load{Name: name, Rank: rank, TakesSpare: true, FloorW: 1380, MaxW: 4600, StepW: 115,
+		CmdW: cmdW, DrawW: cmdW, ClaimW: 4600, AmpsPerW: 1.0 / 230, CountA: cmdW / 230}
+}
+
+// roomPlay is the ceilings the allocator gives the loads under a hard limit of
+// limitW watts, with surplus surplusW, at each of the times after the first.
+func roomPlay(limitW, surplusW float64, loads []allocate.Load, after ...time.Duration) [][]float64 {
+	cfg := allocate.Config{GiveWay: roomGiveWay}
+	pool := allocate.Pool{W: surplusW, OK: true, Room: allocate.Room{HardA: limitW/230 + 1e-9}}
+	t0 := time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC)
+	st := allocate.State{}
+	var out [][]float64
+	for _, d := range after {
+		res, next := allocate.Allocate(cfg, st, t0.Add(d), pool, loads)
+		st = next
+		ceil := make([]float64, len(loads))
+		for i, g := range res.Grants {
+			ceil[i] = g.CeilW
+		}
+		out = append(out, ceil)
+	}
+	return out
+}
+
+func want(t *testing.T, got []float64, w ...float64) {
+	t.Helper()
+	for i := range w {
+		if got[i] != w[i] {
+			t.Errorf("ceilings %v, want %v", got, w)
+			return
+		}
+	}
+}
+
+// DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: the members of a share
+// group split the room under the hard limit by their weights, as they split
+// surplus, until surplus or room runs out.
+func TestAShareGroupSplitsTheRoomByWeight(t *testing.T) {
+	a, b := roomLoad("a", 1, 0), roomLoad("b", 1, 0)
+	a.Group, b.Group, a.Weight = "g", "g", 2
+	want(t, roomPlay(6900, 20000, []allocate.Load{a, b}, 0)[0], 4600, 2300)
+	b.Weight = 2
+	want(t, roomPlay(6900, 20000, []allocate.Load{a, b}, 0)[0], 3450, 3450)
+}
+
+// DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS: an off member whose
+// floor fits the room only once the running member gives way waits for it, and
+// the running one gives way to its share after the give-way time.
+func TestAnOffGroupMemberStartsOnceTheRunningOneGivesWayTheRoom(t *testing.T) {
+	a, b := roomLoad("a", 1, 4600), roomLoad("b", 1, 0)
+	a.Group, b.Group = "g", "g"
+	got := roomPlay(5520, 20000, []allocate.Load{a, b}, 0, roomGiveWay-time.Second, roomGiveWay)
+	want(t, got[0], 4600, 0)
+	want(t, got[1], 4600, 0)
+	if got[2][0] != 2760 {
+		t.Errorf("after the give-way time the running member has %v W, want its share of 2760 W", got[2][0])
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a lower-ranked minimum
+// power or surplus holder gives way the room to a higher claim after the
+// give-way time and not before; a forced run asks first and is not lowered for
+// a higher rank; a load its protection forbids a stop keeps its floor.
+func TestRoomIsGivenUpAfterTheGiveWayTime(t *testing.T) {
+	urgent := roomLoad("urgent", 1, 0)
+	urgent.GuaranteedW, urgent.Urgent = 4600, true
+	holder := roomLoad("holder", 2, 2300)
+	holder.GuaranteedW, holder.TakesSpare, holder.ClaimW = 2300, false, 2300
+
+	t.Run("an urgent demand takes room from minimum power with no surplus", func(t *testing.T) {
+		got := roomPlay(4600, 0, []allocate.Load{urgent, holder}, 0, roomGiveWay-time.Second, roomGiveWay)
+		want(t, got[0], 2300, 2300) // the urgent load runs at what fits beside it
+		want(t, got[1], 2300, 2300)
+		if got[2][1] != 0 {
+			t.Errorf("at the give-way time the holder has %v W, want it stopped: nothing is left beside the urgent load", got[2][1])
+		}
+	})
+	t.Run("a holder its protection forbids a stop keeps its floor", func(t *testing.T) {
+		h := holder
+		h.Protected = true
+		got := roomPlay(4600, 0, []allocate.Load{urgent, h}, 0, roomGiveWay)
+		if got[1][1] != 1380 {
+			t.Errorf("the protected holder has %v W, want its floor of 1380 W", got[1][1])
+		}
+	})
+	t.Run("a forced run is not lowered for a higher rank", func(t *testing.T) {
+		run := holder
+		run.Forced, run.GuaranteedW, run.ClaimW, run.CmdW, run.DrawW, run.CountA = true, 4600, 4600, 4600, 4600, 20
+		got := roomPlay(4600, 0, []allocate.Load{urgent, run}, 0, roomGiveWay, 4*roomGiveWay)
+		want(t, got[2], 0, 4600)
+	})
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a higher-ranked guaranteed
+// draw claiming only its capped level leaves the rest: the load beside keeps
+// it, however long, and gives way only once the claim rises.
+func TestACappedClaimLeavesTheRestOfTheRoom(t *testing.T) {
+	high := roomLoad("high", 1, 2300)
+	high.GuaranteedW, high.TakesSpare, high.ClaimW = 4600, false, 2300
+	low := roomLoad("low", 2, 2300)
+	got := roomPlay(4600, 20000, []allocate.Load{high, low}, 0, 3*roomGiveWay, 6*roomGiveWay)
+	want(t, got[2], 4600, 2300)
+	if got[2][1] != 2300 {
+		t.Errorf("the load beside a capped claim has %v W, want the 2300 W it leaves", got[2][1])
+	}
+	high.ClaimW = 4600
+	rose := roomPlay(4600, 20000, []allocate.Load{high, low}, 0, roomGiveWay)
+	if rose[0][1] != 2300 || rose[1][1] != 0 {
+		t.Errorf("after the claim rises the lower load has %v W then %v W, want 2300 W then 0 W", rose[0][1], rose[1][1])
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a higher-ranked surplus
+// demand takes from a holder on minimum power only what the holder draws above
+// that minimum.
+func TestASurplusDemandTakesOnlyTheSurplusDrawnPartOfAMinimumPowerHolder(t *testing.T) {
+	high := roomLoad("high", 1, 0)
+	holder := roomLoad("holder", 2, 4600)
+	holder.GuaranteedW = 1380
+	got := roomPlay(5750, 20000, []allocate.Load{high, holder}, 0, roomGiveWay)
+	if got[1][1] != 1380 {
+		t.Errorf("after the give-way time the holder has %v W, want its minimum power of 1380 W", got[1][1])
+	}
+}
