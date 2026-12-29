@@ -348,6 +348,10 @@ func entitle(cfg Config, pool Pool, loads []Load, order []int, grants []Grant) (
 			continue
 		}
 		short[i] = true
+		// Below its floor it can run at nothing, so it gives way by stopping.
+		if grants[i].CeilW < l.FloorW-roomEps {
+			grants[i].CeilW = 0
+		}
 		if grants[i].Wait == WaitProtection {
 			continue
 		}

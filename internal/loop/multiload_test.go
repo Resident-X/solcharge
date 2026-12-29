@@ -83,6 +83,12 @@ func newPairIn(t *testing.T, start time.Time, base, demands, priority string) *p
 // newPairAt is newPairFor on a clock started at start.
 func newPairAt(t *testing.T, start time.Time, inst *config.Installation) *pair {
 	t.Helper()
+	return newPairPassing(t, start, inst, load.Passes{"car": true, "van": true})
+}
+
+// newPairPassing is newPairAt with the commissioning passes given.
+func newPairPassing(t *testing.T, start time.Time, inst *config.Installation, passes load.Passes) *pair {
+	t.Helper()
 	if n := len(inst.Loads()); n != 2 {
 		t.Fatalf("the installation describes %d loads, want 2", n)
 	}
@@ -105,7 +111,7 @@ func newPairAt(t *testing.T, start time.Time, inst *config.Installation) *pair {
 	}
 	p.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: &strings.Builder{},
 		Observe: func(o loop.Observation) { p.obs = append(p.obs, o) },
-		Steps:   func(n string) loop.Step { return p.rec[n] }, Passes: load.Passes{"car": true, "van": true}})
+		Steps:   func(n string) loop.Step { return p.rec[n] }, Passes: passes})
 	return p
 }
 
