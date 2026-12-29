@@ -758,7 +758,11 @@ func share(marginW float64, loads []Load, members []int, rem float64, b *budget)
 				}
 			}
 		} else {
-			s = fill(loads, active, lo, hi, spare, b)
+			fit := b
+			if sole && loads[active[0]].starting() {
+				fit = nil // its floor fits: the reserved need is surplus, not room
+			}
+			s = fill(loads, active, lo, hi, spare, fit)
 		}
 		worst := largestStartDeficit(loads, active, s, sole)
 		if worst >= 0 {

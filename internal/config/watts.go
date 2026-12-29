@@ -70,6 +70,21 @@ func (in *Installation) levelsAt(i int, v float64) (floorW, maxW, stepW, failSaf
 	return
 }
 
+// ownMaxW is the most load i could be commanded to at voltage v were the
+// site's hard limit not there, in watts.
+func (in *Installation) ownMaxW(i int, v float64) float64 {
+	l := in.loads[i]
+	d := l.Declaration
+	switch {
+	case d.Shape == device.Discrete:
+		return l.Floor
+	case d.Unit == device.Watts:
+		return stepDown(math.Min(d.Max, l.HardLimitA*l.Variant.MinV), l.Resolution)
+	default:
+		return stepDown(math.Min(d.Max, l.HardLimitA), l.StepA) * v
+	}
+}
+
 // coreAt is the decision core's configuration for load i at voltage v. It is
 // the one place a load's limits, step and voltage are combined, so the guard
 // against a load that could never run judges what it builds.
@@ -107,6 +122,7 @@ func (in *Installation) coreAt(i int, v float64) core.Config {
 			FailSafeTime:    l.FailSafeAfter,
 			FailSafeW:       failSafeW,
 			MaxSetBy:        in.maxSetBy(i),
+			OwnMaxW:         in.ownMaxW(i, v),
 			AlwaysAvailable: d.AlwaysAvailable,
 			CapacityWh:      l.CapacityKWh * 1000,
 			Efficiency:      l.Efficiency,

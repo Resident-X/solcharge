@@ -418,6 +418,10 @@ type Load struct {
 	FailSafeW    float64
 	// MaxSetBy is what sets the most the load may be commanded to.
 	MaxSetBy MaxSource
+	// OwnMaxW is the most the load could be commanded to were the site's hard
+	// limit not there, what surplus it misses is counted up to where that
+	// limit sets its maximum (REQ-MISSED-SURPLUS-001.C1). Zero for none.
+	OwnMaxW float64
 	// AlwaysAvailable declares a load that is always available, so it has no
 	// sessions (DEF-SESSION).
 	AlwaysAvailable bool
@@ -860,6 +864,11 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 		}
 	}
 	d := t.d
+	if d.Binding == BindingMaximum && cfg.siteSetsMax() {
+		// Its maximum is the site's hard limit's, not its own
+		// (REQ-LOSS-BY-CONSTRAINT-001.C1).
+		d.Binding, d.Reason = BindingSiteHardLimit, reason(BindingSiteHardLimit, nil, cfg.Zone)
+	}
 	// A limited forced run keeps its own words, with what ends a one-off
 	// request and no standing demand's sentence.
 	if !d.Limit.Holds() {
@@ -2098,6 +2107,12 @@ func lowestCap(caps ...float64) float64 {
 		}
 	}
 	return low
+}
+
+// siteSetsMax is whether the site's hard limit holds the load's maximum below
+// its own.
+func (cfg Config) siteSetsMax() bool {
+	return cfg.Load.MaxSetBy == MaxBySiteLimit && cfg.Load.OwnMaxW > cfg.CeilingW()
 }
 
 // allocBinding reports whether b is one of the allocator's waiting reasons.

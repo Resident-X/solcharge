@@ -27,9 +27,10 @@ var (
 	// the pending restart commands the floor and is spent (Restart), which
 	// reduces the load from 2000 W (ReducedAt); a load that follows its
 	// command is responding (NotResponding); and the fresh draw is the latest
-	// (DrawW). Every other field is still carried forward.
+	// (DrawW), which an ended underdraw cap's memory follows too (CapClaim).
+	// Every other field is still carried forward.
 	runningFreshResets = append(append([]string(nil), connectedResets...),
-		"StaleSince", "Restart", "ReducedAt", "NotResponding", "DrawW")
+		"StaleSince", "Restart", "ReducedAt", "NotResponding", "DrawW", "CapClaim")
 )
 
 // everyFieldSet is a previous state, at now, with every field set to a
