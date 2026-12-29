@@ -532,14 +532,16 @@ func TestAHeldShareCountsWhereAForcedRunHoldsTheRoom(t *testing.T) {
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: a load held by
 // a site limit that comes to deliver more slowly misses at most once: the share
 // that run delivered brings every later start forward. One that does not slow
-// starts no earlier on the days after.
+// starts no earlier on the days after. A forced run on another load holding the
+// room under the hard limit counts as a site limit holding the load.
 func TestASlowedLoadMissesAtMostOneDeadline(t *testing.T) {
 	if testing.Short() {
 		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, several virtual days.
-		t.Skip("slow: five cases of three virtual days; runs in the daily full run and on demand")
+		t.Skip("slow: six cases of three virtual days; runs in the daily full run and on demand")
 	}
 	t.Parallel()
 	demands := strings.Replace(carEvening, "days: [mon]", "days: [mon, tue, wed]", 1)
+	forced := demands + "  forced_runs:\n    - name: heat\n      load: heater\n      days: [mon, tue, wed]\n      from: \"09:00\"\n      until: \"19:00\"\n      power_w: 2000\n"
 	for _, c := range []struct {
 		name         string
 		limitA, capW float64
@@ -548,16 +550,22 @@ func TestASlowedLoadMissesAtMostOneDeadline(t *testing.T) {
 		firstDayMiss bool
 		share        float64
 		exact        bool
+		forced       bool
 	}{
-		{"import cap with house load", 0, 2500, 500, 1955, 0.8, true, 0.8, false},
-		{"import cap without house load", 0, 2000, 0, 1955, 0.8, true, 0.8, false},
-		{"hard limit", 11, 0, 500, 2530, 0.8, true, 0.8, false},
-		{"boundary: only just reachable after the slowdown", 0, 2500, 500, 1955, 0.61, true, 0.61, false},
-		{"near-miss: it does not slow", 0, 2500, 500, 1955, 1, false, 1, true},
+		{"import cap with house load", 0, 2500, 500, 1955, 0.8, true, 0.8, false, false},
+		{"import cap without house load", 0, 2000, 0, 1955, 0.8, true, 0.8, false, false},
+		{"hard limit", 11, 0, 500, 2530, 0.8, true, 0.8, false, false},
+		{"boundary: only just reachable after the slowdown", 0, 2500, 500, 1955, 0.61, true, 0.61, false, false},
+		{"near-miss: it does not slow", 0, 2500, 500, 1955, 1, false, 1, true, false},
+		{"hard limit beside a forced run", 20, 0, 500, 2300, 0.8, true, 0.8, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			d := siteDuo(t, c.limitA, c.capW, c.house, demands, carFirst, learned(t, 0))
+			policy, priority := demands, carFirst
+			if c.forced {
+				policy, priority = forced, "    - {load: heater, demand: heat}\n"+carFirst
+			}
+			d := siteDuo(t, c.limitA, c.capW, c.house, policy, priority, learned(t, 0))
 			d.car.SetYield(c.yield)
 			// Days at a time, the meter read every 30 s, inside its 50 s
 			// freshness.
