@@ -1,12 +1,12 @@
 id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C5
 type: criterion
-title: A load held by the import limit that slows misses at most one deadline
+title: A load held by an import cap or the site hard limit that slows misses at most one deadline
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  Through the decision boundary in virtual time, a load always held below full power by the import limit comes to deliver more slowly, with the target still reachable; at most one deadline is missed and every later one is met. Positive: with and without house load. Near-miss: a load that does not slow starts no earlier over the same days. Boundary: a slowdown that leaves the target exactly reachable. Out of scope: a load that reaches full power on some runs, and the learned-rate rule itself.
+  Through the decision boundary in virtual time, a load always held below full power by an import cap, or by the site hard limit, comes to deliver more slowly, with the target still reachable; at most one deadline is missed and every later one is met, with a case for each limit. The latest held run is remembered by the share it delivered of the energy the room allowed, and that share lowers the next latest start only while the room is below the load's most. Positive: with and without house load under the import cap. Near-miss: a load that does not slow starts no earlier over the same days. Boundary: a slowdown that leaves the target exactly reachable. Out of scope: a load that reaches full power on some runs, and any change to the learned rate.
 links:
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: criterion-of

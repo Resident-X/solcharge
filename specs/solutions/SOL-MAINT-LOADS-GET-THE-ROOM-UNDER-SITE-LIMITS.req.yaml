@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Loads under site limits get the room there is, and deadlines allow for it
 status: active
-version: 1
+version: 2
 text: |
   A load held by a limit of the site runs at what the limit leaves it, says so, and is started early enough for its deadline. One PR.
 
@@ -16,24 +16,36 @@ text: |
   - A load that cannot have all it would take under a site hard limit runs at the highest level that fits, at or above its floor, and is off only where its floor does not fit. Which load is served first follows the standing policy's order; a forced run keeps what a forced run is entitled to.
   - Its reason names the site's limit, and surplus it could not take is attributed to that limit.
   - The latest start of a deadline demand allows for the draw the load can receive under the site's limits beside the house load and the other loads, not only for its own rate.
-  - After a load held by an import limit comes to deliver more slowly, at most one deadline is missed.
+  - After a load held by an import limit or the site hard limit comes to deliver more slowly, at most one deadline is missed.
   - A load that becomes available takes the room there is at once.
   - Document correction: docs/MQTT.md says a run offered less than the load's most never lowers the learned rate. Through the window of kept runs it can, when such a run displaces a faster one. The document is corrected to say so; the rule does not change.
 
   ## Settled at the build's readiness step
-  - What house load the latest start assumes for the hours ahead, within what the deadline criteria require. No design can promise a target that house load rising later makes unreachable.
-  - How a slowdown is seen for a load that never gets its full draw because of the import limit. DEC-TIME-TO-TARGET-LEARNED-PER-LOAD rejects learning from runs held back to surplus and is silent on runs held by an import limit; if the answer changes what that decision says, amend it.
-  - How the members of one share group divide the room under a site hard limit, following how they split spare surplus (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS).
+  - The latest start assumes the load can draw the highest level it can be given in the room the site's limits leave it, and at least its floor. Under an import limit that room is the limit less the mean house load over a configured recent time, counting on no solar or battery, and less other loads' guaranteed draw. Under the site hard limit it is the limit less other loads' guaranteed draw. The room is rounded down to a level the load can be given.
+  - The mean is used because urgency does not drop back, so one brief rise must not start grid draw. Solar is not counted on because a sunny afternoon would hide the evening's house load. With no solar reading, the house load is the net import, never below zero.
+  - Another load's deadline demand is counted by time: where the two do not fit together, the start leaves time for the other's run if it is due no later, or for the part before this deadline if it ranks higher.
+  - A run held by an import limit or the site hard limit, or lowered from there only for drawing less than offered, is remembered by the share it delivered of the energy that room allowed. The latest such run lowers the next latest start, only while the room is below the load's most. None of this changes the learned rate, the expected finish or the warning of a miss.
+  - Room is given in the same order as surplus: guaranteed draw, then rank. A forced run still lowers no other load. A lower-ranked load gives up room after the give-way time. A share group's members split the room in the same single split as surplus, by the same weights, until surplus or room runs out; a share a member cannot use goes to the others, and an off member starts only where its floor fits beside those running.
+  - A load off with no surplus and no room gives the lack of surplus as its reason; the limit is named only where the load would otherwise run higher. A load whose maximum is set by the site's limit names that limit, and its missed surplus counts to the load's own maximum.
+
+  ## Placement
+  Extend the existing seams; no new package.
+  - Sharing the hard limit: internal/core allocate.go:275 (allocatePaired), :327 (grantSpare), :568 (share) and :752 (fill) take the hard limit as a second quantity beside surplus. The loop fills it at internal/loop/loop.go:873 from the command gate's count (gate.go:409), reusing that count and never a second copy. The battery entry takes none of it.
+  - Asking for what fits: widen roomRule (internal/core/forcedlimit.go:100) from forced runs to every load, and its cap in GuaranteedLevelW (internal/core/core.go:2160), so what is asked of the gate already fits and the gate stays as it is.
+  - Latest start: a planning room beside AchievableW (internal/core/core.go:2124), used only for the start in PlanDemand (deadline.go:835). AchievableW keeps serving the verdict and the urgent draw. Every place that builds deadline facts uses the same room: internal/loop/loop.go:1112 and internal/loop/todayplan.go:231, :714.
+  - Slowdown: a start-only memory beside the remembered rate, fed from count (deadline.go:300) and sentTo (loop.go:1134), as an optional field in the time-to-target state.
+
+  Rejected: the gate trimming raises, which changes the commissioning check and leaves the reason wrong; changing AchievableW itself, which moves alerts and shown times; changing the learned rate's rule, which would let a held run teach a low rate.
 
   ## Scope boundary
-  In: the site hard limit shared between loads, the latest start under site limits, learning under an import limit, the reason and attribution for a load held by the site hard limit, the document correction.
+  In: the site hard limit shared between loads, the latest start under site limits, learning under an import limit or the site hard limit, the reason and attribution for a load held by the site hard limit, the document correction.
   Out: changing any limit, the standing policy's order, the cautious default, the deadline margin or the give-way time.
   Out: a load held by its device protections. Out: any attestation.
 
   ## At close-out
   As for any slice; the criteria withdrawn for these faults are judged again.
-rationale: |-
-  The three faults share one cause: what a load can receive under the site's limits is known where a command is refused, but not where surplus is shared or a start is planned. Fixing them apart would rework the same seam.
+rationale: |
+  The faults have two causes. What a load can receive under the site's limits is known where a command is refused, but not where surplus is shared or a start is planned. Separately, nothing is learned from a slowdown of a load that a limit always holds. They rework the same planning and sharing seams, so one PR still.
 links:
   - target: JRN-UNATTENDED-DAY-001.C5
     type: targets
@@ -75,3 +87,7 @@ links:
     type: targets
   - target: PER-OWNER-001.C3
     type: targets
+  - target: DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE
+    type: justified-by
+  - target: DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS
+    type: justified-by
