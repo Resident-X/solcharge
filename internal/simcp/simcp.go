@@ -4,8 +4,8 @@
 // (DEC-SIMULATORS-SPEAK-DEVICE-INTERFACE, DEC-ONE-SIMULATED-SITE). It keeps
 // its charging profiles across a reconnect as a real charge point does, and
 // can be set to the deviations the system guards against: link loss,
-// implausible reports, refused commands, state changes it makes by itself and
-// faults (REQ-DEVICE-SIMULATOR-001.C2).
+// implausible reports, refused commands, state changes it makes by itself,
+// faults and a charge unrestricted by a limit that does not state one phase (REQ-DEVICE-SIMULATOR-001.C2).
 package simcp
 
 import (
@@ -199,6 +199,9 @@ type ChargePoint struct {
 	// failSafeDelay is how long after the profile's own lapse its fail-safe
 	// engages (REQ-DEVICE-SIMULATOR-001.C2).
 	failSafeDelay time.Duration
+	// needsOnePhase: a limit in force that does not state one phase does not
+	// restrict it.
+	needsOnePhase bool
 	// stampText, where set, gives the text of every timestamp it sends.
 	stampText func(time.Time) string
 }
@@ -365,6 +368,17 @@ func (cp *ChargePoint) SetReportedOffered(a *float64) {
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 	cp.offeredA = a
+}
+
+// SetUnrestrictedWithoutOnePhase makes it charge at its own maximum under any
+// limit in force that does not state one phase, a zero-amp limit included: a
+// charger that mishandles a limit with no phase count, or one for three.
+func (cp *ChargePoint) SetUnrestrictedWithoutOnePhase(on bool) {
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	cp.accrueLocked(cp.now()) // the energy drawn as it behaved until now
+	cp.needsOnePhase = on
+	cp.reconcileLocked(false)
 }
 
 // appliedA is a limit as it applies it: at its coarser resolution.
@@ -764,7 +778,7 @@ func (cp *ChargePoint) limitLocked(at time.Time) float64 {
 		if d := p.ChargingSchedule.Duration; d != nil && el >= time.Duration(*d)*time.Second {
 			continue
 		}
-		limit, found := 0.0, false
+		limit, found, phases := 0.0, false, 0
 		for i, per := range p.ChargingSchedule.ChargingSchedulePeriod {
 			if cp.holdLast && i > 0 {
 				break // the lapse to the fail-safe is ignored
@@ -774,10 +788,13 @@ func (cp *ChargePoint) limitLocked(at time.Time) float64 {
 				start += cp.failSafeDelay
 			}
 			if el >= start {
-				limit, found = per.Limit, true
+				limit, found, phases = per.Limit, true, per.NumberPhases
 			}
 		}
 		if found {
+			if cp.needsOnePhase && phases != 1 {
+				return cp.o.MaxA
+			}
 			return limit
 		}
 	}

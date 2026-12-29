@@ -77,6 +77,12 @@ func (r *rig) use(cp *simcp.ChargePoint) {
 // the new one that follows it.
 func newRig(t *testing.T, edits ...string) *rig {
 	t.Helper()
+	return newRigOn(t, device.Compiled(), edits...)
+}
+
+// newRigOn is [newRig] with the device types reg declares.
+func newRigOn(t *testing.T, reg *device.Registry, edits ...string) *rig {
+	t.Helper()
 	b, err := os.ReadFile(example)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +94,7 @@ func newRig(t *testing.T, edits ...string) *rig {
 		}
 		f = strings.Replace(f, edits[i], edits[i+1], 1)
 	}
-	inst, rep := config.Parse([]byte(f), device.Compiled())
+	inst, rep := config.Parse([]byte(f), reg)
 	if len(rep) > 0 {
 		t.Fatalf("the configuration is refused:\n%s", rep.Error())
 	}

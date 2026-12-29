@@ -26,7 +26,10 @@ import (
 //     every connection (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM), which lapses
 //     in five minutes.
 //   - Variants: a single phase at 230 V nominal, plausible 180-270 V, by the
-//     driver, which has no multi-phase variant yet.
+//     driver, which has no multi-phase variant yet. It states one phase, which
+//     every charging limit sent says: OCPP 1.6 assumes three where none is
+//     given, and a single-phase charger may mishandle a limit taken as
+//     three-phase (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM).
 //
 // It declares no device protections. Its commands are in current.
 var Charger = Declaration{
@@ -52,5 +55,5 @@ var Charger = Declaration{
 		{Name: MeasureVoltage, Reported: true},
 		{Name: MeasureEnergy, Reported: true},
 	},
-	Variants: []Variant{{Name: "single-phase", NominalV: 230, MinV: 180, MaxV: 270}},
+	Variants: []Variant{{Name: "single-phase", NominalV: 230, MinV: 180, MaxV: 270, Phases: 1}},
 }

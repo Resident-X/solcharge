@@ -783,12 +783,13 @@ func (l *link) unconfirmed(gen int, why string) {
 func (l *link) arm(gen int) {
 	d := l.d
 	same := func() bool { return l.gen == gen }
+	phases := d.cfg.Variant.Phases
 	var conf ocppj.StatusConf
 	err := l.call(ocppj.SetChargingProfile, ocppj.SetChargingProfileReq{ConnectorID: 0,
 		CsChargingProfiles: ocppj.ChargingProfile{ChargingProfileID: failSafeProfileID, StackLevel: 0,
 			ChargingProfilePurpose: ocppj.TxDefaultProfile, ChargingProfileKind: ocppj.Relative,
 			ChargingSchedule: ocppj.ChargingSchedule{ChargingRateUnit: "A",
-				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: d.failSafeA}}}}}, &conf, same)
+				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: d.failSafeA, NumberPhases: phases}}}}}, &conf, same)
 	if err != nil {
 		l.failed(gen, "installing its fail-safe", err)
 		return
@@ -992,13 +993,14 @@ func (l *link) limit(gen int, at time.Time, a float64, passed func() bool) bool 
 	// (DEC-CHARGER-DRIVER-OCPP-16-CENTRAL-SYSTEM).
 	back := (d.skew + time.Second - 1) / time.Second * time.Second
 	lapse := int(d.lapse()/time.Second) + int(back/time.Second)
+	phases := d.cfg.Variant.Phases
 	var conf ocppj.StatusConf
 	err := l.call(ocppj.SetChargingProfile, ocppj.SetChargingProfileReq{ConnectorID: 0,
 		CsChargingProfiles: ocppj.ChargingProfile{ChargingProfileID: commandProfileID, StackLevel: 1,
 			ChargingProfilePurpose: ocppj.TxDefaultProfile, ChargingProfileKind: ocppj.Absolute,
 			ChargingSchedule: ocppj.ChargingSchedule{StartSchedule: ocppj.Time(now.Add(-back)), ChargingRateUnit: "A",
-				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: a},
-					{StartPeriod: lapse, Limit: d.failSafeA}}}}}, &conf,
+				ChargingSchedulePeriod: []ocppj.ChargingSchedulePeriod{{StartPeriod: 0, Limit: a, NumberPhases: phases},
+					{StartPeriod: lapse, Limit: d.failSafeA, NumberPhases: phases}}}}}, &conf,
 		func() bool { return l.on(gen, at) && (a <= d.floorA() || l.confirmed()) && passed() })
 	d.mu.Lock()
 	defer d.mu.Unlock()
