@@ -251,3 +251,31 @@ func TestAMaximumSetByTheSiteLimitNamesItAndCountsToTheOwnMaximum(t *testing.T) 
 		t.Errorf("the surplus counted as missed against the site's hard limit is %.0f Wh, want about 1 kWh", missed)
 	}
 }
+
+// REQ-START-SUSTAINED-001.C2, REQ-LOSS-BY-CONSTRAINT-001.C1: after surplus
+// for both has lasted under the hard limit, a load that becomes available
+// starts at once at the highest level that fits, without waiting for the
+// surplus to last again; a step below its floor it does not start.
+func TestALoadBecomingAvailableStartsAtOnceInTheRoomLeft(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		limitW float64
+		van    float64
+	}{
+		{"positive: room well above its floor", 4600 + 2300, 2300},
+		{"near-miss: a step below its floor", 4600 + 1380 - 230, 0},
+		{"boundary: exactly its floor", 4600 + 1380, 1380},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := limitedPairWith(t, c.limitW, daytime("car solar", "car")+window("van solar", "van", "11:10"), "", twoSolar)
+			if car, vanW := p.within(t, 9*time.Minute, c.limitW); car != 4600 || vanW != 0 {
+				t.Fatalf("before its demand begins the loads draw %v W and %v W, want 4600 and 0", car, vanW)
+			}
+			_, vanW := p.within(t, 90*time.Second, c.limitW)
+			p.loop.Stop()
+			if vanW != c.van {
+				t.Errorf("half a minute after its demand begins the van draws %v W, want %v", vanW, c.van)
+			}
+		})
+	}
+}
