@@ -607,9 +607,9 @@ func TestASlowedLoadMissesAtMostOneDeadline(t *testing.T) {
 // learned to deliver less than it is commanded is not discounted twice. The
 // car is learned at 3680 W and the 4700 W cap leaves it 4140 W, above that and
 // below its most. One that draws no more than its own 3680 W, and never slows,
-// starts on the second day as on the first. One that delivers 80 % of whatever
-// it is commanded delivers 3312 W in that room, and the second day is planned
-// at that, not at 80 % of its learned rate.
+// starts on the second day as on the first. One that delivers 75 % of whatever
+// it is commanded delivers 3105 W in that room, and the second day is planned
+// at that, not at 75 % of its learned rate.
 func TestALoadThatAlwaysDeliversLessIsNotDiscountedTwice(t *testing.T) {
 	t.Parallel()
 	demands := strings.Replace(carEvening, "days: [mon]", "days: [mon, tue]", 1)
@@ -620,7 +620,7 @@ func TestALoadThatAlwaysDeliversLessIsNotDiscountedTwice(t *testing.T) {
 		share, atW float64
 	}{
 		{"its own draw limit", 3680, 1, 0, 3680},
-		{"its own losses", 0, 0.8, 0.8, 3312},
+		{"its own losses", 0, 0.75, 0.75, 3105},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

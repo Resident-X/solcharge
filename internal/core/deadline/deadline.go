@@ -566,12 +566,10 @@ func (l *Learner) endRun(cfg Config) {
 }
 
 // remember judges the run against what it was offered, for the latest start
-// alone (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD). A shortfall of more than half
-// the tolerance, below the offer and the rate both, is remembered by its share
-// of the offer and its power; one that delivers the remembered share again
-// never lowers the power, nor brings back one given up. Any other run raises
-// what is remembered. With nothing remembered, a smaller shortfall is within
-// half the tolerance of the whole, so nothing is kept of it.
+// alone (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD). A shortfall of more than the
+// tolerance, below the offer and the rate both, replaces what is remembered by
+// its share of the offer and its power. Any other run raises the share, and
+// drops the power once it delivers more than it by the tolerance.
 func (l *Learner) remember(cfg Config) {
 	h := l.Held
 	// A run too short, or too uncertain in its timing to teach, says nothing.
@@ -580,29 +578,20 @@ func (l *Learner) remember(cfg Config) {
 		return
 	}
 	offered, delivered := h.AllowedWh/h.For.Hours(), h.DeliveredWh/h.For.Hours()
-	share, band := math.Min(delivered/offered, 1), cfg.Tolerance/2
+	share := math.Min(delivered/offered, 1)
 	rate, _ := l.Rate(cfg)
-	short := delivered < math.Min(offered, rate)*(1-band)
-	again := l.HeldShare > 0 && math.Abs(share-l.HeldShare) <= band*l.HeldShare
-	switch {
-	case short && !again:
+	if delivered < math.Min(offered, rate)*(1-cfg.Tolerance)*(1-1e-9) {
 		l.HeldShare, l.HeldCeilingW = share, delivered
 		return
-	case l.HeldShare <= 0:
+	}
+	if l.HeldShare <= 0 {
 		return
-	case again:
-		if l.HeldCeilingW > 0 {
-			l.HeldCeilingW = math.Max(l.HeldCeilingW, delivered)
-		}
-	case delivered > l.HeldCeilingW*(1+cfg.Tolerance):
+	}
+	if delivered > l.HeldCeilingW*(1+cfg.Tolerance) {
 		l.HeldCeilingW = 0
 	}
-	if short {
-		l.HeldShare = share
-	} else {
-		l.HeldShare = math.Max(l.HeldShare, share)
-	}
-	if l.HeldCeilingW == 0 && l.HeldShare >= 1-band {
+	l.HeldShare = math.Max(l.HeldShare, share)
+	if l.HeldCeilingW == 0 && l.HeldShare >= 1-cfg.Tolerance {
 		l.HeldShare = 0
 	}
 }

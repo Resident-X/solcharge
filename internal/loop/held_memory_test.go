@@ -2,6 +2,7 @@ package loop_test
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,12 +53,13 @@ func slowTicks(text string) string {
 // may have its own room: under the import cap with 500 W of house load, or,
 // with hardA set, under that hard limit of the site, where a day with less than
 // the most room has a forced run of the heater holding 2300 W of it. The car
-// starts knowing learnedW.
+// starts knowing learnedW. Each day begins at midnight, early enough for the
+// longest run, so a miss is never from starting the loop too late.
 func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay) heldRun {
 	t.Helper()
 	dir := knownAt(t, learnedW, 0)
 	daily := "  demands:\n    - name: by evening\n      load: car\n      days: [mon, tue, wed, thu, fri, sat, sun]\n" +
-		"      from: \"09:00\"\n      until: \"19:00\"\n      target_kwh: 8\n      deadline: \"18:00\"\n"
+		"      from: \"00:00\"\n      until: \"19:00\"\n      target_kwh: 8\n      deadline: \"18:00\"\n"
 	var r heldRun
 	var d *duo
 	for i, day := range days {
@@ -67,11 +69,12 @@ func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay) heldRun 
 			capW = day.roomW + 500
 		case hardA > 0 && day.roomW < math.Min(4600, hardA*230):
 			demands += "  forced_runs:\n    - name: heat\n      load: heater\n      days: [mon, tue, wed, thu, fri, sat, sun]\n" +
-				"      from: \"09:00\"\n      until: \"19:00\"\n      power_w: 2000\n"
+				"      from: \"00:00\"\n      until: \"19:00\"\n      power_w: 2000\n"
 			priority = "    - {load: heater, demand: heat}\n" + carFirst
 		}
 		at := time.Duration(i) * 24 * time.Hour
-		d = newDuoSite(t, t0.Add(at), demands, priority, protect.Declared{}, dir,
+		midnight := at - time.Duration(t0.Hour())*time.Hour
+		d = newDuoSite(t, t0.Add(midnight), demands, priority, protect.Declared{}, dir,
 			func(*device.Declaration) {}, slowTicks(limited(limitA, capW)))
 		d.site.SetHouse(simsite.Constant(500))
 		d.site.SetSolar(simsite.Constant(0))
@@ -84,7 +87,7 @@ func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay) heldRun 
 			stop()
 		}
 		d.loop.Start()
-		to(at + 5*time.Minute)
+		to(midnight + 5*time.Minute)
 		r.starts = append(r.starts, d.latestStart(t, "car"))
 		to(at + 8*time.Hour + 5*time.Minute)
 		d.loop.Stop()
@@ -100,67 +103,71 @@ func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay) heldRun 
 }
 
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: a load that
-// slows twice, first to 90 % and then to 72 % of its offer, both up to 3200 W,
-// misses at most one deadline for each, the second on a day with less room: the
-// next day is planned at what that run delivered.
-func TestASecondSlowdownAtALowerRoomMissesOnlyOnce(t *testing.T) {
+// slows twice, by more than the tolerance of its offer each time, misses at
+// most one deadline for each, whatever room the days after the second slowdown
+// have: what the slower run delivered replaces what was remembered.
+func TestASecondSlowdownMissesOnlyOnce(t *testing.T) {
 	t.Parallel()
-	first, second := heldCar{0.9, 3200}, heldCar{0.72, 3200}
-	r := runHeldDays(t, 0, 4600, []heldDay{{4500, first}, {4500, first}, {4200, first}, {3600, second}, {4200, second}})
-	if !r.met[1] || !r.met[2] || !r.met[4] || r.misses() > 2 {
-		t.Errorf("met %v, want at most the first and fourth days missed", r.met)
-	}
-}
-
-// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a run delivers the remembered share
-// again only within half the tolerance of that share, so of a share of 0.4,
-// within 0.02. Only then is the remembered power kept; otherwise what the run
-// delivered replaces it.
-func TestTheSameShareIsJudgedAgainstTheRememberedShare(t *testing.T) {
-	t.Parallel()
+	high, higher := heldCar{0.9, 3200}, heldCar{0.72, 3200}
+	low, lower := heldCar{0.9, 1600}, heldCar{0.698, 1600}
 	for _, c := range []struct {
-		name  string
-		yield float64
-		kept  bool
+		name string
+		days []heldDay
+		may  []int // the days, from 0, that may be missed: one for each slowdown
 	}{
-		{"just inside, below", 0.385, true},
-		{"just inside, above", 0.415, true},
-		{"just outside, below", 0.375, false},
-		{"just outside, above", 0.425, false},
+		{"the slower run at a lower room", []heldDay{{4500, high}, {4500, high}, {4200, high}, {3600, higher}, {4200, higher}}, []int{0, 3}},
+		{"the slower run near the remembered share", []heldDay{{2500, low}, {2500, low}, {2000, lower}, {4200, lower}}, []int{0, 2}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
-			f, err := state.Empty().With(loop.LearnedRateSection, map[string]deadline.Learner{
-				"car": {Samples: []float64{4600, 4600, 4600}, HeldShare: 0.4, HeldCeilingW: 3000}})
-			if err != nil {
-				t.Fatal(err)
+			r := runHeldDays(t, 0, 4600, c.days)
+			for i, met := range r.met {
+				if !met && !slices.Contains(c.may, i) {
+					t.Errorf("met %v, want only days %v (from 0) missed", r.met, c.may)
+				}
 			}
-			if err := state.Write(dir, f); err != nil {
-				t.Fatal(err)
-			}
+		})
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a run is a shortfall only where it
+// delivers less than its offer by more than the learning tolerance, a tenth: of
+// an offer of 4600 W, less than 4140 W.
+func TestOnlyAShortfallBeyondTheToleranceIsRemembered(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name       string
+		yield      float64
+		remembered bool
+	}{
+		{"positive: beyond the tolerance", 0.85, true},
+		{"just beyond", 0.89, true},
+		{"boundary: the tolerance", 0.9, false},
+		{"near-miss: just within", 0.91, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := knownAt(t, 4600, 0)
 			d := cappedDuo(t, dir, 0, 500)
 			d.car.SetYield(c.yield)
 			d.loop.Start()
 			d.to(8 * time.Hour)
 			d.loop.Stop()
-			if f, err = state.Read(dir); err != nil {
+			f, err := state.Read(dir)
+			if err != nil {
 				t.Fatal(err)
 			}
 			var rates map[string]deadline.Learner
 			if ok, err := f.Get(loop.LearnedRateSection, &rates); !ok || err != nil {
 				t.Fatalf("no learned rate section: %v %v", ok, err)
 			}
+			wantShare, wantW := 0.0, 0.0
+			if c.remembered {
+				wantShare, wantW = c.yield, 4600*c.yield
+			}
 			got := rates["car"]
-			if math.Abs(got.HeldShare-c.yield) > 0.003 {
-				t.Fatalf("the run is remembered at a share of %v, want %v: the case proves nothing", got.HeldShare, c.yield)
-			}
-			want := 3000.0
-			if !c.kept {
-				want = 4600 * c.yield
-			}
-			if math.Abs(got.HeldCeilingW-want) > 20 {
-				t.Errorf("the remembered power is %v W, want %v W", got.HeldCeilingW, want)
+			if math.Abs(got.HeldShare-wantShare) > 0.003 || math.Abs(got.HeldCeilingW-wantW) > 20 {
+				t.Errorf("remembered share %v and power %v W, want %v and %v W", got.HeldShare, got.HeldCeilingW, wantShare, wantW)
 			}
 		})
 	}
@@ -237,25 +244,33 @@ func TestASlowedLoadMissesAtMostOnceWhateverRoomLaterDaysHave(t *testing.T) {
 }
 
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load that takes all it is offered, up
-// to its own fixed limit, and does not slow starts no earlier than with nothing
+// to its own fixed limit, or all but less than the tolerance of it, and does
+// not slow starts no earlier than with nothing
 // remembered.
 func TestALoadThatDoesNotSlowStartsNoEarlier(t *testing.T) {
 	t.Parallel()
 	for _, load := range []struct {
 		name     string
+		yield    float64
 		ownW     float64
 		learnedW float64
-	}{{"at its full rate", 0, 4600}, {"up to a fixed power", 3680, 3680}} {
+	}{{"at its full rate", 1, 0, 4600}, {"up to a fixed power", 1, 3680, 3680}, {"at 93 % of its offer", 0.93, 0, 4600}} {
 		for _, name := range []string{"2700/4200", "2000/2700", "rising", "hard 2300/4600"} {
 			seq := heldSequences[name]
 			t.Run(load.name+", "+name, func(t *testing.T) {
 				t.Parallel()
-				r := runHeldDays(t, seq.hardA, load.learnedW, daysOf(heldCar{1, load.ownW}, seq.rooms...))
-				if r.misses() != 0 {
+				r := runHeldDays(t, seq.hardA, load.learnedW, daysOf(heldCar{load.yield, load.ownW}, seq.rooms...))
+				// A shortfall within the tolerance is not remembered and may, on
+				// a long run, miss by minutes: an accepted cost.
+				if load.yield == 1 && r.misses() != 0 {
 					t.Errorf("met %v, want every day", r.met)
 				}
 				for i, got := range r.starts {
-					if want := roomStart(i, load.learnedW, seq.rooms[i]); got.Before(want.Add(-time.Second)) {
+					// No earlier than the load needs: it delivers its share of
+					// what the room leaves it.
+					due := startAt(i, math.Inf(1))
+					need := time.Duration(float64(due.Sub(roomStart(i, load.learnedW, seq.rooms[i]))) / load.yield)
+					if want := due.Add(-need); got.Before(want.Add(-time.Second)) {
 						t.Errorf("day %d: the latest start is %v, want no earlier than %v", i+1, got, want)
 					}
 				}
