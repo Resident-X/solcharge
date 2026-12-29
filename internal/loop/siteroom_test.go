@@ -72,7 +72,7 @@ func TestTheLowerRankedLoadTakesWhatTheHardLimitLeaves(t *testing.T) {
 		van    float64
 	}{
 		{"positive: room well above the floor", 4600 + 2300, 2300},
-		{"near-miss: room one step below the floor", 4600 + 1380 - 230, 0},
+		{"near-miss: room one step below the floor", 4600 + 1380 - 115, 0},
 		{"boundary: room exactly the floor", 4600 + 1380, 1380},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -146,7 +146,7 @@ func TestAForcedRunAndASurplusLoadShareTheHardLimit(t *testing.T) {
 		follow float64
 	}{
 		{"positive: run on the lower-ranked load", "van", 4600 + 2300, 2300},
-		{"near-miss: a step below the follower's floor", "van", 4600 + 1380 - 230, 0},
+		{"near-miss: a step below the follower's floor", "van", 4600 + 1380 - 115, 0},
 		{"boundary: exactly the follower's floor", "van", 4600 + 1380, 1380},
 		{"positive: run on the higher-ranked load", "car", 4600 + 2300, 2300},
 	} {
@@ -263,7 +263,7 @@ func TestALoadBecomingAvailableStartsAtOnceInTheRoomLeft(t *testing.T) {
 		van    float64
 	}{
 		{"positive: room well above its floor", 4600 + 2300, 2300},
-		{"near-miss: a step below its floor", 4600 + 1380 - 230, 0},
+		{"near-miss: a step below its floor", 4600 + 1380 - 115, 0},
 		{"boundary: exactly its floor", 4600 + 1380, 1380},
 	} {
 		t.Run(c.name, func(t *testing.T) {
