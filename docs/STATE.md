@@ -104,6 +104,20 @@ the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
 of `samples`. The latest start, and the urgency judged from it, also allow for the
 last of `samples` where that is slower; the verdict and the expected time do not.
 
+`held_share` is the share of the energy its room allowed that the latest run
+held by an import cap or the site's hard limit delivered; it brings the latest
+start forward while the limits leave the load less than its most, and changes no
+rate. `held` is that measurement for the run in progress: `span_for` and
+`span_wh` the held time and allowed energy since the energy meter last moved, and
+`for`, `allowed_wh` and `delivered_wh` those of the steps wholly held.
+
+`sections.house-load` is the site's house load over the recent time
+(`house_load_mean_time`), written with the time-to-target section: `minutes`
+holds, for each minute, `at`, the `sum_w` of its readings and their number `n`,
+and `read` is when the latest grid reading counted was received. The mean is what
+an import cap leaves a load for its latest start. After a restart the minutes no
+older than the recent time are kept.
+
 The run in progress is `in_run` and `run_for`, the time it has counted not held
 back and not discarded. The load is offered its most when commanded less than a
 step short of the most it can be commanded to, or when its offer came down from
