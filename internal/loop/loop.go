@@ -1431,11 +1431,6 @@ func (l *Loop) persist(now time.Time) {
 		}
 	}
 	l.putDeadlines()
-	if len(l.books) > 0 {
-		if err := l.saver.PutSection(HouseLoadSection, l.house); err != nil {
-			l.written(err)
-		}
-	}
 }
 
 // putDeadlines hands the writer the learned rates and deadline occurrences of
@@ -1455,6 +1450,10 @@ func (l *Loop) putDeadlines() {
 			l.written(err)
 		}
 		if err := l.saver.PutSection(DeadlinesSection, books); err != nil {
+			l.written(err)
+		}
+		// The mean house load is kept with the time-to-target records.
+		if err := l.saver.PutSection(HouseLoadSection, l.house); err != nil {
 			l.written(err)
 		}
 	}
