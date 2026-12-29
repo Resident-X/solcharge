@@ -128,13 +128,23 @@ type Learner struct {
 	RegAt   time.Time `json:"reg_at,omitzero"`
 	RunRead bool      `json:"run_read,omitempty"`
 	// Held is the run's measurement of the energy it delivered against what it
-	// was offered. HeldShare and HeldCeilingW are what is remembered of a
-	// shortfall, the share of the offer and the power delivered, zero for
-	// none: they move the latest start alone, never the rate or the expected
-	// finish (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
-	Held         HeldRun `json:"held,omitzero"`
-	HeldShare    float64 `json:"held_share,omitempty"`
-	HeldCeilingW float64 `json:"held_ceiling_w,omitempty"`
+	// was offered, and LastRun the latest run it measured. HeldShare and
+	// HeldCeilingW are what is remembered of a late finish, the share of the
+	// offer and the power delivered, zero for none: they move the latest start
+	// alone, never the rate or the expected finish
+	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+	Held         HeldRun  `json:"held,omitzero"`
+	LastRun      Measured `json:"last_run,omitzero"`
+	HeldShare    float64  `json:"held_share,omitempty"`
+	HeldCeilingW float64  `json:"held_ceiling_w,omitempty"`
+}
+
+// Measured is what one run delivered: the share of what it was offered, the
+// power, and when the run was last seen.
+type Measured struct {
+	Share float64   `json:"share,omitempty"`
+	W     float64   `json:"watts,omitempty"`
+	At    time.Time `json:"at,omitzero"`
 }
 
 // HeldRun is what a run has delivered while offered a level held by a site
@@ -546,9 +556,7 @@ func (l *Learner) RestartTotals() {
 // endRun completes the run in progress, keeping the rate it teaches, if any.
 // The learned step is kept.
 func (l *Learner) endRun(cfg Config) {
-	// Before this run's rate is added: the shortfall is judged against the
-	// rate that was in use.
-	l.remember(cfg)
+	l.keepRun(cfg)
 	if rate, ok := l.teaches(cfg); l.InRun && ok {
 		l.Samples = append(l.Samples, rate)
 		keep := max(cfg.Runs, 1)
@@ -565,38 +573,44 @@ func (l *Learner) endRun(cfg Config) {
 	l.Anchored, l.Discarded, l.Below, l.RunRead = false, false, false, false
 }
 
-// remember judges the run against what it was offered, for the latest start
-// alone (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD). A shortfall of more than the
-// tolerance, below the offer and the rate both, replaces what is remembered by
-// its share of the offer and its power. Any other run raises both to what it
-// delivered. The power is forgotten within the tolerance of the learned rate,
-// and then the share within the tolerance of the whole.
-func (l *Learner) remember(cfg Config) {
+// measured is what the run in progress has delivered, where it has measured
+// long and surely enough to say.
+func (l *Learner) measured(cfg Config) (Measured, bool) {
 	h := l.Held
 	// A run too short, or too uncertain in its timing to teach, says nothing.
 	if h.For <= 0 || h.For < cfg.MinRun || h.AllowedWh <= 0 ||
 		float64(h.Unsure) > cfg.Tolerance*float64(h.For)*(1+1e-9) {
+		return Measured{}, false
+	}
+	return Measured{Share: math.Min(h.DeliveredWh/h.AllowedWh, 1), W: h.DeliveredWh / h.For.Hours(), At: l.LastAt}, true
+}
+
+// keepRun keeps the ending run's measurement. Where a late finish is
+// remembered, the run raises each part of it that it delivered more of
+// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+func (l *Learner) keepRun(cfg Config) {
+	m, ok := l.measured(cfg)
+	if !ok {
 		return
 	}
-	offered, delivered := h.AllowedWh/h.For.Hours(), h.DeliveredWh/h.For.Hours()
-	share := math.Min(delivered/offered, 1)
-	rate, _ := l.Rate(cfg)
-	if delivered < math.Min(offered, rate)*(1-cfg.Tolerance)*(1-1e-9) {
-		l.HeldShare, l.HeldCeilingW = share, delivered
-		return
+	l.LastRun = m
+	if l.HeldShare > 0 {
+		l.HeldShare = math.Max(l.HeldShare, m.Share)
+		l.HeldCeilingW = math.Max(l.HeldCeilingW, m.W)
 	}
-	if l.HeldShare <= 0 {
-		return
+}
+
+// late remembers, for an occurrence begun at since whose deadline passed with
+// its target short, what its latest measured run delivered: the run in
+// progress so far, or else the last one seen after the occurrence began. With
+// neither, what was remembered stays (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+func (l *Learner) late(cfg Config, since time.Time) {
+	m, ok := l.measured(cfg)
+	if !ok {
+		m, ok = l.LastRun, l.LastRun.At.After(since)
 	}
-	l.HeldShare = math.Max(l.HeldShare, share)
-	if l.HeldCeilingW > 0 {
-		l.HeldCeilingW = math.Max(l.HeldCeilingW, delivered)
-	}
-	if l.HeldCeilingW >= rate*(1-cfg.Tolerance)*(1-1e-9) {
-		l.HeldCeilingW = 0
-	}
-	if l.HeldCeilingW == 0 && l.HeldShare >= 1-cfg.Tolerance {
-		l.HeldShare = 0
+	if ok {
+		l.HeldShare, l.HeldCeilingW = m.Share, m.W
 	}
 }
 
@@ -803,8 +817,8 @@ type Book struct {
 // Step brings the book up to date at the decision, for the deadline demands
 // the standing demands and the one-off request give now, and says each one's
 // plan. A demand that is no longer given ends: its record closes. The load's
-// learner l gives the predicted rate.
-func (b *Book) Step(cfg Config, l Learner, f Facts, ds []Demand) map[string]Plan {
+// learner l gives the predicted rate, and is told of a deadline missed.
+func (b *Book) Step(cfg Config, l *Learner, f Facts, ds []Demand) map[string]Plan {
 	if b.Pending == nil {
 		b.Pending = map[string]*Occurrence{}
 	}
@@ -815,7 +829,7 @@ func (b *Book) Step(cfg Config, l Learner, f Facts, ds []Demand) map[string]Plan
 	}
 	for _, k := range b.keys() {
 		if p := b.Pending[k]; !live[k] || !p.Start.Equal(startOf(ds, k)) {
-			b.end(cfg, f, k, p, "its window or session ended, or the demand was withdrawn")
+			b.end(cfg, l, f, k, p, "its window or session ended, or the demand was withdrawn")
 		}
 	}
 	for _, d := range ds {
@@ -842,7 +856,7 @@ func (b *Book) Step(cfg Config, l Learner, f Facts, ds []Demand) map[string]Plan
 			case f.Stopped:
 				p.Stopped = true
 			default:
-				p.Missed, p.ShortfallWh = true, remaining
+				missed(cfg, l, f, p, remaining)
 			}
 		}
 		if reached {
@@ -850,7 +864,7 @@ func (b *Book) Step(cfg Config, l Learner, f Facts, ds []Demand) map[string]Plan
 			p.Done = true
 			continue
 		}
-		pl := PlanDemand(cfg, l, f, p.Deadline, remaining, p.Standing(), nil).Plan
+		pl := PlanDemand(cfg, *l, f, p.Deadline, remaining, p.Standing(), nil).Plan
 		if pl.Dropped {
 			p.Held = nil // nothing before a dropped urgency counts against a miss
 		}
@@ -948,7 +962,7 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 		room = f.StartW
 	}
 	// latestAt is the latest start at the rate given, and no faster than what
-	// is remembered of a shortfall: the share of the room and the power. The
+	// is remembered of a late finish: the share of the room and the power. The
 	// share is taken off the room, never off a rate the load has already been
 	// learned to stay under.
 	runAt := func(rate float64) time.Duration {
@@ -1146,7 +1160,7 @@ func (b *Book) hold(p *Occurrence, d Demand, remaining float64, f Facts) {
 // end closes the occurrence k that is no longer given: judged at its end where
 // its deadline was not judged, and dropped. An occurrence already closed is
 // only dropped.
-func (b *Book) end(cfg Config, f Facts, k string, p *Occurrence, by string) {
+func (b *Book) end(cfg Config, l *Learner, f Facts, k string, p *Occurrence, by string) {
 	if !p.Done {
 		if !p.Judged {
 			p.Judged = true
@@ -1157,7 +1171,7 @@ func (b *Book) end(cfg Config, f Facts, k string, p *Occurrence, by string) {
 				p.StoppedAt, p.StopShortfallWh = f.Now, shortfallUnit(p.RemainingWh)
 			}
 			if p.StoppedAt.IsZero() {
-				p.Missed, p.ShortfallWh = true, p.RemainingWh
+				missed(cfg, l, f, p, p.RemainingWh)
 			} else {
 				p.Stopped = true
 			}
@@ -1165,6 +1179,17 @@ func (b *Book) end(cfg Config, f Facts, k string, p *Occurrence, by string) {
 		b.close(cfg, f, k, p, time.Time{}, by)
 	}
 	delete(b.Pending, k)
+}
+
+// missed judges the occurrence a miss with no stop in force. Only once its
+// deadline has passed does the load remember what it managed: a car unplugged,
+// or a demand withdrawn, before it says nothing of the load
+// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+func missed(cfg Config, l *Learner, f Facts, p *Occurrence, shortfallWh float64) {
+	p.Missed, p.ShortfallWh = true, shortfallWh
+	if !f.Now.Before(p.Deadline) {
+		l.late(cfg, p.Start)
+	}
 }
 
 // close writes the occurrence's record.

@@ -10,7 +10,7 @@ import (
 // rate and of when the grid starts is what the program does: a run offered
 // less can lower the learned rate by displacing a faster one, and the start
 // allows for the room under the site's limits, the recent mean house load,
-// other loads' deadlines and slower delivery seen while a limit held the load.
+// other loads' deadlines and what the load managed when it last finished late.
 func TestTheDocumentsStateWhatTheLatestStartAllowsFor(t *testing.T) {
 	read := func(path string) string {
 		b, err := os.ReadFile(path)
@@ -31,13 +31,13 @@ func TestTheDocumentsStateWhatTheLatestStartAllowsFor(t *testing.T) {
 		"the room the site's limits leave the load",
 		"the recent mean house load",
 		"other loads' deadlines",
-		"slower delivery seen while a limit held the load",
+		"what the load managed when it last finished late",
 	} {
 		if n := strings.Count(mqtt, want); n < 2 {
 			t.Errorf("docs/MQTT.md states %q %d times, want it wherever it says when the grid starts", want, n)
 		}
 	}
-	for _, want := range []string{"`sections.house-load`", "house_load_mean_time", "`held_share`", "`held_ceiling_w`"} {
+	for _, want := range []string{"`sections.house-load`", "house_load_mean_time", "`held_share`", "`held_ceiling_w`", "`last_run`"} {
 		if !strings.Contains(state, want) {
 			t.Errorf("docs/STATE.md does not describe %s", want)
 		}

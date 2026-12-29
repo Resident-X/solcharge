@@ -65,7 +65,7 @@ func (p *dplan) tick() core.Decision {
 	f := deadline.Facts{Now: now, AchievableW: p.cfg.AchievableW(*in), DrawW: p.l.Drawing(), DrawFresh: true,
 		Binding: string(p.l.D.Binding), Zone: time.UTC, MaxGap: time.Minute,
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }}
-	p.planOf = p.dbook.Step(p.cfg.Deadline, p.lr, f, demand.Deadlines(time.UTC, p.entries, p.trk.Occ, now, ov))
+	p.planOf = p.dbook.Step(p.cfg.Deadline, &p.lr, f, demand.Deadlines(time.UTC, p.entries, p.trk.Occ, now, ov))
 	p.out = demand.ResolveWithPlans(time.UTC, p.entries, p.trk.Occ, now, ov, p.planOf)
 	in.Request = core.Request{}
 	switch v.Command {

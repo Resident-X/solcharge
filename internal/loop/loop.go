@@ -1169,7 +1169,7 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, cfg cor
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound,
 		Stopped: in.Request.Kind == core.RequestStop, StartW: look.Load(name).StartW, MostW: cfg.CeilingW(), Lead: look.Lead(name)}
-	plans := book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
+	plans := book.Step(cfg.Deadline, lr, facts, demand.DeadlinesOf(served))
 	for _, p := range plans {
 		if p.LookFailed {
 			lr.RestartTotals()

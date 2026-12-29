@@ -107,12 +107,15 @@ the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
 of `samples`. The latest start, and the urgency judged from it, also allow for the
 last of `samples` where that is slower; the verdict and the expected time do not.
 
-`held_share` and `held_ceiling_w` are what is remembered of a run that delivered
-less than it was offered (the level an import cap or the site's hard limit held
-it at, or else its most): the share of the offer it delivered, and the power in
-watts. Either is absent for none. The latest start assumes no more than the
-room, the room times the share, and that power; neither changes a rate. Later
-runs raise or drop them. `held` is that measurement for the run in progress:
+`held_share` and `held_ceiling_w` are what is remembered of a late finish: when
+a deadline passes with the target short and no stop in force, the share of the
+offer (the level an import cap or the site's hard limit held the load at, or else
+its most) that the latest measured run of that occurrence delivered, and its
+power in watts. Either is absent for none. The latest start assumes no more than
+the room, the room times the share, and that power; neither changes a rate. Every
+later measured run raises either where it delivered more. `last_run` is the
+latest measured run: its `share`, its power `watts`, and `at`, when it was last
+seen. `held` is that measurement for the run in progress:
 `span_for` and `span_wh` the offered time and energy since the energy meter last
 moved, `for`, `allowed_wh` and `delivered_wh` those of the steps wholly
 offered, `unsure` their timing uncertainty (above the learning tolerance of the

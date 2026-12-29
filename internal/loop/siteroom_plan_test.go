@@ -86,7 +86,8 @@ func TestTheLatestStartAllowsForTheRoomUnderAnImportCap(t *testing.T) {
 }
 
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a run an import cap holds that delivers
-// only 80 % of what the room allowed is remembered by that share, and the next
+// only 80 % of what the room allowed, and so finishes late, is remembered by
+// that share, and the next
 // latest start under the cap allows for it: 8 kWh at 80 % of 1955 W is due at
 // 12:38:05, an hour and a minute earlier, and is met by a car that slow. With
 // room for the load's full power the share counts too: 80 % of 4600 W.
@@ -535,8 +536,8 @@ func TestAHeldShareCountsWhereAForcedRunHoldsTheRoom(t *testing.T) {
 }
 
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: a load held by
-// a site limit that comes to deliver more slowly misses at most once: the share
-// that run delivered brings every later start forward. One that does not slow
+// a site limit that comes to deliver more slowly misses at most once: what it
+// managed when late brings every later start forward. One that does not slow
 // starts no earlier on the days after. A forced run on another load holding the
 // room under the hard limit counts as a site limit holding the load.
 func TestASlowedLoadMissesAtMostOneDeadline(t *testing.T) {

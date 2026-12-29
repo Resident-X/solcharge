@@ -156,7 +156,7 @@ func demandOf(delivered float64) []deadline.Demand {
 
 func planAt(t *testing.T, b *deadline.Book, l deadline.Learner, f deadline.Facts, delivered float64) deadline.Plan {
 	t.Helper()
-	p, ok := b.Step(cfg, l, f, demandOf(delivered))["by evening"]
+	p, ok := b.Step(cfg, &l, f, demandOf(delivered))["by evening"]
 	if !ok {
 		t.Fatalf("no plan for the demand at %v: %+v", f.Now, b)
 	}
@@ -257,14 +257,14 @@ func TestEachOccurrenceIsRecordedAsMetOrMissed(t *testing.T) {
 	var b deadline.Book
 	planAt(t, &b, oneRun, facts(t0), 0)
 	reached := t0.Add(time.Hour)
-	b.Step(cfg, oneRun, facts(reached), demandOf(9200))
+	b.Step(cfg, &oneRun, facts(reached), demandOf(9200))
 	if len(b.Records) != 1 || !b.Records[0].Met || !b.Records[0].ReachedAt.Equal(reached) {
 		t.Fatalf("a target reached early: %+v, want met at %v", b.Records, reached)
 	}
 	// Boundary: reached in the same step as the deadline is met.
 	var same deadline.Book
 	planAt(t, &same, oneRun, facts(deadlineAt.Add(-step)), 9000)
-	same.Step(cfg, oneRun, facts(deadlineAt), demandOf(9200))
+	same.Step(cfg, &oneRun, facts(deadlineAt), demandOf(9200))
 	if len(same.Records) != 1 || !same.Records[0].Met {
 		t.Errorf("a target reached in the step of the deadline: %+v, want met", same.Records)
 	}
@@ -277,7 +277,7 @@ func TestEachOccurrenceIsRecordedAsMetOrMissed(t *testing.T) {
 		t.Fatalf("a record was written before the occurrence ended: %+v", late.Records)
 	}
 	done := deadlineAt.Add(10 * time.Minute)
-	late.Step(cfg, oneRun, facts(done), demandOf(9200))
+	late.Step(cfg, &oneRun, facts(done), demandOf(9200))
 	if len(late.Records) != 1 {
 		t.Fatalf("records %+v, want one", late.Records)
 	}
@@ -289,7 +289,7 @@ func TestEachOccurrenceIsRecordedAsMetOrMissed(t *testing.T) {
 	// and says what ended it.
 	var gone deadline.Book
 	planAt(t, &gone, oneRun, facts(t0), 0)
-	gone.Step(cfg, oneRun, facts(t0.Add(time.Hour)), nil)
+	gone.Step(cfg, &oneRun, facts(t0.Add(time.Hour)), nil)
 	if len(gone.Records) != 1 || gone.Records[0].Met || gone.Records[0].EndedBy == "" {
 		t.Errorf("an occurrence that ended unmet: %+v", gone.Records)
 	}
@@ -299,7 +299,7 @@ func TestEachOccurrenceIsRecordedAsMetOrMissed(t *testing.T) {
 		d := demandOf(0)
 		d[0].Start = t0.Add(time.Duration(i) * 24 * time.Hour)
 		d[0].Deadline = d[0].Start.Add(8 * time.Hour)
-		many.Step(cfg, oneRun, facts(d[0].Start.Add(step)), d)
+		many.Step(cfg, &oneRun, facts(d[0].Start.Add(step)), d)
 	}
 	if len(many.Records) != cfg.MaxRecords {
 		t.Errorf("%d records kept, want the latest %d", len(many.Records), cfg.MaxRecords)
@@ -324,7 +324,7 @@ func TestAMissNamesWhatHeldTheLoadBelowTheDrawItNeeded(t *testing.T) {
 		planAt(t, &b, oneRun, f, 0)
 	}
 	f.Now = deadlineAt.Add(time.Minute)
-	b.Step(cfg, oneRun, f, nil)
+	b.Step(cfg, &oneRun, f, nil)
 	if len(b.Records) != 1 {
 		t.Fatalf("records %+v", b.Records)
 	}
@@ -358,7 +358,7 @@ func TestBookSurvivesARestart(t *testing.T) {
 	var b deadline.Book
 	late := t0.Add(7 * time.Hour)
 	planAt(t, &b, oneRun, facts(late), 0)
-	b.Step(cfg, oneRun, facts(late.Add(time.Hour)), demandOf(9200))
+	b.Step(cfg, &oneRun, facts(late.Add(time.Hour)), demandOf(9200))
 	raw, err := json.Marshal(&b)
 	if err != nil {
 		t.Fatal(err)
@@ -405,7 +405,7 @@ func TestAChangedTargetOrDeadlineKeepsTheOverdueMarkAndFirstLook(t *testing.T) {
 				Urgent: true, UrgentAt: t0.Add(-time.Hour), LatestStart: t0, ByOverdue: true, LookedAt: looked}}}
 			ds := demandOf(0)
 			c.change(&ds[0])
-			p := b.Step(cfg, oneRun, facts(t0), ds)["by evening"]
+			p := b.Step(cfg, &oneRun, facts(t0), ds)["by evening"]
 			if !p.ByOverdue || !p.LookedAt.Equal(looked) {
 				t.Errorf("overdue mark %v, first look %v; want both kept", p.ByOverdue, p.LookedAt)
 			}

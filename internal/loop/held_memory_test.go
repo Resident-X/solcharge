@@ -7,13 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
-	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
-	"github.com/Resident-X/solcharge/internal/state"
 )
 
 // heldCar is how the car takes what it is offered: the share of it, and the
@@ -103,9 +100,9 @@ func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay) heldRun 
 }
 
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: a load that
-// slows twice, by more than the tolerance of its offer each time, misses at
-// most one deadline for each, whatever room the days after the second slowdown
-// have: what the slower run delivered replaces what was remembered.
+// slows twice misses at most one deadline for each, whatever room the days
+// after the second slowdown have: what it managed when late replaces what was
+// remembered.
 func TestASecondSlowdownMissesOnlyOnce(t *testing.T) {
 	t.Parallel()
 	high, higher := heldCar{0.9, 3200}, heldCar{0.72, 3200}
@@ -125,49 +122,6 @@ func TestASecondSlowdownMissesOnlyOnce(t *testing.T) {
 				if !met && !slices.Contains(c.may, i) {
 					t.Errorf("met %v, want only days %v (from 0) missed", r.met, c.may)
 				}
-			}
-		})
-	}
-}
-
-// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a run is a shortfall only where it
-// delivers less than its offer by more than the learning tolerance, a tenth: of
-// an offer of 4600 W, less than 4140 W.
-func TestOnlyAShortfallBeyondTheToleranceIsRemembered(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name       string
-		yield      float64
-		remembered bool
-	}{
-		{"positive: beyond the tolerance", 0.85, true},
-		{"just beyond", 0.89, true},
-		{"boundary: the tolerance", 0.9, false},
-		{"near-miss: just within", 0.91, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			dir := knownAt(t, 4600, 0)
-			d := cappedDuo(t, dir, 0, 500)
-			d.car.SetYield(c.yield)
-			d.loop.Start()
-			d.to(8 * time.Hour)
-			d.loop.Stop()
-			f, err := state.Read(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var rates map[string]deadline.Learner
-			if ok, err := f.Get(loop.LearnedRateSection, &rates); !ok || err != nil {
-				t.Fatalf("no learned rate section: %v %v", ok, err)
-			}
-			wantShare, wantW := 0.0, 0.0
-			if c.remembered {
-				wantShare, wantW = c.yield, 4600*c.yield
-			}
-			got := rates["car"]
-			if math.Abs(got.HeldShare-wantShare) > 0.003 || math.Abs(got.HeldCeilingW-wantW) > 20 {
-				t.Errorf("remembered share %v and power %v W, want %v and %v W", got.HeldShare, got.HeldCeilingW, wantShare, wantW)
 			}
 		})
 	}
@@ -243,35 +197,34 @@ func TestASlowedLoadMissesAtMostOnceWhateverRoomLaterDaysHave(t *testing.T) {
 	}
 }
 
-// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load that takes all it is offered, up
-// to its own fixed limit, or all but less than the tolerance of it, and does
-// not slow starts no earlier than with nothing
-// remembered.
-func TestALoadThatDoesNotSlowStartsNoEarlier(t *testing.T) {
+// REQ-LATEST-START-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load that
+// has never finished late starts exactly when it would with nothing remembered,
+// whether it takes all it is offered, up to its own fixed limit, or a little
+// less where the margin covers it.
+func TestALoadNeverLateStartsAsWithNothingRemembered(t *testing.T) {
 	t.Parallel()
 	for _, load := range []struct {
 		name     string
 		yield    float64
 		ownW     float64
 		learnedW float64
-	}{{"at its full rate", 1, 0, 4600}, {"up to a fixed power", 1, 3680, 3680}, {"at 93 % of its offer", 0.93, 0, 4600}} {
-		for _, name := range []string{"2700/4200", "2000/2700", "rising", "hard 2300/4600"} {
+		over     []string
+	}{
+		{"at its full rate", 1, 0, 4600, []string{"2700/4200", "2000/2700", "rising", "hard 2300/4600"}},
+		{"up to a fixed power", 1, 3680, 3680, []string{"2700/4200", "2000/2700", "rising", "hard 2300/4600"}},
+		{"at 93 % of its offer", 0.93, 0, 4600, []string{"2700/4200"}},
+	} {
+		for _, name := range load.over {
 			seq := heldSequences[name]
 			t.Run(load.name+", "+name, func(t *testing.T) {
 				t.Parallel()
 				r := runHeldDays(t, seq.hardA, load.learnedW, daysOf(heldCar{load.yield, load.ownW}, seq.rooms...))
-				// A shortfall within the tolerance is not remembered and may, on
-				// a long run, miss by minutes: an accepted cost.
-				if load.yield == 1 && r.misses() != 0 {
-					t.Errorf("met %v, want every day", r.met)
+				if r.misses() != 0 {
+					t.Fatalf("met %v, want every day: the case proves nothing", r.met)
 				}
 				for i, got := range r.starts {
-					// No earlier than the load needs: it delivers its share of
-					// what the room leaves it.
-					due := startAt(i, math.Inf(1))
-					need := time.Duration(float64(due.Sub(roomStart(i, load.learnedW, seq.rooms[i]))) / load.yield)
-					if want := due.Add(-need); got.Before(want.Add(-time.Second)) {
-						t.Errorf("day %d: the latest start is %v, want no earlier than %v", i+1, got, want)
+					if want := roomStart(i, load.learnedW, seq.rooms[i]); got.Sub(want).Abs() > time.Second {
+						t.Errorf("day %d: the latest start is %v, want %v", i+1, got, want)
 					}
 				}
 			})
@@ -279,10 +232,33 @@ func TestALoadThatDoesNotSlowStartsNoEarlier(t *testing.T) {
 	}
 }
 
-// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: what is remembered of a shortfall goes
-// once a run shows otherwise: a load that speeds up, and one that tapered once,
+// REQ-LATEST-START-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load held to
+// a fixed power finishes late once, and every later day is met: the next start
+// is planned on what it managed, though that was nearly all it was offered.
+func TestAFixedPowerNearTheRoomIsLateOnlyOnce(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		ownW  float64
+		rooms []float64
+	}{
+		{"2000 W", 2000, []float64{2185, 4200, 4200}},
+		{"1600 W", 1600, []float64{1725, 1725, 4200, 4200}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := runHeldDays(t, 0, 4600, daysOf(heldCar{1, c.ownW}, c.rooms...))
+			if r.met[0] || r.misses() != 1 {
+				t.Errorf("met %v, want only the first day missed", r.met)
+			}
+		})
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: what is remembered of a late finish rises
+// once a run shows the load can do more: a load that speeds up, and one that tapered once,
 // are planned from the room again.
-func TestARememberedShortfallGoesOnceARunShowsOtherwise(t *testing.T) {
+func TestARememberedLateFinishRisesOnceARunShowsMore(t *testing.T) {
 	t.Parallel()
 	full, slow := heldCar{1, 0}, heldCar{1, 2000}
 	for _, c := range []struct {
@@ -355,7 +331,7 @@ func TestAPartlyRecoveredLoadMissesOnlyOnce(t *testing.T) {
 
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a slowed load back at its learned rate is
 // planned from the room again.
-func TestAFullyRecoveredLoadForgetsItsShortfall(t *testing.T) {
+func TestAFullyRecoveredLoadIsPlannedFromTheRoom(t *testing.T) {
 	t.Parallel()
 	full := heldCar{1, 0}
 	for _, c := range []struct {
