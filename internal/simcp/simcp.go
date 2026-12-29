@@ -5,7 +5,8 @@
 // its charging profiles across a reconnect as a real charge point does, and
 // can be set to the deviations the system guards against: link loss,
 // implausible reports, refused commands, state changes it makes by itself,
-// faults and a charge unrestricted by a limit that does not state one phase (REQ-DEVICE-SIMULATOR-001.C2).
+// faults and a charge unrestricted by a limit that does not state one phase
+// (REQ-DEVICE-SIMULATOR-001.C2).
 package simcp
 
 import (

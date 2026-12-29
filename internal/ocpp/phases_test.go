@@ -16,11 +16,17 @@ import (
 // by the standard's own keys and not the driver's message type.
 type sentPeriod map[string]any
 
-// sentProfile is the id and the periods of the last charging profile with that
-// id the charge point was sent from call k on.
-func sentProfile(t *testing.T, cp *simcp.ChargePoint, k, id int) []sentPeriod {
+// sentProfile is one charging profile as one frame carried it.
+type sentProfile struct {
+	id      int
+	periods []sentPeriod
+}
+
+// sentProfiles is every charging profile the charge point was sent from call k
+// on, each read from its own frame, in the order sent.
+func sentProfiles(t *testing.T, cp *simcp.ChargePoint, k int) []sentProfile {
 	t.Helper()
-	var out []sentPeriod
+	var out []sentProfile
 	for _, c := range cp.Calls()[k:] {
 		if c.Action != "SetChargingProfile" {
 			continue
@@ -30,13 +36,11 @@ func sentProfile(t *testing.T, cp *simcp.ChargePoint, k, id int) []sentPeriod {
 			t.Fatal(err)
 		}
 		p := req["csChargingProfiles"].(map[string]any)
-		if p["chargingProfileId"] != float64(id) {
-			continue
-		}
-		out = nil
+		sent := sentProfile{id: int(p["chargingProfileId"].(float64))}
 		for _, per := range p["chargingSchedule"].(map[string]any)["chargingSchedulePeriod"].([]any) {
-			out = append(out, per.(map[string]any))
+			sent.periods = append(sent.periods, per.(map[string]any))
 		}
+		out = append(out, sent)
 	}
 	return out
 }
@@ -44,18 +48,34 @@ func sentProfile(t *testing.T, cp *simcp.ChargePoint, k, id int) []sentPeriod {
 // commandID is the id of the charging profile the driver sends a command as.
 const commandID = 2
 
-// statesPhases fails unless the profile with id sent from call k on has
-// periods periods, the first at limit, each stating phases phases.
+// eachStates fails for every period of p that does not state phases phases.
+func eachStates(t *testing.T, when string, p sentProfile, phases int) {
+	t.Helper()
+	for i, per := range p.periods {
+		if per["numberPhases"] != float64(phases) {
+			t.Errorf("%s: profile %d, period %d is %v, want numberPhases %d", when, p.id, i, per, phases)
+		}
+	}
+}
+
+// statesPhases fails unless a profile with id was sent from call k on and every
+// one so sent has periods periods, the first at limit, each stating phases
+// phases.
 func statesPhases(t *testing.T, when string, cp *simcp.ChargePoint, k, id, periods int, limit float64, phases int) {
 	t.Helper()
-	got := sentProfile(t, cp, k, id)
-	if len(got) != periods || got[0]["limit"] != limit {
-		t.Fatalf("%s: sent periods %v, want %d, the first at %v A", when, got, periods, limit)
-	}
-	for i, per := range got {
-		if per["numberPhases"] != float64(phases) {
-			t.Errorf("%s: period %d is %v, want numberPhases %d", when, i, per, phases)
+	n := 0
+	for _, p := range sentProfiles(t, cp, k) {
+		if p.id != id {
+			continue
 		}
+		n++
+		if len(p.periods) != periods || p.periods[0]["limit"] != limit {
+			t.Fatalf("%s: sent periods %v, want %d, the first at %v A", when, p.periods, periods, limit)
+		}
+		eachStates(t, when, p, phases)
+	}
+	if n == 0 {
+		t.Fatalf("%s: no profile %d was sent", when, id)
 	}
 }
 
@@ -89,16 +109,17 @@ func TestEveryChargingLimitStatesOnePhase(t *testing.T) {
 	r.connect(r.cp)
 	statesPhases(t, "the fail-safe on a new link", r.cp, k, failSafeID, 1, floorA, 1)
 
-	for i, c := range r.cp.Calls() {
-		if c.Action != "SetChargingProfile" {
-			continue
+	seen := map[int]bool{}
+	for _, p := range sentProfiles(t, r.cp, 0) {
+		seen[p.id] = true
+		if len(p.periods) == 0 {
+			t.Errorf("profile %d was sent with no period", p.id)
 		}
-		for _, id := range []int{failSafeID, commandID} {
-			for _, per := range sentProfile(t, r.cp, i, id) {
-				if per["numberPhases"] != float64(1) {
-					t.Errorf("a period sent without one phase: %v", per)
-				}
-			}
+		eachStates(t, "any frame sent", p, 1)
+	}
+	for _, id := range []int{failSafeID, commandID} {
+		if !seen[id] {
+			t.Errorf("no profile %d was sent", id)
 		}
 	}
 }
@@ -234,6 +255,7 @@ func TestAChargerNeedingOnePhaseStaysWithinWhatItIsSent(t *testing.T) {
 	if got := limits(t, r.cp, k); !slices.Equal(got, []float64{12}) {
 		t.Fatalf("sent %v, want the one 12 A limit", got)
 	}
+	within("as the last command goes out", max(held, 12))
 	// Its clock agrees: the limit lapses the fail-safe time less the tolerated
 	// skew after it is sent, in the whole seconds a schedule counts.
 	skew, failSafe := skewOf(r)
@@ -247,12 +269,13 @@ func TestAChargerNeedingOnePhaseStaysWithinWhatItIsSent(t *testing.T) {
 	if got := at(lapse - time.Second); got != 12*volts {
 		t.Errorf("a second before its lapse it draws %v W, want the 12 A last sent", got)
 	}
-	seen, metered = len(r.cp.LimitsSeen()), len(r.cp.Metered())
+	within("until the lapse", 12)
 	for _, d := range []time.Duration{lapse, failSafe, failSafe + 10*time.Minute} {
 		if got := at(d); got != floorA*volts {
 			t.Errorf("%v after its last limit, unrefreshed, it draws %v W, want the %v A floor", d, got, floorA)
 		}
 	}
+	within("after the lapse", floorA)
 	showsDeviation(t, "after the lapse", r.cp, floorA)
 }
 
