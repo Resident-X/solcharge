@@ -3,7 +3,7 @@ type: decision
 category: tactical
 title: Time to target is learned per load from its completed runs, starting from a cautious default
 status: active
-version: 12
+version: 13
 decided_by: david
 decided_on: "2026-12-29"
 text: |
@@ -15,7 +15,7 @@ text: |
 
   Conditions the device reports that change its rate (such as ambient temperature) may enter the prediction. The latest start is re-derived from actual progress within a run, so a prediction that is somewhat too fast is corrected while the margin lasts; that does not cover every case. A load that slows while it runs only on held-back surplus teaches nothing until it next runs at full power or is held by an import cap or the site's hard limit. So after a load comes to deliver more slowly, one deadline may be missed before the system has seen it run at full power since. A run held by an import cap or the site's hard limit shows it the slower delivery too.
 
-  The latest start assumes the load can draw the highest level it can be given in the room the site's limits leave it, and at least its floor. Under an import cap that room is the cap less the mean house load over the configured recent time, counting on no solar or battery, and less the draw of forced runs in force on other loads. Under the site's hard limit it is the limit less the draw of forced runs in force on other loads. Another load's deadline demand is counted by time instead: where the two do not fit together, the start leaves time for the other's run if it is due no later, or for the part before this deadline if it ranks higher. Other guaranteed draw is not taken off, as it gives way to an urgent demand; where another load holds the room, the start also leaves the give-way time. The mean house load is kept with the time-to-target records. After a restart it resumes if it is no older than the configured recent time; otherwise it is the mean of the readings since the restart. When a deadline passes with the target short and no stop in force, the load remembers, for the start only, what its latest measured run of that occurrence delivered: the power, and its share of what it was offered. Every later measured run raises either where it delivered more. The latest start assumes no more than the room, the room times the share, and that power. None of this changes the learned rate, the expected finish or the warning of a miss. A run too short, or too coarsely timed, to teach a rate is not measured.
+  The latest start assumes the load can draw the highest level it can be given in the room the site's limits leave it, and at least its floor. Under an import cap that room is the cap less the mean house load over the configured recent time, counting on no solar or battery, and less the draw of forced runs in force on other loads. Under the site's hard limit it is the limit less the draw of forced runs in force on other loads. Another load's deadline demand is counted by time instead: where the two do not fit together, the start leaves time for the other's run if it is due no later, or for the part before this deadline if it ranks higher. Other guaranteed draw is not taken off, as it gives way to an urgent demand; where another load holds the room, the start also leaves the give-way time. The mean house load is kept with the time-to-target records. After a restart it resumes if it is no older than the configured recent time; otherwise it is the mean of the readings since the restart. When a deadline passes with the target short and no stop in force, the load remembers, for the start only, what its latest measured run of that occurrence delivered: the power, and its share of what it was offered, each the lower of the run as a whole and its last stretch long enough to measure. A later measured run that delivered at least as much energy as that run raises either where it delivered more over the whole of it. The latest start assumes no more than the room, the room times the share, and that power. None of this changes the learned rate, the expected finish or the warning of a miss. A run too short, or too coarsely timed, to teach a rate is not measured.
 rationale: |
   ## Context
   The latest start is only as good as the prediction behind it, and the owner sets deadlines expecting no daily attention. A slower rate already takes effect within the run that shows it; forgetting it when the run ends would start the next deadline too late. Amended by the owner, 2026-12-28.
@@ -55,6 +55,10 @@ options_considered:
     reason_rejected: Healthy loads start early on many days, and a large slowdown at just enough room is never noticed, so the load is late repeatedly.
   - option: Remember nothing
     reason_rejected: A load held by a site limit that slows is then late again and again.
+  - option: Remember the average of the whole run alone
+    reason_rejected: A load that slows partway is late again.
+  - option: Let any measured run raise the memory
+    reason_rejected: A short top-up undoes what a late finish taught.
 chosen: Learn each load's rate from its own runs, from a cautious default, believing a slower run at once and a faster rate only after the configured number of runs
 links:
   - target: PER-OWNER-001.C7
