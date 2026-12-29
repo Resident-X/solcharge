@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Loads under site limits get the room there is, and deadlines allow for it
 status: active
-version: 9
+version: 10
 text: |
   A load held by a limit of the site runs at what the limit leaves it, says so, and is started early enough for its deadline. One PR.
 
@@ -16,7 +16,7 @@ text: |
   - A load that cannot have all it would take under a site hard limit runs at the highest level that fits, at or above its floor, and is off only where its floor does not fit. Which load is served first follows the standing policy's order; a forced run keeps what a forced run is entitled to.
   - Its reason names the site's limit, and surplus it could not take is attributed to that limit.
   - The latest start of a deadline demand allows for the draw the load can receive under the site's limits beside the house load and the other loads, not only for its own rate.
-  - After a load held by an import limit or the site hard limit comes to deliver more slowly, at most one deadline is missed.
+  - After a load held by an import limit or the site hard limit comes to deliver more slowly by more than the learning tolerance, on held runs long and finely enough timed to teach a rate, at most one deadline is missed.
   - A load that becomes available takes the room there is at once.
   - docs/MQTT.md and docs/STATE.md are corrected as C9 states; the learned rate's rule does not change.
 
