@@ -2,11 +2,11 @@ id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C4
 type: criterion
 title: A deadline is met where house load leaves less than full power under the import limit
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |-
-  Through the decision boundary in virtual time, a load that has learned its full rate, under an import limit with a steady house load and no surplus, meets every day an achievable deadline it would miss if started for its full rate. Positive: room between the floor and full power. Near-miss: a house load leaving room for full power starts no earlier than without the limit. Boundary: a target exactly reachable at the room left is met. The room assumed is the import limit less the mean house load over the configured recent time, counting on no solar or battery, and less other loads' guaranteed draw, rounded down to a level the load can be given and at least its floor. A brief rise in house load does not make the demand urgent. Out of scope: house load that rises after the latest start, and any surplus on the day.
+  Through the decision boundary in virtual time, a load that has learned its full rate, under an import limit with a steady house load and no surplus, meets every day an achievable deadline it would miss if started for its full rate. Positive: room between the floor and full power. Near-miss: a house load leaving room for full power starts no earlier than without the limit. Boundary: a target exactly reachable at the room left is met. The room assumed is the import limit less the mean house load over the configured recent time, counting on no solar or battery, and less the draw of forced runs in force on other loads, rounded down to a level the load can be given and at least its floor. A brief rise in house load does not make the demand urgent. The positive case also holds under the policy's peak-import cap alone, and with both set the lower counts. After a restart within the recent time the latest start is as before it. Today's plan and a preview give the same start as the decision. Out of scope: house load that rises after the latest start, and any surplus on the day.
 links:
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: criterion-of

@@ -2,11 +2,11 @@ id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C3
 type: criterion
 title: A load held by the site hard limit says so and its missed surplus is counted against it
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |-
-  Through the decision boundary, a load held below what it would take by the site hard limit, or off because its floor does not fit, gives that limit as its reason and binding constraint, and surplus it could have taken is totalled against that constraint. Near-miss: a load at its own maximum with room to spare under the site limit still says its own maximum. Boundary: room exactly equal to the load's maximum names no site limit. Near-miss: with no surplus to take, the reason is the lack of surplus. Where the load's maximum is itself set by the site's limit, the reason names that limit and missed surplus is counted up to the load's own maximum. Out of scope: import caps and device protections.
+  Through the decision boundary, a load held below what it would take by the site hard limit, or off because its floor does not fit, gives that limit as its reason and binding constraint, and surplus it could have taken is totalled against that constraint. Near-miss: a load at its own maximum with room to spare under the site limit still says its own maximum. Boundary: room exactly equal to the load's maximum names no site limit. Near-miss: with no surplus to take, the reason is the lack of surplus. Where the load's maximum is itself set by the site's limit, the reason names that limit and missed surplus is counted up to the load's own maximum. A load waiting for another to give way says that instead. Out of scope: import caps and device protections.
 links:
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: criterion-of

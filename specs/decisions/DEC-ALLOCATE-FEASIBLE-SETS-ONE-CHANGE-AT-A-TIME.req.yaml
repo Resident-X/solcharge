@@ -3,10 +3,15 @@ type: decision
 category: tactical
 title: Allocation is a feasible set of loads, raised or started one load at a time
 status: active
-version: 3
+version: 4
 decided_by: david
 text: |
   A load is started only if surplus sustains its floor alongside the loads already running; the allocator does not start a load it cannot keep. Each step raises or starts at most one load, so the next measurement attributes the effect to that load. Reductions and safety actions are never deferred: they apply to every affected load at once. A reduction waits its turn only for a load that can be reduced now: a load that is lost, unavailable or faulted is never waited for, and one predicate says whether a load can be reduced, shared with the one that says whether it may take spare surplus. A raise or start that an accepted one-off request causes is never held back by the one-change rule, and does not use its step. Surplus must persist for the longest start time among the site's loads before any load gives way.
+
+  Room under a site limit (the site's hard limit or an import cap) is shared by two separate figures. A load's entitlement is worked out each decision from the whole room, never from what other loads now occupy, so arrival order does not change it. It is given in this order: forced runs; other guaranteed draw, urgent first, then by rank; then, under the hard limit, surplus-drawn power by rank. Under an import cap surplus-drawn power has no claim of its own, as surplus already bounds it. A load whose floor does not fit in what is left is entitled to none, and the room passes on. A load that cannot be started or raised now (lost, unavailable, faulted, stopped, satisfied, under a commissioning check or without a pass, or held off by a protection) has no claim; what it is counted at comes off the room first. One held at its floor claims no more than its floor.
+  What may be asked of the command gate this step is the lower of the entitlement and what fits beside the other loads as the gate counts them now. Forced runs ask first, then the others in raise order, each taking from the same free room.
+  A load above its entitlement gives way to it, or stops where that is below its floor, once another load that is not a forced run has been entitled to more than it has for the give-way time. That is the same time, clock and conditions as for surplus, and it holds for guaranteed and surplus-drawn power alike, with or without surplus. Until then it keeps its level, and the waiting load runs at what fits. Where the loads are counted above the hard limit, those above their entitlement are lowered at once; import above a cap is reduced as before.
+  Protected: a forced run claims only its power within the room the other loads now leave, so it lowers no other load, and no load takes the room it holds. A load whose device protection forbids a stop keeps its floor until it may stop. A load that cannot be reduced is never waited for.
 rationale: |
   ## Context
   Surplus can fit one load but not two (for example 1.8 kW against a 0.8 kW heater plus a 1.4 kW charger floor).

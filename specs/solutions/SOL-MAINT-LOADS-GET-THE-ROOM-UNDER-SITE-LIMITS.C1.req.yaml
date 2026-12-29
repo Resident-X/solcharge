@@ -2,11 +2,11 @@ id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C1
 type: criterion
 title: A load takes the room the site hard limit leaves it
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |-
-  Through the decision boundary, two loads on surplus for both, under a site hard limit below the sum of their limits, both settle drawing, the lower-ranked at the highest level that fits, and the sum never exceeds the limit. Positive: room well above the second load's floor. Near-miss: room one control step below its floor, so it stays off. Boundary: room exactly its floor, so it runs at the floor. Room is given as surplus is: guaranteed draw, then rank. An urgent load beside a forced run also runs at the highest level that fits. Two members of a share group split the room by their weights, in the same single split as surplus, until surplus or room runs out. Out of scope: loads held by their own limits, protections or an import cap.
+  Through the decision boundary, two loads on surplus for both, under a site hard limit below the sum of their limits, both settle drawing, the lower-ranked at the highest level that fits, and the sum never exceeds the limit. Positive: room well above the second load's floor. Near-miss: room one control step below its floor, so it stays off. Boundary: room exactly its floor, so it runs at the floor. The settled levels are the same whichever load drew first. An urgent load beside a forced run also runs at the highest level that fits. Two members of a share group split the room by their weights, in the same single split as surplus, until surplus or room runs out. An off member of a share group whose floor fits only once the running member gives way starts after it has. Out of scope: loads held by their own limits, protections or an import cap.
 links:
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: criterion-of
