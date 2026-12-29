@@ -134,3 +134,38 @@ func TestASlowRunHeldByTheCapBringsTheNextStartForward(t *testing.T) {
 		})
 	}
 }
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST:
+// two deadlines whose loads do not fit under the import cap together are both
+// met: the start of one leaves time for the other's run. The car needs 8 kWh
+// and the heater 4 kWh (2 h at 2000 W) by 18:00, and the cap leaves room for
+// only one of them at a time.
+func TestTwoDeadlinesThatDoNotFitTogetherAreBothMet(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		capW float64
+		limA string
+	}{
+		{"under the import cap", 5100, "40"},
+		{"under the hard limit", 0, "22"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			text := strings.Replace(fixture, "import_limit_w: 0", "import_limit_w: "+strconv.FormatFloat(c.capW, 'f', -1, 64), 1)
+			text = strings.Replace(text, "hard_limit_a: 40", "hard_limit_a: "+c.limA, 1)
+			heaterBy1800 := strings.Replace(heaterBy1530, `"15:30"`, `"18:00"`, 1)
+			d := newDuoSite(t, t0, heaterBy1800+evening[len("  demands:\n"):], priorityHeaterFirst, protect.Declared{}, learned(t, 0),
+				func(*device.Declaration) {}, text)
+			d.site.SetHouse(simsite.Constant(500))
+			d.site.SetSolar(simsite.Constant(0))
+			d.loop.Start()
+			d.to(8 * time.Hour)
+			d.loop.Stop()
+			for _, name := range []string{"car", "heater"} {
+				if recs := d.records(t, name); len(recs) != 1 || !recs[0].Met {
+					t.Errorf("%s: records %+v, want one, met", name, recs)
+				}
+			}
+		})
+	}
+}
