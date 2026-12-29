@@ -2,11 +2,11 @@ id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C5
 type: criterion
 title: A load held by an import cap or the site hard limit that slows misses at most one deadline
 status: active
-version: 3
+version: 4
 measurement_type: binary
 verification: test
 text: |-
-  Through the decision boundary in virtual time, a load always held below full power by an import cap, or by the site hard limit, comes to deliver more slowly, with the target still reachable; at most one deadline is missed and every later one is met, whatever room later days have, with a case for each limit. A run that delivered less than it was offered brings later latest starts forward, whatever room they have, until a run shows otherwise. Positive: with and without house load under the import cap, with room the same each day and room varying from day to day, for a load that takes a share of what it is offered and for one held to a fixed power. Near-miss: a load that takes all it is offered, up to its own fixed limit, and does not slow starts no earlier over the same days. Boundary: a slowdown that leaves the target exactly reachable. Out of scope: any change to the learned rate.
+  Through the decision boundary in virtual time, a load always held below full power by an import cap, or by the site hard limit, comes to deliver more slowly, with the target still reachable; at most one deadline is missed and every later one is met, whatever room later days have, with a case for each limit. A run that delivered less than it was offered, by more than the learning tolerance, brings later latest starts forward, whatever room they have, until a run shows otherwise. Positive: with and without house load under the import cap, with room the same each day and room varying from day to day, for a load that takes a share of what it is offered and for one held to a fixed power. Near-miss: a load that takes all it is offered, up to its own fixed limit, and does not slow starts no earlier over the same days. Boundary: a slowdown that leaves the target exactly reachable. Out of scope: any change to the learned rate.
 links:
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: criterion-of
