@@ -77,6 +77,15 @@ func (cfg Config) Bar(in Inputs, prev State, now time.Time) Bar {
 func (t *tick) nameBar(d *Decision) {
 	bar := t.cfg.Bar(t.in, t.prev, t.now)
 	h := bar.Hold
+	// What this decision clears is in the state before it and no longer a bar:
+	// a self-stop of a load seen running again, and a protection against
+	// starting a load that is on.
+	if !t.next.SelfStopped {
+		h.SelfStopped, h.RestartSpent = false, false
+	}
+	if t.next.Protect.Running {
+		h.Protection = ProtectionHold{}
+	}
 	// A self-stop found at this decision is not yet in the state before it.
 	if d.StoppedByItself && (d.RestartSpent || !d.RestartAt.IsZero()) {
 		h.SelfStopped, h.RestartSpent = true, d.RestartSpent

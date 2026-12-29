@@ -358,3 +358,55 @@ func TestABarIsToldAheadOfTheLimitWhereNothingIsOwed(t *testing.T) {
 		t.Errorf("binds %q and says %q", d.Binding, d.Reason)
 	}
 }
+
+// REQ-LOSS-BY-CONSTRAINT-001.C1: a load seen drawing again is told what governs
+// its command on that decision, not a stop or a wait the decision has cleared.
+func TestARecoveredLoadIsNotToldABarThisDecisionClears(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	cfg := testCfg()
+	cfg.Kind, cfg.ImportLimitW, cfg.RetryCount, cfg.RetryInterval = KindContinuous, 0, 3, time.Hour
+	cfg.Load.Protections.MinOff = time.Hour
+	stopped := func() State {
+		return State{Protect: protect.State{Begun: now.Add(-3 * time.Hour), Known: true, StoppedAt: now.Add(-2 * time.Hour)}}
+	}
+	for _, c := range []struct {
+		name string
+		prev func() State
+		// surplus is the surplus measured, w the command and binding what
+		// governs it.
+		surplus, w float64
+		binding    Binding
+	}{
+		{"restart sent", func() State {
+			p := stopped()
+			p.SelfStopped, p.Retries, p.RetriedAt = true, 1, now.Add(-time.Minute)
+			leftItsCommand(&p)
+			p.Command, p.SentAt = Level(1400), now.Add(-time.Minute)
+			return p
+		}, 10000, cfg.CeilingW(), BindingMaximum},
+		{"restarts spent, resumed on its own", func() State {
+			p := stopped()
+			p.SelfStopped, p.Retries = true, 3
+			leftItsCommand(&p)
+			p.Protect.Running = false
+			p.Command, p.SentAt = Level(1400), now.Add(-time.Minute)
+			return p
+		}, 10000, cfg.CeilingW(), BindingMaximum},
+		{"minimum off time, started on its own", func() State {
+			p := stopped()
+			p.Protect.StoppedAt = now.Add(-time.Minute)
+			return p
+		}, 0, 0, BindingLatest},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := freshAt(now, 0, 1400)
+			in.RunState = protect.Running
+			d := urgentAlone(t, cfg, in, c.prev(), now, c.surplus)
+			if d.Command.W() != c.w || d.Binding != c.binding {
+				t.Errorf("commands %v W, binds %q and says %q, want %v W and %q",
+					d.Command.W(), d.Binding, d.Reason, c.w, c.binding)
+			}
+		})
+	}
+}
