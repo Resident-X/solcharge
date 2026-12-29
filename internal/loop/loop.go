@@ -255,7 +255,6 @@ type Loop struct {
 	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 	house     houseLoad
 	houseOver time.Duration
-	snap      load.Snapshot
 	// held is the level a site limit holds each load at.
 	held map[string]float64
 	// deadlined is the loads whose learned rate and deadline occurrences are
@@ -713,7 +712,6 @@ func (l *Loop) decide() {
 	// clock read it at.
 	snap := l.o.Loads.Snapshot()
 	now := snap.Time()
-	l.snap = snap
 	l.smu.Lock()
 	l.began = now
 	l.smu.Unlock()
@@ -725,7 +723,7 @@ func (l *Loop) decide() {
 	var ps []pending
 	var overrides []demand.Override
 	for _, n := range l.o.Loads.Names() {
-		p := pending{name: n, cfg: snap.Config(n), in: snap.Inputs(n), prev: l.foldChecked(n, snap), claimed: l.o.Loads.Claimed(n)}
+		p := pending{name: n, cfg: snap.Config(n), in: l.judgedInputs(n, snap), prev: l.foldChecked(n, snap), claimed: l.o.Loads.Claimed(n)}
 		// The inputs carry the load's accepted one-off request, if any.
 		var ov demand.Override
 		p.in, ov = l.requestsAt(n, p.in, p.cfg, l.reportedLevel(n, snap, p.cfg, now), now)
@@ -917,7 +915,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		}
 		ld.Forced = in.Request.Kind == core.RequestForced || in.Standing.RunW > 0
 		ld.Protected = ld.HeldBy != "" && ld.CmdW > 0
-		ld.ClaimW = p.cfg.ClaimW(in, p.prev, ld.TakesSpare, ld.HeldBy != "" && ld.CmdW <= 0, ld.Protected, now)
+		ld.ClaimW = p.cfg.ClaimW(in, p.prev, ld.TakesSpare, ld.Protected, now)
 		_, ld.CountA, ld.AmpsPerW = snap.SiteCount(p.name)
 		loads[i] = ld
 	}

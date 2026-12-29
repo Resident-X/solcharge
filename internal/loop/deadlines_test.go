@@ -437,6 +437,12 @@ func newDuoWith(t *testing.T, start time.Time, demands, priority string, decl pr
 // newDuoSite is newDuoWith on the site's installation text given.
 func newDuoSite(t *testing.T, start time.Time, demands, priority string, decl protect.Declared, dir string, tweak func(*device.Declaration), siteText string) *duo {
 	t.Helper()
+	return newDuoPassing(t, start, demands, priority, decl, dir, tweak, siteText, load.Passes{"car": true, "heater": true})
+}
+
+// newDuoPassing is newDuoSite with the commissioning passes given.
+func newDuoPassing(t *testing.T, start time.Time, demands, priority string, decl protect.Declared, dir string, tweak func(*device.Declaration), siteText string, passes load.Passes) *duo {
+	t.Helper()
 	hd := heater()
 	tweak(&hd)
 	hd.Protections = &decl
@@ -469,7 +475,7 @@ func newDuoSite(t *testing.T, start time.Time, demands, priority string, decl pr
 	d.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: &d.log, StateDir: d.dir,
 		WriteInterval: time.Minute, MaxUnaccounted: 4, MaxSessions: 3, Observe: func(o loop.Observation) { d.latest = o; d.heaterWhy.set(o); d.heaterObs.add(o) },
 		Steps:  func(n string) loop.Step { return d.rec[n] },
-		Passes: load.Passes{"car": true, "heater": true}})
+		Passes: passes})
 	return d
 }
 

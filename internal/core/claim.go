@@ -49,16 +49,17 @@ func (c CapClaim) observe(toleranceW float64, next State, in Inputs, fresh bool)
 // highest level it could be commanded now were the limits to leave it all the
 // room, under every bound on its own level and in whole steps, zero where it
 // would be commanded nothing. takesSpare is whether its demand permits surplus
-// draw, heldOff whether a protection holds it from starting and heldOn whether
-// one holds it from stopping. A wait that ends by itself does not lower it
+// draw and heldOn whether a protection holds it from stopping. A load barred
+// from taking room ([Config.Bar]) claims no more than the floor it is held at;
+// a wait that ends by itself does not lower it
 // (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
-func (cfg Config) ClaimW(in Inputs, prev State, takesSpare, heldOff, heldOn bool, now time.Time) float64 {
+func (cfg Config) ClaimW(in Inputs, prev State, takesSpare, heldOn bool, now time.Time) float64 {
 	floor := cfg.Load.FloorW
 	cmdW := prev.Command.W()
 	on := cmdW > 0
 	w := 0.0
-	switch req, _ := effectiveRequest(in); {
-	case !cfg.Reducible(in, now) || req.Kind == RequestStop || heldOff && !on:
+	switch {
+	case cfg.Bar(in, prev, now).Shut():
 	case takesSpare:
 		w = cfg.CeilingW()
 	case in.Satisfied && on && cfg.Kind != KindOnOff:

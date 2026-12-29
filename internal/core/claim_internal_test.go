@@ -52,17 +52,17 @@ func TestAnEndedUnderdrawCapKeepsTheClaimUntilTheLoadShowsMore(t *testing.T) {
 // claimReflected is, for every rule the precedence table says bounds a claim,
 // where [Config.ClaimW] applies it.
 var claimReflected = map[ruleID]string{
-	ruleLost:         "not reducible: claims nothing",
-	ruleFault:        "not reducible: claims nothing",
-	ruleAlternative:  "not reducible: claims nothing",
-	ruleUnavailable:  "not reducible: claims nothing",
+	ruleLost:         "barred: claims nothing",
+	ruleFault:        "barred: claims nothing",
+	ruleAlternative:  "barred: claims nothing",
+	ruleUnavailable:  "barred: claims nothing",
 	ruleFloorLift:    "the levels it starts from are floor or above",
 	ruleStandClamp:   "the ceiling and the guaranteed level",
 	ruleFailSafe:     "held to the floor",
 	ruleFound:        "held to the floor",
 	ruleNoDemand:     "no guaranteed level and no surplus permitted",
-	ruleProtection:   "heldOff and heldOn",
-	ruleRequest:      "the effective request and its level",
+	ruleProtection:   "barred from starting, and heldOn",
+	ruleRequest:      "a stop bars it, else the request's level",
 	ruleScheduledRun: "the guaranteed level",
 	ruleController:   "the ceiling, the floor, the underdraw cap and the command not followed",
 }
@@ -116,7 +116,7 @@ func TestOnlyALoadMeasuredNotToFollowClaimsItsCommand(t *testing.T) {
 				prev.Control.UnderSince = t0.Add(-time.Second)
 			}
 			now := t0.Add(c.taken)
-			got := cfg.ClaimW(freshAt(now, 0, c.drawW), prev, true, false, false, now)
+			got := cfg.ClaimW(freshAt(now, 0, c.drawW), prev, true, false, now)
 			want := cfg.CeilingW()
 			if c.lowered {
 				want = cmd

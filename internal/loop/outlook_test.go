@@ -244,7 +244,7 @@ func TestAPreviewOfARequestGivesTheStartsTheDecisionWill(t *testing.T) {
 		{"a target whose run moves the higher-ranked start", "car",
 			request.Request{Kind: request.Goal, WantWh: 6000, By: t0.Add(4 * time.Hour)}, false, true, true, false},
 		{"a forced run", "heater", forced, false, false, true, true},
-		// A stopped load's demand still has its time left for it, so the
+		// A stop that ends before the deadline keeps the load's time, so the
 		// others' starts stay.
 		{"a stop", "heater", stop, false, false, false, false},
 		{"a target withdrawn", "heater", goal(4500), true, false, true, false},

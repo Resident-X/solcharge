@@ -580,8 +580,9 @@ type Inputs struct {
 	// zero value is a load with no standing demands.
 	Standing demand.Outcome
 	// Uncommissioned says no commissioning pass covers the load, and UnderCheck
-	// that a commissioning check claims it. Only a preview reads them
-	// ([Config.ForcedRunNow]): the load gate holds such a load, not the decision.
+	// that a commissioning check claims it. The load gate holds such a load, not
+	// the decision; a preview ([Config.ForcedRunNow]) and [Config.Bar] read
+	// them.
 	Uncommissioned, UnderCheck bool
 	// RunState is the load's reported run state: whether it runs, or Unknown
 	// when it does not report it.

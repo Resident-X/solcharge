@@ -385,10 +385,10 @@ func rankedToday(all []TodayDemand) []TodayDemand {
 	return all
 }
 
-// previewInputs are the load's inputs as a preview judges its holds: the
-// snapshot's, with whether a commissioning pass covers the load and whether a
-// check claims it, which the load gate judges and the decision does not.
-func (l *Loop) previewInputs(name string, snap load.Snapshot) core.Inputs {
+// judgedInputs are the load's inputs as the decision and a preview judge its
+// holds: the snapshot's, with whether a commissioning pass covers the load and
+// whether a check claims it, which the load gate judges.
+func (l *Loop) judgedInputs(name string, snap load.Snapshot) core.Inputs {
 	in := snap.Inputs(name)
 	covered := false
 	r, reported := snap.Report(name)
@@ -411,7 +411,7 @@ func holds(run core.ForcedRun) bool {
 // outlast. A held row states no verdict and no time it is expected
 // by. A scheduled run that a limit holds below its power says so, as the plan
 // in force does (OBL-USABILITY-001.C3, REQ-LIMITED-FORCED-RUN-002.C1).
-func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in core.Inputs, now time.Time) {
+func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) {
 	for i := range rows {
 		td := &rows[i]
 		if !td.Applies || td.State == TodayEnded || td.Reached || td.BoundMet {
@@ -421,7 +421,16 @@ func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in cor
 		if td.Entry.Kind == demand.KindRun && in.Request.Kind == core.RequestNone {
 			asked.Request = core.Request{Kind: core.RequestForced, W: td.Entry.PowerW}
 		}
-		run := l.heldNow(name, cfg, asked, now)
+		// A scheduled run lowers no other load, so it is judged by the room
+		// there is now; a demand waits for room another load will give up.
+		var run core.ForcedRun
+		var held bool
+		if td.Entry.Kind == demand.KindRun {
+			run = l.heldNow(name, cfg, asked, now)
+			held = holds(run)
+		} else {
+			run, held = l.demandHeld(name, cfg, asked, now, look)
+		}
 		if td.State == TodayUpcoming {
 			h, o := run.Hold, run.Hold.Outlook()
 			lasts := o.Never || o.NotBefore.After(td.Start) || h.Stopped && (h.StopEndsAt.IsZero() || h.StopEndsAt.After(td.Start))
@@ -429,7 +438,7 @@ func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in cor
 				continue
 			}
 		}
-		if !holds(run) {
+		if !held {
 			// The one-off request's limit is not the scheduled run's.
 			if td.Entry.Kind == demand.KindRun && in.Request.Kind == core.RequestNone && td.State == TodayActive {
 				if r := cfg.ForcedRunNow(asked, l.states[name], now); r.Limit.Holds() {
@@ -458,7 +467,7 @@ func (l *Loop) PreviewPolicy(p config.Policy) []TodayDemand {
 	look := l.outlook(snap, l.shownAhead(snap, now, p.DemandsOf, l.bookOf, p.PeakImportCapW), now)
 	var all []TodayDemand
 	for _, n := range l.o.Loads.Names() {
-		cfg, in := snap.Config(n), l.previewInputs(n, snap)
+		cfg, in := snap.Config(n), l.judgedInputs(n, snap)
 		// Judged with the candidate's own import cap, so the load's live
 		// verdict, judged under another, is not shown for it.
 		recap := in.PeakCapW != p.PeakImportCapW
@@ -467,7 +476,7 @@ func (l *Loop) PreviewPolicy(p config.Policy) []TodayDemand {
 		_, v := l.reqs[n].At(now, l.o.Loads.Zone(), sess, ended, cfg.Load.Conversion())
 		ov := l.overrideOf(n, v, sess, cfg, l.reportedLevel(n, snap, cfg, now))
 		rows := l.todayFor(n, p.DemandsOf(n), ov, todaySnap{now: now, cfg: cfg, in: in, prev: l.states[n], recap: recap, look: look})
-		l.holdRows(rows, n, cfg, l.governedAhead(n, p.DemandsOf(n), ov, cfg, requested(in, v), now, look), now)
+		l.holdRows(rows, n, cfg, l.governedAhead(n, p.DemandsOf(n), ov, cfg, requested(in, v), now, look), now, look)
 		all = append(all, rows...)
 	}
 	return rankedToday(all)
@@ -582,7 +591,7 @@ func (l *Loop) PreviewWithdraw(name string, kind request.Kind) (RequestPreview, 
 // decision's instant. The caller holds mu.
 func (l *Loop) preview(name string, cand request.Book, p RequestPreview) RequestPreview {
 	snap := l.o.Loads.Snapshot()
-	cfg, in, now := snap.Config(name), l.previewInputs(name, snap), snap.Time()
+	cfg, in, now := snap.Config(name), l.judgedInputs(name, snap), snap.Time()
 	zone := l.o.Loads.Zone()
 	sess, ended := l.sessionAt(name, cfg, in, now)
 	_, v0 := l.reqs[name].At(now, zone, sess, ended, cfg.Load.Conversion())
@@ -639,7 +648,7 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 					h.Stopped = p.After.Stop
 					p.After.Held = h
 				}
-			} else if run := l.heldNow(name, cfg, with, now); holds(run) {
+			} else if run, held := l.demandHeld(name, cfg, with, now, look); held {
 				p.After.Held, p.After.HeldLimit = run.Hold, run.Limit
 			}
 		}
@@ -678,7 +687,7 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 		return
 	}
 	// A held load's target states no verdict and declares no miss.
-	if run := l.heldNow(name, cfg, l.governedAhead(name, l.standing[name], ov, cfg, requested(in, v), now, look), now); holds(run) {
+	if run, held := l.demandHeld(name, cfg, l.governedAhead(name, l.standing[name], ov, cfg, requested(in, v), now, look), now, look); held {
 		p.Hold, p.Limit = run.Hold, run.Limit
 		if !s.By.IsZero() {
 			p.Deadline = s.By.In(zone)
@@ -780,6 +789,14 @@ func oneOffServed(p *RequestPreview, served []demand.Served) (demand.Served, boo
 func (l *Loop) heldNow(name string, cfg core.Config, in core.Inputs, now time.Time) core.ForcedRun {
 	d, _ := (Core{}).Decide(cfg, in, l.states[name], now)
 	return cfg.HeldNow(in, l.states[name], now, d.Command.W())
+}
+
+// demandHeld is [core.Config.DemandHeld] in the room the outlook leaves the
+// load. The caller holds mu.
+func (l *Loop) demandHeld(name string, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) (core.ForcedRun, bool) {
+	d, _ := (Core{}).Decide(cfg, in, l.states[name], now)
+	x := look.Load(name)
+	return cfg.DemandHeld(in, l.states[name], now, d.Command.W(), x.CapW, x.LeftA, x.AmpsPerW)
 }
 
 // governedAhead gives the inputs what the next decision would read of the

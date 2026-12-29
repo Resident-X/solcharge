@@ -51,6 +51,8 @@ type Outlooked struct {
 	// under the hard limit, each +Inf for none; StartW the level a latest start
 	// assumes it can be given there.
 	CapW, LeftA, StartW float64
+	// AmpsPerW is the load's current per watt as the hard limit counts it.
+	AmpsPerW float64
 	// Forced says a forced run is in force on it, at ForcedW.
 	Forced  bool
 	ForcedW float64
@@ -92,7 +94,7 @@ func NewOutlook(giveWay time.Duration, loads []OutlookLoad) Outlook {
 func outlookUnder(giveWay time.Duration, loads []OutlookLoad, urgent map[string]map[string]bool) (Outlook, map[string]map[string]bool) {
 	o := Outlook{loads: map[string]*Outlooked{}}
 	for _, ld := range loads {
-		x := &Outlooked{in: ld, giveWay: giveWay}
+		x := &Outlooked{in: ld, AmpsPerW: ld.AmpsPerW, giveWay: giveWay}
 		x.ForcedW, x.Forced = ld.Forced(urgent[ld.Name])
 		o.loads[ld.Name] = x
 	}

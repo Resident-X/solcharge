@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"math"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
@@ -128,11 +129,25 @@ func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadlin
 		limitA, _, perW := snap.SiteCount(s.name)
 		occ := l.windowOcc(s.name)
 		served := demand.ServedDemands(zone, s.entries, occ, now, s.ov)
+		// A load barred from taking room, or whose floor is over a limit with
+		// no other load, draws nothing, holds no room from another and is
+		// kept time only for what follows the bar
+		// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+		bar := s.cfg.Bar(s.in, s.prev, now)
+		siteA := math.Inf(1)
+		if limitA > 0 {
+			siteA = limitA
+		}
+		_, never := s.cfg.NoRoom(s.in, s.cfg.CapRoomW(s.in, 0, 0), siteA, perW)
+		barred, cmdW := never || bar.Shut() || bar.Idle, s.prev.Command.W()
+		if barred {
+			cmdW = 0
+		}
 		var open []deadline.OpenDemand
 		f := todayFacts{book: l.books[s.name]}
 		for _, d := range demand.DeadlinesOf(served) {
 			p := f.pending(d.Key, d.Start)
-			if p != nil && p.Done || d.DeliveredWh >= d.TargetWh {
+			if p != nil && p.Done || d.DeliveredWh >= d.TargetWh || never || !bar.LeavesTime(d.Deadline) {
 				continue
 			}
 			o := deadline.OpenDemand{Demand: d}
@@ -148,10 +163,13 @@ func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadlin
 		out = append(out, deadline.OutlookLoad{
 			Name: s.name, Rank: rankOf(s.entries, served),
 			CapW: s.cfg.CapRoomW(s.in, mean, 0), LimitA: limitA, AmpsPerW: perW,
-			Level: s.cfg.PlanningW, CmdW: s.prev.Command.W(), Cfg: s.cfg.Deadline, Learner: lr,
+			Level: s.cfg.PlanningW, CmdW: cmdW, Cfg: s.cfg.Deadline, Learner: lr,
 			Facts:   deadline.Facts{Now: now, AchievableW: s.cfg.AchievableW(s.in), OffLeft: s.cfg.OffLeft(s.prev, now), MostW: s.cfg.CeilingW()},
 			Demands: open,
 			Forced: func(urgent map[string]bool) (float64, bool) {
+				if barred {
+					return 0, false
+				}
 				in := s.in
 				if in.Request.Kind != core.RequestForced {
 					plans := map[string]deadline.Plan{}
@@ -176,7 +194,7 @@ func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadlin
 func (l *Loop) shownAhead(snap load.Snapshot, now time.Time, entries func(string) []demand.Entry, book func(string) request.Book, peakCapW float64) []shown {
 	var out []shown
 	for _, n := range l.o.Loads.Names() {
-		cfg, in := snap.Config(n), snap.Inputs(n)
+		cfg, in := snap.Config(n), l.judgedInputs(n, snap)
 		in.PeakCapW = peakCapW
 		sess, ended := l.sessionAt(n, cfg, in, now)
 		_, v := book(n).At(now, l.o.Loads.Zone(), sess, ended, cfg.Load.Conversion())
