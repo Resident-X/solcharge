@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Loads under site limits get the room there is, and deadlines allow for it
 status: active
-version: 5
+version: 6
 text: |
   A load held by a limit of the site runs at what the limit leaves it, says so, and is started early enough for its deadline. One PR.
 
@@ -102,6 +102,8 @@ links:
   - target: DEC-LOAD-SLOW-ONLY-WHEN-ENERGY-REGISTER-OVERDUE
     type: justified-by
   - target: DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
     type: justified-by
 brief_confirmation:
   confirmer: independent brief reviewer (claude-sonnet-5-6)
