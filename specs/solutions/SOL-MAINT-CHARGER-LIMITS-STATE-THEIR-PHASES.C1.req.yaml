@@ -1,0 +1,12 @@
+id: SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES.C1
+type: criterion
+title: Every charging limit sent to a charger states the phase count of its configured variant
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Read from the raw JSON of the frames a simulated charge point receives, under the standard's own key numberPhases, each period of each charging profile states the phase count the load's variant declares: one for the single-phase variant. This covers the fail-safe installed when the link is first made and when it is made again, a limit at the floor, a limit above it, a refresh of an unchanged limit, a zero-amp pause, and the period in which a limit lapses to the fail-safe. The count comes from the charger type's variant declaration, whose ground is recorded beside it. The declaration completeness check that every declaration already passes through reports a variant with no phase count as missing, for a device type driven over OCPP only: a device type described by a profile, and any other type that is sent no charging limit, is not asked for one. Scope: the charger driver, the charger type's variant declaration, the completeness check and their tests. Out of scope: transaction profiles, variants of several phases, a phase count in a device profile, and any new installation setting.
+links:
+  - target: SOL-MAINT-CHARGER-LIMITS-STATE-THEIR-PHASES
+    type: criterion-of
