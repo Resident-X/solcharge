@@ -103,3 +103,7 @@ links:
     type: justified-by
   - target: DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS
     type: justified-by
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: 94345789d401ade8c99ccc1928a43f9993d9780380fb74738a4fa0e046d94010
+  gating_profile: ""
