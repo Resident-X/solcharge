@@ -37,10 +37,14 @@ func (s slowRig) ran(d time.Duration, surplusW, rateW float64) {
 }
 
 // startsAt fails unless the latest start now is the one rateW gives.
-func (s slowRig) startsAt(rateW float64, after string) {
+func (s slowRig) startsAt(rateW float64, after string, lead ...time.Duration) {
 	s.t.Helper()
 	p := s.Progress()
-	want := p.Deadline.Add(-s.p.DeadlineMargin - time.Duration((p.TargetWh-p.DeliveredWh)/rateW*float64(time.Hour)))
+	early := s.p.DeadlineMargin
+	for _, d := range lead {
+		early += d
+	}
+	want := p.Deadline.Add(-early - time.Duration((p.TargetWh-p.DeliveredWh)/rateW*float64(time.Hour)))
 	if p.Urgent || !sameTime(p.LatestStart, want) {
 		s.t.Errorf("%s: latest start %v (urgent %v), want the one at %v W, %v", after, p.LatestStart.Sub(s.Epoch()), p.Urgent, rateW, want.Sub(s.Epoch()))
 	}
@@ -314,14 +318,20 @@ func TestARunHeldBelowTheMostDoesNotReadAsSlower(t *testing.T) {
 				s.SetSurplus(0)
 				s.Run(2 * time.Minute)
 			}
+			// While the second load holds the room the start also leaves the
+			// time it takes to give it up.
+			var lead time.Duration
+			if c.name == "shared limit" {
+				lead = s.p.StartTime
+			}
 			held(slowerW)
-			s.startsAt(cautiousW, "after a held run")
+			s.startsAt(cautiousW, "after a held run", lead)
 			runTo(s.Rig, decisionEvery, s.Epoch().Add(2*time.Hour))
 			s.ran(slowRun, slowSurplusW, slowW)
 			s.startsAt(slowW, "offered its most and delivering less")
 			runTo(s.Rig, decisionEvery, s.Epoch().Add(3*time.Hour+31*time.Minute))
 			held(slowerW)
-			s.startsAt(slowW, "after a held run following the slow one")
+			s.startsAt(slowW, "after a held run following the slow one", lead)
 		})
 	}
 }

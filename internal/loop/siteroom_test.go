@@ -127,6 +127,9 @@ func TestTheSettledLevelsDoNotDependOnWhoDrewFirst(t *testing.T) {
 	if vanW != 4600 || car > 2300 {
 		t.Errorf("just after the car's demand begins the loads draw %v W and %v W, want the van kept at 4600", car, vanW)
 	}
+	if _, reason := p.last("car"); !strings.Contains(reason, "give way") {
+		t.Errorf("while it waits the car says %q, want the load it waits for to give way named", reason)
+	}
 	car, vanW = p.within(t, 15*time.Minute, limit)
 	p.loop.Stop()
 	if car != 4600 || vanW != 2300 {

@@ -176,7 +176,7 @@ func fitNow(room Room, loads []Load, raise []int, grants []Grant) {
 		if most > fits+roomEps {
 			low := math.Max(floorOrOff(l, fits+roomEps), l.CmdW)
 			g.CeilW = low
-			if g.Wait != WaitRoom {
+			if g.Wait != WaitRoom && g.Wait != WaitGiveWay {
 				g.Wait, g.Why = WaitGiveWay, "waiting for room under the site's hard limit"
 			}
 			most = low

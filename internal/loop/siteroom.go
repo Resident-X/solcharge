@@ -96,6 +96,7 @@ func (l *Loop) planningW(snap load.Snapshot, ps []pending, now time.Time) {
 		}
 	}
 	for _, p := range ps {
+		l.cmdW[p.name] = p.prev.Command.W()
 		other := 0.0
 		for n, w := range forced {
 			if n != p.name {
@@ -150,6 +151,13 @@ func (l *Loop) lead(name string, rank int, snapshot load.Snapshot, peakCapW floa
 		}
 	}
 	var lead time.Duration
+	// Where another load holds the room now, it gives it up only after the
+	// give-way time.
+	for n, w := range l.cmdW {
+		if n != name && roomW > 0 && w > 0 && !l.forced[n] && l.planW[name]+w > roomW+0.5 {
+			lead = max(cfg.Control.StartTime, cfg.OnOff.StartTime)
+		}
+	}
 	for n, o := range l.others {
 		if n == name || roomW == 0 || l.planW[name]+o.w <= roomW+0.5 {
 			continue

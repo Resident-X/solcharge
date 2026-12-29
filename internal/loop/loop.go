@@ -259,6 +259,7 @@ type Loop struct {
 	house     houseLoad
 	houseOver time.Duration
 	planW     map[string]float64
+	cmdW      map[string]float64
 	others    map[string]otherDeadline
 	forced    map[string]bool
 	held      map[string]float64
@@ -314,6 +315,7 @@ func New(o Options) *Loop {
 		offeredMost: map[string]bool{},
 		houseOver:   o.Loads.Tuning().HouseLoadMeanTime,
 		planW:       map[string]float64{},
+		cmdW:        map[string]float64{},
 		others:      map[string]otherDeadline{},
 		forced:      map[string]bool{},
 		held:        map[string]float64{},
