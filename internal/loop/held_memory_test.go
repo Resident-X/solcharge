@@ -6,10 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
+	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
+	"github.com/Resident-X/solcharge/internal/state"
 )
 
 // heldCar is how the car takes what it is offered: the share of it, and the
@@ -94,6 +97,73 @@ func runHeldDays(t *testing.T, hardA, learnedW float64, days []heldDay) heldRun 
 		r.met = append(r.met, rec.Met)
 	}
 	return r
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: a load that
+// slows twice, first to 90 % and then to 72 % of its offer, both up to 3200 W,
+// misses at most one deadline for each, the second on a day with less room: the
+// next day is planned at what that run delivered.
+func TestASecondSlowdownAtALowerRoomMissesOnlyOnce(t *testing.T) {
+	t.Parallel()
+	first, second := heldCar{0.9, 3200}, heldCar{0.72, 3200}
+	r := runHeldDays(t, 0, 4600, []heldDay{{4500, first}, {4500, first}, {4200, first}, {3600, second}, {4200, second}})
+	if !r.met[1] || !r.met[2] || !r.met[4] || r.misses() > 2 {
+		t.Errorf("met %v, want at most the first and fourth days missed", r.met)
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a run delivers the remembered share
+// again only within half the tolerance of that share, so of a share of 0.4,
+// within 0.02. Only then is the remembered power kept; otherwise what the run
+// delivered replaces it.
+func TestTheSameShareIsJudgedAgainstTheRememberedShare(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		yield float64
+		kept  bool
+	}{
+		{"just inside, below", 0.385, true},
+		{"just inside, above", 0.415, true},
+		{"just outside, below", 0.375, false},
+		{"just outside, above", 0.425, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			f, err := state.Empty().With(loop.LearnedRateSection, map[string]deadline.Learner{
+				"car": {Samples: []float64{4600, 4600, 4600}, HeldShare: 0.4, HeldCeilingW: 3000}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := state.Write(dir, f); err != nil {
+				t.Fatal(err)
+			}
+			d := cappedDuo(t, dir, 0, 500)
+			d.car.SetYield(c.yield)
+			d.loop.Start()
+			d.to(8 * time.Hour)
+			d.loop.Stop()
+			if f, err = state.Read(dir); err != nil {
+				t.Fatal(err)
+			}
+			var rates map[string]deadline.Learner
+			if ok, err := f.Get(loop.LearnedRateSection, &rates); !ok || err != nil {
+				t.Fatalf("no learned rate section: %v %v", ok, err)
+			}
+			got := rates["car"]
+			if math.Abs(got.HeldShare-c.yield) > 0.003 {
+				t.Fatalf("the run is remembered at a share of %v, want %v: the case proves nothing", got.HeldShare, c.yield)
+			}
+			want := 3000.0
+			if !c.kept {
+				want = 4600 * c.yield
+			}
+			if math.Abs(got.HeldCeilingW-want) > 20 {
+				t.Errorf("the remembered power is %v W, want %v W", got.HeldCeilingW, want)
+			}
+		})
+	}
 }
 
 // startAt is the latest start on day i for 8 kWh delivered at w.

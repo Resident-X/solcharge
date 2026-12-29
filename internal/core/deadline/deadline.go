@@ -583,7 +583,7 @@ func (l *Learner) remember(cfg Config) {
 	share, band := math.Min(delivered/offered, 1), cfg.Tolerance/2
 	rate, _ := l.Rate(cfg)
 	short := delivered < math.Min(offered, rate)*(1-band)
-	again := l.HeldShare > 0 && math.Abs(share-l.HeldShare) <= band
+	again := l.HeldShare > 0 && math.Abs(share-l.HeldShare) <= band*l.HeldShare
 	switch {
 	case short && !again:
 		l.HeldShare, l.HeldCeilingW = share, delivered
