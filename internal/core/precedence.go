@@ -77,6 +77,7 @@ const (
 	ruleAllocGiveWay
 	ruleOneChange
 	ruleBatteryHold
+	ruleUncommissioned
 	ruleForcedRoom
 	ruleAllocRoom
 	ruleAllocCapRoom
@@ -232,6 +233,9 @@ func init() {
 		{claim: claimBounds, rule: ruleLost, binding: BindingLost, phase: phaseObserve},
 		{claim: claimBounds, rule: ruleFault, binding: BindingFault, phase: phasePropose},
 		{claim: claimBounds, rule: ruleAlternative, binding: BindingAlternative, phase: phaseRecord},
+		// The load gate neither starts nor raises a load with no passing
+		// commissioning check; the bar keeps it from taking room.
+		{claim: claimBounds, rule: ruleUncommissioned, binding: BindingUncommissioned, phase: phaseRecord},
 		// Hard limits, then the overrides that settle the command under them: a
 		// running load lifted to its floor, a standing command kept, neither ever
 		// over the limit.

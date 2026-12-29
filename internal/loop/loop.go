@@ -915,7 +915,9 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		}
 		ld.Forced = in.Request.Kind == core.RequestForced || in.Standing.RunW > 0
 		ld.Protected = ld.HeldBy != "" && ld.CmdW > 0
-		ld.ClaimW = p.cfg.ClaimW(in, p.prev, ld.TakesSpare, ld.Protected, now)
+		heldOff := ld.HeldBy != "" && ld.CmdW <= 0
+		ld.ClaimW = p.cfg.ClaimW(in, p.prev, ld.TakesSpare, heldOff, ld.Protected, now)
+		ld.OwnClaimW = p.cfg.OwnClaimW(in, p.prev, ld.TakesSpare, heldOff, ld.Protected, now)
 		_, ld.CountA, ld.AmpsPerW = snap.SiteCount(p.name)
 		loads[i] = ld
 	}
@@ -1018,7 +1020,9 @@ func (l *Loop) oneChange(ps []pending, order []int, now time.Time) {
 	by := ""
 	for _, i := range order {
 		p := &ps[i]
-		if p.claimed || !(p.d.Command.W() > p.prev.Command.W()) {
+		// The gate neither starts nor raises an uncommissioned load, so it
+		// takes no step and waits for none.
+		if p.claimed || p.in.Uncommissioned || !(p.d.Command.W() > p.prev.Command.W()) {
 			continue
 		}
 		if p.in.Request.Kind != core.RequestNone {

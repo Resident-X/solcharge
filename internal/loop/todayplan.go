@@ -796,7 +796,9 @@ func (l *Loop) heldNow(name string, cfg core.Config, in core.Inputs, now time.Ti
 func (l *Loop) demandHeld(name string, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) (core.ForcedRun, bool) {
 	d, _ := (Core{}).Decide(cfg, in, l.states[name], now)
 	x := look.Load(name)
-	return cfg.DemandHeld(in, l.states[name], now, d.Command.W(), x.CapW, x.LeftA, x.AmpsPerW)
+	// The outlook's cap is less the recent mean house load too.
+	capW := x.CapW + l.house.mean(now, l.houseOver)
+	return cfg.DemandHeld(in, l.states[name], now, d.Command.W(), capW, x.LeftA, x.AmpsPerW)
 }
 
 // governedAhead gives the inputs what the next decision would read of the

@@ -77,6 +77,13 @@ type Load struct {
 	// highest level it could be commanded now were the limits to leave it all
 	// the room, zero where it would be commanded nothing.
 	ClaimW float64
+	// OwnClaimW, where above ClaimW, is what this load's own grant is judged
+	// with: the load takes ClaimW from the others and is itself given what it
+	// would be given claiming this.
+	OwnClaimW float64
+	// unwaited is set where Allocate judges this load's own grant: no load
+	// gives way to it, so it waits for none.
+	unwaited bool
 	// Forced is set for a load under a forced run.
 	Forced bool
 	// Protected is set for a running load a device protection forbids a stop.
@@ -220,8 +227,33 @@ type Pool struct {
 	Room Room
 }
 
-// Allocate is the allocation for loads, given in the installation's order.
+// Allocate is the allocation for loads, given in the installation's order. A
+// load that claims less of the others than of itself is given the grant, and
+// the give-way time, of an allocation in which it alone claims its own, and is
+// told what it is entitled to: no load gives way to it, so it is not told it
+// waits for one
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
 func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Result, State) {
+	res, next := allocateClaimed(cfg, st, now, pool, loads)
+	for i, l := range loads {
+		if !(l.OwnClaimW > l.ClaimW) {
+			continue
+		}
+		judged := slicesCloneLoads(loads)
+		judged[i].ClaimW, judged[i].unwaited = l.OwnClaimW, true
+		own, ownNext := allocateClaimed(cfg, st, now, pool, judged)
+		res.Grants[i] = own.Grants[i]
+		delete(next.Since, l.Name)
+		if since, ok := ownNext.Since[l.Name]; ok {
+			next.Since[l.Name] = since
+		}
+	}
+	return res, next
+}
+
+// allocateClaimed is the allocation of the loads by what each claims of the
+// others.
+func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Result, State) {
 	n := len(loads)
 	res := Result{Grants: make([]Grant, n)}
 	next := State{Since: map[string]time.Time{}}
@@ -544,7 +576,7 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 // feasible on the share rounded to its step, so nothing lowers for a start it
 // cannot make (REQ-GUARANTEED-DRAW-FIRST-001.C4, REQ-START-SUSTAINED-001.C3).
 func wants(o Load, g Grant, l Load) bool {
-	if !o.TakesSpare || !(g.CeilW > o.CmdW) {
+	if !o.TakesSpare || o.unwaited || !(g.CeilW > o.CmdW) {
 		return false
 	}
 	if o.Rank < l.Rank {
@@ -567,7 +599,7 @@ func wantedBy(loads []Load, order []int, grants []Grant, l Load) string {
 // roomWants is whether load o, granted g, is entitled to more than it has and
 // so waits for the room l holds.
 func roomWants(o Load, g Grant, l Load) bool {
-	return o.Name != l.Name && !o.Forced && o.ClaimW > 0 && g.CeilW > o.CmdW
+	return o.Name != l.Name && !o.Forced && !o.unwaited && o.ClaimW > 0 && g.CeilW > o.CmdW
 }
 
 // roomWantedBy names the first load waiting for room l holds.

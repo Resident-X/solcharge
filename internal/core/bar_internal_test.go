@@ -3,9 +3,11 @@ package core
 import (
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/core/allocate"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 )
 
@@ -28,49 +30,87 @@ const (
 type barCase struct {
 	name  string
 	class barClass
+	// says is what the reason of the decision on an urgent load so held names.
+	says string
 	// set puts an off load in the state; ends is when a timed bar ends.
 	set func(in *Inputs, prev *State, ends time.Time)
 }
 
 var (
-	stopOpen  = barCase{"stop with no end", barOpen, func(in *Inputs, _ *State, _ time.Time) { in.Request = Request{Kind: RequestStop} }}
-	stopTimed = barCase{"stop with an end", barTimed, func(in *Inputs, _ *State, ends time.Time) {
+	stopOpen  = barCase{"stop with no end", barOpen, "Stopped at the household's request.", func(in *Inputs, _ *State, _ time.Time) { in.Request = Request{Kind: RequestStop} }}
+	stopTimed = barCase{"stop with an end", barTimed, "Stopped at the household's request.", func(in *Inputs, _ *State, ends time.Time) {
 		in.Request = Request{Kind: RequestStop, EndsAt: ends}
 	}}
-	minOff = barCase{"minimum off time", barTimed, func(in *Inputs, prev *State, ends time.Time) {
+	minOff = barCase{"minimum off time", barTimed, "Its minimum off time has to pass", func(in *Inputs, prev *State, ends time.Time) {
 		prev.Protect.StoppedAt = ends.Add(-time.Hour)
 	}}
-	restartWait = barCase{"restart wait", barTimed, func(in *Inputs, prev *State, ends time.Time) {
+	restartWait = barCase{"restart wait", barTimed, "The load stopped by itself. It is restarted no earlier than", func(in *Inputs, prev *State, ends time.Time) {
 		prev.SelfStopped, prev.Retries, prev.RetriedAt = true, 1, ends.Add(-time.Hour)
+		leftItsCommand(prev)
 	}}
 )
+
+// leftItsCommand makes the load one still commanded to run that was seen
+// running, so a measurement of no draw finds it stopped by itself.
+func leftItsCommand(prev *State) {
+	prev.Protect.Running, prev.Protect.SeenRunning = true, true
+	prev.Command, prev.SentAt = Level(7400), prev.Protect.StoppedAt
+	prev.SessionStart = prev.Protect.Begun // the same session, so its resumes stay counted
+}
 
 // barRows is the rows of each field of [ForcedHold]; a field that only
 // describes another's hold has one of class barNone.
 var barRows = map[string][]barCase{
-	"Lost":        {{"lost", barOpen, func(in *Inputs, _ *State, _ time.Time) { in.LastReport = time.Time{} }}},
-	"Fault":       {{"fault", barOpen, func(in *Inputs, _ *State, _ time.Time) { in.Fault = true }}},
-	"Unavailable": {{"unavailable", barOpen, func(in *Inputs, _ *State, _ time.Time) { in.Available = false }}},
+	"Lost":        {{"lost", barOpen, reasons[BindingLost], func(in *Inputs, _ *State, _ time.Time) { in.LastReport = time.Time{} }}},
+	"Fault":       {{"fault", barOpen, reasons[BindingFault], func(in *Inputs, _ *State, _ time.Time) { in.Fault = true }}},
+	"Unavailable": {{"unavailable", barOpen, reasons[BindingUnavailable], func(in *Inputs, _ *State, _ time.Time) { in.Available = false }}},
 	"Stopped":     {stopOpen, stopTimed},
 	"StopEnds":    {{name: "words of the stop", class: barNone}},
 	"StopEndsAt":  {stopTimed},
-	"UnderCheck":  {{"under check", barWait, func(in *Inputs, _ *State, _ time.Time) { in.UnderCheck = true }}},
-	"Uncommissioned": {{"no commissioning pass", barOpen,
+	"UnderCheck":  {{"under check", barWait, reasons[BindingMaximum], func(in *Inputs, _ *State, _ time.Time) { in.UnderCheck = true }}},
+	"Uncommissioned": {{"no commissioning pass", barOpen, uncommissionedWords,
 		func(in *Inputs, _ *State, _ time.Time) { in.Uncommissioned = true }}},
-	"Stale": {{"stale reading", barWait, func(in *Inputs, _ *State, _ time.Time) {
+	"Stale": {{"stale reading", barWait, reasons[BindingStale], func(in *Inputs, _ *State, _ time.Time) {
 		in.Site.Grid.Received = in.Site.Grid.Received.Add(-time.Hour)
 	}}},
-	"FailSafe":     {{"fail-safe unconfirmed", barWait, func(in *Inputs, _ *State, _ time.Time) { in.FailSafeConfirmed = false }}},
-	"Protected":    {minOff},
-	"Stopping":     {{name: "a stop a protection delays", class: barNone}},
-	"Protection":   {minOff},
-	"SelfStopped":  {restartWait},
-	"RestartAt":    {restartWait},
-	"RestartSpent": {{"restarts spent", barOpen, func(_ *Inputs, prev *State, _ time.Time) { prev.SelfStopped, prev.Retries = true, 3 }}},
-	"Satisfied":    {{"satisfied", barOpen, func(in *Inputs, _ *State, _ time.Time) { in.Satisfied = true }}},
-	"Unentitled":   {{name: "words of the hold", class: barNone}},
-	"LevelW":       {{name: "the held level", class: barNone}},
-	"Room":         {{name: "a limit beside a hold", class: barNone}},
+	"FailSafe":    {{"fail-safe unconfirmed", barWait, reasons[BindingFailSafe], func(in *Inputs, _ *State, _ time.Time) { in.FailSafeConfirmed = false }}},
+	"Protected":   {minOff},
+	"Stopping":    {{name: "a stop a protection delays", class: barNone}},
+	"Protection":  {minOff},
+	"SelfStopped": {restartWait},
+	"RestartAt":   {restartWait},
+	"RestartSpent": {{"restarts spent", barOpen, "It is not restarted again.", func(_ *Inputs, prev *State, _ time.Time) {
+		prev.SelfStopped, prev.Retries = true, 3
+		leftItsCommand(prev)
+	}}},
+	"Satisfied":  {{"satisfied", barOpen, reasons[BindingMaximum], func(in *Inputs, _ *State, _ time.Time) { in.Satisfied = true }}},
+	"Unentitled": {{name: "words of the hold", class: barNone}},
+	"LevelW":     {{name: "the held level", class: barNone}},
+	"Room":       {{name: "a limit beside a hold", class: barNone}},
+}
+
+// CheckedDecide is the decision step through the safety check, which only the
+// external test package can import.
+var CheckedDecide func(testing.TB, Config, Inputs, State, time.Time) Decision
+
+// urgentAlone is the decision on the load owed its full draw, with the surplus
+// given, the site's hard limit leaving room for it, shared by the allocator as the
+// loop shares it.
+func urgentAlone(t testing.TB, cfg Config, in Inputs, prev State, now time.Time, surplusW float64) Decision {
+	in.AllowanceW = cfg.CeilingW()
+	heldOff := cfg.StartHeldWords(prev, now) != ""
+	const perW = 1.0 / 230
+	ld := allocate.Load{Name: "a", Rank: 1, Urgent: true, FloorW: cfg.Load.FloorW, MaxW: cfg.CeilingW(), StepW: cfg.StepW(),
+		GuaranteedW: cfg.GuaranteedLevelW(in, prev, now), TakesSpare: cfg.Reducible(in, now) && !in.Satisfied,
+		ClaimW:    cfg.ClaimW(in, prev, true, heldOff, false, now),
+		OwnClaimW: cfg.OwnClaimW(in, prev, true, heldOff, false, now), AmpsPerW: perW}
+	if heldOff {
+		ld.HeldBy = cfg.StartHeldWords(prev, now)
+	}
+	res, _ := allocate.Allocate(allocate.Config{}, allocate.State{}, now,
+		allocate.Pool{W: surplusW, OK: true, Room: allocate.Room{HardA: 40}}, []allocate.Load{ld})
+	in.Alloc = Allocation{Set: true, Grant: res.Grants[0]}
+	return CheckedDecide(t, cfg, in, prev, now)
 }
 
 // DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: whether a load can take
@@ -95,13 +135,26 @@ func TestEveryHoldAnswersTheClaimTheTimeKeptAndThePreview(t *testing.T) {
 				continue
 			}
 			t.Run(field+": "+c.name, func(t *testing.T) {
-				in, prev := freshAt(now, 0, 0), State{Protect: protect.State{Known: true}}
+				// The minimum off time is declared for its own rows alone.
+				own := cfg
+				own.ImportLimitW = 0
+				if c.name != minOff.name {
+					own.Load.Protections.MinOff = 0
+				}
+				in, prev := freshAt(now, 0, 0), State{Protect: protect.State{Begun: now.Add(-3 * time.Hour), Known: true, StoppedAt: now.Add(-2 * time.Hour)}}
+				in.RunState = protect.Stopped
 				c.set(&in, &prev, ends)
+				// A start protection is named only where surplus would start
+				// the load; every other hold is judged with none.
+				surplusW := 0.0
+				if c.name == minOff.name {
+					surplusW = 10000
+				}
 				barred := c.class != barWait
-				if claim := cfg.ClaimW(in, prev, true, false, now); barred && claim != 0 && !in.Satisfied || !barred && claim == 0 {
+				if claim := own.ClaimW(in, prev, true, false, false, now); barred && claim != 0 && !in.Satisfied || !barred && claim == 0 {
 					t.Errorf("claims %v W", claim)
 				}
-				bar := cfg.Bar(in, prev, now)
+				bar := own.Bar(in, prev, now)
 				for _, at := range []struct {
 					by   time.Time
 					kept bool
@@ -110,8 +163,12 @@ func TestEveryHoldAnswersTheClaimTheTimeKeptAndThePreview(t *testing.T) {
 						t.Errorf("time kept for %v: %v, want %v", at.by.Format("15:04"), got, at.kept)
 					}
 				}
-				if _, held := cfg.DemandHeld(in, prev, now, 0, math.Inf(1), math.Inf(1), 0); !held {
+				if _, held := own.DemandHeld(in, prev, now, 0, math.Inf(1), math.Inf(1), 0); !held {
 					t.Error("a preview does not hold it")
+				}
+				d := urgentAlone(t, own, in, prev, now, surplusW)
+				if !strings.Contains(reasons[d.Binding]+d.Reason, c.says) || strings.Contains(d.Reason, reasons[BindingLatest]) {
+					t.Errorf("says %q, want %q", d.Reason, c.says)
 				}
 			})
 		}
@@ -157,6 +214,7 @@ func TestOnlyAFloorThatDoesNotFitIsHeldForRoom(t *testing.T) {
 // never commands a load off.
 var offRules = map[ruleID]string{
 	ruleLost:            "Lost",
+	ruleUncommissioned:  "Uncommissioned",
 	ruleFault:           "Fault",
 	ruleAlternative:     "never off",
 	ruleUnavailable:     "Unavailable",

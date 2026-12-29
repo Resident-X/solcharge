@@ -83,8 +83,11 @@ func (cfg Config) NoRoom(in Inputs, capW, leftA, ampsPerW float64) (ForcedLimit,
 
 // DemandHeld is what keeps the load from serving a demand or a target, and
 // whether anything does: the holds of [Config.HeldNow] judged with no limit's
-// room taken from the load, or its floor not fitting what a latest start is
-// left (capW, leftA and ampsPerW as in [Config.NoRoom]). Room another load
+// room taken from the load, or its floor not fitting the site's limits beside
+// the forced runs. leftA is as in [Config.NoRoom]; capW is the import cap less
+// the forced runs on other loads, and not less the house load, which is a
+// wait. Surplus needs no room under an import cap, so the cap holds a demand
+// only where the site as it reads now leaves no room either. Room another load
 // will give up or finish with is a wait, and holds nothing
 // (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
 func (cfg Config) DemandHeld(in Inputs, prev State, now time.Time, decidedW, capW, leftA, ampsPerW float64) (ForcedRun, bool) {
@@ -92,6 +95,9 @@ func (cfg Config) DemandHeld(in Inputs, prev State, now time.Time, decidedW, cap
 	free.SiteRoom, free.PeakCapW, own.ImportLimitW = Room{}, 0, 0
 	run := own.HeldNow(free, prev, now, decidedW)
 	lim, none := cfg.NoRoom(in, capW, leftA, ampsPerW)
+	if none && lim.By != limitSiteHard {
+		none = cfg.HeldNow(in, prev, now, decidedW).Limit.Holds()
+	}
 	if !none {
 		return run, run.Hold.Holds()
 	}

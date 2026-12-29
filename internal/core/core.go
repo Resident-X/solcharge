@@ -321,6 +321,9 @@ const (
 	// BindingSiteHardLimit: the site's hard limit holds a forced run below its
 	// power (REQ-LIMITED-FORCED-RUN-002.C1).
 	BindingSiteHardLimit Binding = "site-hard-limit"
+	// BindingUncommissioned: the load has no passing commissioning check, so
+	// the load gate neither starts nor raises it.
+	BindingUncommissioned Binding = "not-commissioned"
 )
 
 // Bindings returns the documented binding-constraint set.
@@ -329,7 +332,7 @@ func Bindings() []Binding {
 		BindingMaximum, BindingUnconfirmed, BindingHeadroom, BindingAwaitingLoadReading, BindingImportCap,
 		BindingImportCut, BindingCycling, BindingRequest, BindingScheduledRun, BindingNoDemand, BindingProtection, BindingAlternative, BindingLost,
 		BindingFault, BindingFailSafe, BindingGuaranteedDraw, BindingHigherRank, BindingSharedRank, BindingGiveWay, BindingOneChange, BindingBattery,
-		BindingSiteHardLimit}
+		BindingSiteHardLimit, BindingUncommissioned}
 }
 
 // instruction is which kind of instruction a [Command] is.
@@ -1507,10 +1510,17 @@ func (t *tick) record() {
 		// Judged from what its demand would start, not from the command sent
 		// while its restart is held (REQ-SELF-STOPPED-LOAD-001.C2).
 		entitled = t.entitled
+		// A load not restarted again takes no room from the others, so what
+		// its demand would start is what it is entitled to, not what is left
+		// beside them (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+		if a := in.Alloc; a.Set && next.Retries >= cfg.RetryCount && a.CeilW >= cfg.Load.FloorW {
+			entitled = true
+		}
 	}
 	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, entitled, now)
 	cfg.countSelfStops(prev, next, t.selfStopped, cfg.stoppedAfterRunning(next.Protect, in), in, now)
 	t.nameForcedLimit(&d)
+	t.nameUncommissioned(&d)
 	if t.selfStopped && !t.resumed {
 		d.StoppedByItself = true
 		d.RestartAt, d.RestartSpent = cfg.restartDue(next, now)

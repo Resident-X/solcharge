@@ -164,7 +164,7 @@ func fitNow(room Room, loads []Load, raise []int, grants []Grant) {
 	}
 	for _, i := range ask {
 		l, g := loads[i], &grants[i]
-		if !(l.AmpsPerW > 0) || !(l.ClaimW > 0) {
+		if !(l.AmpsPerW > 0) || !(l.ClaimW > 0) || l.unwaited {
 			continue
 		}
 		most := math.Min(g.CeilW, l.ClaimW)

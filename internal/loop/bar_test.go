@@ -2,6 +2,7 @@ package loop_test
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/load"
+	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
@@ -104,5 +106,97 @@ func TestRoomAnotherLoadHoldsIsNotSaidToHoldADemand(t *testing.T) {
 	}
 	if shown.Limit.Holds() || shown.Hold.Holds() || shown.Expected.IsZero() {
 		t.Errorf("the target's preview is held by %v %v, expected %v", shown.Limit, shown.Hold.Reason(), shown.Expected)
+	}
+}
+
+// OBL-USABILITY-001.C3, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME:
+// surplus needs no room under an import cap, so a cap below the car's floor
+// holds no demand that surplus serves, in either preview.
+func TestAnImportCapDoesNotHoldADemandThatSurplusServes(t *testing.T) {
+	t.Parallel()
+	for _, capW := range []float64{1000, 400} {
+		p := plan{demands: carBy1700, priority: carFirst}
+		d := newDuoSite(t, t0, p.demands, p.priority, protect.Declared{}, learned(t, 0), func(*device.Declaration) {}, limited(0, capW))
+		d.site.SetHouse(simsite.Constant(500))
+		d.site.SetSolar(simsite.Constant(8000))
+		d.loop.Start()
+		if car, _ := d.to(5 * time.Minute); car <= 0 {
+			t.Fatalf("cap %v: the car draws %v W on surplus", capW, car)
+		}
+		for _, r := range d.loop.PreviewPolicy(p.policy(t)) {
+			if r.Held {
+				t.Errorf("cap %v: the preview holds %s/%s: %v", capW, r.Load, r.Entry.Name, r.Limit)
+			}
+		}
+		shown, err := d.loop.PreviewRequest("car", request.Request{Kind: request.Goal, WantWh: 4000, By: t0.Add(7 * time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if shown.Limit.Holds() || shown.Hold.Holds() || shown.Expected.IsZero() {
+			t.Errorf("cap %v: the target's preview is held by %v %q, expected %v", capW, shown.Limit, shown.Hold.Reason(), shown.Expected)
+		}
+		d.loop.Stop()
+	}
+}
+
+// REQ-LOSS-BY-CONSTRAINT-001.C1, PER-MAINTAINER-001.C3: an urgent load with no
+// commissioning pass is told that, not that surplus or a limit keeps it down,
+// whether or not a limit leaves it room.
+func TestAnUncommissionedLoadIsToldItHasNoPass(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		limits string
+	}{{"room for it", limited(0, 6000)}, {"no room beside the heater", limited(0, 3000)}} {
+		t.Run(c.name, func(t *testing.T) {
+			car := strings.Replace(carBy1700, "target_kwh: 8", "target_kwh: 40", 1)
+			d := newDuoPassing(t, t0, strings.Replace(car, `"17:00"`, `"09:30"`, 1)+heaterDue("40", "09:30"), priorityHeaterFirst,
+				protect.Declared{}, learned(t, 0), func(*device.Declaration) {}, c.limits, load.Passes{"heater": true})
+			d.site.SetHouse(simsite.Constant(500))
+			d.site.SetSolar(simsite.Constant(0))
+			d.loop.Start()
+			defer d.loop.Stop()
+			d.to(5 * time.Minute)
+			for _, l := range d.latest.Loads {
+				if l.Name == "car" && !strings.HasPrefix(l.Reason, "The load has no passing commissioning check") {
+					t.Errorf("the car is told %q", l.Reason)
+				}
+			}
+		})
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+// REQ-SELF-STOPPED-LOAD-001.C2: a load not restarted again takes no room from
+// the others, and is still told what it was: it waits for none to give way, and
+// is reported not responding though the others leave it no room to be
+// commanded in.
+func TestALoadNotRestartedAgainIsToldAsBeforeAndWaitsForNone(t *testing.T) {
+	t.Parallel()
+	car := strings.Replace(strings.Replace(carBy1700, "target_kwh: 8", "target_kwh: 40", 1), `"17:00"`, `"09:30"`, 1)
+	for _, limits := range []string{limited(20, 0), limited(0, 3000)} {
+		d := newDuoSite(t, t0, car+heaterDue("4", "17:00"), carThenHeater, protect.Declared{}, learned(t, 0),
+			func(*device.Declaration) {}, limits)
+		d.site.SetHouse(simsite.Constant(500))
+		d.site.SetSolar(simsite.Constant(0))
+		d.loop.Start()
+		d.to(5 * time.Minute)
+		for i := 1; i <= 8; i++ {
+			d.car.StopByItself()
+			d.to(5*time.Minute + time.Duration(i)*12*time.Minute)
+		}
+		d.to(110 * time.Minute)
+		for _, l := range d.latest.Loads {
+			if l.Name != "car" {
+				continue
+			}
+			if strings.HasPrefix(l.Reason, "Waiting for") {
+				t.Errorf("the car is told %q", l.Reason)
+			}
+			if !slices.ContainsFunc(l.Alerts, func(a loop.Alert) bool { return a.Kind == loop.AlertNotResponding }) {
+				t.Errorf("no not-responding alert among %v", l.Alerts)
+			}
+		}
+		d.loop.Stop()
 	}
 }

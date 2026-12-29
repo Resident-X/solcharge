@@ -45,21 +45,36 @@ func (c CapClaim) observe(toleranceW float64, next State, in Inputs, fresh bool)
 	return c
 }
 
-// ClaimW is what the load claims of the room under the site's limits: the
+// ClaimW is what the load takes of the room under the site's limits from the
+// other loads: its [Config.OwnClaimW], but for a load barred from taking room
+// ([Config.Bar]) no more than the floor its protection holds it at
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+func (cfg Config) ClaimW(in Inputs, prev State, takesSpare, heldOff, heldOn bool, now time.Time) float64 {
+	if !cfg.Bar(in, prev, now).Shut() {
+		return cfg.OwnClaimW(in, prev, takesSpare, heldOff, heldOn, now)
+	}
+	if heldOn && prev.Command.W() > 0 {
+		return cfg.Load.FloorW
+	}
+	return 0
+}
+
+// OwnClaimW is what the load's own grant of the room is judged with: the
 // highest level it could be commanded now were the limits to leave it all the
 // room, under every bound on its own level and in whole steps, zero where it
 // would be commanded nothing. takesSpare is whether its demand permits surplus
-// draw and heldOn whether a protection holds it from stopping. A load barred
-// from taking room ([Config.Bar]) claims no more than the floor it is held at;
-// a wait that ends by itself does not lower it
-// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
-func (cfg Config) ClaimW(in Inputs, prev State, takesSpare, heldOn bool, now time.Time) float64 {
+// draw, heldOff whether a protection holds it from starting and heldOn whether
+// one holds it from stopping. A wait that ends by itself does not lower it. A
+// bar that only keeps the load from taking room from others (no commissioning
+// pass, a wait for a restart, restarts spent) does not lower it either, so the
+// load's own decision is what it would be without the bar.
+func (cfg Config) OwnClaimW(in Inputs, prev State, takesSpare, heldOff, heldOn bool, now time.Time) float64 {
 	floor := cfg.Load.FloorW
 	cmdW := prev.Command.W()
 	on := cmdW > 0
 	w := 0.0
-	switch {
-	case cfg.Bar(in, prev, now).Shut():
+	switch req, _ := effectiveRequest(in); {
+	case !cfg.Reducible(in, now) || req.Kind == RequestStop || heldOff && !on:
 	case takesSpare:
 		w = cfg.CeilingW()
 	case in.Satisfied && on && cfg.Kind != KindOnOff:

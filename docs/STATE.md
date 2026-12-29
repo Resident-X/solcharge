@@ -71,6 +71,7 @@ unintended import and missed surplus) are these, and no others:
 - `one-change-per-step`
 - `battery-covering-draw`
 - `site-hard-limit`
+- `not-commissioned`
 
 ## The demand-windows section
 
