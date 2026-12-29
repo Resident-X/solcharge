@@ -644,6 +644,9 @@ type Plan struct {
 	Passed   bool
 	// TimeToTarget is the predicted time to the target from now.
 	TimeToTarget time.Duration
+	// RunTime is how long the run the latest start leaves time for takes: at
+	// the rate and the level that start assumes.
+	RunTime time.Duration
 }
 
 // Occurrence is one deadline occurrence not yet ended, or ended and awaiting
@@ -886,11 +889,14 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 	}
 	// latestAt is the latest start at the rate given: held by a limit, the
 	// load delivers the share of the room's energy its latest held run did.
-	latestAt := func(rate float64) time.Time {
+	runAt := func(rate float64) time.Duration {
 		if f.StartW > 0 && f.StartW < f.MostW && l.HeldShare > 0 && l.HeldShare < 1 {
 			rate = math.Min(rate, room) * l.HeldShare
 		}
-		latest := LatestStart(deadline, timeAt(remainingWh, rate, room), f.OffLeft, cfg.Margin)
+		return timeAt(remainingWh, rate, room)
+	}
+	latestAt := func(rate float64) time.Time {
+		latest := LatestStart(deadline, runAt(rate), f.OffLeft, cfg.Margin)
 		if f.Lead != nil {
 			latest = latest.Add(-f.Lead(deadline))
 		}
@@ -928,7 +934,7 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 	}
 	j := Judged{Plan: Plan{Urgent: st.Urgent, LatestStart: st.LatestStart, UrgentAt: st.UrgentAt, Deadline: deadline,
 		ByOverdue: st.ByOverdue, LookedAt: st.LookedAt, Dropped: dropped, LookFailed: lookFailed,
-		Passed: !f.Now.Before(deadline), TimeToTarget: ttt}}
+		Passed: !f.Now.Before(deadline), TimeToTarget: ttt, RunTime: runAt(l.remembered(l.Effective(cfg)))}}
 	if ttt < Forever {
 		j.Expected = f.Now.Add(ttt)
 		j.Met = !j.Expected.After(deadline)

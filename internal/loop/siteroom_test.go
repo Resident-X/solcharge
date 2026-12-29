@@ -152,6 +152,8 @@ func TestAForcedRunAndASurplusLoadShareTheHardLimit(t *testing.T) {
 		{"near-miss: a step below the follower's floor", "van", 4600 + 1380 - 115, 0},
 		{"boundary: exactly the follower's floor", "van", 4600 + 1380, 1380},
 		{"positive: run on the higher-ranked load", "car", 4600 + 2300, 2300},
+		{"near-miss: run on the higher, a step below the floor", "car", 4600 + 1380 - 115, 0},
+		{"boundary: run on the higher, exactly the floor", "car", 4600 + 1380, 1380},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			follower := "car"

@@ -400,6 +400,7 @@ type duo struct {
 	dir         string
 	heaterWhy   seenFor
 	heaterObs   seenAll
+	latest      loop.Observation // the latest decision's observation
 	log         strings.Builder
 }
 
@@ -466,7 +467,7 @@ func newDuoSite(t *testing.T, start time.Time, demands, priority string, decl pr
 		d.rec[n] = &recorder{check: check, clock: c}
 	}
 	d.loop = loop.New(loop.Options{Clock: c, Loads: loads.Control, Log: &d.log, StateDir: d.dir,
-		WriteInterval: time.Minute, MaxUnaccounted: 4, MaxSessions: 3, Observe: func(o loop.Observation) { d.heaterWhy.set(o); d.heaterObs.add(o) },
+		WriteInterval: time.Minute, MaxUnaccounted: 4, MaxSessions: 3, Observe: func(o loop.Observation) { d.latest = o; d.heaterWhy.set(o); d.heaterObs.add(o) },
 		Steps:  func(n string) loop.Step { return d.rec[n] },
 		Passes: load.Passes{"car": true, "heater": true}})
 	return d

@@ -251,17 +251,24 @@ type Loop struct {
 	// decision, at the voltage that decision's command was reckoned at.
 	most  map[string]commandable
 	books map[string]*deadline.Book
-	// house is the site's house load over houseOver, planW the level each
-	// load's latest start assumes, others what each load's deadline is to the
-	// others' starts, forced the loads under a forced run at the last
-	// decision, and held the level a site limit holds each load at.
+	// house is the site's house load over houseOver. rooms, planW, ranks and
+	// giveWay are what the latest decision's latest starts read, kept for
+	// today's plan and the previews: each load's room under the site's limits,
+	// the level it can be given there, the rank of its deadline demands and
+	// the give-way time. others is what each load's deadline is to the others'
+	// starts, forced and forcedW the loads under a forced run at the last
+	// decision and the level of each, and held the level a site limit holds each load at.
 	snap      load.Snapshot
 	house     houseLoad
 	houseOver time.Duration
 	planW     map[string]float64
+	rooms     map[string]planRoom
+	ranks     map[string]int
+	giveWay   time.Duration
 	cmdW      map[string]float64
 	others    map[string]otherDeadline
 	forced    map[string]bool
+	forcedW   map[string]float64
 	held      map[string]float64
 	// deadlined is the loads whose learned rate and deadline occurrences are
 	// kept in the state file: those with a standing target demand and those
@@ -315,9 +322,12 @@ func New(o Options) *Loop {
 		offeredMost: map[string]bool{},
 		houseOver:   o.Loads.Tuning().HouseLoadMeanTime,
 		planW:       map[string]float64{},
+		rooms:       map[string]planRoom{},
+		ranks:       map[string]int{},
 		cmdW:        map[string]float64{},
 		others:      map[string]otherDeadline{},
 		forced:      map[string]bool{},
+		forcedW:     map[string]float64{},
 		held:        map[string]float64{},
 		reqs:        map[string]request.Book{},
 		holds:       map[string][]request.Kind{},
@@ -754,6 +764,10 @@ func (l *Loop) decide() {
 	}
 	for _, p := range ps {
 		l.forced[p.name] = p.in.Request.Kind == core.RequestForced || p.in.Standing.RunW > 0
+		l.forcedW[p.name] = 0
+		if l.forced[p.name] {
+			l.forcedW[p.name] = p.cfg.GuaranteedLevelW(p.in, p.prev, now)
+		}
 	}
 	// REQ-NO-OVERSTATED-SURPLUS-001.C2: a site measurement taken while any
 	// other load was mid-change justifies no start or raise, so each load's
@@ -888,7 +902,6 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	}
 	var draws []site.PairedDraw
 	midChange := false
-	var giveWay time.Duration
 	var marginW float64
 	loads := make([]allocate.Load, len(ps))
 	for i, p := range ps {
@@ -898,7 +911,6 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 		if p.cfg.MidChange(p.prev, p.in.Site.Grid.Received) {
 			midChange = true
 		}
-		giveWay = max(giveWay, p.cfg.Control.StartTime, p.cfg.OnOff.StartTime)
 		// One margin per site (OBL-OBJECTIVE-001.C3): every load's margin is the one site tuning value, so the max is that value.
 		marginW = max(marginW, p.cfg.Control.ExportMarginW, p.cfg.OnOff.ExportMarginW)
 		o := p.in.Standing
@@ -953,7 +965,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	if batteryMember {
 		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
 	}
-	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWay, ExportMarginW: marginW}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, Unpaired: ok && !paired, MidChange: midChange, Room: room}, loads)
+	res, st := allocate.Allocate(allocate.Config{GiveWay: giveWayTime(ps), ExportMarginW: marginW}, l.alloc, now, allocate.Pool{W: surplus, OK: ok && paired, Unpaired: ok && !paired, MidChange: midChange, Room: room}, loads)
 	l.alloc = st
 	for i := range ps {
 		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}
@@ -1161,8 +1173,8 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, prev co
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound,
 		Stopped: in.Request.Kind == core.RequestStop, StartW: l.planW[name], MostW: cfg.CeilingW()}
 	rank := l.rankOf(name, served)
-	snapshot := l.snap
-	facts.Lead = func(by time.Time) time.Duration { return l.lead(name, rank, snapshot, in.PeakCapW, cfg, by) }
+	l.ranks[name] = rank
+	facts.Lead = func(by time.Time) time.Duration { return l.lead(name, rank, by) }
 	plans := book.Step(cfg.Deadline, *lr, facts, demand.DeadlinesOf(served))
 	l.noteDeadline(name, rank, plans)
 	for _, p := range plans {

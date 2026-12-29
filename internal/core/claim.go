@@ -72,14 +72,13 @@ func (cfg Config) ClaimW(in Inputs, prev State, takesSpare, heldOff, heldOn bool
 		}
 		if cfg.Kind == KindContinuous {
 			ctl := cfg.controlFor(prev, in.Observed.StepW)
-			fresh := cfg.DrawFresh(in.LoadDraw, now)
-			drawW := in.LoadDraw.Value
 			switch {
 			case prev.Control.Capped && on:
-				w = math.Min(w, ctl.CapW(drawW))
+				w = math.Min(w, ctl.CapW(in.LoadDraw.Value))
 			case prev.CapClaim.Held:
 				w = math.Min(w, ctl.CapW(prev.CapClaim.HighW))
-			case on && fresh && drawW < cmdW-ctl.ToleranceW:
+			}
+			if on && !prev.Control.Capped && !prev.Control.SeenToFollow(ctl, cmdW, in.LoadDraw) {
 				// Not yet seen to follow its last command: it claims that.
 				w = math.Min(w, cmdW)
 			}
@@ -91,21 +90,24 @@ func (cfg Config) ClaimW(in Inputs, prev State, takesSpare, heldOff, heldOn bool
 	return w
 }
 
-// PlanningW is the level a latest start assumes the load can be given: the
-// most it may be commanded to, within what the site's limits leave it, and at
-// least its floor. Under an import cap that is the cap less the mean house
-// load, counting on no solar or battery, and less the forced runs on other
-// loads; under the site's hard limit, siteW in this load's watts and zero for
-// none, the limit less those runs (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD,
-// REQ-LATEST-START-001.C3).
-func (cfg Config) PlanningW(in Inputs, siteW, houseW, forcedW float64) float64 {
-	w := cfg.CeilingW()
+// CapRoomW is what an import cap leaves one load for a latest start: the cap
+// less the mean house load, counting on no solar or battery, and less the
+// forced runs on other loads, +Inf with no cap
+// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3).
+func (cfg Config) CapRoomW(in Inputs, houseW, forcedW float64) float64 {
 	if c := lowestCap(cfg.ImportLimitW, in.PeakCapW); c > 0 {
-		w = math.Min(w, c-houseW-forcedW)
+		return c - houseW - forcedW
 	}
-	if siteW > 0 {
-		w = math.Min(w, siteW-forcedW)
-	}
+	return math.Inf(1)
+}
+
+// PlanningW is the level a latest start assumes the load can be given in
+// roomW, what the site's limits leave it: the most it may be commanded to,
+// within the room and in whole steps where the room cuts it, and at least its
+// floor
+// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+func (cfg Config) PlanningW(roomW float64) float64 {
+	w := math.Min(cfg.CeilingW(), roomW)
 	if w < cfg.CeilingW() {
 		if step := cfg.StepW(); step > 0 {
 			w = math.Floor(w/step+1e-9) * step

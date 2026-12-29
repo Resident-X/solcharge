@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Resident-X/solcharge/internal/config"
 	"github.com/Resident-X/solcharge/internal/core/deadline"
 	"github.com/Resident-X/solcharge/internal/core/protect"
+	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/device"
 	"github.com/Resident-X/solcharge/internal/loop"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -165,6 +167,384 @@ func TestTwoDeadlinesThatDoNotFitTogetherAreBothMet(t *testing.T) {
 				if recs := d.records(t, name); len(recs) != 1 || !recs[0].Met {
 					t.Errorf("%s: records %+v, want one, met", name, recs)
 				}
+			}
+		})
+	}
+}
+
+// latestStart is the latest start the named load's latest decision shows.
+func (d *duo) latestStart(t *testing.T, name string) time.Time {
+	t.Helper()
+	for _, l := range d.latest.Loads {
+		if l.Name == name {
+			return l.Progress.LatestStart
+		}
+	}
+	t.Fatalf("no view of %s", name)
+	return time.Time{}
+}
+
+// siteDuo is the duo on the site under the limits given (zero for none) with
+// the policy's demands (and forced runs or cap) and priority, no solar and a
+// steady house load, the car knowing its full rate.
+func siteDuo(t *testing.T, limitA, capW, houseW float64, demands, priority, dir string) *duo {
+	t.Helper()
+	d := newDuoSite(t, t0, demands, priority, protect.Declared{}, dir, func(*device.Declaration) {}, limited(limitA, capW))
+	d.site.SetHouse(simsite.Constant(houseW))
+	d.site.SetSolar(simsite.Constant(0))
+	return d
+}
+
+// atLatest is the latest start of wh due at 18:00 on the first day at w watts with the 15
+// minute margin.
+func atLatest(wh, w float64) time.Time {
+	return t0.Add(7*time.Hour - 15*time.Minute - time.Duration(wh/w*float64(time.Hour)))
+}
+
+const carFirst = "    - {load: car, demand: by evening}\n"
+
+var carEvening = evening[len("  demands:\n"):]
+
+// REQ-LATEST-START-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: the room a
+// latest start assumes is the lower of the site's import limit and the policy's
+// peak-import cap, less the mean house load and the forced runs on other loads,
+// rounded down to a level the load can be given.
+func TestTheRoomALatestStartAssumes(t *testing.T) {
+	t.Parallel()
+	peaks := map[string]float64{"the policy's cap alone": 2500, "both, the policy's lower": 2500, "both, the import limit lower": 6000}
+	heaterRun := "  forced_runs:\n    - name: warm\n      load: heater\n      days: [mon]\n      from: \"11:00\"\n      until: \"17:00\"\n      power_w: 2000\n"
+	for _, c := range []struct {
+		name    string
+		capW    float64
+		demands string
+		atW     float64
+	}{
+		{"the import limit alone", 2500, carEvening, 1955},
+		{"the policy's cap alone", 0, carEvening, 1955},
+		{"both, the policy's lower", 6000, carEvening, 1955},
+		{"both, the import limit lower", 2500, carEvening, 1955},
+		{"boundary: room exactly full power", 5100, carEvening, 4600},
+		{"near-miss: a watt less than full power", 5099, carEvening, 4485},
+		{"a forced run on the other load is taken off", 4500, carEvening + heaterRun, 1955},
+		{"near-miss: the same with no forced run", 4500, carEvening, 3910},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			priority := carFirst
+			if strings.Contains(c.demands, "forced_runs") {
+				priority += "    - {load: heater, demand: warm}\n"
+			}
+			d := siteDuo(t, 0, c.capW, 500, c.demands, priority, learned(t, 0))
+			d.site.SetPeakCap(peaks[c.name])
+			d.loop.Start()
+			d.to(5 * time.Minute)
+			got := d.latestStart(t, "car")
+			d.loop.Stop()
+			if want := atLatest(8000, c.atW); got.Sub(want).Abs() > time.Second {
+				t.Errorf("the latest start is %v, want %v (8 kWh at %v W)", got, want, c.atW)
+			}
+		})
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a target that only just fits at the room
+// left, its latest start at the first decision, is met.
+func TestATargetExactlyReachableAtTheRoomLeftIsMet(t *testing.T) {
+	t.Parallel()
+	demands := strings.Replace(carEvening, "target_kwh: 8", "target_kwh: 13.19", 1)
+	d := siteDuo(t, 0, 2500, 500, demands, carFirst, learned(t, 0))
+	d.loop.Start()
+	if car, _ := d.to(3 * time.Minute); car != 1955 {
+		t.Errorf("the car draws %v W at once, want 1955", car)
+	}
+	d.to(7*time.Hour + time.Minute)
+	if recs := d.records(t, "car"); len(recs) != 1 || !recs[0].Met {
+		t.Errorf("records %+v, want one, met", recs)
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: one brief rise in house load does not
+// make the demand urgent: the mean over the recent time is what counts.
+func TestABriefRiseInHouseLoadDoesNotMakeTheDemandUrgent(t *testing.T) {
+	t.Parallel()
+	d := siteDuo(t, 0, 2500, 500, carEvening, carFirst, learned(t, 0))
+	rise := t0.Add(2 * time.Hour) // the latest start is at 2 h 39 m
+	d.site.SetHouse(func(at time.Time) float64 {
+		if !at.Before(rise) && at.Before(rise.Add(time.Minute)) {
+			return 2400
+		}
+		return 500
+	})
+	d.loop.Start()
+	if car, _ := d.to(2*time.Hour + 10*time.Minute); car != 0 {
+		t.Errorf("after a minute's rise the car draws %v W, want none", car)
+	}
+	if got := d.latestStart(t, "car"); !got.After(t0.Add(2*time.Hour + 10*time.Minute)) {
+		t.Errorf("the latest start is %v, want it still ahead", got)
+	}
+	d.loop.Stop()
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, DEC-STATE-IN-ONE-ATOMIC-FILE: after a
+// restart within the recent time the latest start is as before it; after a
+// longer one it follows the house load read since.
+func TestTheLatestStartResumesAfterARestartWithinTheRecentTime(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		after time.Duration
+		same  bool
+	}{
+		{"positive: restarted within the recent time", 62 * time.Minute, true},
+		{"near-miss: restarted after it", 100 * time.Minute, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := learned(t, 0)
+			d := siteDuo(t, 0, 2500, 500, carEvening, carFirst, dir)
+			d.loop.Start()
+			d.to(time.Hour)
+			before := d.latestStart(t, "car")
+			d.loop.Stop()
+			again := newDuoSite(t, t0.Add(c.after), carEvening, carFirst, protect.Declared{}, dir, func(*device.Declaration) {}, limited(0, 2500))
+			again.site.SetHouse(simsite.Constant(1000))
+			again.site.SetSolar(simsite.Constant(0))
+			again.loop.Start()
+			again.to(c.after + 30*time.Second)
+			after := again.latestStart(t, "car")
+			again.loop.Stop()
+			if same := after.Sub(before).Abs() <= time.Second; same != c.same {
+				t.Errorf("the latest start was %v and is %v, want the same %v", before, after, c.same)
+			}
+		})
+	}
+}
+
+// startsAgree fails unless today's plan and a preview of the policy as it
+// stands give the named load the latest start want.
+func startsAgree(t *testing.T, d *duo, name string, want time.Time, demands, priority, limits string) {
+	t.Helper()
+	reg, err := device.NewRegistry(append(device.Compiled().All(), heater())...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, rep := config.Parse([]byte(limits+heaterLoad+"standing_policy:\n  demands:\n"+demands+"  priority:\n"+priority), reg)
+	if len(rep) > 0 {
+		t.Fatal(rep.Error())
+	}
+	for what, rows := range map[string][]loop.TodayDemand{"today's plan": d.latest.Today, "a preview": d.loop.PreviewPolicy(inst.Policy())} {
+		found := false
+		for _, r := range rows {
+			if r.Load == name && !r.Deadline.IsZero() {
+				found = true
+				if r.GridFrom.Sub(want).Abs() > time.Second {
+					t.Errorf("%s: %s starts the grid at %v, the decision at %v", name, what, r.GridFrom, want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: %s shows no deadline", name, what)
+		}
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: today's plan and a preview give the
+// same latest start as the decision.
+func TestThePlanAndAPreviewGiveTheDecisionsLatestStart(t *testing.T) {
+	t.Parallel()
+	d := siteDuo(t, 0, 3000, 500, carEvening, carFirst, learned(t, 0))
+	d.loop.Start()
+	d.to(10 * time.Minute)
+	startsAgree(t, d, "car", d.latestStart(t, "car"), carEvening, carFirst, limited(0, 3000))
+	d.loop.Stop()
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a load whose surplus demand ranks above
+// its deadline demand is planned at the deadline demand's own rank, by today's
+// plan and a preview as by the decision: the load begins to draw from the grid
+// when both said it would, leaving the higher-ranked heater's run its time.
+func TestThePlanAndAPreviewRankADeadlineAsTheDecisionDoes(t *testing.T) {
+	t.Parallel()
+	demands := window("spare", "car", "09:00") + strings.Replace(carEvening, `"18:00"`, `"17:00"`, 1) + heaterDue("4", "18:00")
+	priority := "    - {load: car, demand: spare}\n    - {load: heater, demand: water}\n    - {load: car, demand: by evening}\n"
+	d := siteDuo(t, 0, 3000, 500, demands, priority, learned(t, 0))
+	d.loop.Start()
+	d.to(10 * time.Minute)
+	var want time.Time
+	for _, r := range d.latest.Today {
+		if r.Load == "car" && !r.Deadline.IsZero() {
+			want = r.GridFrom
+		}
+	}
+	startsAgree(t, d, "car", want, demands, priority, limited(0, 3000))
+	d.to(3 * time.Hour)
+	d.loop.Stop()
+	if got := d.firstOn("car"); got.Sub(want).Abs() > time.Minute {
+		t.Errorf("the car first draws at %v, today's plan and the preview said %v", got, want)
+	}
+}
+
+// heaterDue is the heater's demand of kwh due at the time given, in a window
+// until 20:00.
+func heaterDue(kwh, at string) string {
+	return strings.Replace(strings.Replace(strings.Replace(heaterBy1530, "target_kwh: 4", "target_kwh: "+kwh, 1), `"15:30"`, `"`+at+`"`, 1), "  demands:\n", "", 1)
+}
+
+func bothMet(t *testing.T, d *duo) {
+	t.Helper()
+	for _, name := range []string{"car", "heater"} {
+		if recs := d.records(t, name); len(recs) != 1 || !recs[0].Met {
+			t.Errorf("%s: records %+v, want one, met", name, recs)
+		}
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: the time left for another load's run is
+// the run at the level that load can be given: the car ranked first and due
+// first gets 2415 W or so of the room, not what the cap alone would give it, so
+// the heater starts early enough for both.
+func TestTheLeadIsTheOtherRunAtTheRoomItGets(t *testing.T) {
+	t.Parallel()
+	demands := strings.Replace(carEvening, `"18:00"`, `"17:00"`, 1) + heaterDue("4", "18:00")
+	priority := carFirst + "    - {load: heater, demand: water}\n"
+	for _, c := range []struct {
+		name        string
+		capW, house float64
+	}{{"a small cap", 3000, 500}, {"a large house load", 6000, 3500}} {
+		t.Run(c.name, func(t *testing.T) {
+			d := siteDuo(t, 0, c.capW, c.house, demands, priority, learned(t, 0))
+			d.loop.Start()
+			d.to(8 * time.Hour)
+			bothMet(t, d)
+		})
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: where both loads fit together neither
+// starts earlier than with no limit; where they are only just reachable one
+// after the other both are met.
+func TestDeadlinesThatFitTogetherStartNoEarlier(t *testing.T) {
+	t.Parallel()
+	demands := carEvening + heaterDue("4", "18:00")
+	starts := func(limitA, capW float64) (car, heater time.Time) {
+		d := siteDuo(t, limitA, capW, 500, demands, priorityHeaterFirst, learned(t, 0))
+		d.loop.Start()
+		d.to(5 * time.Minute)
+		car, heater = d.latestStart(t, "car"), d.latestStart(t, "heater")
+		d.loop.Stop()
+		return car, heater
+	}
+	car, heat := starts(0, 0)
+	for name, lim := range map[string][2]float64{"the import cap": {0, 4600 + 2000 + 500}, "the hard limit": {31, 0}} {
+		if c, h := starts(lim[0], lim[1]); !c.Equal(car) || !h.Equal(heat) {
+			t.Errorf("both fitting under %s the latest starts are %v and %v, want %v and %v", name, c, h, car, heat)
+		}
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: two deadlines only just reachable one
+// after the other under a site limit are both met.
+func TestDeadlinesOnlyJustReachableOneAfterTheOtherAreBothMet(t *testing.T) {
+	t.Parallel()
+	// 7 h from 11:00, less the margin and the heater's 2 h, is 4 h 45 m of
+	// the car's run at the room left.
+	for _, c := range []struct {
+		name         string
+		limitA, capW float64
+		carKWh       string
+	}{
+		{"under the import cap", 0, 3000, "11.45"},
+		{"under the hard limit", 11, 0, "12.0"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			demands := strings.Replace(carEvening, "target_kwh: 8", "target_kwh: "+c.carKWh, 1) + heaterDue("4", "18:00")
+			d := siteDuo(t, c.limitA, c.capW, 500, demands, priorityHeaterFirst, learned(t, 0))
+			d.loop.Start()
+			d.to(8 * time.Hour)
+			bothMet(t, d)
+		})
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: the lower-ranked load, due
+// later, already holds the room when the higher-ranked demand reaches its
+// latest start: both are met.
+func TestALaterLoadHoldingTheRoomAndTheEarlierOneAreBothMet(t *testing.T) {
+	t.Parallel()
+	demands := carEvening + heaterDue("8", "19:00")
+	priority := carFirst + "    - {load: heater, demand: water}\n"
+	for _, c := range []struct {
+		name         string
+		limitA, capW float64
+	}{{"under the import cap", 0, 3000}, {"under the hard limit", 11, 0}} {
+		t.Run(c.name, func(t *testing.T) {
+			d := siteDuo(t, c.limitA, c.capW, 500, demands, priority, learned(t, 0))
+			d.loop.Start()
+			d.to(time.Hour)
+			start := d.latestStart(t, "car")
+			if _, heat := d.to(start.Add(-time.Minute).Sub(t0)); heat != 2000 {
+				t.Fatalf("before the car's latest start the heater draws %v W, want it holding the room", heat)
+			}
+			d.to(9 * time.Hour)
+			bothMet(t, d)
+		})
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3: a load held by
+// a site limit that comes to deliver more slowly misses at most once: the share
+// that run delivered brings every later start forward. One that does not slow
+// starts no earlier on the days after.
+func TestASlowedLoadMissesAtMostOneDeadline(t *testing.T) {
+	if testing.Short() {
+		// DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY: slow, several virtual days.
+		t.Skip("slow: five cases of three virtual days; runs in the daily full run and on demand")
+	}
+	t.Parallel()
+	demands := strings.Replace(carEvening, "days: [mon]", "days: [mon, tue, wed]", 1)
+	for _, c := range []struct {
+		name         string
+		limitA, capW float64
+		house, atW   float64
+		yield        float64
+		firstDayMiss bool
+		share        float64
+		exact        bool
+	}{
+		{"import cap with house load", 0, 2500, 500, 1955, 0.8, true, 0.8, false},
+		{"import cap without house load", 0, 2000, 0, 1955, 0.8, true, 0.8, false},
+		{"hard limit", 11, 0, 500, 2530, 0.8, true, 0.8, false},
+		{"boundary: only just reachable after the slowdown", 0, 2500, 500, 1955, 0.61, true, 0.61, false},
+		{"near-miss: it does not slow", 0, 2500, 500, 1955, 1, false, 1, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			d := siteDuo(t, c.limitA, c.capW, c.house, demands, carFirst, learned(t, 0))
+			d.car.SetYield(c.yield)
+			// Days at a time, the meter read every 30 s, inside its 50 s
+			// freshness.
+			to := func(offset time.Duration) {
+				stop := d.site.Meter(30*time.Second, func(site.Reading) { d.loop.Measured() })
+				d.clock.Advance(offset - d.clock.Now().Sub(t0))
+				stop()
+			}
+			d.loop.Start()
+			// 10:00 local on Tuesday and Wednesday, the demand's window open.
+			for _, at := range []time.Duration{23 * time.Hour, 47 * time.Hour} {
+				to(at)
+				want := atLatest(8000, c.atW*c.share).Add(at + time.Hour)
+				// A share is read from a whole run, so to a few minutes.
+				slack := 20 * time.Minute
+				if c.exact {
+					slack = time.Second
+				}
+				if got := d.latestStart(t, "car"); got.Sub(want).Abs() > slack {
+					t.Errorf("at %v the latest start is %v, want about %v", at, got, want)
+				}
+			}
+			to(56 * time.Hour)
+			recs := d.records(t, "car")
+			if len(recs) != 3 || recs[0].Met == c.firstDayMiss || !recs[1].Met || !recs[2].Met {
+				t.Errorf("records %+v, want three, the first missed %v, the later met", recs, c.firstDayMiss)
 			}
 		})
 	}

@@ -162,3 +162,31 @@ func TestRoomUnderAnImportCapIsGivenUpToAnUrgentDemand(t *testing.T) {
 		}
 	}
 }
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: under the hard limit a load
+// claims no more than the import cap entitles it to: an urgent demand or a
+// forced run the cap cuts to half its power leaves the other half of the hard
+// limit's room to a surplus load, which has none with no cap.
+func TestAClaimUnderTheHardLimitIsNoMoreThanTheImportCapEntitles(t *testing.T) {
+	for _, forced := range []bool{false, true} {
+		for _, c := range []struct {
+			name   string
+			capW   float64
+			capped bool
+			beside float64
+		}{
+			{"positive: the cap cuts the claim", 2300, true, 2300},
+			{"boundary: the cap at the claim", 4600, true, 0},
+			{"near-miss: no cap", 0, false, 0},
+		} {
+			held := roomLoad("held", 1, 0)
+			held.GuaranteedW, held.TakesSpare, held.Urgent, held.Forced = 4600, false, !forced, forced
+			beside := roomLoad("beside", 2, 0)
+			pool := allocate.Pool{W: 20000, OK: true, Room: allocate.Room{HardA: 20 + 1e-9, Capped: c.capped, CapW: c.capW}}
+			res, _ := allocate.Allocate(allocate.Config{GiveWay: roomGiveWay}, allocate.State{}, time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC), pool, []allocate.Load{held, beside})
+			if got := res.Grants[1].CeilW; got != c.beside {
+				t.Errorf("forced %v, %s: the load beside has %v W, want %v W", forced, c.name, got, c.beside)
+			}
+		}
+	}
+}

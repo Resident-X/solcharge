@@ -329,7 +329,7 @@ func (l *Loop) todayFor(name string, entries []demand.Entry, ov demand.Override,
 	if len(entries) == 0 {
 		return nil
 	}
-	f := todayFacts{startW: l.planW[name], lead: l.leadFor(name, snap.cfg, snap.in), zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
+	f := todayFacts{startW: l.planW[name], lead: l.leadFor(name), zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
 	if snap.recap {
 		f.live = Progress{}
 	}
@@ -717,7 +717,7 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 // caller holds mu.
 func (l *Loop) factsAhead(name string, cfg core.Config, in core.Inputs, now time.Time) deadline.Facts {
 	return deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now),
-		StartW: l.planW[name], MostW: cfg.CeilingW(), Lead: l.leadFor(name, cfg, in)}
+		StartW: l.planW[name], MostW: cfg.CeilingW(), Lead: l.leadFor(name)}
 }
 
 // planAhead is the decision's planning step for one demand, read only: from
