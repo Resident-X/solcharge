@@ -1,0 +1,43 @@
+id: SOL-MAINT-REAL-AND-SIMULATED-LOADS-RUN-TOGETHER
+type: deliverable
+category: solution
+title: Installed and simulated loads run together on the site
+status: active
+version: 1
+text: |
+  The owner runs one system on the site's live measurements in which installed loads are controlled and loads not yet installed are simulated, and sees both in the home-automation view. Today every load is simulated or none is. One PR, once the open choices are settled.
+
+  ## Behaviour
+  - Some loads of one installation can be simulated while the others are real, sharing one surplus by one standing policy: the simulated draw counts beside the real loads'.
+  - The home-automation view says which loads are simulated; a simulated load is never taken for a real one.
+  - Real loads are controlled only on the site's real measurements, never on generated ones, and keep every safety rule. No simulated device reaches a real one, and no real measurement is altered or published over.
+  - Recordings and kept records hold nothing simulated as measured or as a real load's.
+
+  ## Open, the owner decides before this is built
+  - DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT says the control mode never starts a simulator and the simulation mode never controls a real device. One of the two has to change: amend it.
+  - REQ-LIVE-SIMULATION-001.C2 says live simulation never commands a real device. It has to be superseded or read as speaking of the simulated devices only; that is a requirement change, not a build choice.
+  - How the owner states which loads are simulated, given that a simulated load's entry differs from the real one only in where it is reached.
+  - Whether simulated draw counts against the site's hard limit and import limit for the real loads (counting it holds real loads back for power nothing draws; not counting it makes the trial behave unlike the installed site).
+  - How a simulated load is commissioned in such a run, a real one being checked only on the installer's request.
+  - What becomes of a simulated load's energy totals and learned rates when its real device is installed.
+
+  ## Scope boundary
+  In: running a mix on live measurements, what the view and records say, and the setup guide.
+  Out: a mix on generated measurements. Out: new device types or a truer device model. Out: any attestation.
+rationale: |-
+  A site may have some of its loads installed and others not yet: the installed ones should stay controlled while the others are tried beside them.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: PER-OWNER-001.C6
+    type: targets
+  - target: REQ-LIVE-SIMULATION-001.C2
+    type: targets
+  - target: REQ-LIVE-SIMULATION-001.C7
+    type: targets
+  - target: DEC-SIMULATOR-IS-A-MODE-OF-THE-ARTEFACT
+    type: justified-by
+  - target: DEC-SIMULATE-LIVE-IS-EXPLICIT
+    type: justified-by
+  - target: DEC-SIMULATE-COMMISSIONS-EACH-SIMULATED-DEVICE
+    type: justified-by

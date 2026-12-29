@@ -1,0 +1,12 @@
+id: SOL-MAINT-REAL-AND-SIMULATED-LOADS-RUN-TOGETHER.C3
+type: criterion
+title: The view and the records keep simulated loads apart
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  In a mixed run the home-automation view marks each simulated load and no real one, and recordings give a replay no simulated draw as measured. Positive: one of each. Near-miss: an ordinary run marks nothing. Boundary: after a restart the marks and each load's kept records are unchanged. Out of scope: how totals carry over when a real device replaces a simulated one.
+links:
+  - target: SOL-MAINT-REAL-AND-SIMULATED-LOADS-RUN-TOGETHER
+    type: criterion-of

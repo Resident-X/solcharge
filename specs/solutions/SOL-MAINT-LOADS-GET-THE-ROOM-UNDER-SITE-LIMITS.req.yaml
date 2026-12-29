@@ -1,0 +1,65 @@
+id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
+type: deliverable
+category: solution
+title: Loads under site limits get the room there is, and deadlines allow for it
+status: active
+version: 1
+text: |
+  A load held by a limit of the site runs at what the limit leaves it, says so, and is started early enough for its deadline. One PR.
+
+  ## Found
+  - Under a site hard limit below the sum of the loads' own limits, a load gets all of what it would take or nothing. With room left well above its floor the second load stays off while surplus is exported; a forced run on one load leaves the other off with room for more than its floor. The load is said to be at its full draw, and the surplus it could have drawn stops being counted as missed.
+  - Where house load leaves less room under the site's import limit than the load's full power, a load that has learned its full rate starts too late and misses every day, though the target is reachable and the load has not slowed.
+  - A load held by the import limit that then delivers more slowly misses day after day, with or without house load.
+
+  ## Behaviour
+  - A load that cannot have all it would take under a site hard limit runs at the highest level that fits, at or above its floor, and is off only where its floor does not fit. Which load is served first follows the standing policy's order; a forced run keeps what a forced run is entitled to.
+  - Its reason names the site's limit, and surplus it could not take is attributed to that limit.
+  - The latest start of a deadline demand allows for the draw the load can receive under the site's limits beside the house load and the other loads, not only for its own rate.
+  - After a load held by an import limit comes to deliver more slowly, at most one deadline is missed.
+  - Small fix: the MQTT contract says a run offered less than the load's most never lowers the learned rate. Through the window of kept runs it can, when such a run displaces a faster one. The behaviour is made to match the contract.
+
+  ## Open, to settle before or during the build (not decided by the graph)
+  - What house load the latest start assumes for the hours ahead. House load can change after the latest start; no design can promise a target that later load makes unreachable.
+  - How a slowdown is seen for a load that never gets its full draw because of the import limit. DEC-TIME-TO-TARGET-LEARNED-PER-LOAD rejects learning from runs held back to surplus and is silent on runs held by an import limit; if the answer changes what that decision says, amend it.
+
+  ## Scope boundary
+  In: the site hard limit shared between loads, the latest start under site limits, learning under an import limit, the reason and attribution for a load held by the site hard limit, the contract fix.
+  Out: changing any limit, the standing policy's order, the cautious default, the deadline margin or the give-way time.
+  Out: a load held by its device protections. Out: any attestation.
+
+  ## At close-out
+  As for any slice; the criteria withdrawn for these faults are judged again.
+rationale: |-
+  The three faults share one cause: what a load can receive under the site's limits is known where a command is refused, but not where surplus is shared or a start is planned. Fixing them apart would rework the same seam.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-UNATTENDED-DAY-001.C5
+    type: targets
+  - target: OBL-OBJECTIVE-001.C8
+    type: targets
+  - target: PER-OWNER-001.C7
+    type: targets
+  - target: OBL-OBJECTIVE-001.C3
+    type: targets
+  - target: OBL-OBJECTIVE-001.C2
+    type: targets
+  - target: REQ-SURPLUS-PASSES-ON-001.C2
+    type: targets
+  - target: REQ-LATEST-START-001.C3
+    type: targets
+  - target: PER-MAINTAINER-001.C3
+    type: targets
+  - target: REQ-LOSS-BY-CONSTRAINT-001.C1
+    type: targets
+  - target: DEC-TIME-TO-TARGET-LEARNED-PER-LOAD
+    type: justified-by
+  - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
+  - target: DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME
+    type: justified-by
+  - target: DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE
+    type: justified-by
+  - target: DEC-IMPORT-CAPS-JUDGE-METERED-GRID-IMPORT
+    type: justified-by

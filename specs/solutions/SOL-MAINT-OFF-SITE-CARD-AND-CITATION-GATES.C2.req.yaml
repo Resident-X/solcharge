@@ -1,0 +1,12 @@
+id: SOL-MAINT-OFF-SITE-CARD-AND-CITATION-GATES.C2
+type: criterion
+title: A rule or test with no living citation fails the build
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  The build's checks fail on a test that verifies a rule and cites no living node. Positive: a new test with no citation, and one citing only a work item or a deprecated node. Near-miss: a helper that verifies no rule passes. Boundary: a test whose only citation is a bare criterion number fails, as for the card. Out of scope: whether a cited node is the right one, and the card, already gated.
+links:
+  - target: SOL-MAINT-OFF-SITE-CARD-AND-CITATION-GATES
+    type: criterion-of

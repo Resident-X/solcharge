@@ -1,0 +1,41 @@
+id: SOL-MAINT-OFF-SITE-CARD-AND-CITATION-GATES
+type: deliverable
+category: solution
+title: The off-site, citation and card gates and the proof they still lack
+status: active
+version: 1
+text: |
+  The standing obligations that constrain every change are enforced by gates that reach all the code they speak of. One PR.
+
+  ## Behaviour
+  - A change that lets the decision loop reach code that can open a connection or wait on one fails the build, and an outside consumer that is blocked, slow or failing never delays a decision.
+  - Every rule in the code and every test that verifies one cites a living node, and a change that adds one without fails the build. The dashboard card's rules are already gated (TestEveryCardRuleCitesALivingNode); what remains is the tests with no citation, after which the criterion is judged again.
+  - The dashboard card is held to a standard format, to the defect classes static analysis detects and to complexity and size bounds, with exceptions named and only ever removed.
+
+  ## Open, not decided by the graph
+  - Whether PER-MAINTAINER-001.C6 covers the card. Its attestation reads 'the language' as the program's and leaves the card outside; its words say every change leaves the code within bounds. The owner decides. If the card is outside, drop the card criterion and the card part of this solution.
+  - Which tool judges the card. It must be a pinned development tool: the card keeps no build step and the program gains no dependency.
+  - OBL-LOCAL-CORE-001.C3 also says an off-site feature's failure removes only what it adds. No off-site feature exists, so that clause stays unattested and is named.
+
+  ## Scope boundary
+  In: the three gates, the citations and card fixes they demand, each proven to fail on a breaking change.
+  Out: any change in behaviour; a defect the card analysis finds that changes behaviour is filed, not fixed here. Out: any off-site feature. Out: any attestation.
+rationale: |-
+  All three are build gates and nothing else, so they can land together without touching control behaviour.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-LOCAL-CORE-001.C3
+    type: targets
+  - target: PER-MAINTAINER-001.C7
+    type: targets
+  - target: PER-MAINTAINER-001.C6
+    type: targets
+  - target: DEC-CODE-CITES-LIVING-NODES
+    type: justified-by
+  - target: DEC-STATIC-ANALYSIS-GATE
+    type: justified-by
+  - target: DEC-LAYERED-PURE-DECISION-CORE
+    type: justified-by
+  - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
+    type: justified-by

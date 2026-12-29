@@ -1,0 +1,17 @@
+id: EVD-REQ-LATEST-START-001.C3-ATTEST-WITHDRAWN
+type: evidence
+title: Attestation of REQ-LATEST-START-001.C3 withdrawn
+status: active
+version: 1
+result: fail
+method: analysis
+observed_at: "2026-12-29T00:24:04Z"
+valid_until: until-superseded
+artifact:
+  kind: external
+  reference: probe through the decision boundary at 4f80720d
+text: |-
+  Withdraws the attestation. Probe through the decision boundary: an 8 kWh demand by 23:30 on a load that had learned its full rate, under a 3000 W import limit with 1400 W of house load and no surplus, missed six days of six by 3.6 to 3.7 kWh with the target reachable. The latest start does not allow for what the load can draw within the import limit.
+links:
+  - target: REQ-LATEST-START-001.C3
+    type: satisfies

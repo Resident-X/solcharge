@@ -1,0 +1,12 @@
+id: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS.C2
+type: criterion
+title: A reached level target stays reached for the session
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the decision boundary, after a level target is reached the load draws nothing for it when the level report goes stale or drops one step, until the session ends or a new target is set. Positive: stale report and one-step drop. Near-miss: a new target above the level starts it, and a new session starts afresh. Boundary: a report exactly at the target counts as reached. Out of scope: targets given as energy.
+links:
+  - target: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS
+    type: criterion-of

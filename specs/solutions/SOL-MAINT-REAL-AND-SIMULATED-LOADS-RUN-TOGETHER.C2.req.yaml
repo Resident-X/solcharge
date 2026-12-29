@@ -1,0 +1,12 @@
+id: SOL-MAINT-REAL-AND-SIMULATED-LOADS-RUN-TOGETHER.C2
+type: criterion
+title: A real device is never controlled on generated measurements or reached by a simulation
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  A configuration that would control a real load on generated measurements, or give a simulated device a source or destination of a real device or measurement, is refused. Positive: each clash. Near-miss: distinct names are accepted. Boundary: one shared topic among otherwise distinct ones. A stale real measurement leaves the real load at its floor or off, as in an ordinary run. Out of scope: new refusals for runs with no simulated load.
+links:
+  - target: SOL-MAINT-REAL-AND-SIMULATED-LOADS-RUN-TOGETHER
+    type: criterion-of

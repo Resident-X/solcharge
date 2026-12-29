@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C2
+type: criterion
+title: A forced run on one load leaves the other the rest of the site limit
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the decision boundary, with a forced run in force on the lower-ranked load under a site hard limit, the higher-ranked surplus-following load settles at the highest level that fits beside the run and stays there. Positive: room above its floor. Near-miss: room one step below its floor, so it is off. Boundary: exactly its floor. The same holds with the run on the higher-ranked load. Out of scope: what a forced run is entitled to, and import caps.
+links:
+  - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
+    type: criterion-of

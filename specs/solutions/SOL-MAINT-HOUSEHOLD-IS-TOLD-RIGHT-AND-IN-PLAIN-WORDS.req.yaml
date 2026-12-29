@@ -1,0 +1,63 @@
+id: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS
+type: deliverable
+category: solution
+title: What the household is told is right, complete and in plain words
+status: active
+version: 1
+text: |
+  Alerts, overdue, a reached target, expected completion, refusals and reasons say what is true, all of it, in plain words. One PR.
+
+  ## Behaviour
+  - Every deadline demand on a load that will miss or has passed its deadline short is alerted and shown overdue, not only the demand being served. A demand the household stopped is not.
+  - A level target once reached stays reached for that session until the session ends or a new target is set: a stale level report or a small drop in the reported level starts nothing.
+  - A load on track on a register moving in the coarsest supported steps is never shown as going to miss, or with a finish after its deadline.
+  - A failed commissioning check gives the load's reason in plain words, with no checker code and no command; the gate that judges plain words covers that text too.
+  - A refused command with more than one thing wrong is told each of them, and a command sent by hand is told in the same words with no internal field name.
+  - Every value a person sees about a load is current or shown as stale or unavailable, the delivered and progress figures included while the load's meter is silent; the freshness gate covers every value shown, not only measurements. Found by reading, not yet reproduced: reproduce it first, and say if it does not hold.
+
+  ## Open, not decided by the graph
+  - How the view presents more than one demand of a load that will miss or is overdue (one statement for the load, or one per demand). It must name each demand.
+  - Whether an out-of-date delivered or progress figure is shown marked as stale or as unavailable.
+
+  ## Scope boundary
+  In: the statements, alerts and states above, their gates, and documents that describe them.
+  Out: changing when a load is started, raised or cut, except that a reached level target stays reached. Out: the learned rate and latest start. Out: new controls, and card layout beyond what these statements need. Out: any attestation.
+rationale: |-
+  Each fault is something a household member reads or relies on, all on the same view and messages, so one walk of them proves the set and the three household and owner goals can then be judged.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: JRN-UNATTENDED-DAY-001.C3
+    type: targets
+  - target: JRN-UNATTENDED-DAY-001.C4
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C4
+    type: targets
+  - target: REQ-HA-LOAD-PROGRESS-001.C2
+    type: targets
+  - target: JRN-SESSION-TARGET-001.C1
+    type: targets
+  - target: JRN-REVIEW-ENERGY-001.C1
+    type: targets
+  - target: OBL-USABILITY-001.C1
+    type: targets
+  - target: OBL-USABILITY-001.C4
+    type: targets
+  - target: OBL-USABILITY-001.C5
+    type: targets
+  - target: REQ-HA-REQUEST-ANSWER-001.C1
+    type: targets
+  - target: PER-HOUSEHOLD-001.C1
+    type: targets
+  - target: PER-HOUSEHOLD-001.C2
+    type: targets
+  - target: PER-OWNER-001.C4
+    type: targets
+  - target: DEC-DEADLINE-MISS-DECLARED-ONLY-WHEN-DETERMINED
+    type: justified-by
+  - target: DEC-MISSED-DEADLINE-STAYS-URGENT
+    type: justified-by
+  - target: DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION
+    type: justified-by
+  - target: DEC-HA-CARD-AND-ANSWERED-COMMANDS
+    type: justified-by

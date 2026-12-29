@@ -1,0 +1,12 @@
+id: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS.C3
+type: criterion
+title: A load on track on a coarse supported register is never shown as missing
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |-
+  Through the decision boundary, on a register moving in 100 Wh steps, a load that will meet its deadline shows no will-miss statement and no finish after the deadline at any decision. Positive: a whole run watched decision by decision. Near-miss: a load that really will miss is still told. Boundary: a load finishing exactly at its deadline. Out of scope: how the rate is learned and registers coarser than 100 Wh.
+links:
+  - target: SOL-MAINT-HOUSEHOLD-IS-TOLD-RIGHT-AND-IN-PLAIN-WORDS
+    type: criterion-of
