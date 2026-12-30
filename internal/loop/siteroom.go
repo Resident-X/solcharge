@@ -166,22 +166,31 @@ func (l *Loop) outlook(snap load.Snapshot, loads []shown, now time.Time) deadlin
 			if p != nil && p.Done || d.DeliveredWh >= d.TargetWh || never || !bar.LeavesTime(d.Deadline) {
 				continue
 			}
-			o := deadline.OpenDemand{Demand: d}
+			o := deadline.OpenDemand{Demand: d, Rank: rankOf(s.entries, d.Key)}
 			if p != nil {
 				o.Prior = p.Standing()
 			}
 			open = append(open, o)
+		}
+		var ahead []deadline.OpenDemand
+		if !barred {
+			for _, d := range demand.DeadlinesAhead(zone, s.entries, now) {
+				if bar.LeavesTime(d.Deadline) {
+					ahead = append(ahead, deadline.OpenDemand{Demand: d, Rank: rankOf(s.entries, d.Key)})
+				}
+			}
 		}
 		var lr deadline.Learner
 		if x := l.learners[s.name]; x != nil {
 			lr = *x
 		}
 		out = append(out, deadline.OutlookLoad{
-			Name: s.name, Rank: rankOf(s.entries, served),
+			Name: s.name,
 			CapW: s.cfg.CapRoomW(*s.in, mean, 0), LimitA: limitA, AmpsPerW: perW,
 			Level: func(roomW float64) float64 { return s.cfg.PlanningW(roomW) }, CmdW: cmdW, Cfg: s.cfg.Deadline, Learner: lr,
 			Facts:   deadline.Facts{Now: now, AchievableW: s.cfg.AchievableW(*s.in), OffLeft: s.cfg.OffLeft(*s.prev, now), MostW: s.cfg.CeilingW()},
 			Demands: open,
+			Ahead:   ahead,
 			Forced: func(urgent map[string]bool) (float64, bool) {
 				if barred {
 					return 0, false

@@ -634,6 +634,29 @@ func DeadlinesOf(served []Served) []deadline.Demand {
 	return out
 }
 
+// DeadlinesAhead are the next occurrence of each deadline demand whose window
+// opens after now: what a latest start has to leave time for before it is
+// served.
+func DeadlinesAhead(loc *time.Location, entries []Entry, now time.Time) []deadline.Demand {
+	var out []deadline.Demand
+	for _, e := range entries {
+		if e.Kind != KindDemand || !e.HasDeadline || e.TargetWh <= 0 {
+			continue
+		}
+		for i := range 8 {
+			day := now.In(loc).AddDate(0, 0, i)
+			if !slices.Contains(e.Schedule.Days, day.Weekday()) {
+				continue
+			}
+			if start, _ := e.Schedule.On(loc, day); start.After(now) {
+				out = append(out, deadline.Demand{Key: e.Name, Start: start, Deadline: e.deadlineAt(loc, start), TargetWh: e.TargetWh})
+				break
+			}
+		}
+	}
+	return out
+}
+
 // ResolveWithPlans is [ResolveWith] with the deadline model's plan for each
 // deadline demand given by its name: an urgent demand governs ahead of every
 // non-urgent one, then by rank, and says in its reason that it is urgent and

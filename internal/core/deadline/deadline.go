@@ -761,7 +761,9 @@ type Facts struct {
 	// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, REQ-LATEST-START-001.C3). The
 	// verdict and the times shown read AchievableW alone.
 	StartW, MostW float64
-	Lead          func(deadline time.Time) time.Duration
+	Lead          func(deadline time.Time, run time.Duration) time.Duration
+	// Leads, where set, gives a book's step each demand's Lead by its key.
+	Leads func(key string) func(time.Time, time.Duration) time.Duration
 	// TakenWh is the energy the occurrence being planned already has.
 	TakenWh float64
 	// DrawW is the load's measured draw, valid when DrawFresh.
@@ -951,6 +953,9 @@ func (b *Book) Step(cfg Config, l *Learner, f Facts, ds []Demand) map[string]Pla
 			continue
 		}
 		f.TakenWh = d.DeliveredWh
+		if f.Leads != nil {
+			f.Lead = f.Leads(d.Key)
+		}
 		pl := PlanDemand(cfg, *l, f, p.Deadline, remaining, p.Standing(), nil).Plan
 		if pl.Dropped {
 			p.Held = nil // nothing before a dropped urgency counts against a miss
@@ -1073,9 +1078,10 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 		return timeAt(remainingWh, rate, room)
 	}
 	latestAt := func(rate float64) time.Time {
-		latest := LatestStart(deadline, runAt(rate), f.OffLeft, cfg.Margin)
+		run := runAt(rate)
+		latest := LatestStart(deadline, run, f.OffLeft, cfg.Margin)
 		if f.Lead != nil {
-			latest = latest.Add(-f.Lead(deadline))
+			latest = latest.Add(-f.Lead(deadline, run))
 		}
 		return latest
 	}

@@ -94,7 +94,7 @@ type todayFacts struct {
 	// startW and lead are what a latest start is worked out from, as the
 	// decision's are.
 	startW  float64
-	lead    func(time.Time) time.Duration
+	lead    func(key string) func(time.Time, time.Duration) time.Duration
 	zone    *time.Location
 	now     time.Time
 	cfg     core.Config
@@ -233,7 +233,10 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 		td.HasVerdict, td.Met, td.Reached = true, true, true
 	case !by.IsZero():
 		facts := deadline.Facts{Now: at, AchievableW: f.cfg.AchievableW(f.in), OffLeft: f.cfg.OffLeft(f.prev, at),
-			StartW: f.startW, MostW: f.cfg.CeilingW(), Lead: f.lead, TakenWh: delivered}
+			StartW: f.startW, MostW: f.cfg.CeilingW(), TakenWh: delivered}
+		if f.lead != nil {
+			facts.Lead = f.lead(e.Name)
+		}
 		var prior deadline.Standing
 		if occ := f.pending(e.Name, s); occ != nil && td.State == TodayActive {
 			prior = occ.Standing()
@@ -330,7 +333,7 @@ func (l *Loop) todayFor(name string, entries []demand.Entry, ov demand.Override,
 	if len(entries) == 0 {
 		return nil
 	}
-	f := todayFacts{startW: snap.look.Load(name).StartW, lead: snap.look.Lead(name), zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
+	f := todayFacts{startW: snap.look.Load(name).StartW, lead: func(key string) func(time.Time, time.Duration) time.Duration { return snap.look.Lead(name, key) }, zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
 	if snap.recap {
 		f.live = Progress{}
 	}
@@ -710,7 +713,7 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 	f := todayFacts{book: l.books[name], live: l.progress[name]}
 	occ := f.pending(s.Key, s.Start)
 	facts := l.factsAhead(name, cfg, in, now, look)
-	facts.TakenWh = s.DeliveredWh
+	facts.TakenWh, facts.Lead = s.DeliveredWh, facts.Leads(s.Key)
 	j := planAhead(cfg, lr, facts, occ, s.By, remaining)
 	p.Deadline, p.NeedsGrid = s.By.In(zone), j.Plan.Urgent
 	var expected time.Time
@@ -738,7 +741,8 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 // caller holds mu.
 func (l *Loop) factsAhead(name string, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) deadline.Facts {
 	return deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now),
-		StartW: look.Load(name).StartW, MostW: cfg.CeilingW(), Lead: look.Lead(name)}
+		StartW: look.Load(name).StartW, MostW: cfg.CeilingW(),
+		Leads: func(key string) func(time.Time, time.Duration) time.Duration { return look.Lead(name, key) }}
 }
 
 // planAhead is the decision's planning step for one demand, read only: from
@@ -767,7 +771,7 @@ func (l *Loop) plansAhead(name string, served []demand.Served, cfg core.Config, 
 		if occ != nil && occ.Done || d.DeliveredWh >= d.TargetWh {
 			continue
 		}
-		facts.TakenWh = d.DeliveredWh
+		facts.TakenWh, facts.Lead = d.DeliveredWh, facts.Leads(d.Key)
 		plans[d.Key] = planAhead(cfg, lr, facts, occ, d.Deadline, d.TargetWh-d.DeliveredWh).Plan
 	}
 	return plans

@@ -42,4 +42,16 @@ func TestTheDocumentsStateWhatTheLatestStartAllowsFor(t *testing.T) {
 			t.Errorf("docs/STATE.md does not describe %s", want)
 		}
 	}
+	// What the kept mean and the late-finish memory are, not their names alone.
+	for _, want := range []string{
+		"`held_share` and `held_ceiling_w` are what is remembered of a late finish: when a deadline passes with the target short and no stop in force",
+		"A demand with no more than its `wh` still to deliver is planned on its `share` and `watts`, a larger one on `held_share` and `held_ceiling_w`.",
+		"The latest start assumes no more than the room, the room times the share, and that power; none of them changes a rate.",
+		"`sections.house-load` is the site's house load over the recent time",
+		"The mean is what an import cap leaves a load for its latest start. After a restart the minutes no older than the recent time are kept.",
+	} {
+		if !strings.Contains(state, want) {
+			t.Errorf("docs/STATE.md does not state %q", want)
+		}
+	}
 }

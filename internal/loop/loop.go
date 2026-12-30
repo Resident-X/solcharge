@@ -1168,7 +1168,8 @@ func (l *Loop) planDeadlines(name string, r load.Report, in core.Inputs, cfg cor
 	facts := deadline.Facts{Now: now, AchievableW: achievable, OffLeft: cfg.OffLeft(l.stateOf(name, cfg), now),
 		DrawW: r.Draw.Value, DrawFresh: drawFresh, Binding: string(binding),
 		Words: func(b string) string { return core.BindingWords(core.Binding(b)) }, Zone: zone, MaxGap: l.bound,
-		Stopped: in.Request.Kind == core.RequestStop, StartW: look.Load(name).StartW, MostW: cfg.CeilingW(), Lead: look.Lead(name)}
+		Stopped: in.Request.Kind == core.RequestStop, StartW: look.Load(name).StartW, MostW: cfg.CeilingW(),
+		Leads: func(key string) func(time.Time, time.Duration) time.Duration { return look.Lead(name, key) }}
 	plans := book.Step(cfg.Deadline, lr, facts, demand.DeadlinesOf(served))
 	for _, p := range plans {
 		if p.LookFailed {
@@ -1754,18 +1755,14 @@ func (r *reporter) close() {
 	<-r.done
 }
 
-// rankOf is the highest rank of the standing demands the served deadlines are
-// of, below every listed one where none of them is listed.
-func rankOf(entries []demand.Entry, served []demand.Served) int {
-	rank := urankUnlisted
-	for _, d := range demand.DeadlinesOf(served) {
-		for _, e := range entries {
-			if e.Name == d.Key && e.Rank > 0 {
-				rank = min(rank, e.Rank)
-			}
+// rankOf is the demand's place in the priority list.
+func rankOf(entries []demand.Entry, key string) int {
+	for _, e := range entries {
+		if e.Name == key && e.Rank > 0 {
+			return e.Rank
 		}
 	}
-	return rank
+	return urankUnlisted
 }
 
 // urankUnlisted ranks a demand the priority list does not name.
