@@ -42,7 +42,7 @@ func TestNothingGivesWayToAnUncommissionedLoad(t *testing.T) {
 func TestAStoppedLoadKeepsTimeOnlyForADeadlineAfterTheStop(t *testing.T) {
 	t.Parallel()
 	car := plan{demands: carBy1700, priority: carFirst}
-	both := plan{demands: carBy1700 + heaterDue("4", "17:00"), priority: carThenHeater}
+	both := plan{demands: carBy1700 + heaterDue("4", "17:00"), priority: heaterThenCar}
 	start := func(p plan, stop *request.Request) time.Time {
 		d := under(t, 3000, p)
 		defer d.loop.Stop()

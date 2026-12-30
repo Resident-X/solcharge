@@ -248,7 +248,9 @@ func TestAPreviewOfARequestGivesTheStartsTheDecisionWill(t *testing.T) {
 		// others' starts stay.
 		{"a stop", "heater", stop, false, false, false, false},
 		{"a target withdrawn", "heater", goal(4500), true, false, true, false},
-		{"a forced run withdrawn", "heater", forced, true, false, true, true},
+		// The car's run is over before the heater, ranked higher and due later,
+		// has to start, with the run or without it.
+		{"a forced run withdrawn", "heater", forced, true, false, false, true},
 	}
 	kinds := map[request.Kind]bool{}
 	for _, c := range cases {

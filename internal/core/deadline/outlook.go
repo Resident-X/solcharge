@@ -48,7 +48,18 @@ type OpenDemand struct {
 // Outlook is what every latest start reads of the site and of the other loads,
 // derived from what it is shown and nothing an earlier call left
 // (DEC-LAYERED-PURE-DECISION-CORE).
-type Outlook struct{ loads map[string]*Outlooked }
+type Outlook struct {
+	loads   map[string]*Outlooked
+	giveWay time.Duration
+	items   []item
+	// found is what the schedule has already given, by demand and run.
+	found map[sought]time.Duration
+}
+
+type sought struct {
+	item int
+	run  time.Duration
+}
 
 // Outlooked is what an outlook gives one load.
 type Outlooked struct {
@@ -65,9 +76,7 @@ type Outlooked struct {
 	// where it has none or cannot be delivered.
 	RunTime time.Duration
 	by      time.Time
-	in      *OutlookLoad     // as shown, not copied: every decision builds an outlook
-	rooms   map[string]*room // by demand, what its latest start is found in
-	giveWay time.Duration
+	in      *OutlookLoad // as shown, not copied: every decision builds an outlook
 }
 
 // NewOutlook works out the outlook of the loads shown. giveWay is how long a
@@ -105,10 +114,10 @@ func NewOutlook(giveWay time.Duration, loads []OutlookLoad) Outlook {
 // outlookUnder is the outlook with the urgency given deciding the forced runs,
 // and the urgency its plans come to.
 func outlookUnder(giveWay time.Duration, loads []OutlookLoad, urgent map[string]map[string]bool) (Outlook, map[string]map[string]bool) {
-	o := Outlook{loads: make(map[string]*Outlooked, len(loads))}
+	o := Outlook{loads: make(map[string]*Outlooked, len(loads)), giveWay: giveWay, found: map[sought]time.Duration{}}
 	for i := range loads {
 		ld := &loads[i]
-		x := &Outlooked{in: ld, AmpsPerW: ld.AmpsPerW, giveWay: giveWay}
+		x := &Outlooked{in: ld, AmpsPerW: ld.AmpsPerW}
 		x.ForcedW, x.Forced = ld.Forced(urgent[ld.Name])
 		o.loads[ld.Name] = x
 	}
@@ -127,118 +136,38 @@ func outlookUnder(giveWay time.Duration, loads []OutlookLoad, urgent map[string]
 		}
 		x.StartW = x.in.Level(roomW)
 	}
-	return o, o.place(urgent)
+	after := o.place(urgent)
+	return o, after
 }
 
-// span is a stretch of time, its end not included.
-type span struct{ from, to time.Time }
-
-// spans are stretches in time order that do not touch.
-type spans []span
-
-// with is the spans and those given, merged.
-func (s spans) with(more ...span) spans {
-	if len(more) == 0 {
-		return s // no spans are ever changed in place
-	}
-	all := append(append(make(spans, 0, len(s)+len(more)), s...), more...)
-	slices.SortFunc(all, func(a, b span) int { return a.from.Compare(b.from) })
-	out := all[:0]
-	for _, x := range all {
-		if n := len(out); n > 0 && !x.from.After(out[n-1].to) {
-			if x.to.After(out[n-1].to) {
-				out[n-1].to = x.to
-			}
-		} else {
-			out = append(out, x)
-		}
-	}
-	return out
-}
-
-// within is how much of the spans falls between from and to.
-func (s spans) within(from, to time.Time) (d time.Duration) {
-	for _, x := range s {
-		a, b := x.from, x.to
-		if a.Before(from) {
-			a = from
-		}
-		if b.After(to) {
-			b = to
-		}
-		if b.After(a) {
-			d += b.Sub(a)
-		}
-	}
-	return d
-}
-
-// latestFree is the latest run of free time, need in all, that ends by to and
-// begins no earlier than from: its stretches, and what of need did not fit.
-// A zero from sets no bound.
-func (s spans) latestFree(from, to time.Time, need time.Duration) (got []span, left time.Duration) {
-	for i := len(s) - 1; need > 0; i-- {
-		lo := from
-		if i >= 0 && s[i].to.After(lo) {
-			lo = s[i].to
-		}
-		free := need
-		if !lo.IsZero() {
-			free = min(need, max(to.Sub(lo), 0))
-		}
-		if free > 0 {
-			got, need = append(got, span{to.Add(-free), to}), need-free
-		}
-		if i < 0 || !from.IsZero() && !s[i].to.After(from) {
-			break
-		}
-		if s[i].from.Before(to) {
-			to = s[i].from
-		}
-	}
-	return got, need
-}
-
-// earliestFree is the first free time, need in all, from from on.
-func (s spans) earliestFree(from time.Time, need time.Duration) (got []span) {
-	for _, x := range s {
-		if need <= 0 {
-			return got
-		}
-		if !x.to.After(from) {
-			continue
-		}
-		if free := min(need, x.from.Sub(from)); free > 0 {
-			got, need = append(got, span{from, from.Add(free)}), need-free
-		}
-		from = x.to
-	}
-	if need > 0 {
-		got = append(got, span{from, from.Add(need)})
-	}
-	return got
-}
-
-// item is one deadline demand as it is placed in time: its window from now,
-// less the margin, and how long its run takes.
+// item is one deadline demand as it is placed in time: its window, less the
+// margin, and how long its run takes, all counted from now.
 type item struct {
-	x        *Outlooked
-	d        OpenDemand
-	from, to time.Time
-	run      time.Duration
-	open     bool
-	urgent   bool
+	x             *Outlooked
+	d             OpenDemand
+	from, to, run time.Duration
+	open, urgent  bool
 }
 
 // items are the demands of every load that can be delivered, in priority
 // order, then deadline order.
-func (o Outlook) items(urgent map[string]map[string]bool) []item {
-	// A window that opens after every open deadline holds nothing up.
+func (o Outlook) demands(urgent map[string]map[string]bool) []item {
+	// A window that opens after every deadline it could hold up is left out.
 	var horizon time.Time
 	for _, x := range o.loads {
 		for _, d := range x.in.Demands {
 			if d.Deadline.After(horizon) {
 				horizon = d.Deadline
+			}
+		}
+	}
+	for more := true; more; {
+		more = false
+		for _, x := range o.loads {
+			for _, d := range x.in.Ahead {
+				if d.Start.Before(horizon) && d.Deadline.After(horizon) {
+					horizon, more = d.Deadline, true
+				}
 			}
 		}
 	}
@@ -253,11 +182,8 @@ func (o Outlook) items(urgent map[string]map[string]bool) []item {
 			if open && (x.by.IsZero() || d.Deadline.Before(x.by)) {
 				x.by, x.RunTime = d.Deadline, run
 			}
-			from := now
-			if d.Start.After(now) {
-				from = d.Start
-			}
-			out = append(out, item{x: x, d: d, from: from, to: d.Deadline.Add(-x.in.Cfg.Margin - max(x.in.Facts.OffLeft, 0)),
+			out = append(out, item{x: x, d: d, from: max(d.Start.Sub(now), 0),
+				to:  d.Deadline.Sub(now) - x.in.Cfg.Margin - max(x.in.Facts.OffLeft, 0),
 				run: run, open: open, urgent: open && urgent[x.in.Name][d.Key]})
 		}
 		for _, d := range x.in.Demands {
@@ -271,204 +197,269 @@ func (o Outlook) items(urgent map[string]map[string]bool) []item {
 	}
 	slices.SortFunc(out, func(a, b item) int {
 		return cmp.Or(cmp.Compare(a.d.Rank, b.d.Rank), a.d.Deadline.Compare(b.d.Deadline),
-			strings.Compare(a.x.in.Name, b.x.in.Name), strings.Compare(a.d.Key, b.d.Key), a.from.Compare(b.from))
+			strings.Compare(a.x.in.Name, b.x.in.Name), strings.Compare(a.d.Key, b.d.Key), cmp.Compare(a.from, b.from))
 	})
 	return out
 }
 
-// room is what one demand's latest start is found in: the runs that hold it
-// off, its own load's runs ranked higher, and the other loads' demands ranked
-// lower and due no later.
-type room struct {
-	now         time.Time
-	higher, own spans
-	lower       []lowerDemands
-	// found are the latest starts already worked out, by end and run.
-	found map[sought]time.Time
-}
+// startStep is the least a start is moved back by at a time.
+const startStep = 5 * time.Minute
 
-type sought struct {
-	end  time.Time
-	need time.Duration
-}
-
-// lowerDemands are one other load's demands ranked lower and due no later,
-// with its runs ranked higher: the urgent ones first, run from now, the rest in
-// deadline order, each as late as it can be.
-type lowerDemands struct {
-	runs  spans
+// schedule is the one joint schedule of the demands of every load: when each is
+// to start, counted from now, so that all are in by their deadlines.
+type schedule struct {
+	o     Outlook
 	items []item
 }
 
-// place puts the demands in the time busy leaves: the time taken, and whether
-// each is in by its deadline, the margin its own run is given to spare: a
-// start must not move away the moment the other load's own start falls due.
-func (l lowerDemands) place(busy spans) (held spans, ok bool) {
-	held, ok = l.runs, true
-	busy = busy.with(held...)
-	for _, it := range l.items {
-		need := it.run - held.within(it.from, it.to)
-		if !it.urgent {
-			var got []span
-			got, need = busy.latestFree(it.from, it.to, need)
-			held, busy = held.with(got...), busy.with(got...)
-		}
-		rest := busy.earliestFree(it.from, need)
-		ok = ok && (len(rest) == 0 || !rest[len(rest)-1].to.After(it.to.Add(it.x.in.Cfg.Margin)))
-		held, busy = held.with(rest...), busy.with(rest...)
-	}
-	return held, ok
+// clash is whether the site's limits keep the two demands' loads from running
+// beside each other.
+func (s schedule) clash(i, j int) bool {
+	return s.clashes(s.items[i].x, s.items[j].x)
 }
 
-// run is the time a run of the length given, started at start, takes of what
-// the higher ranked and the load's own leave.
-func (r *room) run(start, from, to time.Time, need time.Duration) []span {
-	if start.After(from) {
-		from = start
-	}
-	return r.higher.with(r.own...).earliestFree(from, need-r.own.within(from, to))
+func (s schedule) clashes(a, b *Outlooked) bool {
+	return a != b && !s.o.fits(a.in.Name, b.in.Name, b.StartW)
 }
 
-// startStep is how far a latest start is moved back at a time.
-const startStep = 5 * time.Minute
-
-// latest is the latest a run of the length given may start and end by end.
-// Runs ranked higher that are over by then are counted by their time, wherever
-// they sit, as are the other loads' lower demands due no later. A higher run
-// that goes on past the end is kept where it is, with the margin before it,
-// since being cut off short costs the whole of that run. Since a run once
-// urgent keeps the room until its target is reached, the start is one the lower
-// demands are all still in by their deadlines around: the latest no later than
-// that, or else the latest the higher runs alone allow. Where no start does
-// that, the first stands.
-func (r *room) latest(from, end time.Time, margin, need time.Duration) time.Time {
-	k := sought{end, need}
-	at, ok := r.found[k]
-	if !ok {
-		at = r.search(from, end, margin, need)
-		if r.found == nil {
-			r.found = map[sought]time.Time{}
+// takes adds i's load to the running ones, unless one of them keeps it out.
+func (s schedule) takes(running []int, i int) []int {
+	for _, j := range running {
+		if s.items[j].x == s.items[i].x || s.clash(i, j) {
+			return running
 		}
-		r.found[k] = at
 	}
-	return at
+	return append(running, i)
 }
 
-func (r *room) search(from, end time.Time, margin, need time.Duration) time.Time {
-	var past spans
-	var before time.Duration
-	for _, x := range r.higher {
-		if x.to.After(end) {
-			past = past.with(span{x.from.Add(-margin), x.to})
-		} else {
-			before += spans{x}.within(r.now, end)
-		}
+// backward walks back from the last deadline and gives each instant to a demand
+// that still needs time and whose window holds it, the one whose window opens
+// latest first, which is the best choice where runs may be interrupted. A load's
+// run counts for every demand of its own whose window holds it, so what a demand
+// will have from the run for an earlier one is left to that one. Each demand's start is the earliest instant counted
+// for it.
+func (s schedule) backward() []time.Duration {
+	n := len(s.items)
+	left, start, order := make([]time.Duration, n), make([]time.Duration, n), make([]int, n)
+	var t time.Duration
+	for i, it := range s.items {
+		left[i], start[i], order[i] = it.run, it.to-it.run, i
+		t = max(t, it.to)
 	}
-	startOf := func(need time.Duration) time.Time {
-		if got, _ := past.latestFree(time.Time{}, end, need+before); len(got) > 0 {
-			return got[len(got)-1].from
-		}
-		return end.Add(-need - before)
-	}
-	var others time.Duration
-	for _, l := range r.lower {
-		held, _ := l.place(r.higher.with(r.own...))
-		others += held.within(r.now, held.end()) - l.runs.within(r.now, held.end())
-	}
-	first := startOf(need + others)
-	if len(r.lower) == 0 {
-		return first
-	}
-	taken := r.higher.with(r.own...)
-	in := func(busy spans) bool {
-		for _, l := range r.lower {
-			if _, ok := l.place(busy); !ok {
-				return false
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(s.items[b].from, s.items[a].from) })
+	// A start is the earliest instant a demand was picked for, or, for one never
+	// picked, the earliest counted for it: a run for an earlier demand does not
+	// have a later one start, which would hold the room for all of it.
+	picked := make([]bool, n)
+	var running []int
+	for t > 0 {
+		var next []int
+		var edge time.Duration
+		own := slices.Clone(left)
+		for _, i := range order {
+			it := s.items[i]
+			for j, e := range s.items {
+				if e.x == it.x && e.to < it.to {
+					own[i] = min(own[i], left[i]-max(min(left[j], e.to-it.from), 0))
+				}
+			}
+			switch {
+			case left[i] <= 0:
+			case it.to < t:
+				edge = max(edge, it.to)
+			// Next to nothing beside another of its load's demands is none.
+			case it.from < t && (own[i] >= time.Minute || own[i] == left[i]):
+				next = s.takes(next, i)
 			}
 		}
-		return true
-	}
-	// Lower demands that are not in even without this run are in around none.
-	if !in(taken) {
-		return first
-	}
-	fits := func(start time.Time) bool { return in(taken.with(r.run(start, from, end, need)...)) }
-	for start := first; !start.Before(r.now); start = start.Add(-startStep) {
-		if fits(start) {
-			return start
+		if len(next) == 0 {
+			t, running = edge, nil
+			continue
 		}
-	}
-	for start := startOf(need); start.After(first) && !start.Before(r.now); start = start.Add(-startStep) {
-		if fits(start) {
-			return start
+		// Changing loads costs the give-way time, and the margin too before a
+		// run that cuts this one off, since one cut off short waits out the
+		// whole of that run.
+		var gap time.Duration
+		for _, i := range next {
+			for _, j := range running {
+				if s.clash(i, j) {
+					gap = max(gap, s.o.giveWay)
+					// Only the last of a run needs it: one with time after goes on.
+					if j < i && left[i] == s.items[i].run {
+						gap = max(gap, s.o.giveWay+s.items[i].x.in.Cfg.Margin)
+					}
+				}
+			}
 		}
+		if gap > 0 {
+			t, running = t-gap, nil
+			continue
+		}
+		lo := edge
+		for _, i := range next {
+			// Never less than a step at once: what is left of one demand beside
+			// another of the same load can be next to nothing.
+			lo = max(lo, s.items[i].from, t-max(own[i], startStep))
+		}
+		for _, i := range next {
+			for j, it := range s.items {
+				if it.x == s.items[i].x && left[j] > 0 && it.to >= t && it.from < t {
+					used := min(left[j], t-max(lo, it.from))
+					left[j] -= used
+					if j == i || !picked[j] {
+						start[j] = t - used
+					}
+					picked[j] = picked[j] || j == i
+				}
+			}
+		}
+		t, running = lo, next
 	}
-	return first
+	return start
 }
 
-// end is when the last of the spans ends.
-func (s spans) end() time.Time {
-	if len(s) == 0 {
-		return time.Time{}
+// forward runs the demands as the decision does: each urgent from its start
+// until it is in, the room held by the best ranked, and the give-way time lost
+// where it passes to another load. It gives when each is in.
+func (s schedule) forward(start []time.Duration) []time.Duration {
+	n := len(s.items)
+	left, done := make([]time.Duration, n), make([]time.Duration, n)
+	for i, it := range s.items {
+		left[i], done[i] = it.run, Forever
 	}
-	return s[len(s)-1].to
-}
-
-// place finds, for each demand in priority order, what keeps time from it
-// where the site's limits do not let two loads run beside each other: the runs
-// of the other loads' demands ranked higher, and their demands ranked lower and
-// due no later. It then places the demand's own run from its latest start in
-// what is left. It gives the urgency the open demands' plans come to
-// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
-func (o Outlook) place(urgent map[string]map[string]bool) map[string]map[string]bool {
-	items := o.items(urgent)
-	runs := make(map[string]spans, len(o.loads))
-	after := make(map[string]map[string]bool, len(o.loads))
-	for i, it := range items {
-		name := it.x.in.Name
-		r := &room{now: it.x.in.Facts.Now, own: runs[name]}
-		for n, m := range o.loads {
-			if n == name || o.fits(name, n, m.StartW) {
+	var t time.Duration
+	var running []int
+	for {
+		var next []int
+		step := Forever
+		// The items are in priority order, so the first of a load is its best.
+		for i, it := range s.items {
+			if left[i] <= 0 {
 				continue
 			}
-			r.higher = r.higher.with(runs[n]...)
-			l := lowerDemands{runs: runs[n]}
-			for _, x := range items[i+1:] {
-				if x.x == m && !x.d.Deadline.After(it.d.Deadline) {
-					l.items = append(l.items, x)
-				}
+			if from := max(start[i], it.from); from > t {
+				step = min(step, from-t)
+			} else {
+				next = s.takes(next, i)
 			}
-			slices.SortStableFunc(l.items, func(a, b item) int {
-				if a.urgent != b.urgent {
-					if a.urgent {
-						return -1
+		}
+		if slices.ContainsFunc(next, func(i int) bool {
+			return slices.ContainsFunc(running, func(j int) bool { return s.clash(i, j) })
+		}) {
+			t, running = t+s.o.giveWay, nil
+			continue
+		}
+		for _, i := range next {
+			for j, it := range s.items {
+				if it.x == s.items[i].x && left[j] > 0 {
+					if it.from > t {
+						step = min(step, it.from-t)
+					} else {
+						step = min(step, left[j])
 					}
-					return 1
 				}
-				return a.d.Deadline.Compare(b.d.Deadline)
-			})
-			if len(l.items) > 0 {
-				r.lower = append(r.lower, l)
 			}
 		}
-		// A window yet to open is kept under its key only where none is open.
-		if it.x.rooms == nil {
-			it.x.rooms = map[string]*room{}
+		if step == Forever {
+			return done
 		}
-		if _, set := it.x.rooms[it.d.Key]; it.open || !set {
-			it.x.rooms[it.d.Key] = r
-		}
-		start := it.from
-		if !it.urgent {
-			start = r.latest(it.from, it.to, it.x.in.Cfg.Margin, it.run)
-		}
-		runs[name] = runs[name].with(r.run(start, it.from, it.to, it.run)...)
-		if it.open {
-			if after[name] == nil {
-				after[name] = map[string]bool{}
+		for _, i := range next {
+			for j, it := range s.items {
+				if it.x == s.items[i].x && left[j] > 0 && it.from <= t {
+					if left[j] -= step; left[j] <= 0 {
+						done[j] = t + step
+					}
+				}
 			}
-			after[name][it.d.Key] = it.x.plan(it.d, o.Lead(name, it.d.Key)).Urgent
 		}
+		t, running = t+step, next
+	}
+}
+
+// starts are the backward schedule's starts, checked against what the decision
+// does with them and moved back until every demand is in with its margin to
+// spare. A demand that is late starts earlier by what it is late, and where it
+// can start no earlier, the one ranked higher that cuts in on it first moves out
+// of its window: to after it where that one is still in, else earlier. What was
+// moved for a demand that is then in by its deadline alone is kept.
+func (s schedule) starts() (start []time.Duration) {
+	start = s.backward()
+	lost := make([]bool, len(s.items))
+	due := make([]time.Duration, len(s.items))
+	for i, it := range s.items {
+		due[i] = it.to
+		if it.urgent {
+			start[i] = 0
+		}
+	}
+	// before are, by demand, the starts as they were when work on it began.
+	before := make([][]time.Duration, len(s.items))
+	after := map[[2]int]bool{}
+	for {
+		done := s.forward(start)
+		late := -1
+		for i := range s.items {
+			if !lost[i] && done[i] > due[i] {
+				late = i
+				break
+			}
+		}
+		if late < 0 {
+			return start
+		}
+		if before[late] == nil {
+			before[late] = slices.Clone(start)
+		}
+		move := late
+		if start[late] <= s.items[late].from {
+			move = -1
+			for j := range late {
+				if s.clash(late, j) && start[j] > s.items[j].from && start[j] < s.items[late].to && done[j] > s.items[late].from &&
+					(move < 0 || start[j] < start[move]) {
+					move = j
+				}
+			}
+		}
+		// Another's start is moved only for a deadline that would be missed: a
+		// few minutes of the margin are not worth holding the room earlier.
+		if move >= 0 && move != late && done[late] <= due[late]+s.items[late].x.in.Cfg.Margin/2 {
+			lost[late] = true
+			continue
+		}
+		if move < 0 {
+			lost[late] = true
+			// Where even its margin does not get it in, nothing moved for it
+			// is kept.
+			if done[late] > due[late]+s.items[late].x.in.Cfg.Margin {
+				start = slices.Clone(before[late])
+				start[late] = s.items[late].from
+			}
+			continue
+		}
+		later := s.items[late].from + s.items[late].run + s.o.giveWay + s.items[late].x.in.Cfg.Margin
+		if k := [2]int{late, move}; move != late && !after[k] && later > start[move] && later+s.items[move].run <= due[move] {
+			after[k], start[move] = true, later
+			continue
+		}
+		start[move] = max(s.items[move].from, start[move]-max(done[late]-due[late], startStep))
+	}
+}
+
+// place lays the demands of every load out in one schedule and gives the
+// urgency the open demands' plans come to
+// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+func (o *Outlook) place(urgent map[string]map[string]bool) map[string]map[string]bool {
+	o.items = o.demands(urgent)
+	after := make(map[string]map[string]bool, len(o.loads))
+	for _, it := range o.items {
+		name := it.x.in.Name
+		if !it.open {
+			continue
+		}
+		if after[name] == nil {
+			after[name] = map[string]bool{}
+		}
+		after[name][it.d.Key] = it.x.plan(it.d, o.Lead(name, it.d.Key)).Urgent
 	}
 	return after
 }
@@ -498,9 +489,9 @@ func (o Outlook) fits(name, n string, w float64) bool {
 }
 
 // Lead is how much earlier the latest start of the named load's demand key is
-// due than its run alone would put it, for the time the other loads' deadline
-// demands keep from it, and the give-way time where another holds the room now
-// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
+// due than its run alone would put it, for the other loads' deadline demands
+// the site's limits do not let run beside it, and the give-way time where
+// another holds the room now (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD).
 func (o Outlook) Lead(name, key string) func(time.Time, time.Duration) time.Duration {
 	return func(by time.Time, run time.Duration) time.Duration {
 		x := o.loads[name]
@@ -512,12 +503,28 @@ func (o Outlook) Lead(name, key string) func(time.Time, time.Duration) time.Dura
 		// give-way time.
 		for n, m := range o.loads {
 			if n != name && m.in.CmdW > 0 && !m.Forced && !o.fits(name, n, m.in.CmdW) {
-				lead = x.giveWay
+				lead = o.giveWay
 			}
 		}
-		if r := x.rooms[key]; r != nil {
-			end := by.Add(-x.in.Cfg.Margin - max(x.in.Facts.OffLeft, 0))
-			lead += end.Sub(r.latest(r.now, end, x.in.Cfg.Margin, run)) - run
+		// A window yet to open is scheduled for its key only where none is open.
+		at := -1
+		for i, it := range o.items {
+			if it.x == x && it.d.Key == key && (at < 0 || it.open) {
+				at = i
+			}
+		}
+		// A demand no other load's keeps out is delayed by none.
+		if at >= 0 && slices.ContainsFunc(o.items, func(it item) bool { return (schedule{o, o.items}).clashes(x, it.x) }) {
+			k := sought{at, run}
+			more, ok := o.found[k]
+			if !ok {
+				s := schedule{o, slices.Clone(o.items)}
+				// Its start is sought as if it were not yet urgent.
+				s.items[at].run, s.items[at].urgent = run, false
+				more = s.items[at].to - s.starts()[at] - run
+				o.found[k] = more
+			}
+			lead += max(more, 0)
 		}
 		return lead
 	}
