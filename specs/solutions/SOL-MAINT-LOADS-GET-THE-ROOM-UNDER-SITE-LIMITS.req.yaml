@@ -107,5 +107,5 @@ links:
     type: justified-by
 brief_confirmation:
   confirmer: independent brief reviewer (claude-sonnet-5-6)
-  fingerprint: b6a0bf933f0b3462ac4074fa7c138693638a42ce6c5875b73ed15adf4ddc455d
+  fingerprint: c8e82d4205642c94e2f97f77912d671f053bd41b096d4307f150a8e3fe00d758
   gating_profile: ""
