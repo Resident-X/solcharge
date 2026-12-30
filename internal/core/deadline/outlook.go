@@ -170,7 +170,7 @@ func (x *Outlooked) first() (first OpenDemand, ok bool) {
 
 func (x *Outlooked) plan(d OpenDemand, lead func(time.Time) time.Duration) Plan {
 	f := x.in.Facts
-	f.StartW, f.Lead = x.StartW, lead
+	f.StartW, f.Lead, f.TakenWh = x.StartW, lead, d.DeliveredWh
 	return PlanDemand(x.in.Cfg, x.in.Learner, f, d.Deadline, max(d.TargetWh-d.DeliveredWh, 0), d.Prior, nil).Plan
 }
 

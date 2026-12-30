@@ -143,14 +143,15 @@ type Learner struct {
 
 // Measured is what one run delivered: the share of what it was offered and the
 // power, over the whole of it and, Low, the lower of that and its latest
-// stretch long enough to measure; the energy those figures cover, and when the
-// run was last seen.
+// stretch long enough to measure; the mean power it was offered, the energy
+// those figures cover, and when the run was last seen.
 type Measured struct {
 	Share    float64   `json:"share,omitempty"`
 	W        float64   `json:"watts,omitempty"`
 	LowShare float64   `json:"low_share,omitempty"`
 	LowW     float64   `json:"low_watts,omitempty"`
 	Wh       float64   `json:"wh,omitempty"`
+	OfferW   float64   `json:"offer_watts,omitempty"`
 	At       time.Time `json:"at,omitzero"`
 }
 
@@ -657,7 +658,8 @@ func (l *Learner) measured(cfg Config) (Measured, bool) {
 	if h.DeliveredWh < (1-cfg.Tolerance)*h.RunWh {
 		covered = h.DeliveredWh
 	}
-	m := Measured{Share: math.Min(h.DeliveredWh/h.AllowedWh, 1), W: h.DeliveredWh / h.For.Hours(), Wh: covered, At: l.LastAt}
+	m := Measured{Share: math.Min(h.DeliveredWh/h.AllowedWh, 1), W: h.DeliveredWh / h.For.Hours(), Wh: covered,
+		OfferW: h.AllowedWh / h.For.Hours(), At: l.LastAt}
 	m.LowShare, m.LowW = m.Share, m.W
 	if h.StretchW > 0 {
 		m.LowShare, m.LowW = math.Min(m.Share, h.StretchShare), math.Min(m.W, h.StretchW)
@@ -760,6 +762,8 @@ type Facts struct {
 	// verdict and the times shown read AchievableW alone.
 	StartW, MostW float64
 	Lead          func(deadline time.Time) time.Duration
+	// TakenWh is the energy the occurrence being planned already has.
+	TakenWh float64
 	// DrawW is the load's measured draw, valid when DrawFresh.
 	DrawW     float64
 	DrawFresh bool
@@ -946,6 +950,7 @@ func (b *Book) Step(cfg Config, l *Learner, f Facts, ds []Demand) map[string]Pla
 			p.Done = true
 			continue
 		}
+		f.TakenWh = d.DeliveredWh
 		pl := PlanDemand(cfg, *l, f, p.Deadline, remaining, p.Standing(), nil).Plan
 		if pl.Dropped {
 			p.Held = nil // nothing before a dropped urgency counts against a miss
@@ -1016,6 +1021,10 @@ type Judged struct {
 	Met bool
 }
 
+// offerSlack is how far below a run's mean offer a room still counts as the
+// one it measured: the rounding of levels and of the spans' times.
+const offerSlack = 0.01
+
 // PlanDemand is the one planning step of a deadline demand: from the energy
 // still to deliver, the load's learned rate, the draw it can achieve and the
 // declared minimum off time still to pass, its time to target, its latest start
@@ -1045,11 +1054,13 @@ func PlanDemand(cfg Config, l Learner, f Facts, deadline time.Time, remainingWh 
 	}
 	// latestAt is the latest start at the rate given, and no faster than what
 	// is remembered of a late finish: the share of the room and the power, or
-	// those of a later run that delivered at least what is still to deliver.
+	// those of a later run that delivered at least what is still to deliver, in
+	// no more room than it was offered: in less, a load that slows after a time
+	// would have taken less of the energy before it slowed.
 	// The share is taken off the room, never off a rate the load has already
 	// been learned to stay under.
 	share, ceilingW := l.HeldShare, l.HeldCeilingW
-	if remainingWh <= l.LaterRun.Wh*(1+1e-9) {
+	if remainingWh <= l.LaterRun.Wh*(1+1e-9) && room >= l.LaterRun.OfferW*(1-offerSlack) && f.TakenWh <= 0 {
 		share, ceilingW = l.LaterRun.Share, l.LaterRun.W
 	}
 	runAt := func(rate float64) time.Duration {

@@ -254,7 +254,7 @@ func broken(h home, res []dayResult) string {
 				for k := j; k <= i; k++ {
 					same = same && noFaster(h.days[k].car, h.days[i].car)
 				}
-				if same && !awaitingRule(h, j, i) {
+				if same {
 					return fmt.Sprintf("day %d is late again for the behaviour of day %d", i+1, j+1)
 				}
 			}
@@ -264,25 +264,6 @@ func broken(h home, res []dayResult) string {
 		}
 	}
 	return ""
-}
-
-// awaitingRule is whether day i's late finish has the shape the rule in force
-// cannot keep: the load slows within a day (after a time, or nearer full), and
-// either energy was delivered before the deadline run (a top-up or the sun),
-// using up its faster part, or a day since day j was met with more room, so a
-// later run's average over the whole of it is applied where it was not
-// measured. DEC-TIME-TO-TARGET-LEARNED-PER-LOAD plans a demand no larger than
-// that run on its figures whatever the room and whatever is already delivered.
-func awaitingRule(h home, j, i int) bool {
-	d := h.days[i]
-	if d.car.slowAfter == 0 && d.car.taperWh == 0 {
-		return false
-	}
-	more := false
-	for k := j + 1; k < i; k++ {
-		more = more || !h.days[k].skipped && offered(h, h.days[k]) > offered(h, d)
-	}
-	return more || d.topUp > 0 || d.sunW > 0
 }
 
 // offered is the level the site's limits leave the car on the day.
@@ -311,7 +292,7 @@ func reachable(h home, d homeDay) bool {
 	// (the house load is then the net import), so nothing can say the room is
 	// less until the sun has gone: the time before that does not count.
 	seen := time.Duration(0)
-	if h.capW > 0 && d.sunW > 0 {
+	if h.capW > 0 && d.sunW > d.houseW {
 		seen = d.sunAt + d.sunFor
 	}
 	wh := 0.0
@@ -498,4 +479,27 @@ func TestManyGeneratedHouseholdsAreLateOnlyOnce(t *testing.T) {
 		seeds[i] = 1000 + uint64(i)
 	}
 	checkHomes(t, seeds)
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a later run's average over a load that
+// slows after a time is not applied in less room than it was offered, where the
+// load takes less before it slows: the late finish's figures are.
+func TestALaterRunDoesNotStandInLessRoomThanItMeasured(t *testing.T) {
+	t.Parallel()
+	car := carBehaviour{yield: 1, slowBy: 0.45, slowAfter: 150 * time.Minute, taperBy: 1}
+	res := liveHome(t, home{capW: 2500, days: []homeDay{{car: car, kwh: 8, houseW: 500}, {car: car, kwh: 12, houseW: 500}, {car: car, kwh: 12, houseW: 1000}}})
+	if res[0].met || !res[1].met || !res[2].met {
+		t.Errorf("%+v, want only the first day missed", res)
+	}
+}
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a later run's average is not applied to
+// a demand part of which is already delivered, the load's faster part with it.
+func TestALaterRunDoesNotStandForADemandPartDelivered(t *testing.T) {
+	t.Parallel()
+	car := carBehaviour{yield: 1, capW: 3200, slowBy: 1, taperWh: 6000, taperBy: 0.4}
+	res := liveHome(t, home{days: []homeDay{{car: car, kwh: 8, houseW: 500, topUp: 90 * time.Minute}, {car: car, kwh: 10, houseW: 500}, {car: car, kwh: 12, houseW: 500, topUp: 45 * time.Minute}}})
+	if res[0].met || !res[1].met || !res[2].met {
+		t.Errorf("%+v, want only the first day missed", res)
+	}
 }

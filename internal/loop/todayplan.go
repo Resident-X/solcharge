@@ -233,7 +233,7 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 		td.HasVerdict, td.Met, td.Reached = true, true, true
 	case !by.IsZero():
 		facts := deadline.Facts{Now: at, AchievableW: f.cfg.AchievableW(f.in), OffLeft: f.cfg.OffLeft(f.prev, at),
-			StartW: f.startW, MostW: f.cfg.CeilingW(), Lead: f.lead}
+			StartW: f.startW, MostW: f.cfg.CeilingW(), Lead: f.lead, TakenWh: delivered}
 		var prior deadline.Standing
 		if occ := f.pending(e.Name, s); occ != nil && td.State == TodayActive {
 			prior = occ.Standing()
@@ -710,6 +710,7 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 	f := todayFacts{book: l.books[name], live: l.progress[name]}
 	occ := f.pending(s.Key, s.Start)
 	facts := l.factsAhead(name, cfg, in, now, look)
+	facts.TakenWh = s.DeliveredWh
 	j := planAhead(cfg, lr, facts, occ, s.By, remaining)
 	p.Deadline, p.NeedsGrid = s.By.In(zone), j.Plan.Urgent
 	var expected time.Time
@@ -766,6 +767,7 @@ func (l *Loop) plansAhead(name string, served []demand.Served, cfg core.Config, 
 		if occ != nil && occ.Done || d.DeliveredWh >= d.TargetWh {
 			continue
 		}
+		facts.TakenWh = d.DeliveredWh
 		plans[d.Key] = planAhead(cfg, lr, facts, occ, d.Deadline, d.TargetWh-d.DeliveredWh).Plan
 	}
 	return plans
