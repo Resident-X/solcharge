@@ -143,7 +143,8 @@ type Learner struct {
 
 // Measured is what one run delivered: the share of what it was offered and the
 // power, over the whole of it and, Low, the lower of that and its latest
-// stretch long enough to measure; all the energy it delivered, and when the run was last seen.
+// stretch long enough to measure; the energy those figures cover, and when the
+// run was last seen.
 type Measured struct {
 	Share    float64   `json:"share,omitempty"`
 	W        float64   `json:"watts,omitempty"`
@@ -650,7 +651,13 @@ func (l *Learner) measured(cfg Config) (Measured, bool) {
 	if !measurable(cfg, h.For, h.Unsure, h.AllowedWh) {
 		return Measured{}, false
 	}
-	m := Measured{Share: math.Min(h.DeliveredWh/h.AllowedWh, 1), W: h.DeliveredWh / h.For.Hours(), Wh: h.RunWh, At: l.LastAt}
+	// The figures cover the whole run's energy only where the measured spans
+	// are nearly all of it, and otherwise theirs alone.
+	covered := h.RunWh
+	if h.DeliveredWh < (1-cfg.Tolerance)*h.RunWh {
+		covered = h.DeliveredWh
+	}
+	m := Measured{Share: math.Min(h.DeliveredWh/h.AllowedWh, 1), W: h.DeliveredWh / h.For.Hours(), Wh: covered, At: l.LastAt}
 	m.LowShare, m.LowW = m.Share, m.W
 	if h.StretchW > 0 {
 		m.LowShare, m.LowW = math.Min(m.Share, h.StretchShare), math.Min(m.W, h.StretchW)

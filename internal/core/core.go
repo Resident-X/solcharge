@@ -1880,7 +1880,7 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	lc := lowerCtx{cfg: cfg, next: next, failSafeConfirmed: in.FailSafeConfirmed, found: foundRunning, fresh: fresh,
 		capRule: rule{on: capOn, w: capW}, reductions: kp.reductions, cmdW: cmdW,
 		noDemand: in.Standing.None() && req.Kind == RequestNone, drawFresh: drawFresh, allowanceW: allowanceW,
-		guaranteedFn: k.requestLevel, now: now, alloc: in.Alloc, room: cfg.roomRule(ctl, in, now)}
+		guaranteedFn: k.requestLevel, now: now, alloc: in.Alloc, room: cfg.startRoomRule(ctl, in, cmdW, base.w, now)}
 	var inForce []lowered
 	w := base.w
 	for _, e := range precedence {

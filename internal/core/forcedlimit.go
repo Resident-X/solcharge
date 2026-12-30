@@ -106,6 +106,20 @@ func (cfg Config) roomRule(ctl continuous.Config, in Inputs, now time.Time) rule
 	return rule{on: w+wattTolerance < cfg.runPowerW(ctl, cfg.guaranteedDraw(in, now)), w: w}
 }
 
+// startRoomRule is [Config.roomRule] for the decision's command: it also holds
+// a load starting from off to what fits beside the others, where the level it
+// would start at does not. More is refused at the gate and the load would stay
+// off, as after a cap for drawing less has ended while its claim is still the
+// capped level (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+func (cfg Config) startRoomRule(ctl continuous.Config, in Inputs, cmdW, level float64, now time.Time) rule {
+	r := cfg.roomRule(ctl, in, now)
+	if r.on || cmdW > 0 || !in.SiteRoom.Set {
+		return r
+	}
+	w := cfg.fitW(ctl, in.SiteRoom.W)
+	return rule{on: w+wattTolerance < math.Min(level, cfg.CeilingW()), w: w}
+}
+
 // forcedLimit is the limit that holds the forced run at w below its power, and
 // the binding that names it: of the load's maximum, the site's hard limit's
 // room and the import cap that lowered it (b), the one giving the lowest level,

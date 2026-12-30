@@ -113,14 +113,15 @@ offer (the level an import cap or the site's hard limit held the load at, or els
 its most) that the latest measured run of that occurrence delivered, and its
 power in watts, each the lower of the whole run and its latest stretch long
 enough to measure. Each is absent for none. `later_run` is the measured run since
-then that delivered the most energy, in the fields of `last_run`; a new late
+then whose figures cover the most energy, in the fields of `last_run`; a new late
 finish removes it. A demand with no more than its `wh` still to deliver is
 planned on its `share` and `watts`, a larger one on `held_share` and
 `held_ceiling_w`. The latest start assumes no more than the room, the room times
 the share, and that power; none of them changes a rate. `last_run` is the latest measured run: its `share`
 and power `watts` as a whole, `low_share` and `low_watts` the lower with its
-latest stretch, all the energy
-it delivered `wh`, and `at`, when it was last seen. `held` is that
+latest stretch, the energy those
+figures cover `wh` (all the run delivered where its measured steps are nearly all
+of it, otherwise theirs alone), and `at`, when it was last seen. `held` is that
 measurement for the run in progress: `span_for` and `span_wh` the offered time
 and energy since the energy meter last moved, `for`, `allowed_wh` and
 `delivered_wh` those of the steps wholly offered, `unsure` their timing

@@ -512,3 +512,59 @@ func TestAStaleDischargingBatteryLeavesTheSampleOut(t *testing.T) {
 		t.Errorf("the latest start is %v, want %v", got, want)
 	}
 }
+
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a sunny day's run, measured only in its
+// fast first part and then following surplus, is not taken to show what the
+// load does over all it delivered: the next demand with no sun is still planned
+// on the late finish, and met.
+func TestASunnyRunDoesNotStandForEnergyItDidNotMeasure(t *testing.T) {
+	t.Parallel()
+	day := 24 * time.Hour
+	for _, after := range []float64{2500, 3500} {
+		t.Run(fmt.Sprintf("%g W of sun", after), func(t *testing.T) {
+			t.Parallel()
+			slows := func(t *testing.T, i int, d *duo, midnight time.Duration, to func(time.Duration)) {
+				d.car.SetYield(1)
+				if i == 1 {
+					// Strong sun for half an hour, then less for the rest of the day.
+					from := t0.Add(midnight + time.Hour)
+					d.site.SetSolar(func(at time.Time) float64 {
+						switch {
+						case at.Before(from):
+							return 0
+						case at.Before(from.Add(30 * time.Minute)):
+							return 8000
+						}
+						return after + 500
+					})
+					// The meter is read often enough for the surplus to count.
+					stop := d.site.Meter(20*time.Second, func(site.Reading) { d.loop.Measured() })
+					to(midnight + time.Hour + 40*time.Minute)
+					d.car.SetYield(0.45)
+					to(midnight + 8*time.Hour)
+					stop()
+					return
+				} else {
+					to(d.latestStart(t, "car").Add(40 * time.Minute).Sub(t0))
+				}
+				d.car.SetYield(0.45)
+			}
+			r := runHeldTargets(t, 0, 4600, daysOf(heldCar{1, 0}, 4200, 4200, 4200), []float64{8, 10, 8}, slows)
+			if r.met[0] || r.misses() != 1 {
+				t.Errorf("met %v, want only the first day missed; starts %v, a day is %v", r.met, r.starts, day)
+			}
+		})
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a car off after its cap for
+// drawing less has ended starts at what fits beside a forced run under the hard
+// limit, and is not asked for more than the gate would pass.
+func TestALoadOffAfterACappedRunStartsAtWhatFits(t *testing.T) {
+	t.Parallel()
+	car := carBehaviour{yield: 1, capW: 2000, slowBy: 1, taperBy: 1}
+	res := liveHome(t, home{hardA: 22, days: []homeDay{{car: car, kwh: 8, houseW: 500, forced: true, topUp: 45 * time.Minute}}})
+	if got := res[0].slowest; got < 3*time.Hour {
+		t.Errorf("the car drew for %v before its deadline, want at least 3h", got)
+	}
+}
