@@ -1,0 +1,24 @@
+id: EVD-SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS-C8-TEST-2
+type: evidence
+title: test evidence for SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C8
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-31T23:26:20.051256Z"
+artifact:
+  kind: external
+  references:
+    - internal/core/allocate/room_test.go::TestRoomIsGivenUpAfterTheGiveWayTime,TestACappedClaimLeavesTheRestOfTheRoom,TestASurplusDemandTakesOnlyTheSurplusDrawnPartOfAMinimumPowerHolder,TestRoomUnderAnImportCapIsGivenUpToAnUrgentDemand,TestAClaimUnderTheHardLimitIsNoMoreThanTheImportCapEntitles,TestAnUnpairedDecisionKeepsTheWaitForRoom
+    - internal/core/claim_internal_test.go::TestAnEndedUnderdrawCapKeepsTheClaimUntilTheLoadShowsMore,TestOnlyALoadMeasuredNotToFollowClaimsItsCommand,TestEveryRuleThatBoundsAClaimIsAppliedByIt
+    - internal/loop/siteroom_test.go::TestTheSettledLevelsDoNotDependOnWhoDrewFirst
+    - internal/loop/siteroom_shared_test.go::TestAWantShorterThanTheGiveWayTimeLowersNothing,TestAMinimumPowerDemandTakesRoomFromASurplusLoad,TestAHouseLoadRiseWithinTheImportCapChangesNeitherLoad,TestAnUnderdrawingGuaranteedDrawLeavesTheRestUntilItShowsMore,TestAHolderKeepsItsFloorForItsMinimumOnTime,TestTheHolderGivesWayAtTheGiveWayTime,TestAnUnderdrawingForcedRunLeavesTheRest
+    - internal/loop/bar_test.go::TestNothingGivesWayToAnUncommissionedLoad,TestALoadNotRestartedAgainIsToldAsBeforeAndWaitsForNone
+    - internal/core/bar_internal_test.go::TestEveryHoldAnswersTheClaimTheTimeKeptAndThePreview,TestEveryRuleThatCanCommandALoadOffHasARow
+    - internal/loop/siteroom_settle_test.go::TestTheSettledLevelsAreThoseOfAFreshStart
+    - internal/loop/siteroom_floor_test.go::TestAHolderEntitledToLessThanItsFloorStops,TestAnOnOffHolderEntitledToLessThanItsDrawStopsAfterItsMinimumOnTime,TestARunningGroupMemberIsNotStoppedForAnOffMember
+  artifact_version: c98e78ea71a53b5525878454da56b8ca4ca8d236
+attested_by: crun-b551ae41cca2084f
+links:
+  - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C8
+    type: satisfies
