@@ -439,7 +439,7 @@ func grantSpare(marginW float64, loads []Load, order []int, covered []float64, r
 		}
 		for _, i := range members {
 			if b != nil {
-				b.leftA -= b.useA(loads, i, take[i])
+				b.take(i, b.useA(loads, i, take[i]))
 			}
 		}
 		var held []string
@@ -777,7 +777,7 @@ func share(marginW float64, loads []Load, members []int, rem float64, b *budget)
 		if b != nil {
 			loA := 0.0
 			for _, i := range active {
-				loA += b.useA(loads, i, lo[i])
+				loA += b.costA(i, b.useA(loads, i, lo[i]))
 			}
 			roomShort = loA > b.leftA+roomEps
 		}
@@ -791,7 +791,11 @@ func share(marginW float64, loads []Load, members []int, rem float64, b *budget)
 				leftA = b.leftA
 			}
 			for _, i := range active {
-				if a := b.useA(loads, i, lo[i]); lo[i] > 0 && lo[i] <= left && a <= leftA+roomEps {
+				a := 0.0
+				if b != nil {
+					a = b.costA(i, b.useA(loads, i, lo[i]))
+				}
+				if lo[i] > 0 && lo[i] <= left && a <= leftA+roomEps {
 					s[i], left, leftA = lo[i], left-lo[i], leftA-a
 				}
 			}
@@ -837,7 +841,7 @@ func startable(loads []Load, members []int, rem float64, b *budget) []int {
 		leftA = b.leftA
 		for _, i := range members {
 			if l := loads[i]; !l.off() {
-				leftA -= b.useA(loads, i, math.Max(l.FloorW-l.GuaranteedW, 0))
+				leftA -= b.costA(i, b.useA(loads, i, math.Max(l.FloorW-l.GuaranteedW, 0)))
 			}
 		}
 	}
@@ -977,7 +981,7 @@ func fill(loads []Load, active []int, lo, hi map[int]float64, rem float64, b *bu
 		}
 		a := 0.0
 		for _, i := range active {
-			a += b.useA(loads, i, m[i])
+			a += b.costA(i, b.useA(loads, i, m[i]))
 		}
 		return a > b.leftA+roomEps
 	}

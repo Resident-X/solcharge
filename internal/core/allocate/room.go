@@ -20,7 +20,12 @@ const roomEps = 1e-6
 
 // budget is the room of the hard limit left for surplus-drawn power.
 type budget struct {
+	// leftA is the room no load has taken or had reserved for it.
 	leftA float64
+	// heldA is, per load, what is still reserved of the floor its protection
+	// keeps it at. What the load takes comes out of this first, so its floor is
+	// counted once however it takes it, and no other load can take it.
+	heldA []float64
 	// extraW is, per load, how much above its guaranteed entitlement it claims.
 	extraW []float64
 }
@@ -34,12 +39,24 @@ func (b *budget) useA(loads []Load, i int, v float64) float64 {
 	return math.Max(math.Min(v, b.extraW[i]), 0) * loads[i].AmpsPerW
 }
 
+// costA is what load i taking a amps takes of the room left: what is above
+// what is still reserved for it.
+func (b *budget) costA(i int, a float64) float64 {
+	return math.Max(a-b.heldA[i], 0)
+}
+
+// take counts a amps of the room as load i's, its reservation used first.
+func (b *budget) take(i int, a float64) {
+	b.leftA -= b.costA(i, a)
+	b.heldA[i] = math.Max(b.heldA[i]-a, 0)
+}
+
 // fitsW is the most of the room left load i could be given, in watts.
 func (b *budget) fitsW(loads []Load, i int) float64 {
 	if b == nil || !(loads[i].AmpsPerW > 0) || math.IsInf(b.leftA, 1) {
 		return math.Inf(1)
 	}
-	return math.Max(b.leftA, 0) / loads[i].AmpsPerW
+	return math.Max(b.leftA+b.heldA[i], 0) / loads[i].AmpsPerW
 }
 
 // floorOrOff is w in whole steps rounded down, nothing where that is below the
@@ -60,7 +77,7 @@ func floorOrOff(l Load, w float64) float64 {
 func entitleGuaranteed(room Room, loads []Load, order []int) ([]float64, *budget) {
 	n := len(loads)
 	g := make([]float64, n)
-	b := &budget{leftA: math.Inf(1), extraW: make([]float64, n)}
+	b := &budget{leftA: math.Inf(1), heldA: make([]float64, n), extraW: make([]float64, n)}
 	capLeft := math.Inf(1)
 	if room.Capped {
 		capLeft = room.CapW
@@ -95,11 +112,10 @@ func entitleGuaranteed(room Room, loads []Load, order []int) ([]float64, *budget
 		}
 	}
 	// A load its protection forbids a stop keeps its floor.
-	held := make([]float64, n)
 	for i, l := range loads {
 		if l.Protected && l.ClaimW > 0 && !l.Forced {
-			held[i] = l.FloorW
-			b.leftA -= l.FloorW * l.AmpsPerW
+			b.heldA[i] = l.FloorW * l.AmpsPerW
+			b.leftA -= b.heldA[i]
 		}
 	}
 	for _, i := range forcedFirst {
@@ -112,11 +128,8 @@ func entitleGuaranteed(room Room, loads []Load, order []int) ([]float64, *budget
 			}
 			continue
 		}
-		b.leftA += held[i] * l.AmpsPerW
 		want = math.Min(want, capLeft)
-		if l.AmpsPerW > 0 && room.HardA > 0 {
-			want = math.Min(want, math.Max(b.leftA, 0)/l.AmpsPerW+roomEps)
-		}
+		want = math.Min(want, b.fitsW(loads, i)+roomEps)
 		// Held to the room only where the room cuts it: what its own bounds
 		// keep it to leaves its guaranteed draw as it is.
 		if asked := math.Min(l.GuaranteedW, l.ClaimW); want < asked-roomEps {
@@ -125,13 +138,12 @@ func entitleGuaranteed(room Room, loads []Load, order []int) ([]float64, *budget
 			g[i] = asked
 		}
 		capLeft -= g[i]
-		b.leftA -= g[i] * l.AmpsPerW
-		held[i] = math.Min(held[i], 0)
+		b.take(i, g[i]*l.AmpsPerW)
 	}
 	// A load held at its floor by being satisfied claims its floor.
-	for _, l := range loads {
+	for i, l := range loads {
 		if l.holdsFloor() && l.ClaimW > 0 {
-			b.leftA -= math.Min(l.FloorW, l.ClaimW) * l.AmpsPerW
+			b.take(i, math.Min(l.FloorW, l.ClaimW)*l.AmpsPerW)
 		}
 	}
 	for i, l := range loads {

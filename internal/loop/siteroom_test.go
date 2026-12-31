@@ -8,6 +8,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/site"
+	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/simsite"
 )
 
@@ -280,6 +281,37 @@ func TestALoadBecomingAvailableStartsAtOnceInTheRoomLeft(t *testing.T) {
 			p.loop.Stop()
 			if vanW != c.van {
 				t.Errorf("half a minute after its demand begins the van draws %v W, want %v", vanW, c.van)
+			}
+		})
+	}
+}
+
+// REQ-START-SUSTAINED-001.C2, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME:
+// the same for a load whose device reports unavailable while its demand is in
+// force, as a car not plugged in: once it reports available it starts at the
+// highest level that fits, sooner than surplus would have to last again (the
+// start time of 2 minutes), and a step below its floor it does not start.
+func TestAnUnavailableLoadStartsAtOnceWhenItBecomesAvailable(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		limitW float64
+		van    float64
+	}{
+		{"positive: room well above its floor", 4600 + 2300, 2300},
+		{"near-miss: a step below its floor", 4600 + 1380 - 115, 0},
+		{"boundary: exactly its floor", 4600 + 1380, 1380},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := limitedPairWith(t, c.limitW, daytime("car solar", "car")+daytime("van solar", "van"), "", twoSolar)
+			p.van.Set(func(r *load.Report) { r.Available = false })
+			if car, vanW := p.within(t, 9*time.Minute, c.limitW); car != 4600 || vanW != 0 {
+				t.Fatalf("while the van is unavailable the loads draw %v W and %v W, want 4600 and 0", car, vanW)
+			}
+			p.van.Set(func(r *load.Report) { r.Available = true })
+			car, vanW := p.within(t, 30*time.Second, c.limitW)
+			p.loop.Stop()
+			if car != 4600 || vanW != c.van {
+				t.Errorf("half a minute after it becomes available the loads draw %v W and %v W, want 4600 and %v", car, vanW, c.van)
 			}
 		})
 	}

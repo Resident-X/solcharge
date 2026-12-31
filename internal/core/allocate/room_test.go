@@ -222,3 +222,54 @@ func TestAnUnpairedDecisionKeepsTheWaitForRoom(t *testing.T) {
 		})
 	}
 }
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: the floor a protection
+// keeps a load at is counted against the hard limit once. The load's own share
+// includes it and the load beside has all the rest, however the protected load
+// claims the room: by surplus, or satisfied and held at its floor.
+func TestAProtectedLoadsFloorIsCountedOnce(t *testing.T) {
+	protected := roomLoad("protected", 1, 1380)
+	protected.Protected = true
+	satisfied := protected
+	satisfied.Satisfied, satisfied.TakesSpare, satisfied.ClaimW = true, false, 1380
+	other := roomLoad("other", 2, 0)
+	for _, c := range []struct {
+		name   string
+		limitW float64
+		loads  []allocate.Load
+		want   []float64
+	}{
+		{"boundary: room exactly the second load's floor", 4600 + 1380, []allocate.Load{protected, other}, []float64{4600, 1380}},
+		{"near-miss: one watt short of the second load's floor", 4600 + 1380 - 1, []allocate.Load{protected, other}, []float64{4600, 0}},
+		{"alone: room exactly a level", 4255, []allocate.Load{protected}, []float64{4255}},
+		{"alone: one watt short of that level", 4254, []allocate.Load{protected}, []float64{4140}},
+		{"satisfied, held at its floor", 1380 + 1380, []allocate.Load{satisfied, other}, []float64{1380, 1380}},
+		{"satisfied: one watt short of the second load's floor", 1380 + 1380 - 1, []allocate.Load{satisfied, other}, []float64{1380, 0}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			want(t, roomPlay(c.limitW, 20000, c.loads, 0)[0], c.want...)
+		})
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a protected load's floor
+// stays reserved where nothing grants it to the load: a higher-ranked demand
+// takes only what is beside it, also where the import cap cuts the protected
+// load's guaranteed draw to nothing.
+func TestAProtectedLoadsFloorStaysReserved(t *testing.T) {
+	high := roomLoad("high", 1, 0)
+	low := roomLoad("low", 2, 1380)
+	low.Protected = true
+	want(t, roomPlay(4600, 20000, []allocate.Load{high, low}, 0)[0], 3220, 1380)
+
+	// Also while it is counted at nothing, as between its draws.
+	low.DrawW, low.CountA = 0, 0
+	want(t, roomPlay(4600, 20000, []allocate.Load{high, low}, 0)[0], 3220, 1380)
+
+	low.GuaranteedW, low.TakesSpare, low.ClaimW = 2300, false, 2300
+	pool := allocate.Pool{W: 20000, OK: true, Room: allocate.Room{HardA: 20 + 1e-9, Capped: true}}
+	res, _ := allocate.Allocate(allocate.Config{GiveWay: roomGiveWay}, allocate.State{}, time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC), pool, []allocate.Load{high, low})
+	if got := res.Grants[0].CeilW; got != 3220 {
+		t.Errorf("beside a protected load the cap gives nothing, the surplus load has %v W, want 3220 W", got)
+	}
+}
