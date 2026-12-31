@@ -19,7 +19,7 @@ import (
 // The generated homes of two deadline loads are laid out in slots of half an
 // hour from 11:00, t0. The reference judges whether the demands can all be met
 // one around the other with each deadline brought forward by refSlack slots:
-// the margin the promise is judged with.
+// the margin the homes are judged with.
 const (
 	slot     = 30 * time.Minute
 	horizon  = 18 // to 20:00
