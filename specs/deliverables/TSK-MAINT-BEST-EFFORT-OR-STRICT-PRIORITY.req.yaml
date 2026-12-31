@@ -1,0 +1,20 @@
+id: TSK-MAINT-BEST-EFFORT-OR-STRICT-PRIORITY
+type: deliverable
+category: task
+title: Competing deadlines are served best effort or by strict priority, as the house chooses
+status: active
+level: task
+version: 1
+text: |
+  Build the house-wide choice between best effort (the default) and strict priority for competing deadline demands (DEC-BEST-EFFORT-OR-STRICT-PRIORITY), including what the user is told. Reword the rules best effort changes (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST, REQ-CAP-REDUCTION-001.C3, the per-load latest start); they hold as they are until then.
+rationale: |
+  Measured on 1000 synthetic two-deadline households (2738 demands): merged main was late on 941 demands, the current code (site-limit room and joint latest start) on 144. It does worse than main in two homes of the two-load generator set: two 1523 (main meets all, this misses one) and onoff 1059 (each misses one, this one the higher-ranked, by about 2 minutes).
+
+  A throwaway prototype rolled the existing allocation rules forward with no surplus ("can it still wait?"), trying priority order then due-first. It was late on far fewer demands (not re-scored after a scoring fix), but: it went over the import cap for about two minutes in one home (cause unknown, must be solved first); it still needed its own rule to place starts; and it got some previews and forced runs wrong.
+links:
+  - target: DEL-MAINTENANCE.C1
+    type: derives-from
+  - target: OBL-OBJECTIVE-001.C9
+    type: targets
+  - target: DEC-BEST-EFFORT-OR-STRICT-PRIORITY
+    type: justified-by

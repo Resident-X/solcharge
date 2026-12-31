@@ -146,11 +146,11 @@ func TestASlowRunHeldByTheCapBringsTheNextStartForward(t *testing.T) {
 }
 
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD, DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST:
-// two deadlines whose loads do not fit under the import cap together are both
-// met: the start of one leaves time for the other's run. The car needs 8 kWh
+// two deadlines whose loads do not fit under the import cap together: here the
+// start of one leaves time for the other's run. Nothing promises it elsewhere. The car needs 8 kWh
 // and the heater 4 kWh (2 h at 2000 W) by 18:00, and the cap leaves room for
 // only one of them at a time.
-func TestTwoDeadlinesThatDoNotFitTogetherAreBothMet(t *testing.T) {
+func TestTheStartLeavesTimeForAnotherLoadsDeadline(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name string
@@ -430,8 +430,7 @@ func TestTheLeadIsTheOtherRunAtTheRoomItGets(t *testing.T) {
 }
 
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: where both loads fit together neither
-// starts earlier than with no limit; where they are only just reachable one
-// after the other both are met.
+// starts earlier than with no limit.
 func TestDeadlinesThatFitTogetherStartNoEarlier(t *testing.T) {
 	t.Parallel()
 	demands := carEvening + heaterDue("4", "18:00")
@@ -451,9 +450,9 @@ func TestDeadlinesThatFitTogetherStartNoEarlier(t *testing.T) {
 	}
 }
 
-// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: two deadlines only just reachable one
-// after the other under a site limit are both met.
-func TestDeadlinesOnlyJustReachableOneAfterTheOtherAreBothMet(t *testing.T) {
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a case of two deadlines only just
+// reachable one after the other under a site limit that the joint schedule fits.
+func TestTheStartFitsAPairOnlyJustReachable(t *testing.T) {
 	t.Parallel()
 	// 7 h from 11:00, less the margin and the heater's 2 h, is 4 h 45 m of
 	// the car's run at the room left.
@@ -478,8 +477,8 @@ func TestDeadlinesOnlyJustReachableOneAfterTheOtherAreBothMet(t *testing.T) {
 // DEC-TIME-TO-TARGET-LEARNED-PER-LOAD,
 // DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: the lower-ranked load, due
 // later, already holds the room when the higher-ranked demand reaches its
-// latest start: both are met.
-func TestALaterLoadHoldingTheRoomAndTheEarlierOneAreBothMet(t *testing.T) {
+// latest start: in this case the room is handed over in time.
+func TestTheRoomIsHandedOverToAnEarlierDeadline(t *testing.T) {
 	t.Parallel()
 	demands := carEvening + heaterDue("8", "19:00")
 	priority := carFirst + "    - {load: heater, demand: water}\n"

@@ -1,0 +1,36 @@
+id: DEC-BEST-EFFORT-OR-STRICT-PRIORITY
+type: decision
+category: tactical
+title: One house-wide setting chooses best effort (the default) or strict priority for competing deadlines
+status: active
+version: 1
+decided_by: david
+text: |
+  One house-wide setting chooses strict priority or best effort, default best effort. Best effort uses priority order and lets the earliest deadline take room first only where strict order would make something late and nothing already on time becomes late. Strict always uses priority order. Where neither order meets all, priority decides. The user is told when it matters ("car is waiting so hot water can be ready by 6"; under strict, "best effort would meet both") and is never asked to accept each time.
+
+  Existing rules that best effort would change hold as they are until TSK-MAINT-BEST-EFFORT-OR-STRICT-PRIORITY rewords them: DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST, REQ-CAP-REDUCTION-001.C3 and the per-load latest start.
+rationale: |
+  ## Context
+  Priority order alone can leave a deadline late that another order would have met. Ruled by the owner, 2027-01-01.
+
+  ## Trade-offs
+  The user may not be watching and must still be ready, so nothing waits on an answer. Until this is built, meeting two loads' deadlines is not promised.
+
+  ## Reversibility
+  The setting can be removed, leaving strict priority.
+
+  ## Consequences
+  The rules best effort changes are reworded when it is built.
+options_considered:
+  - option: One house-wide setting, strict priority or best effort, default best effort
+    reason_rejected: ""
+  - option: Ask the user each time whether to reorder
+    reason_rejected: The user may not be watching and must be ready unattended.
+  - option: A setting on each load
+    reason_rejected: Rejected by the owner in favour of one choice for the house.
+  - option: Replace the late-finish memory with one remembered average power per load
+    reason_rejected: 'Measured: breaks the at-most-one-miss promise.'
+chosen: One house-wide setting, strict priority or best effort, default best effort
+links:
+  - target: OBL-OBJECTIVE-001.C9
+    type: addresses

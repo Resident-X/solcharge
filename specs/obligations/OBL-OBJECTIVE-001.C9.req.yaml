@@ -1,0 +1,12 @@
+id: OBL-OBJECTIVE-001.C9
+type: criterion
+title: One house-wide setting decides which competing deadline demand takes the room first
+status: active
+version: 1
+measurement_type: binary
+verification: test
+text: |
+  Where deadline demands compete for what the site can give their loads, one setting for the whole house, strict priority or best effort, decides which takes the room first; best effort applies unless the owner chooses otherwise. Under strict priority the order is always the standing policy's priority order. Under best effort the order is priority order, changed so that an earlier deadline takes the room first only where priority order would make a demand late and the change makes late no demand that priority order has on time. Where neither order meets every deadline, priority order applies. The user is told when the setting matters to the outcome: which load is waiting so that another is ready on time, or, under strict priority, that best effort would meet them all. The user is never required to accept a change of order.
+links:
+  - target: OBL-OBJECTIVE-001
+    type: criterion-of

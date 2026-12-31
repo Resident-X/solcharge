@@ -1,12 +1,12 @@
 id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C7
 type: criterion
-title: Two deadlines that do not fit together under a site limit are both met
+title: A latest start allows for another load's deadline demands under a shared site limit
 status: active
 version: 3
 measurement_type: binary
 verification: test
-text: |-
-  Through the decision boundary in virtual time, two loads whose deadline demands do not fit together under an import limit both meet their deadlines when one after the other reaches both. Another load's deadline demands are counted by time: each latest start allows for whatever of their runs must come before this one's deadline, inside their windows, for all to be met. Near-miss: where both fit together neither starts earlier. Boundary: just reachable one after the other. The same holds under the site hard limit. Also positive, under each limit: the lower-ranked load, due later, already holds the room when the higher-ranked demand reaches its latest start; both are met. Out of scope: house load that rises after the latest start.
+text: |
+  Through the decision boundary in virtual time, where an import limit or the site hard limit keeps two loads from running together, a latest start allows for the other load's deadline demands. Positive: beside another load's demand the start is earlier than alone. Near-miss: where both fit together neither starts earlier. Boundary: a pair just reachable one after the other. Out of scope: whether both deadlines are met, and house load that rises after the latest start.
 links:
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: criterion-of

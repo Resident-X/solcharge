@@ -252,17 +252,18 @@ func checkTwo(t *testing.T, seeds []uint64) {
 	}
 }
 
-// REQ-LATEST-START-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: two loads with
-// deadlines on a limit too small for both at once are both met wherever one
-// can be fitted around the other inside their windows.
-func TestGeneratedTwoDeadlineHomesMeetEveryDeadline(t *testing.T) {
+// REQ-LATEST-START-001.C3, DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: generated homes
+// of two deadline loads on a limit too small for both at once, pinned where the
+// joint schedule fits every demand. It does not in every home.
+func TestPinnedTwoDeadlineHomes(t *testing.T) {
 	t.Parallel()
 	checkTwo(t, []uint64{2, 6, 9, 12, 13, 14, 16, 17})
 }
 
-// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: the promise over as many homes as
-// SOLCHARGE_TWO_LOAD_SEEDS counts, run by name. Not every one is met yet.
-func TestManyGeneratedTwoDeadlineHomesMeetEveryDeadline(t *testing.T) {
+// DEC-TIME-TO-TARGET-LEARNED-PER-LOAD: a measurement over as many homes as
+// SOLCHARGE_TWO_LOAD_SEEDS counts, run by name: it lists the homes with a miss,
+// of which there are some.
+func TestMeasureTwoDeadlineHomes(t *testing.T) {
 	t.Parallel()
 	n, _ := strconv.ParseUint(os.Getenv("SOLCHARGE_TWO_LOAD_SEEDS"), 10, 64)
 	if n == 0 {
