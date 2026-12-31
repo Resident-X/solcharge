@@ -739,32 +739,7 @@ func share(marginW float64, loads []Load, members []int, rem float64, b *budget)
 	sole := len(members) == 1
 	active := startable(loads, members, rem, b)
 	for len(active) > 0 {
-		lo, hi := map[int]float64{}, map[int]float64{}
-		sumLo := 0.0
-		for _, i := range active {
-			l := loads[i]
-			room := math.Max(l.MaxW-l.GuaranteedW, 0)
-			if b != nil {
-				if f := b.fitsW(loads, i); f < room {
-					room = roundDown(f+roomEps, l.StepW)
-				}
-			}
-			if l.ReserveW > 0 && l.running() {
-				room = math.Min(room, math.Max(l.ReserveW-l.GuaranteedW, 0))
-			}
-			hi[i] = room
-			if sole && l.starting() {
-				// Reserved its start need where its floor fits the room.
-				hi[i] = l.StartNeedW
-				if b != nil && math.Max(l.FloorW-l.GuaranteedW, 0) > math.Min(b.extraW[i], b.fitsW(loads, i))+roomEps {
-					hi[i] = 0
-				}
-			}
-			if l.running() {
-				lo[i] = math.Min(math.Max(l.FloorW-l.GuaranteedW, 0), room)
-			}
-			sumLo += lo[i]
-		}
+		lo, hi, sumLo := shareBounds(loads, active, sole, b)
 		// The shares are cut from the surplus less the export margin, but never
 		// below what keeps the running members at their floors; a sole load
 		// reserved its start need has the margin in the need.
@@ -773,32 +748,8 @@ func share(marginW float64, loads []Load, members []int, rem float64, b *budget)
 			spare = math.Max(rem-marginW, math.Min(rem, sumLo))
 		}
 		var s map[int]float64
-		roomShort := false
-		if b != nil {
-			loA := 0.0
-			for _, i := range active {
-				loA += b.costA(i, b.useA(loads, i, lo[i]))
-			}
-			roomShort = loA > b.leftA+roomEps
-		}
-		if sumLo > rem || roomShort {
-			// The surplus cannot hold every running member at its floor:
-			// those first in the installation's order keep it.
-			s = map[int]float64{}
-			left := rem
-			leftA := math.Inf(1)
-			if b != nil {
-				leftA = b.leftA
-			}
-			for _, i := range active {
-				a := 0.0
-				if b != nil {
-					a = b.costA(i, b.useA(loads, i, lo[i]))
-				}
-				if lo[i] > 0 && lo[i] <= left && a <= leftA+roomEps {
-					s[i], left, leftA = lo[i], left-lo[i], leftA-a
-				}
-			}
+		if sumLo > rem || floorsOverRoom(loads, active, lo, b) {
+			s = floorsInOrder(loads, active, lo, rem, b)
 		} else {
 			fit := b
 			if sole && loads[active[0]].starting() {
@@ -820,6 +771,72 @@ func share(marginW float64, loads []Load, members []int, rem float64, b *budget)
 		return out
 	}
 	return out
+}
+
+// shareBounds is the least and the most each member may be shared beyond its
+// guaranteed draw, within the room of the hard limit, and the sum of the
+// least: a running member's floor, and no more than its ceiling, its reserve
+// and the room allow, or for a sole starting load its reserved start need.
+func shareBounds(loads []Load, active []int, sole bool, b *budget) (lo, hi map[int]float64, sumLo float64) {
+	lo, hi = map[int]float64{}, map[int]float64{}
+	for _, i := range active {
+		l := loads[i]
+		room := math.Max(l.MaxW-l.GuaranteedW, 0)
+		if b != nil {
+			if f := b.fitsW(loads, i); f < room {
+				room = roundDown(f+roomEps, l.StepW)
+			}
+		}
+		if l.ReserveW > 0 && l.running() {
+			room = math.Min(room, math.Max(l.ReserveW-l.GuaranteedW, 0))
+		}
+		hi[i] = room
+		if sole && l.starting() {
+			// Reserved its start need where its floor fits the room.
+			hi[i] = l.StartNeedW
+			if b != nil && math.Max(l.FloorW-l.GuaranteedW, 0) > math.Min(b.extraW[i], b.fitsW(loads, i))+roomEps {
+				hi[i] = 0
+			}
+		}
+		if l.running() {
+			lo[i] = math.Min(math.Max(l.FloorW-l.GuaranteedW, 0), room)
+		}
+		sumLo += lo[i]
+	}
+	return lo, hi, sumLo
+}
+
+// floorsOverRoom is whether the members' least shares together take more of the
+// hard limit than is left.
+func floorsOverRoom(loads []Load, active []int, lo map[int]float64, b *budget) bool {
+	if b == nil {
+		return false
+	}
+	a := 0.0
+	for _, i := range active {
+		a += b.costA(i, b.useA(loads, i, lo[i]))
+	}
+	return a > b.leftA+roomEps
+}
+
+// floorsInOrder is the shares where the surplus or the room cannot hold every
+// running member at its floor: those first in the installation's order keep it.
+func floorsInOrder(loads []Load, active []int, lo map[int]float64, rem float64, b *budget) map[int]float64 {
+	s := map[int]float64{}
+	left, leftA := rem, math.Inf(1)
+	if b != nil {
+		leftA = b.leftA
+	}
+	for _, i := range active {
+		a := 0.0
+		if b != nil {
+			a = b.costA(i, b.useA(loads, i, lo[i]))
+		}
+		if lo[i] > 0 && lo[i] <= left && a <= leftA+roomEps {
+			s[i], left, leftA = lo[i], left-lo[i], leftA-a
+		}
+	}
+	return s
 }
 
 // startable is the members of a rank that may take a share: those that run, and
