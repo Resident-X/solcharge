@@ -369,6 +369,23 @@ func (l *Loop) holdToday(today []TodayDemand, name, entry string, lim core.Force
 	}
 }
 
+// holdBarredRun marks the scheduled run's row where the limits leave it no
+// room and a bar holds the load too. The decision's reason names the bar in the
+// limit's place, so the row is judged as a preview judges it
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+func holdBarredRun(today []TodayDemand, p pending, now time.Time) {
+	run := p.cfg.ForcedRunNow(p.in, p.prev, now)
+	if !run.Hold.Holds() || !run.Limit.Holds() || run.Limit.LevelW > 0 {
+		return
+	}
+	for i := range today {
+		td := &today[i]
+		if td.Entry.Name == p.in.Standing.Entry && td.Entry.Kind == demand.KindRun && td.State == TodayActive && !td.BoundMet {
+			td.Held, td.Hold, td.Limit, td.StopExpected, td.StopUnknown = true, run.Hold, run.Limit, time.Time{}, false
+		}
+	}
+}
+
 // todaySnap is the snapshot's view of one load at a decision.
 type todaySnap struct {
 	now  time.Time
@@ -798,13 +815,32 @@ func (l *Loop) heldNow(name string, cfg core.Config, in core.Inputs, now time.Ti
 }
 
 // demandHeld is [core.Config.DemandHeld] in the room the outlook leaves the
-// load. The caller holds mu.
+// load, an import cap's room being what the house load now leaves of it, more
+// than all of it on surplus (DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD). The
+// caller holds mu.
 func (l *Loop) demandHeld(name string, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) (core.ForcedRun, bool) {
 	d, _ := (Core{}).Decide(cfg, in, l.states[name], now)
 	x := look.Load(name)
-	// The outlook's cap is less the recent mean house load too.
-	capW := x.CapW + l.house.mean(now, l.houseOver)
+	// The outlook's cap is less the recent mean house load; a hold is read
+	// from the house load now.
+	capW := x.CapW + l.house.mean(now, l.houseOver) - l.houseNow(cfg, in, now)
 	return cfg.DemandHeld(in, l.states[name], now, d.Command.W(), capW, x.LeftA, x.AmpsPerW)
+}
+
+// houseNow is the grid's import as it reads now less what the controlled loads
+// draw, so room another load will give up is not counted against a cap; zero
+// with no fresh reading, and below zero on surplus. The caller holds mu.
+func (l *Loop) houseNow(cfg core.Config, in core.Inputs, now time.Time) float64 {
+	if !cfg.Site.Grid.Fresh(in.Site.Grid, now) {
+		return 0
+	}
+	w, snap := in.Site.Grid.Value, l.o.Loads.Snapshot()
+	for _, n := range l.o.Loads.Names() {
+		if r, ok := snap.Report(n); ok && snap.Config(n).DrawFresh(r.Draw, now) {
+			w -= max(r.Draw.Value, 0)
+		}
+	}
+	return w
 }
 
 // governedAhead gives the inputs what the next decision would read of the

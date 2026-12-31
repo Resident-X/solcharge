@@ -1274,8 +1274,12 @@ func (l *Loop) observe(snap load.Snapshot, ps []pending, now time.Time) {
 		l.fmu.Lock()
 		outranked := p.claimed || l.failedCheck[p.name] != ""
 		l.fmu.Unlock()
-		if p.d.Limit.Holds() && p.d.Limit.Scheduled && !outranked {
+		switch {
+		case outranked:
+		case p.d.Limit.Holds() && p.d.Limit.Scheduled:
 			l.holdToday(o.Today[from:], p.name, p.in.Standing.Entry, p.d.Limit, p.cfg, now)
+		case p.in.Request.Kind == core.RequestNone && p.in.Standing.RunW > 0:
+			holdBarredRun(o.Today[from:], p, now)
 		}
 	}
 	o.Today = rankedToday(o.Today)

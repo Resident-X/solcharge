@@ -152,7 +152,9 @@ func verdictCapped(t *testing.T, limitW string) *policyWalk {
 
 // JRN-SET-POLICY-001.C6: a deadline demand whose load can deliver nothing, the
 // site's grid import being capped to nothing, reads that its target is not
-// expected to be reached, with the verdict expected to miss. Near-miss: the
+// expected to be reached, with the verdict expected to miss. Its latest start
+// assumes the floor all the same
+// (DEC-TIME-TO-TARGET-LEARNED-PER-LOAD). Near-miss: the
 // same demand with no cap reads the energy expected by a time, and is met.
 func TestTodaysPlanSaysATargetIsNotExpectedWhenTheLoadCanDeliverNothing(t *testing.T) {
 	verdictSlow(t)
@@ -161,7 +163,7 @@ func TestTodaysPlanSaysATargetIsNotExpectedWhenTheLoadCanDeliverNothing(t *testi
 		clauseDemand("hot", "heater", everyDay))
 	for _, k := range []struct{ name, limit, want, verdict string }{
 		{"no cap", "0", "Runs from 10:00. 1.38 kWh expected by 11:00. In time for its 23:00 deadline. No grid needed now. Grid from 21:45 if still short.", "met"},
-		{"a cap of nothing", "0.0001", "Will miss its 23:00 deadline. Its target is not expected to be reached. Needs grid from 10:00.", "expected to miss"},
+		{"a cap of nothing", "0.0001", "Will miss its 23:00 deadline. Its target is not expected to be reached. No grid needed now. Grid from 21:45 if still short.", "expected to miss"},
 	} {
 		t.Run(k.name, func(t *testing.T) {
 			w := verdictCapped(t, k.limit)

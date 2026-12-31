@@ -81,31 +81,40 @@ func TestAStoppedLoadKeepsTimeOnlyForADeadlineAfterTheStop(t *testing.T) {
 // a policy or of a target says the other demand is held.
 func TestRoomAnotherLoadHoldsIsNotSaidToHoldADemand(t *testing.T) {
 	t.Parallel()
-	p := plan{demands: heaterDue("40", "09:30") + strings.Replace(carBy1700, "target_kwh: 8", "target_kwh: 2", 1), priority: heaterThenCar}
-	d := newDuoSite(t, t0, p.demands, p.priority, protect.Declared{}, learned(t, 0), func(*device.Declaration) {}, limited(11, 0))
-	d.site.SetHouse(simsite.Constant(500))
-	d.site.SetSolar(simsite.Constant(0))
-	d.loop.Start()
-	defer d.loop.Stop()
-	if _, heater := d.to(5 * time.Minute); heater != 2000 {
-		t.Fatalf("the urgent heater draws %v W, want 2000", heater)
-	}
-	decided := starts(d.latest.Today)
-	rows := d.loop.PreviewPolicy(p.policy(t))
-	for _, r := range rows {
-		if r.Held {
-			t.Errorf("the preview holds %s/%s: %v", r.Load, r.Entry.Name, r.Limit)
-		}
-	}
-	if got := starts(rows); !maps.Equal(got, decided) {
-		t.Errorf("the preview shows %v, today's plan %v", got, decided)
-	}
-	shown, err := d.loop.PreviewRequest("car", request.Request{Kind: request.Goal, WantWh: 4000, By: t0.Add(7 * time.Hour)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if shown.Limit.Holds() || shown.Hold.Holds() || shown.Expected.IsZero() {
-		t.Errorf("the target's preview is held by %v %v, expected %v", shown.Limit, shown.Hold.Reason(), shown.Expected)
+	for _, c := range []struct {
+		name  string
+		hardA float64
+		capW  float64
+	}{{"the hard limit", 11, 0}, {"an import cap", 0, 3000}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := plan{demands: heaterDue("40", "09:30") + strings.Replace(carBy1700, "target_kwh: 8", "target_kwh: 2", 1), priority: heaterThenCar}
+			d := newDuoSite(t, t0, p.demands, p.priority, protect.Declared{}, learned(t, 0), func(*device.Declaration) {}, limited(c.hardA, c.capW))
+			d.site.SetHouse(simsite.Constant(500))
+			d.site.SetSolar(simsite.Constant(0))
+			d.loop.Start()
+			defer d.loop.Stop()
+			if _, heater := d.to(5 * time.Minute); heater != 2000 {
+				t.Fatalf("the urgent heater draws %v W, want 2000", heater)
+			}
+			decided := starts(d.latest.Today)
+			rows := d.loop.PreviewPolicy(p.policy(t))
+			for _, r := range rows {
+				if r.Held {
+					t.Errorf("the preview holds %s/%s: %v", r.Load, r.Entry.Name, r.Limit)
+				}
+			}
+			if got := starts(rows); !maps.Equal(got, decided) {
+				t.Errorf("the preview shows %v, today's plan %v", got, decided)
+			}
+			shown, err := d.loop.PreviewRequest("car", request.Request{Kind: request.Goal, WantWh: 4000, By: t0.Add(7 * time.Hour)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if shown.Limit.Holds() || shown.Hold.Holds() || shown.Expected.IsZero() {
+				t.Errorf("the target's preview is held by %v %v, expected %v", shown.Limit, shown.Hold.Reason(), shown.Expected)
+			}
+		})
 	}
 }
 

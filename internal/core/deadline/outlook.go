@@ -206,7 +206,7 @@ func (o Outlook) demands(urgent map[string]map[string]bool) []item {
 const startStep = 5 * time.Minute
 
 // schedule is the one joint schedule of the demands of every load: when each is
-// to start, counted from now, so that all are in by their deadlines.
+// to start, counted from now, aiming to have each in by its deadline.
 type schedule struct {
 	o     Outlook
 	items []item
@@ -377,8 +377,8 @@ func (s schedule) forward(start []time.Duration) []time.Duration {
 }
 
 // starts are the backward schedule's starts, checked against what the decision
-// does with them and moved back until every demand is in with its margin to
-// spare. A demand that is late starts earlier by what it is late, and where it
+// does with them and moved back, where that helps, towards every demand being
+// in with its margin to spare. A demand that is late starts earlier by what it is late, and where it
 // can start no earlier, the one ranked higher that cuts in on it first moves out
 // of its window: to after it where that one is still in, else earlier. What was
 // moved for a demand that is then in by its deadline alone is kept.

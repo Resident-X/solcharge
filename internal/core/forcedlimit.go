@@ -302,23 +302,43 @@ const (
 	satisfiedWords      = "The load is idle."
 )
 
-// Reason is why the run is held, in the status's words, the stale reading
-// first (OBL-USABILITY-001.C2). A load that does not run is not also said to be
-// held at its lowest level.
+// Reason is why the run is held, in the status's words: the hold [namedBar]
+// names, so a preview and a decision are told the same one
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME, OBL-USABILITY-001.C2). A
+// check under way, a stale reading and an unconfirmed fail-safe are no bars and
+// keep their place in it. A load that does not run is not also said to be held
+// at its lowest level.
 func (h ForcedHold) Reason() string {
+	var binding Binding
 	switch {
-	case h.Lost:
-		return reasons[BindingLost]
-	case h.Fault:
-		return reasons[BindingFault]
-	case h.Unavailable:
-		return reasons[BindingUnavailable]
-	case h.Stopped:
-		return stoppedWords
-	case h.UnderCheck:
+	case h.Stale:
+		binding = BindingStale
+	case h.FailSafe:
+		binding = BindingFailSafe
+	}
+	id, ok := namedBar(h, binding)
+	switch {
+	case h.UnderCheck && !(h.Lost || h.Fault || h.Unavailable || h.Stopped):
 		return underCheckWords
-	case h.Uncommissioned:
+	case !ok:
+	case id == ruleLost:
+		return reasons[BindingLost]
+	case id == ruleFault:
+		return reasons[BindingFault]
+	case id == ruleUnavailable:
+		return reasons[BindingUnavailable]
+	case id == ruleRequest:
+		return stoppedWords
+	case id == ruleUncommissioned:
 		return uncommissionedWords
+	case id == ruleProtection:
+		return h.ProtectionWords()
+	case id == ruleSelfStopped:
+		return selfStoppedWords
+	case id == ruleIdle:
+		return satisfiedWords
+	}
+	switch {
 	case h.Stale && h.FailSafe && h.LevelW > 0:
 		return reasons[BindingStale] + " " + reasons[BindingFailSafe]
 	case h.Stale:
@@ -329,10 +349,6 @@ func (h ForcedHold) Reason() string {
 		return reasons[BindingFailSafe]
 	case h.Protected:
 		return h.ProtectionWords()
-	case h.SelfStopped:
-		return selfStoppedWords
-	case h.Satisfied:
-		return satisfiedWords
 	}
 	return ""
 }
@@ -393,13 +409,7 @@ func (cfg Config) forcedHold(k controller, in Inputs, prev State, g, power, w fl
 	h = cfg.lasting(h, in, prev, now)
 	switch {
 	case !h.Holds():
-		// A protection time still running outlasts returning room, so it is
-		// kept where the limits leave the run none
-		// (DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD).
-		if w > 0 {
-			return ForcedHold{}
-		}
-		return ForcedHold{Protection: h.Protection}
+		return ForcedHold{}
 	case down || math.IsInf(level, 1):
 		level = 0
 	}
@@ -431,7 +441,7 @@ func (cfg Config) down(in Inputs, now time.Time) ForcedHold {
 // whose restart is not due or is spent, and a satisfied report.
 func (cfg Config) lasting(h ForcedHold, in Inputs, prev State, now time.Time) ForcedHold {
 	if p, ok := cfg.Load.Protections.StartHold(prev.Protect, now); ok && !h.Protected && !running(prev) {
-		h.Protection = p
+		h.Protected, h.Protection = true, p
 	}
 	if at, spent := cfg.restartDue(&prev, now); prev.SelfStopped && !h.Stopping && (spent || !at.IsZero()) {
 		h.SelfStopped, h.RestartAt, h.RestartSpent = true, at, spent
@@ -518,10 +528,6 @@ func (cfg Config) HeldNow(in Inputs, prev State, now time.Time, decidedW float64
 // limits alone give the run.
 func (run ForcedRun) held(h ForcedHold, level float64) ForcedRun {
 	if !h.Holds() {
-		if run.Limit.Holds() && !(run.Limit.LevelW > 0) && !h.Protection.Ends.IsZero() {
-			h.Room = true
-			run.Hold = h
-		}
 		return run
 	}
 	// A protection that delays a stop keeps the load running whatever the

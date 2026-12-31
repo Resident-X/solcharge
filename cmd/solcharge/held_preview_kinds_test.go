@@ -300,6 +300,25 @@ func TestPreviewsSayASatisfiedLoadDoesNotRun(t *testing.T) {
 		pv = l.previewOf("heater", kindsShort)
 		l.says("in need again", pv, "Runs at 2 kW for 1 h, until "+l.endOf(pv)+".")
 		l.notHeld("in need again", "The load is idle.")
+		// With a peak cap that leaves no room, the idle load is still named
+		// ahead of it (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+		need("1")
+		capped := policyJSON(chargerFirst, fmt.Sprintf(`"peak_import_cap_w":%g,`, importCapW))
+		if a := l.change(capped); !a.Accepted {
+			t.Fatalf("the change was answered %+v", a)
+		}
+		l.limit = peakCap
+		l.room(floorW - 1)
+		l.drawsAfter(time.Minute)
+		for what, words := range map[string]string{
+			"the forced run": l.previewOf("heater", kindsShort).Words,
+			"the target":     l.previewOf("heater", `"command":"target","kwh":1`).Words,
+			"the policy":     l.rows(capped)["hot"],
+		} {
+			if named := "Does not run now. The load is idle."; !strings.HasPrefix(words, named) {
+				t.Errorf("%s under the cap previews %q, want %q", what, words, named)
+			}
+		}
 	})
 }
 
@@ -692,5 +711,38 @@ func TestPreviewsDuringACommissioningCheck(t *testing.T) {
 		}
 		close(release)
 		<-done
+	})
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME, OBL-USABILITY-001.C3: in
+// today's plan in force, a scheduled forced run of a load whose minimum off time
+// is running, under a peak cap with no room, is not said to run and is not said
+// to be kept off by the cap; past the time (near-miss) the cap is named.
+func TestTodaysPlanOfAForcedRunUnderAnOffTimeAndNoRoom(t *testing.T) {
+	l := heldWalkOf(t, []string{"min_off: 1s", "min_off: 10m"}, nil)
+	l.limit = peakCap
+	l.run(func() {
+		l.start()
+		l.done("heater", kindsRun)
+		l.drawsAfter(2 * time.Minute)
+		l.done("heater", `"command":"withdraw","request":"forced_run"`)
+		l.drawsAfter(time.Minute)
+		l.room(floorW - 1)
+		l.drawsAfter(time.Minute)
+		doc := clauseDoc(fmt.Sprintf(`"peak_import_cap_w":%g,"forced_runs":[`, importCapW)+
+			clauseDemand("free", "heater", edgeAllDays+`,"from":"00:00","until":"23:59","power_w":2000`)+`],`,
+			rank("charger", "charge")+","+rank("heater", "free"),
+			clauseDemand("charge", "charger", everyDay))
+		verdictPolicy(l.t, l.c, doc)
+		l.drawsAfter(10 * time.Second)
+		words, _ := edgeRead(t, l.c, "free", func(s string) bool { return s != "" })
+		if !strings.Contains(words, offTimeWords) {
+			t.Errorf("the plan reads %q, want the off time named", words)
+		}
+		l.drawsAfter(15 * time.Minute)
+		words, _ = edgeRead(t, l.c, "free", func(s string) bool { return s != "" })
+		if !strings.Contains(words, "leaves no room") {
+			t.Errorf("past the off time the plan reads %q, want the cap named", words)
+		}
 	})
 }
