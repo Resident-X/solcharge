@@ -1,0 +1,1408 @@
+package reqscenario_test
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	rs "github.com/Resident-X/solcharge/internal/reqscenario"
+)
+
+// check judges one criterion over a recorded run. It counts the samples where
+// the criterion's condition arose and names each departure; each exception it
+// applies names the node that states it. spoil alters a run where the
+// condition arose at sample k so that it departs from the criterion, which the
+// check must then report. unproduced names the clauses and outcomes no set
+// produces.
+type check struct {
+	id         string
+	judge      func(tr *trace) found
+	spoil      func(tr *trace, k int)
+	unproduced string
+}
+
+const (
+	settle = 30 * time.Second // a meter interval, the response time and a decision
+	tolW   = 1.0
+)
+
+// alter applies f to load i (or both for i < 0) in the samples from k for d.
+func alter(tr *trace, k, i int, d time.Duration, f func(l *rs.LoadSample, s *rs.Sample)) {
+	for j := k; j < len(tr.s) && tr.s[j].At-tr.s[k].At <= d; j++ {
+		for x := range tr.s[j].Loads {
+			if i < 0 || x == i {
+				f(&tr.s[j].Loads[x], &tr.s[j])
+			}
+		}
+	}
+}
+
+const spoilFor = 12 * time.Minute // longer than any grace a check allows
+
+func setLevel(w float64) func(l *rs.LoadSample, s *rs.Sample) {
+	return func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW = w }
+}
+
+// raised is whether load i's level rose at sample k.
+func (tr *trace) raised(k, i int) bool { return k > 0 && tr.l(k, i).LevelW > tr.l(k-1, i).LevelW+tolW }
+
+func (tr *trace) lowered(k, i int) bool { return k > 0 && tr.l(k, i).LevelW < tr.l(k-1, i).LevelW-tolW }
+
+// changedWithin is whether any load's level changed in the n seconds before k.
+func (tr *trace) changedWithin(k, n int) bool {
+	for j := max(1, k-n); j < k; j++ {
+		for i := range 2 {
+			if tr.l(j, i).LevelW != tr.l(j-1, i).LevelW {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lostDraw is the most a lost load may still draw: its last command or what it
+// draws (REQ-LOST-LOAD-001.C2).
+func (tr *trace) counted(k, i int) float64 {
+	l := tr.l(k, i)
+	return math.Max(l.LevelW, l.DrawW)
+}
+
+// room is the draw a limit in force leaves load i at k, beside the other as it
+// is counted: the site's hard limit, and the lowest limit on import.
+func (tr *trace) room(k, i int) float64 {
+	o := 1 - i
+	room := tr.siteLimitW - tr.counted(k, o)
+	if tr.l(k, o).Lost {
+		room = tr.siteLimitW - math.Max(tr.l(k, o).LevelW, tr.l(k, o).DrawW)
+	}
+	if lim := tr.limitW(k); lim > 0 {
+		house := tr.s[k].GridNowW - tr.l(k, 0).DrawW - tr.l(k, 1).DrawW
+		room = math.Min(room, lim-house-tr.l(k, o).DrawW)
+	}
+	return room
+}
+
+// fits is the highest level of load i within w watts
+// (REQ-LIMITED-FORCED-RUN-001.C3).
+func (tr *trace) fits(i int, w float64) float64 {
+	p := tr.p[i]
+	w = math.Min(w, tr.c.maxW(i))
+	if w+tolW < p.FloorW {
+		return 0
+	}
+	if tr.c.onoff(i) {
+		return combOnOffW
+	}
+	return math.Floor((w+tolW)/p.StepW) * p.StepW
+}
+
+// heldByItsMeter is whether the load's own draw leaves it held below its
+// power whatever the limits: with no fresh measurement of it the load is held
+// at most at its floor and never started or raised (DEC-PREDECESSOR-DIVERGENCES,
+// unmeasured-load-floor-or-off), and one drawing less than it is offered is
+// offered its draw and the headroom, in a forced run too (the same decision,
+// underdraw-headroom-in-forced-run).
+func (tr *trace) heldByItsMeter(k, i int) bool {
+	l := tr.l(k, i)
+	return !l.MeterFresh || l.LevelW > 0 && l.DrawW < l.LevelW-tr.p[i].ToleranceW
+}
+
+// forcedFits judges a settled forced run against the highest level that fits:
+// below it is a departure, whether from off or running. A device protection
+// holds the load as it is (OBL-SAFETY-001.C15).
+func (tr *trace) forcedFits(want func(level, fit float64) string) found {
+	return tr.persists(time.Minute+settle, func(k int) (bool, string) {
+		for i := range 2 {
+			if !tr.forced(k, i) || !tr.l(k, i).Available || tr.l(k, i).Lost || !tr.quiet(k, 60) || !tr.s[k].GridFresh || tr.protected(k, i) || tr.heldByItsMeter(k, i) {
+				continue
+			}
+			fit := tr.fits(i, tr.room(k, i))
+			if fit >= tr.c.maxW(i)-tolW && tr.l(k, i).LevelW >= tr.c.maxW(i)-tolW {
+				continue // not held by a limit
+			}
+			return true, want(tr.l(k, i).LevelW, fit)
+		}
+		return false, ""
+	})
+}
+
+// limitedForced is a settled forced run that a limit holds below its power.
+func (tr *trace) limitedForced(k int) int {
+	for i := range 2 {
+		if tr.forced(k, i) && tr.l(k, i).Available && !tr.l(k, i).Lost && tr.l(k, i).LevelW < tr.c.maxW(i)-tolW && tr.quiet(k, 5) && tr.steady(k, 5) {
+			return i
+		}
+	}
+	return -1
+}
+
+func spoilForced(level func(tr *trace, i int) float64) func(tr *trace, k int) {
+	return func(tr *trace, k int) {
+		for i := range 2 {
+			if tr.forced(k, i) {
+				alter(tr, k, i, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) {
+					l.LevelW = level(tr, i)
+					l.DrawW = l.LevelW
+				})
+			}
+		}
+	}
+}
+
+func saysLimit(l rs.LoadSample) string {
+	r := l.Reason
+	named := strings.Contains(r, "hard limit") || strings.Contains(r, "import limit") || strings.Contains(r, "peak-import cap") || strings.Contains(r, "device's maximum")
+	switch {
+	case l.LevelW > 0 && (!strings.Contains(r, "is limited to") || !named):
+		return fmt.Sprintf("the status %q does not say it is limited, to what and by which limit", r)
+	case l.LevelW == 0 && (!strings.Contains(r, "is not running") || !named):
+		return fmt.Sprintf("the status %q does not say the run is not running and which limit holds it", r)
+	}
+	return ""
+}
+
+// told judges the words of a forced run a limit holds. Where the load's device
+// protection, and not a limit, holds it, its words say that
+// (REQ-LIMITED-FORCED-RUN-002.C2).
+func (tr *trace) told() found {
+	return tr.persists(settle, func(k int) (bool, string) {
+		i := tr.limitedForced(k)
+		if i < 0 || tr.protected(k, i) || !tr.quiet(k, 30) || tr.heldByItsMeter(k, i) {
+			return false, ""
+		}
+		switch tr.l(k, i).Binding {
+		case "site-hard-limit", "import-cap":
+			return true, saysLimit(tr.l(k, i))
+		}
+		return false, ""
+	})
+}
+
+// entitled judges that a surplus-only load takes no draw the other's
+// guaranteed draw claims: above its floor at once, and at its floor for no
+// longer than the floor hold allows (DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME).
+// While the site reading is stale surplus counts as zero and the load holds
+// for the fallback grace (OBL-SAFETY-001.C12), and a device protection holds
+// an on/off load (REQ-GIVE-WAY-001.C1).
+func (tr *trace) entitled() found {
+	return tr.persists(settle, func(k int) (bool, string) {
+		for i := range 2 {
+			o := 1 - i
+			g := tr.guaranteed(k, o)
+			if g == 0 || !tr.surplusOnly(k, i) || tr.l(k, o).LevelW == 0 || !tr.freshAll(k) {
+				continue
+			}
+			left := math.Max(0, tr.s[k].SurplusW-tr.l(k, o).DrawW)
+			if l := tr.l(k, i); tr.quiet(k, 30) && !tr.protected(k, i) && l.LevelW > tr.p[i].FloorW+tolW && l.LevelW > left+tr.p[i].StepW {
+				return true, fmt.Sprintf("load%d is offered %.0f W of which %.0f W is left beside the guaranteed draw", i, l.LevelW, left)
+			}
+			return true, ""
+		}
+		return false, ""
+	})
+}
+
+func spoilEntitled(tr *trace, k int) {
+	for i := range 2 {
+		if tr.guaranteed(k, 1-i) > 0 && tr.surplusOnly(k, i) {
+			alter(tr, k, i, spoilFor, setLevel(tr.p[i].MaxW+5000))
+		}
+	}
+}
+
+// outcomeFor is the record of the occurrence of load i that ended at its
+// deadline.
+func outcomeFor(l rs.LoadSample) (rs.OutcomeSample, bool) {
+	for _, o := range l.Outcomes {
+		if o.Deadline == 90*minute {
+			return o, true
+		}
+	}
+	return rs.OutcomeSample{}, false
+}
+
+// surplusRaise is whether load i was raised at k on surplus alone.
+func (tr *trace) surplusRaise(k, i int) bool {
+	// A link established again is commanded to the floor at once
+	// (OBL-SAFETY-001.C7).
+	if tr.l(k, i).Binding == "lost-link" {
+		return false
+	}
+	return tr.raised(k, i) && tr.guaranteed(k, i) == 0 && tr.surplusOnly(k, i)
+}
+
+// supported is the most the site measurement the raise rests on leaves load i:
+// its measured draw, less the grid, plus what the other was lowered by in the
+// same decision.
+func (tr *trace) supported(k, i int) float64 {
+	o := 1 - i
+	avail := tr.l(k-1, i).DrawW - tr.s[k].GridW
+	if d := tr.l(k-1, o).LevelW - tr.l(k, o).LevelW; d > 0 {
+		avail += math.Min(d, tr.l(k-1, o).DrawW)
+	}
+	return avail
+}
+
+// siteImportCut is whether load i is cut at k for the site's import limit.
+func (tr *trace) siteImportCut(k, i int) bool {
+	return tr.importLimit > 0 && tr.l(k, i).Binding == "import-cap" && tr.s[k].GridW > tr.importLimit
+}
+
+// checks are the criteria the matrix judges, in the graph's terms.
+func checks() []check {
+	var out []check
+	add := func(id, unproduced string, judge func(tr *trace) found, spoil func(tr *trace, k int)) {
+		out = append(out, check{id: id, judge: judge, spoil: spoil, unproduced: unproduced})
+	}
+
+	add("JRN-OVERRIDE-001.C1", "cancelled; ended by energy; load unavailable for a session (proven by its own scenarios)",
+		func(tr *trace) found {
+			return tr.each(func(k int) (bool, string) {
+				for i := range 2 {
+					// After the run's duration it returns to its demands.
+					if k > 0 && tr.s[k].At > time.Minute+forcedFor+time.Second && tr.c.forcedOn == i {
+						if tr.forced(k, i) {
+							return true, fmt.Sprintf("load%d is still in the forced run past its duration", i)
+						}
+						return true, ""
+					}
+					if !tr.forced(k, i) || !tr.l(k, i).Available || tr.l(k, i).Lost || tr.limitBound(k, i) || !tr.quiet(k, 30) || tr.room(k, i) < tr.c.maxW(i) ||
+						// No load is started or raised while the import is
+						// unknown (REQ-RAISE-UNDER-CAP-001.C3).
+						!tr.s[k].GridFresh || tr.heldByItsMeter(k, i) {
+						continue
+					}
+					if l := tr.l(k, i).LevelW; math.Abs(l-tr.c.maxW(i)) > tolW {
+						return true, fmt.Sprintf("load%d runs at %.0f W, not the requested %.0f W, with no limit named", i, l, tr.c.maxW(i))
+					}
+					return true, ""
+				}
+				return false, ""
+			})
+		},
+		func(tr *trace, k int) {
+			i := tr.c.forcedOn
+			alter(tr, k, i, time.Second, func(l *rs.LoadSample, _ *rs.Sample) {
+				l.ForcedHeld, l.LevelW, l.Binding = true, 1, "request"
+			})
+		})
+
+	below := func(level, fit float64) string {
+		if level < fit-tolW {
+			return fmt.Sprintf("the forced run is at %.0f W where %.0f W fits", level, fit)
+		}
+		return ""
+	}
+	off := spoilForced(func(*trace, int) float64 { return 0 })
+	floorSpoil := spoilForced(func(tr *trace, i int) float64 { return tr.p[i].FloorW / 2 })
+	add("JRN-OVERRIDE-001.C7", "", func(tr *trace) found { return tr.forcedFits(below) }, floorSpoil)
+	add("REQ-LIMITED-FORCED-RUN-001.C1", "room exactly equal to the power and one watt less (proven by its own scenarios)",
+		func(tr *trace) found { return tr.forcedFits(below) }, floorSpoil)
+	add("REQ-LIMITED-FORCED-RUN-001.C2", "", func(tr *trace) found {
+		// Only a run that was limited and whose room then grew.
+		f := tr.forcedFits(below)
+		var arose []int
+		low := [2]float64{math.Inf(1), math.Inf(1)}
+		for _, k := range f.arose {
+			for i := range 2 {
+				if tr.forced(k, i) {
+					if fit := tr.fits(i, tr.room(k, i)); fit > low[i]+tolW {
+						arose = append(arose, k)
+					} else {
+						low[i] = math.Min(low[i], fit)
+					}
+				}
+			}
+		}
+		f.arose = arose
+		return f
+	}, off)
+	add("REQ-LIMITED-FORCED-RUN-001.C3", "room exactly at the floor and one watt less (proven by its own scenarios)",
+		func(tr *trace) found {
+			return tr.forcedFits(func(level, fit float64) string {
+				if level == 0 && fit > 0 {
+					return fmt.Sprintf("the forced run is off where %.0f W fits", fit)
+				}
+				return ""
+			})
+		}, off)
+
+	silence := func(tr *trace, k int) {
+		for i := range 2 {
+			if tr.forced(k, i) {
+				alter(tr, k, i, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.Reason = "Nothing to say." })
+			}
+		}
+	}
+	add("JRN-OVERRIDE-001.C8", "the view's wording and delivery (out of scope)", func(tr *trace) found { return tr.told() }, silence)
+	add("REQ-LIMITED-FORCED-RUN-002.C1", "", func(tr *trace) found { return tr.told() }, silence)
+
+	capped := func(tr *trace) found {
+		return tr.persists(tr.p[0].ImportLimitTime+tr.p[0].CapInterval+settle, func(k int) (bool, string) {
+			cap := tr.s[k].CapW
+			if cap == 0 || !tr.freshAll(k) || tr.sumLevels(k) == 0 {
+				return false, ""
+			}
+			// A device protection is not overridden by the peak-import cap
+			// (REQ-CAP-REDUCTION-001.C4).
+			if tr.s[k].GridNowW > cap+tolW && !(tr.l(k, 0).LevelW == 0 || tr.protected(k, 0)) || tr.s[k].GridNowW > cap+tolW && tr.l(k, 1).LevelW > 0 && !tr.protected(k, 1) {
+				return true, fmt.Sprintf("import %.0f W stays over the %.0f W cap with a load drawing", tr.s[k].GridNowW, cap)
+			}
+			return true, ""
+		})
+	}
+	add("JRN-SET-POLICY-001.C4", "", func(tr *trace) found {
+		f := capped(tr)
+		// A deadline missed because of the cap is reported to the site owner.
+		for i := range 2 {
+			if o, ok := outcomeFor(tr.l(len(tr.s)-1, i)); ok && !o.Met && !o.Stopped && strings.Contains(o.Cause, "import-cap") {
+				said := false
+				for k := range tr.s {
+					said = said || slices.Contains(tr.l(k, i).Alerts, "deadline-miss")
+				}
+				if !said {
+					f.bad = append(f.bad, fmt.Sprintf("load%d missed its deadline on the cap and no alert said so", i))
+				}
+			}
+		}
+		return f
+	}, func(tr *trace, k int) {
+		alter(tr, k, -1, spoilFor, func(l *rs.LoadSample, s *rs.Sample) { l.LevelW, s.GridNowW = 1380, s.CapW+2000 })
+	})
+
+	add("JRN-SET-POLICY-001.C8", "the order the policy reads back in (proven by running the whole program)", func(tr *trace) found {
+		if tr.shared() {
+			return tr.weighted()
+		}
+		if tr.c.event != "E8-policy" || !strings.HasSuffix(tr.c.sub, "order") {
+			return found{}
+		}
+		f := tr.inOrder()
+		f.arose = slices.DeleteFunc(f.arose, func(k int) bool { return tr.s[k].At <= 20*minute })
+		return f
+	}, func(tr *trace, k int) {
+		if tr.shared() {
+			spoilShare(tr, k)
+			return
+		}
+		spoilOrder(tr, k)
+	})
+	add("OBL-OBJECTIVE-001.C5", "", func(tr *trace) found {
+		if tr.shared() {
+			return found{}
+		}
+		return tr.inOrder()
+	}, spoilOrder)
+
+	// Import no load is entitled to is cut at the first measurement showing it,
+	// down to the floor, which a load holds for its bound
+	// (DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME); an on/off load has no lower
+	// level, and a load that has not confirmed its last change is counted at
+	// it (REQ-IMPORT-CUT-001.C3).
+	add("OBL-OBJECTIVE-001.C6", "", func(tr *trace) found {
+		return tr.persists(settle, func(k int) (bool, string) {
+			s := tr.s[k]
+			if !tr.freshAll(k) || s.GridNowW <= tol0(tr, k)+200 || !tr.quiet(k, 10) {
+				return false, ""
+			}
+			arose := false
+			for i := range 2 {
+				if !tr.surplusOnly(k, i) || tr.c.onoff(i) || tr.l(k, i).LevelW == 0 {
+					continue
+				}
+				arose = true
+				if tr.l(k, i).LevelW > tr.p[i].FloorW+tolW {
+					return true, fmt.Sprintf("load%d stays at %.0f W with %.0f W of import no load is entitled to", i, tr.l(k, i).LevelW, s.GridNowW-tol0(tr, k))
+				}
+			}
+			return arose, ""
+		})
+	}, func(tr *trace, k int) {
+		alter(tr, k, -1, time.Minute, func(l *rs.LoadSample, s *rs.Sample) {
+			if !l.ForcedHeld && !l.Urgent {
+				l.LevelW = 4600
+			}
+			s.GridNowW = 6000
+		})
+	})
+
+	add("OBL-OBJECTIVE-001.C7", "a minimum-power allowance", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if k == 0 || tr.s[k].GridFresh {
+				return false, ""
+			}
+			arose := false
+			for i := range 2 {
+				if tr.guaranteed(k, i) == 0 || tr.l(k-1, i).LevelW == 0 {
+					continue
+				}
+				arose = true
+				if tr.lowered(k, i) && tr.sumLevels(k-1) <= tr.siteLimitW+tolW {
+					return true, fmt.Sprintf("load%d's entitled draw is lowered while the site reading is stale", i)
+				}
+			}
+			return arose, ""
+		})
+	}, func(tr *trace, k int) {
+		for i := range 2 {
+			if tr.guaranteed(k, i) > 0 {
+				alter(tr, k, i, time.Second, setLevel(0))
+			}
+		}
+	})
+
+	staleRaise := func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if k == 0 || tr.s[k].GridFresh || tr.s[k-1].GridFresh {
+				return false, ""
+			}
+			for i := range 2 {
+				if tr.raised(k, i) {
+					return true, fmt.Sprintf("load%d is raised while the site reading is stale", i)
+				}
+			}
+			return true, ""
+		})
+	}
+	raiseOne := func(tr *trace, k int) {
+		alter(tr, k, 0, time.Second, func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW += 500 })
+	}
+	add("OBL-SAFETY-001.C1", "a stale battery (not looked at)", staleRaise, raiseOne)
+	add("REQ-RAISE-UNDER-CAP-001.C3", "", staleRaise, raiseOne)
+
+	add("OBL-SAFETY-001.C8", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if tr.sumLevels(k) == 0 {
+				return false, ""
+			}
+			if tr.sumLevels(k) > tr.siteLimitW+tolW {
+				return true, fmt.Sprintf("%.0f W commanded over the site's %.0f W hard limit", tr.sumLevels(k), tr.siteLimitW)
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) { alter(tr, k, -1, time.Second, setLevel(40000)) })
+
+	add("OBL-SAFETY-001.C9", "", func(tr *trace) found {
+		return tr.persists(tr.p[0].ImportLimitTime+tr.p[0].CapInterval+settle, func(k int) (bool, string) {
+			lim := tr.importLimit
+			if lim == 0 || !tr.freshAll(k) || tr.s[k].GridNowW <= lim+tolW {
+				return false, ""
+			}
+			if tr.sumLevels(k) > 0 {
+				return true, fmt.Sprintf("import %.0f W stays over the %.0f W limit with loads commanded", tr.s[k].GridNowW, lim)
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) {
+		alter(tr, k, -1, spoilFor, func(l *rs.LoadSample, s *rs.Sample) { l.LevelW, s.GridNowW = 1380, tr.importLimit+3000 })
+	})
+
+	add("OBL-SAFETY-001.C15", "the standing policy's bounds on one-off requests", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if k == 0 {
+				return false, ""
+			}
+			arose := false
+			// Hard limits over one-off requests.
+			for i := range 2 {
+				if tr.forced(k, i) && tr.room(k, i) < tr.c.maxW(i) {
+					arose = true
+				}
+			}
+			if arose && tr.sumLevels(k) > tr.siteLimitW+tolW {
+				return true, "a request is obeyed over the site's hard limit"
+			}
+			// Device protections over the standing policy's cap.
+			for i := range 2 {
+				if tr.c.onoff(i) && tr.s[k].CapW > 0 && tr.protected(k-1, i) && tr.l(k-1, i).LevelW > 0 {
+					arose = true
+					over := tr.siteImportCut(k, i)
+					if tr.l(k, i).LevelW == 0 && tr.l(k, i).Available && !over && tr.sumLevels(k-1) <= tr.siteLimitW+tolW {
+						return true, fmt.Sprintf("load%d is stopped inside its protection for the policy's cap", i)
+					}
+				}
+			}
+			return arose, ""
+		})
+	}, func(tr *trace, k int) { alter(tr, k, -1, time.Second, setLevel(40000)) })
+
+	add("REQ-CAP-REDUCTION-001.C2", "", func(tr *trace) found {
+		f := capped(tr)
+		g := tr.each(func(k int) (bool, string) {
+			lim := tr.limitW(k)
+			if k == 0 || lim == 0 || !tr.freshAll(k) {
+				return false, ""
+			}
+			cut := 0.0
+			binding := false
+			for i := range 2 {
+				if tr.lowered(k, i) && tr.l(k, i).Binding == "import-cap" {
+					binding = true
+				}
+				cut += math.Max(0, tr.l(k-1, i).DrawW-tr.l(k, i).LevelW)
+			}
+			excess := tr.s[k].GridW - lim
+			if !binding || excess <= 0 || tr.changedWithin(k, 40) {
+				return false, ""
+			}
+			// What cannot be given: a protected load
+			// (REQ-CAP-REDUCTION-001.C4).
+			most := 0.0
+			for i := range 2 {
+				if !(tr.protected(k-1, i) && tr.c.onoff(i)) {
+					most += tr.l(k-1, i).DrawW
+				}
+			}
+			if cut+tolW < math.Min(excess, most) {
+				return true, fmt.Sprintf("the reduction takes %.0f W of an excess of %.0f W", cut, excess)
+			}
+			return true, ""
+		})
+		f.bad = append(f.bad, g.bad...)
+		f.arose = g.arose
+		return f
+	}, func(tr *trace, k int) {
+		alter(tr, k, -1, time.Second, func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW = l.DrawW + 1000 })
+		tr.s[k].GridW = tr.limitW(k) + 3000
+		for i := range tr.s[k-1].Loads {
+			tr.s[k-1].Loads[i].DrawW = 4600
+			tr.s[k].Loads[i].LevelW = 4600
+		}
+		tr.s[k].Loads[0].LevelW = 4485
+		tr.s[k].Loads[0].Binding = "import-cap"
+	})
+
+	// Surplus-drawn power goes before guaranteed draw, and within each the
+	// lower rank first; one rank is cut in either order
+	// (DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS). A continuous load
+	// that cannot give more without stopping, and an on/off load, are taken
+	// whole or not at all.
+	add("REQ-CAP-REDUCTION-001.C3", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if k == 0 || !tr.freshAll(k) || tr.limitW(k) == 0 {
+				return false, ""
+			}
+			cut := -1
+			for i := range 2 {
+				if tr.lowered(k, i) && tr.l(k, i).Binding == "import-cap" {
+					cut = i
+				}
+			}
+			if cut < 0 || tr.l(k-1, 1-cut).LevelW == 0 {
+				return false, ""
+			}
+			o := 1 - cut
+			class := func(i int) int {
+				c := 0
+				if tr.l(k, i).LevelW < tr.guaranteed(k, i)-tolW {
+					c = 2 // its guaranteed draw is cut
+				}
+				if i == tr.higher(k) && !tr.shared() {
+					c++
+				}
+				return c
+			}
+			spare := tr.l(k, o).LevelW - math.Max(tr.guaranteed(k, o), tr.p[o].FloorW)
+			if class(o) < class(cut) && class(cut)-class(o) >= 1 && spare > tr.p[o].StepW && !tr.c.onoff(o) && !tr.protected(k, o) && !tr.raised(k, o) &&
+				tr.s[k].GridNowW >= tr.limitW(k)-500 {
+				return true, fmt.Sprintf("load%d is cut while load%d, cut first by rank and class, keeps %.0f W it could give", cut, o, spare)
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) {
+		h := tr.higher(k)
+		tr.s[k-1].Loads[h].LevelW, tr.s[k].Loads[h].LevelW = 4600, 2300
+		tr.s[k].Loads[h].Binding, tr.s[k].Loads[h].ForcedHeld, tr.s[k].Loads[h].Urgent = "import-cap", false, false
+		o := &tr.s[k].Loads[1-h]
+		o.LevelW, o.ForcedHeld, o.Urgent = 4600, false, false
+		tr.s[k-1].Loads[1-h].LevelW = 4600
+		tr.s[k].GridNowW = tr.limitW(k)
+		tr.c.pairing = "P1"
+	})
+
+	add("REQ-DEADLINE-OUTCOME-001.C1", "stopped by the household", func(tr *trace) found {
+		var f found
+		if tr.c.deadlineOn < 0 {
+			return f
+		}
+		k := len(tr.s) - 1
+		o, ok := outcomeFor(tr.l(k, tr.c.deadlineOn))
+		if !ok && tr.l(k, tr.c.deadlineOn).Overdue {
+			return f // still served past its deadline: it has not ended
+		}
+		f.arose = []int{k}
+		switch {
+		case !ok:
+			f.bad = []string{"the ended occurrence has no record"}
+		case o.Met && !o.Reached:
+			f.bad = []string{"met with no time the target was reached"}
+		case !o.Met && !o.Reached && o.ShortfallWh <= 0:
+			f.bad = []string{"missed with no shortfall"}
+		}
+		return f
+	}, func(tr *trace, k int) { tr.s[k].Loads[tr.c.deadlineOn].Outcomes = nil })
+
+	add("REQ-ENTITLEMENT-OWN-LOAD-001.C1", "a minimum-power allowance", func(tr *trace) found { return tr.entitled() }, spoilEntitled)
+	add("REQ-GUARANTEED-DRAW-FIRST-001.C1", "", func(tr *trace) found {
+		f := tr.entitled()
+		f.arose = slices.DeleteFunc(f.arose, func(k int) bool { return !tr.forced(k, 0) && !tr.forced(k, 1) })
+		return f
+	}, spoilEntitled)
+
+	add("REQ-GIVE-WAY-001.C1", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if k == 0 {
+				return false, ""
+			}
+			i := 1 - tr.higher(k)
+			if tr.shared() || !tr.c.onoff(i) || tr.l(k-1, i).LevelW == 0 || !tr.protected(k-1, i) || !tr.l(k, i).Available {
+				return false, ""
+			}
+			// The site's limits override protections (REQ-CAP-REDUCTION-001.C4).
+			over := tr.siteImportCut(k, i)
+			if tr.l(k, i).LevelW == 0 && !over && tr.sumLevels(k-1) <= tr.siteLimitW+tolW {
+				return true, fmt.Sprintf("load%d is stopped inside its protection", i)
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) { alter(tr, k, 1-tr.higher(k), time.Second, setLevel(0)) })
+
+	add("REQ-GIVE-WAY-001.C2", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			// Surplus that has not persisted: within the start time of a change.
+			start := int(tr.p[0].StartTime / time.Second)
+			if k < start || tr.shared() {
+				return false, ""
+			}
+			rose := false
+			for j := k - start + 2; j <= k; j++ {
+				rose = rose || tr.s[j].SurplusW > tr.s[j-1].SurplusW
+			}
+			if !rose {
+				return false, ""
+			}
+			for i := range 2 {
+				if tr.lowered(k, i) && tr.l(k, i).Binding == "waiting-for-give-way" {
+					return true, fmt.Sprintf("load%d gives way for surplus that has not persisted", i)
+				}
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) {
+		alter(tr, k, 1, time.Second, func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW, l.Binding = -10, "waiting-for-give-way" })
+	})
+
+	add("REQ-GUARANTEED-DRAW-FIRST-001.C3", "", func(tr *trace) found {
+		return tr.persists(tr.p[0].StartTime+2*time.Minute, func(k int) (bool, string) {
+			for i := range 2 {
+				o := 1 - i
+				g := math.Min(tr.guaranteed(k, o), tr.l(k, o).DrawW)
+				// Waiting because surplus serves the other's guaranteed draw:
+				// enough surplus for its floor, not beside that draw.
+				s := tr.s[k].SurplusW
+				if g == 0 || !tr.surplusOnly(k, i) || tr.l(k, i).LevelW != 0 || s < tr.p[i].FloorW+200 || s-g >= tr.p[i].FloorW ||
+					!tr.freshAll(k) || !tr.quiet(k, 30) || tr.protected(k, i) {
+					continue
+				}
+				// A limit or protection that holds it is named instead
+				// (DEF-BINDING-CONSTRAINT).
+				switch tr.l(k, i).Binding {
+				case "site-hard-limit", "import-cap", "device-protection":
+					continue
+				case "guaranteed-draw-first":
+					return true, ""
+				}
+				return true, fmt.Sprintf("load%d waits behind guaranteed draw and names %q", i, tr.l(k, i).Binding)
+			}
+			return false, ""
+		})
+	}, func(tr *trace, k int) {
+		for i := range 2 {
+			if tr.guaranteed(k, 1-i) > 0 {
+				alter(tr, k, i, spoilFor, func(l *rs.LoadSample, s *rs.Sample) {
+					l.LevelW, l.Binding, l.ForcedHeld, l.Urgent = 0, "load-maximum", false, false
+					s.SurplusW = 2500
+				})
+				alter(tr, k, 1-i, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.DrawW, l.ForcedHeld = 2000, true })
+			}
+		}
+	})
+
+	add("REQ-GUARANTEED-DRAW-FIRST-001.C4", "a share a member cannot use going to the other is judged only where one is at its most",
+		func(tr *trace) found {
+			if !tr.shared() {
+				return found{}
+			}
+			return tr.weighted()
+		}, spoilShare)
+
+	add("REQ-IMPORT-CONSERVATION-001.C1", "", func(tr *trace) found {
+		var f found
+		// Over each minute of fresh, steady readings, the import attributed
+		// equals the lesser of the site's import and the loads' draw.
+		for k := 120; k < len(tr.s); k += 60 {
+			ok := true
+			want := 0.0
+			for j := k - 60; j <= k; j++ {
+				ok = ok && tr.freshAll(j)
+			}
+			if !ok || !tr.steady(k, 90) {
+				continue
+			}
+			for j := k - 59; j <= k; j++ {
+				want += math.Max(0, math.Min(tr.s[j].GridNowW, tr.l(j, 0).DrawW+tr.l(j, 1).DrawW)) / 3600
+			}
+			got := 0.0
+			for i := range 2 {
+				got += tr.l(k, i).IntendedWh + tr.l(k, i).UnintendedWh - tr.l(k-60, i).IntendedWh - tr.l(k-60, i).UnintendedWh
+			}
+			f.arose = append(f.arose, k)
+			if math.Abs(got-want) > 0.05*want+1 && len(f.bad) < 3 {
+				f.bad = append(f.bad, fmt.Sprintf("the minute to %v: %.1f Wh attributed to the loads, %.1f Wh of the site's import was theirs (%s)", tr.s[k].At, got, want, tr.describe(k)))
+			}
+		}
+		return f
+	}, func(tr *trace, k int) { tr.s[k].Loads[0].IntendedWh += 500 })
+
+	add("REQ-IMPORT-CUT-001.C1", "export and import exactly at the margin (proven by its own scenarios)", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if k == 0 || !tr.freshAll(k) {
+				return false, ""
+			}
+			g := tr.s[k].GridW
+			within := g <= 0 && -g < tr.p[0].ExportMarginW || g > 0 && g <= tr.entitledImport(k)
+			if !within || !tr.quiet(k, 20) {
+				return false, ""
+			}
+			for i := range 2 {
+				if tr.lowered(k, i) && tr.l(k, i).Binding == "import-cut" {
+					return true, fmt.Sprintf("load%d is cut on a reading of %.0f W", i, g)
+				}
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) {
+		tr.s[k].Loads[0].LevelW, tr.s[k].Loads[0].Binding = -10, "import-cut"
+	})
+
+	add("REQ-IMPORT-CUT-001.C3", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			i := -1
+			for x := range 2 {
+				if tr.lowered(k, x) && tr.l(k, x).Binding == "import-cut" && !tr.c.onoff(x) && tr.l(k, x).LevelW > tr.p[x].FloorW+tolW {
+					i = x
+				}
+			}
+			after := k + 25
+			if i < 0 || after >= len(tr.s) || !tr.quiet(after, 30) || !tr.freshAll(after) || tr.lowered(k, 1-i) && tr.c.onoff(1-i) {
+				return false, ""
+			}
+			if export := -tr.s[after].GridNowW; export > tr.p[i].ExportMarginW+tr.p[i].StepW+tolW && tr.l(after, i).LevelW <= tr.l(k, i).LevelW {
+				return true, fmt.Sprintf("load%d's reduction leaves %.0f W exported", i, export)
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) {
+		alter(tr, k+25, -1, time.Second, func(l *rs.LoadSample, s *rs.Sample) { s.GridNowW, l.LevelW = -3000, 0 })
+	})
+
+	add("REQ-INTENDED-IMPORT-001.C2", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if k < 30 {
+				return false, ""
+			}
+			for i := range 2 {
+				o := 1 - i
+				// Load i draws on surplus while load o's guaranteed draw
+				// imports.
+				ok := true
+				for j := k - 30; j <= k; j++ {
+					ok = ok && tr.surplusOnly(j, i) && tr.l(j, i).DrawW > 0 && tr.guaranteed(j, o) > 0 && tr.s[j].GridNowW > 0 && tr.freshAll(j)
+				}
+				if !ok || !tr.steady(k, 30) {
+					continue
+				}
+				if d := tr.l(k, i).IntendedWh - tr.l(k-20, i).IntendedWh; d > 0.5 {
+					return true, fmt.Sprintf("%.1f Wh drawn on surplus by load%d is counted as intended import", d, i)
+				}
+				return true, ""
+			}
+			return false, ""
+		})
+	}, func(tr *trace, k int) {
+		for i := range 2 {
+			tr.s[k].Loads[i].IntendedWh += 100
+		}
+	})
+
+	add("REQ-INTENDED-IMPORT-001.C5", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			const w = 60
+			if k < w+30 || k%w != 0 || !tr.steady(k, w+30) {
+				return false, ""
+			}
+			var d [2]float64
+			for i := range 2 {
+				for j := k - w; j <= k; j++ {
+					if tr.guaranteed(j, i) == 0 || !tr.freshAll(j) {
+						return false, ""
+					}
+				}
+				d[i] = tr.l(k, i).DrawW
+			}
+			s := math.Max(0, tr.s[k].SurplusW)
+			if d[0] == 0 || d[1] == 0 || s >= d[0]+d[1] {
+				return false, ""
+			}
+			var want [2]float64
+			if tr.shared() {
+				for i := range 2 {
+					want[i] = (d[0] + d[1] - s) * d[i] / (d[0] + d[1])
+				}
+			} else {
+				h := tr.higher(k)
+				want[h] = d[h] - math.Min(s, d[h])
+				want[1-h] = d[1-h] - math.Min(s-math.Min(s, d[h]), d[1-h])
+			}
+			for i := range 2 {
+				got := (tr.l(k, i).IntendedWh - tr.l(k-w, i).IntendedWh) * 3600 / w
+				if math.Abs(got-want[i]) > 0.05*want[i]+60 {
+					return true, fmt.Sprintf("load%d's intended import runs at %.0f W, its uncovered guaranteed draw is %.0f W", i, got, want[i])
+				}
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) { tr.s[k].Loads[0].IntendedWh += 100 })
+
+	// An urgent deadline demand draws the most it may: its most, or what a
+	// limit leaves (DEF-GUARANTEED-DRAW), or nothing once its target is
+	// reached.
+	urgentMost := func(tr *trace, late bool) found {
+		return tr.persists(time.Minute+settle, func(k int) (bool, string) {
+			for i := range 2 {
+				if late && (tr.c.event != "E7-late" || tr.c.eventOn != i || tr.s[k].At <= 20*minute+time.Second) {
+					continue
+				}
+				l := tr.l(k, i)
+				reached := l.HasTarget && l.DeliveredWh >= l.TargetWh
+				if late && !l.Urgent && !reached && tr.s[k].At < 45*minute && l.Available {
+					return true, fmt.Sprintf("load%d's demand, asked for after its latest start, is not urgent", i)
+				}
+				if !tr.urgent(k, i) || reached || !l.Available || l.Lost || !tr.quiet(k, 60) || !tr.s[k].GridFresh || tr.protected(k, i) || tr.heldByItsMeter(k, i) {
+					continue
+				}
+				if fit := tr.fits(i, tr.room(k, i)); l.LevelW < fit-tolW {
+					// Beside a forced run or another guaranteed draw of higher
+					// rank the room under a limit goes to it first
+					// (REQ-GUARANTEED-DRAW-FIRST-001.C1).
+					if tr.guaranteed(k, 1-i) > 0 {
+						continue
+					}
+					return true, fmt.Sprintf("load%d's urgent demand draws %.0f W where %.0f W fits", i, l.LevelW, fit)
+				}
+				return true, ""
+			}
+			return false, ""
+		})
+	}
+	spoilUrgent := func(tr *trace, k int) {
+		for i := range 2 {
+			if tr.urgent(k, i) || tr.c.eventOn == i {
+				alter(tr, k, i, spoilFor, func(l *rs.LoadSample, s *rs.Sample) {
+					l.LevelW, l.Urgent, l.DeliveredWh, l.ForcedHeld = 0, true, 0, false
+				})
+			}
+		}
+	}
+	add("REQ-LATE-DEADLINE-001.C1", "", func(tr *trace) found { return urgentMost(tr, true) }, spoilUrgent)
+
+	add("REQ-LATEST-START-001.C1", "the exact time saved (proven by its own scenarios)", func(tr *trace) found {
+		i := tr.c.deadlineOn
+		if i < 0 {
+			return found{}
+		}
+		return tr.each(func(k int) (bool, string) {
+			const w = 300
+			if k < w {
+				return false, ""
+			}
+			a, b := tr.l(k-w, i), tr.l(k, i)
+			if a.LatestStart == 0 || b.LatestStart == 0 || a.Urgent || b.Urgent || !tr.surplusOnly(k, i) || b.DeliveredWh-a.DeliveredWh < 200 {
+				return false, ""
+			}
+			// A slowing register moves it the other way (REQ-LATEST-START-001.C2).
+			if tr.c.event == "E5-register" {
+				return false, ""
+			}
+			if b.LatestStart <= a.LatestStart {
+				return true, fmt.Sprintf("%.0f Wh delivered from surplus leaves the latest start at %v", b.DeliveredWh-a.DeliveredWh, b.LatestStart)
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) {
+		i := tr.c.deadlineOn
+		tr.s[k].Loads[i].LatestStart = tr.s[k-300].Loads[i].LatestStart
+	})
+
+	add("REQ-LATEST-START-001.C2", "", func(tr *trace) found {
+		i := tr.c.deadlineOn
+		if i < 0 {
+			return found{}
+		}
+		// The demand is urgent no later than the latest start it shows.
+		return tr.persists(settle, func(k int) (bool, string) {
+			l := tr.l(k, i)
+			if tr.c.event != "E5-register" || l.LatestStart == 0 || tr.s[k].At < l.LatestStart || tr.s[k].At >= 90*minute || !l.Available || l.DeliveredWh >= l.TargetWh {
+				return false, ""
+			}
+			if !l.Urgent && !l.ForcedHeld {
+				return true, fmt.Sprintf("load%d is past its latest start %v and not urgent", i, l.LatestStart)
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) {
+		alter(tr, k, tr.c.deadlineOn, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.Urgent = false })
+	})
+
+	add("REQ-LOSS-BY-CONSTRAINT-001.C2", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			arose := false
+			for i := range 2 {
+				l := tr.l(k, i)
+				if l.UnintendedWh == 0 && l.MissedWh == 0 {
+					continue
+				}
+				arose = true
+				if math.Abs(l.UnintendedByWh-l.UnintendedWh) > 1e-6 || math.Abs(l.MissedByWh-l.MissedWh) > 1e-6 {
+					return true, fmt.Sprintf("load%d's totals by constraint do not close", i)
+				}
+			}
+			return arose, ""
+		})
+	}, func(tr *trace, k int) { tr.s[k].Loads[0].MissedWh += 5 })
+
+	lost := func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if !tr.l(k, 0).Lost && !tr.l(k, 1).Lost {
+				return false, ""
+			}
+			i := 0
+			if tr.l(k, 1).Lost {
+				i = 1
+			}
+			// The lost load's possible draw: its last command or its draw.
+			if tr.l(k, 1-i).LevelW+tr.counted(k, i) > tr.siteLimitW+tolW {
+				return true, fmt.Sprintf("the connected load's %.0f W and the lost load's %.0f W pass the hard limit", tr.l(k, 1-i).LevelW, tr.counted(k, i))
+			}
+			return true, ""
+		})
+	}
+	add("REQ-LOST-LOAD-001.C2", "the lost load's own fail-safe (not modelled)", lost, func(tr *trace, k int) {
+		alter(tr, k, -1, time.Second, setLevel(tr.siteLimitW))
+	})
+	add("REQ-LOST-LOAD-001.C4", "", func(tr *trace) found {
+		// A draw above the command is answered once measured.
+		return tr.persists(settle, func(k int) (bool, string) {
+			if !tr.freshAll(k) {
+				return false, ""
+			}
+			arose := false
+			for i := range 2 {
+				if tr.l(k, i).DrawW > tr.l(k, i).LevelW+tr.p[i].ToleranceW {
+					arose = true
+				}
+			}
+			// A draw the system cannot lower is not commanded draw: only what
+			// the other is commanded is judged beside it.
+			if arose {
+				for i := range 2 {
+					o := 1 - i
+					if tr.l(k, i).DrawW > tr.l(k, i).LevelW+tr.p[i].ToleranceW && tr.l(k, o).LevelW > 0 && tr.l(k, o).LevelW+tr.l(k, i).DrawW > tr.siteLimitW+tolW {
+						return true, fmt.Sprintf("load%d is offered %.0f W beside %.0f W drawn over its command", o, tr.l(k, o).LevelW, tr.l(k, i).DrawW)
+					}
+				}
+			}
+			return arose, ""
+		})
+	}, func(tr *trace, k int) {
+		alter(tr, k, 0, time.Minute, func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW, l.DrawW = 0, tr.siteLimitW })
+		alter(tr, k, 1, time.Minute, setLevel(1380))
+	})
+
+	add("REQ-MISSED-SURPLUS-001.C2", "faulted; stopped by request", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if k < 20 {
+				return false, ""
+			}
+			arose := false
+			for i := range 2 {
+				cannot := func(j int) bool {
+					l := tr.l(j, i)
+					atTarget := l.HasTarget && l.DeliveredWh >= l.TargetWh
+					ownChoice := l.MeterFresh && l.LevelW > 0 && l.DrawW < l.LevelW-tr.p[i].ToleranceW && tr.c.event == "E4-less" && tr.c.eventOn == i
+					return !l.Available || atTarget || ownChoice || !tr.s[j].GridFresh
+				}
+				ok := true
+				for j := k - 20; j <= k; j++ {
+					ok = ok && cannot(j)
+				}
+				if !ok {
+					continue
+				}
+				arose = true
+				if d := tr.l(k, i).MissedWh - tr.l(k-5, i).MissedWh; d > 1e-6 {
+					return true, fmt.Sprintf("%.2f Wh of missed surplus is counted to load%d, which could not take it", d, i)
+				}
+			}
+			return arose, ""
+		})
+	}, func(tr *trace, k int) {
+		for i := range 2 {
+			tr.s[k].Loads[i].MissedWh += 5
+		}
+	})
+
+	add("REQ-NO-OVERSTATED-SURPLUS-001.C1", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			if k == 0 || !tr.s[k].GridFresh {
+				return false, ""
+			}
+			for i := range 2 {
+				o := 1 - i
+				if tr.l(k, i).MeterFresh || !tr.l(o, 0).MeterFresh && false {
+					continue
+				}
+				if !tr.l(k, o).MeterFresh {
+					continue
+				}
+				if tr.surplusRaise(k, o) {
+					if avail := tr.l(k-1, o).DrawW - tr.s[k].GridW; tr.l(k, o).LevelW > math.Max(avail, 0)+tr.p[o].StepW {
+						return true, fmt.Sprintf("load%d is raised to %.0f W where %.0f W is left with load%d counted as nothing", o, tr.l(k, o).LevelW, avail, i)
+					}
+				}
+				return true, ""
+			}
+			return false, ""
+		})
+	}, func(tr *trace, k int) {
+		for i := range 2 {
+			if !tr.l(k, i).MeterFresh {
+				o := 1 - i
+				tr.s[k-1].Loads[o].LevelW, tr.s[k].Loads[o].LevelW = 0, 30000
+				tr.s[k].Loads[o].ForcedHeld, tr.s[k].Loads[o].Urgent, tr.s[k].Loads[o].Available, tr.s[k].Loads[o].Lost = false, false, true, false
+			}
+		}
+	})
+
+	// A raise rests on the site measurement it used; no change in a load's own
+	// draw since may have made that show more surplus than there is.
+	raiseBound := func(slack func(tr *trace, i int) float64, against func(tr *trace, k, i int) float64) func(tr *trace) found {
+		return func(tr *trace) found {
+			return tr.each(func(k int) (bool, string) {
+				if k < 15 || !tr.freshAll(k) {
+					return false, ""
+				}
+				arose := false
+				for i := range 2 {
+					if !tr.surplusRaise(k, i) {
+						continue
+					}
+					arose = true
+					if most := against(tr, k, i); tr.l(k, i).LevelW > most+slack(tr, i) {
+						return true, fmt.Sprintf("load%d is raised to %.0f W on %.0f W", i, tr.l(k, i).LevelW, most)
+					}
+				}
+				return arose, ""
+			})
+		}
+	}
+	overRaise := func(tr *trace, k int) {
+		for i := range 2 {
+			if tr.surplusRaise(k, i) {
+				tr.s[k].Loads[i].LevelW += 20000
+			}
+		}
+	}
+	add("REQ-NO-OVERSTATED-SURPLUS-001.C4", "", raiseBound(
+		func(tr *trace, i int) float64 { return tr.p[i].StepW },
+		func(tr *trace, k, i int) float64 {
+			// The most surplus there has been over the reading's age.
+			most := math.Inf(-1)
+			for j := k - 10; j <= k; j++ {
+				most = math.Max(most, tr.s[j].SurplusW)
+			}
+			o := 1 - i
+			return most - tr.l(k, o).DrawW
+		}), overRaise)
+	add("REQ-RAISE-BOUND-001.C1", "", raiseBound(
+		func(*trace, int) float64 { return tolW },
+		func(tr *trace, k, i int) float64 { return tr.supported(k, i) - tr.p[i].ExportMarginW }), overRaise)
+
+	headroom := func(tr *trace, starts bool) found {
+		return tr.each(func(k int) (bool, string) {
+			if k == 0 || !tr.freshAll(k) || tr.limitW(k) == 0 {
+				return false, ""
+			}
+			arose := false
+			for i := range 2 {
+				if !tr.raised(k, i) || starts && tr.l(k-1, i).LevelW != 0 {
+					continue
+				}
+				arose = true
+				o := 1 - i
+				room := tr.limitW(k) - tr.s[k].GridW + math.Max(0, tr.l(k-1, o).LevelW-tr.l(k, o).LevelW)
+				rise := tr.l(k, i).LevelW - tr.l(k-1, i).DrawW
+				if starts && room+tolW < tr.p[i].FloorW {
+					return true, fmt.Sprintf("load%d is started with %.0f W of headroom, below its floor", i, room)
+				}
+				if rise > room+tolW {
+					return true, fmt.Sprintf("load%d is raised by %.0f W with %.0f W of headroom", i, rise, room)
+				}
+			}
+			return arose, ""
+		})
+	}
+	overRise := func(tr *trace, k int) {
+		for i := range 2 {
+			if tr.raised(k, i) {
+				tr.s[k].GridW = tr.limitW(k)
+			}
+		}
+	}
+	add("REQ-RAISE-UNDER-CAP-001.C1", "", func(tr *trace) found { return headroom(tr, false) }, overRise)
+	add("REQ-RAISE-UNDER-CAP-001.C2", "", func(tr *trace) found { return headroom(tr, true) }, overRise)
+
+	add("REQ-START-SUSTAINED-001.C1", "", func(tr *trace) found {
+		return tr.each(func(k int) (bool, string) {
+			n := int(tr.p[0].StartTime / time.Second)
+			if k < n {
+				return false, ""
+			}
+			for i := range 2 {
+				if !(tr.l(k, i).LevelW > 0 && tr.l(k-1, i).LevelW == 0 && tr.surplusOnly(k, i) && tr.freshAll(k) && tr.l(k, i).Binding != "lost-link") {
+					continue
+				}
+				// A resume after an absence, a lost link or a stale reading
+				// is a start on the same rule; the surplus before it counts
+				// (REQ-START-SUSTAINED-001.C2).
+				o := 1 - i
+				for j := k - n + 11; j <= k; j++ {
+					left := tr.s[j].SurplusW
+					if o == tr.higher(k) && !tr.shared() {
+						left -= tr.l(j, o).DrawW
+					}
+					if left+tolW < tr.p[i].FloorW {
+						return true, fmt.Sprintf("load%d starts though the surplus left was %.0f W %v before", i, left, time.Duration(k-j)*time.Second)
+					}
+				}
+				return true, ""
+			}
+			return false, ""
+		})
+	}, func(tr *trace, k int) { tr.s[k-30].SurplusW = -5000 })
+
+	add("REQ-START-SUSTAINED-001.C3", "", func(tr *trace) found {
+		if !tr.shared() {
+			return found{}
+		}
+		return tr.each(func(k int) (bool, string) {
+			if k < 300 || !tr.quiet(k, 300) || !tr.freshAll(k) {
+				return false, ""
+			}
+			arose := false
+			for i := range 2 {
+				if !tr.surplusOnly(k, i) || !tr.surplusOnly(k, 1-i) {
+					continue
+				}
+				arose = true
+				if tr.l(k, i).LevelW == 0 && tr.l(k-1, i).LevelW > 0 && tr.l(k-1, 1-i).LevelW == 0 {
+					return true, "the loads of one rank are stopped in turn"
+				}
+				if tr.l(k, i).LevelW > 0 && tr.l(k-1, i).LevelW == 0 && tr.l(k, 1-i).LevelW > 0 && tr.s[k].SurplusW < tr.p[0].FloorW+tr.p[1].FloorW {
+					return true, fmt.Sprintf("load%d starts where surplus does not sustain both floors", i)
+				}
+			}
+			return arose, ""
+		})
+	}, func(tr *trace, k int) {
+		tr.s[k-1].Loads[0].LevelW, tr.s[k].Loads[0].LevelW = 0, 1380
+		tr.s[k].Loads[1].LevelW = 1380
+		tr.s[k].SurplusW = 1500
+		for j := k - 300; j < k; j++ {
+			tr.s[j].SurplusW = 1500
+		}
+	})
+
+	add("REQ-SURPLUS-PASSES-ON-001.C1", "", func(tr *trace) found {
+		return tr.persists(tr.p[0].StartTime+2*time.Minute, func(k int) (bool, string) {
+			h := tr.higher(k)
+			i := 1 - h
+			s := tr.s[k].SurplusW
+			if tr.shared() || !tr.surplusOnly(k, h) || !tr.surplusOnly(k, i) || s >= tr.p[h].FloorW || s < tr.p[i].FloorW+tr.p[i].ExportMarginW+tr.p[i].HysteresisW ||
+				!tr.freshAll(k) || !tr.quiet(k, 30) || tr.protected(k, i) || tr.l(k, h).DrawW > 0 {
+				return false, ""
+			}
+			if tr.l(k, i).LevelW == 0 {
+				return true, fmt.Sprintf("the lower load does not run on surplus that covers its floor")
+			}
+			return true, ""
+		})
+	}, func(tr *trace, k int) {
+		alter(tr, k, 1-tr.higher(k), spoilFor, setLevel(0))
+	})
+
+	// The other load is offered no more than the surplus less what this one
+	// draws of its own choice; a floor it holds is bounded by the floor hold
+	// (DEC-FLOOR-HOLD-ENDS-ON-IMPORT-OR-TIME).
+	ownDraw := func(event string) func(tr *trace) found {
+		return func(tr *trace) found {
+			if tr.c.event != event && event != "" {
+				return found{}
+			}
+			return tr.persists(settle, func(k int) (bool, string) {
+				i := tr.c.eventOn
+				o := 1 - i
+				l := tr.l(k, i)
+				if tr.c.event != "E3-own-choice" && tr.c.event != "E4-less" || math.Abs(l.DrawW-l.LevelW) <= tr.p[i].ToleranceW ||
+					!tr.surplusOnly(k, o) || !tr.freshAll(k) || !tr.quiet(k, 30) {
+					return false, ""
+				}
+				other := tr.l(k, o).LevelW
+				if other > tr.p[o].FloorW+tolW && !tr.protected(k, o) && other > tr.s[k].SurplusW-l.DrawW+tr.p[o].StepW {
+					return true, fmt.Sprintf("load%d is offered %.0f W of surplus %.0f W of which load%d draws %.0f W", o, other, tr.s[k].SurplusW, i, l.DrawW)
+				}
+				return true, ""
+			})
+		}
+	}
+	spoilOwn := func(tr *trace, k int) {
+		alter(tr, k, 1-tr.c.eventOn, spoilFor, setLevel(30000))
+	}
+	add("REQ-UNCOMMANDED-DRAW-001.C1", "", ownDraw("E3-own-choice"), spoilOwn)
+	add("REQ-UNCOMMANDED-DRAW-001.C2", "", ownDraw(""), spoilOwn)
+
+	add("REQ-UNDERDRAW-HEADROOM-001.C1", "", func(tr *trace) found {
+		return tr.persists(tr.p[0].UnderdrawTime+settle, func(k int) (bool, string) {
+			for i := range 2 {
+				l := tr.l(k, i)
+				if tr.c.onoff(i) || l.LevelW == 0 || !l.MeterFresh || l.Lost || l.DrawW >= l.LevelW-tr.p[i].ToleranceW || !tr.quiet(k, 10) {
+					continue
+				}
+				// A forced run is offered no more than its draw and the
+				// headroom too (DEC-PREDECESSOR-DIVERGENCES,
+				// underdraw-headroom-in-forced-run).
+				if most := math.Max(tr.p[i].FloorW, l.DrawW+tr.p[i].HeadroomW); l.LevelW > most+tolW {
+					return true, fmt.Sprintf("load%d draws %.0f W and is offered %.0f W", i, l.DrawW, l.LevelW)
+				}
+				return true, ""
+			}
+			return false, ""
+		})
+	}, func(tr *trace, k int) {
+		for i := range 2 {
+			if !tr.c.onoff(i) {
+				alter(tr, k, i, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) {
+					l.LevelW, l.DrawW, l.MeterFresh, l.Lost = 4600, 1000, true, false
+				})
+			}
+		}
+	})
+	return out
+}
+
+// tol0 is the import the loads are entitled to at k.
+func tol0(tr *trace, k int) float64 { return tr.entitledImport(k) }
+
+// entitledImport is the part of the loads' guaranteed draws that surplus does
+// not cover.
+func (tr *trace) entitledImport(k int) float64 {
+	g := math.Min(tr.guaranteed(k, 0), tr.l(k, 0).DrawW) + math.Min(tr.guaranteed(k, 1), tr.l(k, 1).DrawW)
+	return math.Max(0, g-math.Max(0, tr.s[k].SurplusW))
+}
+
+// inOrder judges that a sustained shortage serves the higher demand first: the
+// lower does not draw on surplus the higher could run on.
+func (tr *trace) inOrder() found {
+	return tr.persists(tr.p[0].StartTime+5*time.Minute, func(k int) (bool, string) {
+		h := tr.higher(k)
+		i := 1 - h
+		if !tr.surplusOnly(k, h) || !tr.surplusOnly(k, i) || !tr.freshAll(k) || !tr.quiet(k, 60) {
+			return false, ""
+		}
+		s := tr.s[k].SurplusW
+		if s >= tr.p[h].MaxW+tr.p[i].MaxW || tr.l(k, h).LevelW >= tr.p[h].MaxW-tolW || s < tr.p[h].FloorW+tr.p[h].ExportMarginW {
+			return false, ""
+		}
+		// A device protection, a site limit and the higher load's own draw
+		// below its offer leave the lower its share (OBL-SAFETY-001.C15,
+		// REQ-UNDERDRAW-HEADROOM-001.C1); an on/off load takes its on draw
+		// whole or not at all (REQ-SURPLUS-PASSES-ON-001.C1).
+		if tr.protected(k, h) || tr.protected(k, i) || tr.limitBound(k, h) || tr.l(k, h).DrawW < tr.l(k, h).LevelW-tr.p[h].ToleranceW ||
+			tr.l(k, i).DrawW > tr.l(k, i).LevelW+tr.p[i].ToleranceW {
+			return false, ""
+		}
+		if top := tr.l(k, h); top.Binding == "no-demand" || top.HasTarget && top.DeliveredWh >= top.TargetWh {
+			return false, ""
+		}
+		low := tr.l(k, i).LevelW
+		if tr.l(k, h).LevelW == 0 && low > 0 {
+			return true, fmt.Sprintf("the higher load is off while the lower draws %.0f W of %.0f W of surplus", low, s)
+		}
+		if !tr.c.onoff(h) && !tr.c.onoff(i) && low > tr.p[i].FloorW+tolW && tr.l(k, h).LevelW < tr.p[h].MaxW-tr.p[h].StepW {
+			return true, fmt.Sprintf("the lower load has %.0f W while the higher is below its most at %.0f W", low, tr.l(k, h).LevelW)
+		}
+		return true, ""
+	})
+}
+
+func spoilOrder(tr *trace, k int) {
+	h := tr.higher(k)
+	alter(tr, k, h, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW, l.DrawW, l.Binding = 0, 0, "latest-measurement" })
+	alter(tr, k, 1-h, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW, l.DrawW = 1380, 1380 })
+}
+
+// weighted judges the split of spare surplus between two demands of one rank:
+// in proportion to the weights, equal where none are given, a share a member
+// cannot use going to the other.
+func (tr *trace) weighted() found {
+	w := [2]float64{1, 1}
+	if tr.c.limit == "I" {
+		w = [2]float64{3, 1}
+	}
+	return tr.persists(3*time.Minute, func(k int) (bool, string) {
+		if !tr.surplusOnly(k, 0) || !tr.surplusOnly(k, 1) || !tr.freshAll(k) || !tr.quiet(k, 60) || tr.l(k, 0).LevelW == 0 || tr.l(k, 1).LevelW == 0 {
+			return false, ""
+		}
+		spare := math.Min(tr.s[k].SurplusW, tr.siteLimitW)
+		var want [2]float64
+		for i := range 2 {
+			want[i] = spare * w[i] / (w[0] + w[1])
+		}
+		for i := range 2 {
+			if o := 1 - i; want[i] > tr.p[i].MaxW {
+				want[o] += want[i] - tr.p[i].MaxW
+				want[i] = tr.p[i].MaxW
+			}
+		}
+		for i := range 2 {
+			want[i] = math.Min(want[i], tr.p[i].MaxW)
+			if want[i] < tr.p[i].FloorW {
+				return false, "" // a share below the floor is not a split
+			}
+		}
+		for i := range 2 {
+			if math.Abs(tr.l(k, i).LevelW-want[i]) > 4*tr.p[i].StepW+tr.p[i].ExportMarginW {
+				return true, fmt.Sprintf("load%d has %.0f W where its share of %.0f W is %.0f W", i, tr.l(k, i).LevelW, spare, want[i])
+			}
+		}
+		return true, ""
+	})
+}
+
+func spoilShare(tr *trace, k int) {
+	alter(tr, k, 0, spoilFor, setLevel(1380))
+	alter(tr, k, 1, spoilFor, setLevel(4600))
+	alter(tr, k, -1, spoilFor, func(_ *rs.LoadSample, s *rs.Sample) { s.SurplusW = 6000 })
+}

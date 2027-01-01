@@ -2,6 +2,7 @@ package reqscenario
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -118,6 +119,13 @@ type Rig struct {
 	// alerts is every alert the loop has raised for the first load, as of the
 	// latest decision.
 	alerts []Alert
+	// observation is the loop's report of the latest decision; policy is the
+	// standing policy in force, once the scenario has changed it.
+	observation loop.Observation
+	policy      *config.Policy
+	// sent and level follow each load's received commands for [Rig.Sample].
+	sent  [2]int
+	level [2]float64
 }
 
 // record is what a load's decision step has recorded: the binding of its
@@ -158,6 +166,15 @@ func secondLoadFor(s Setup) string {
 	text = mustReplace(text, "plausible: {min_w: -40, max_w: 9000}", "plausible: {min_w: -40, max_w: 4000}")
 	if s.SecondOnDrawW != "" {
 		text = mustReplace(text, "    fail_safe_confirm_time: 90s\n", "    fail_safe_confirm_time: 90s\n    on_draw_w: "+s.SecondOnDrawW+"\n")
+	}
+	return text
+}
+
+// secondLoadText with the setup's statement of its cautious rate.
+func secondWithRate(s Setup) string {
+	text := secondLoadFor(s)
+	if s.SecondCautiousRateW != "" {
+		text = mustReplace(text, "    fail_safe_confirm_time: 90s\n", "    fail_safe_confirm_time: 90s\n    cautious_rate_w: "+s.SecondCautiousRateW+"\n")
 	}
 	return text
 }
@@ -446,7 +463,7 @@ func installationText(t *testing.T, s Setup) string {
 		if s.Alternative || s.Sessionless {
 			t.Fatal("Setup.SecondLoad is a second continuous charger beside the first (continuous or on/off) and declares no alternative reduction or sessionless type")
 		}
-		text += secondLoadFor(s)
+		text += secondWithRate(s)
 	}
 	if len(s.Tuning) > 0 {
 		keys := make([]string, 0, len(s.Tuning))
@@ -558,7 +575,8 @@ func newRig(t *testing.T, tb testing.TB, s Setup) *Rig {
 	if s.SecondLoad {
 		r.second = &Load{r: r, sim: loadtest.NewSimulated(r.clk.Now, r.start, loadtest.Behaviour{FollowLag: s.Load.FollowLag,
 			MeterEvery: s.Load.MeterEvery, MeterOffset: s.Load.MeterOffset, SelfW: s.Load.SelfW, Unavailable: s.Unplugged,
-			EnergyMeter: s.Load.EnergyMeter})}
+			EnergyMeter: s.Load.EnergyMeter, Yield: s.Load.Yield, RegisterStepWh: s.Load.RegisterStepWh,
+			RegisterEvery: s.Load.RegisterEvery, RegisterOnMovement: s.Load.RegisterOnMovement})}
 		r.sim.Register(r.second.sim)
 	}
 	r.store = newStorage(s.Storage, r.clk, s.StorageDelay)
@@ -1542,6 +1560,9 @@ func (r *Rig) RecordingDropped() int {
 // the view's own hook where there is one.
 func (r *Rig) observeWith(next func(loop.Observation)) func(loop.Observation) {
 	return func(o loop.Observation) {
+		r.mu.Lock()
+		r.observation = o
+		r.mu.Unlock()
 		for _, l := range o.Loads {
 			if l.Name != carName {
 				continue
@@ -1830,4 +1851,155 @@ func (r *Rig) AlertShown(kind string, from time.Duration) (time.Duration, bool) 
 type alertsAt struct {
 	At    time.Time
 	Kinds []string
+}
+
+// Sample is the run as it stands now: what the site and each load show, and
+// what the loop reported of each at its latest decision.
+func (r *Rig) Sample() Sample {
+	now := r.clk.Now()
+	r.mu.Lock()
+	o := r.observation
+	r.mu.Unlock()
+	grid := o.Control.Grid
+	s := Sample{At: now.Sub(r.start), SurplusW: math.Float64frombits(r.solar.Load()), GridNowW: r.sim.GridW(), CapW: r.sim.PeakCapW(),
+		GridW: grid.Value, GridFresh: !grid.Received.IsZero() && !math.IsNaN(grid.Value) && now.Sub(grid.Received) < r.paramsOf(0).SiteFreshness,
+		GridReceived: grid.Received.Sub(r.start)}
+	sims := []*loadtest.Simulated{r.car}
+	recs := []*record{&r.rec}
+	names := []string{carName}
+	if r.second != nil {
+		sims, recs, names = append(sims, r.second.sim), append(recs, &r.second.rec), append(names, secondName)
+	}
+	for i, sim := range sims {
+		for _, d := range sim.SentSince(r.sent[i]) {
+			r.sent[i]++
+			if d.Cmd.Kind != load.Keep {
+				r.level[i] = d.Cmd.W
+			}
+		}
+		rep := sim.Report()
+		l := LoadSample{LevelW: r.level[i], DrawW: sim.DrawW(now), Available: rep.Available}
+		r.mu.Lock()
+		if n := len(recs[i].bound); n > 0 {
+			l.Binding = recs[i].bound[n-1].Binding
+		}
+		r.mu.Unlock()
+		for _, v := range o.Loads {
+			if v.Name != names[i] {
+				continue
+			}
+			l.MeterW = v.Draw.Value
+			l.MeterFresh = !v.Draw.Received.IsZero() && now.Sub(v.Draw.Received) < v.Bounds.MaxAge
+			l.Lost, l.Reason, l.ForcedHeld = v.Lost, v.Reason, v.ForcedHeld
+			p := v.Progress
+			l.Demand, l.HasTarget, l.TargetWh, l.DeliveredWh = p.Demand, p.HasTarget, p.TargetWh, p.DeliveredWh
+			l.Urgent, l.Overdue = p.ImportNeeded, p.Overdue
+			if !p.Deadline.IsZero() {
+				l.Deadline = p.Deadline.Sub(r.start)
+			}
+			if !p.LatestStart.IsZero() {
+				l.LatestStart = p.LatestStart.Sub(r.start)
+			}
+			for _, x := range v.Outcomes {
+				out := OutcomeSample{Deadline: x.Deadline.Sub(r.start), Met: x.Met, Stopped: x.Stopped, ShortfallWh: x.ShortfallWh, Cause: x.Cause}
+				if !x.ReachedAt.IsZero() {
+					out.Reached = true
+				}
+				l.Outcomes = append(l.Outcomes, out)
+			}
+			for _, a := range v.Alerts {
+				l.Alerts = append(l.Alerts, string(a.Kind))
+			}
+			e := v.Energy
+			l.SolarWh, l.IntendedWh, l.UnintendedWh, l.MissedWh = e.Total.SolarWh, e.Total.IntendedWh, e.Total.UnintendedWh, e.TotalLosses.MissedWh
+			for _, w := range e.TotalLosses.UnintendedByBinding {
+				l.UnintendedByWh += w
+			}
+			for _, w := range e.TotalLosses.MissedByBinding {
+				l.MissedByWh += w
+			}
+		}
+		s.Loads = append(s.Loads, l)
+	}
+	return s
+}
+
+// DropLink makes the link to the load go away: its reports age and its meter
+// reads no more.
+func (r *Rig) DropLink() { r.car.LoseLink(true); r.car.Silence() }
+
+// RestoreLink brings a dropped link back: the load reports again, the link is
+// new and its device fail-safe is confirmed for it.
+func (r *Rig) RestoreLink() { restoreLink(r.car) }
+
+// DropLink is [Rig.DropLink] for the second load.
+func (l *Load) DropLink() { l.sim.LoseLink(true); l.sim.Silence() }
+
+// RestoreLink is [Rig.RestoreLink] for the second load.
+func (l *Load) RestoreLink() { restoreLink(l.sim) }
+
+func restoreLink(sim *loadtest.Simulated) {
+	sim.LoseLink(false)
+	sim.Unsilence()
+	sim.RenewLink()
+	sim.ArmFailSafe()
+}
+
+// Plug makes the second load available or not.
+func (l *Load) Plug(available bool) { l.sim.Plug(available) }
+
+// SetYield changes the share of its draw the second load's register counts.
+func (l *Load) SetYield(y float64) { l.sim.SetYield(y) }
+
+// AskForced is a one-off request to run the second load at w watts whatever
+// the surplus for d, through the loop's request path as [Rig.AskForced] is.
+func (l *Load) AskForced(w float64, d time.Duration) error {
+	return l.r.lp.Request(secondName, request.Request{Kind: request.Forced, W: w, For: d})
+}
+
+// ReverseOrder changes the standing policy while the system runs, reversing
+// its priority order, as the program applies an owner's change.
+func (r *Rig) ReverseOrder() error {
+	return r.changePolicy(func(doc map[string]any) {
+		if list, ok := doc["priority"].([]any); ok {
+			slices.Reverse(list)
+		}
+	})
+}
+
+// SetPolicyCap changes the standing policy's peak-import cap while the system
+// runs, as the program applies an owner's change; zero removes it.
+func (r *Rig) SetPolicyCap(w float64) error {
+	return r.changePolicy(func(doc map[string]any) {
+		if w > 0 {
+			doc["peak_import_cap_w"] = w
+		} else {
+			delete(doc, "peak_import_cap_w")
+		}
+	})
+}
+
+// changePolicy is the program's apply step: the changed document judged by the
+// configuration's own policy check, its cap and battery threshold put on the
+// simulated site, then policy and document handed to the loop.
+func (r *Rig) changePolicy(edit func(map[string]any)) error {
+	cur := r.inst.Policy()
+	if r.policy != nil {
+		cur = *r.policy
+	}
+	doc := cur.Document()
+	edit(doc)
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	p, problems := r.inst.CheckPolicy(raw)
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, " "))
+	}
+	r.policy = &p
+	r.sim.SetPeakCap(p.PeakImportCapW)
+	r.sim.SetBatteryThreshold(p.Battery.Threshold())
+	r.lp.SetPolicy(p, raw)
+	return nil
 }

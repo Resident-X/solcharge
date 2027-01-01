@@ -90,6 +90,9 @@
 //	Setup.Sessionless        the load's device type declares no sessions (with OnOff, an always-available on/off load)
 //	Setup.OnOff              the load is an on/off load of a synthetic discrete device type; Load.ActualOnW what it really draws
 //	Rig.Reason()             the plain-words reason of the latest decision
+//	Rig.Sample()             the site and every load as they stand now, with what the loop reported of each at its latest decision
+//	Rig.DropLink()/RestoreLink()  the link to the load and its meter go, and come back new with the fail-safe confirmed; Load has them too, with Plug, SetYield and AskForced
+//	Rig.ReverseOrder()/SetPolicyCap(w)  the standing policy changed while running, applied as the program applies it
 //	SequenceWithRestarts     a seeded input sequence that also restarts the system and requests stops and forced runs
 //	Sequence(seed, n)        a seeded input sequence; Rig.Play applies it
 //
@@ -225,6 +228,8 @@ type Setup struct {
 	// SecondScheduledRuns are the standing policy's scheduled forced runs for
 	// the second load (Setup.SecondLoad needed), listed as the first's are.
 	SecondScheduledRuns []Window
+	// SecondCautiousRateW is CautiousRateW for the second load.
+	SecondCautiousRateW string
 	// Share, where set, puts the first demand of each load (Setup.StandingDemands
 	// and Setup.SecondDemands) in one share group, so the two hold one rank;
 	// each member carries its weight, zero for none.
@@ -563,4 +568,49 @@ type Input struct {
 	Restart bool
 	Stop    bool
 	ForcedW float64
+}
+
+// Sample is the run at one moment ([Rig.Sample]).
+type Sample struct {
+	// At is the time since the rig began; SurplusW the surplus the site would
+	// have with every load off; GridNowW the grid as it is, positive for
+	// import; CapW the peak-import cap in force, zero for none.
+	At                       time.Duration
+	SurplusW, GridNowW, CapW float64
+	// GridW is the site measurement the latest decision used, GridReceived
+	// when it arrived and GridFresh whether it is still fresh now.
+	GridW        float64
+	GridFresh    bool
+	GridReceived time.Duration
+	// Loads are the first load, then the second.
+	Loads []LoadSample
+}
+
+// LoadSample is one load at one moment.
+type LoadSample struct {
+	// LevelW is the level it is commanded at, DrawW what it truly draws and
+	// MeterW what its meter last read, MeterFresh while that is fresh.
+	LevelW, DrawW, MeterW  float64
+	MeterFresh, Available  bool
+	Lost, ForcedHeld       bool
+	Binding, Reason        string
+	Demand                 string
+	HasTarget, Urgent      bool
+	Overdue                bool
+	TargetWh, DeliveredWh  float64
+	Deadline, LatestStart  time.Duration
+	Outcomes               []OutcomeSample
+	Alerts                 []string
+	SolarWh, IntendedWh    float64
+	UnintendedWh, MissedWh float64
+	// UnintendedByWh and MissedByWh are the per-constraint totals summed.
+	UnintendedByWh, MissedByWh float64
+}
+
+// OutcomeSample is one ended deadline occurrence.
+type OutcomeSample struct {
+	Deadline              time.Duration
+	Met, Stopped, Reached bool
+	ShortfallWh           float64
+	Cause                 string
 }
