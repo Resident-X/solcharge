@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Combined conditions are proven for the criteria they bear on
 status: active
-version: 1
+version: 2
 text: |
   A bounded proof of combined conditions, built after the site limits are fixed: two faults that no test had combined overturned nine attested criteria, so the same kind is looked for once over a named set. A fault it finds is fixed here. One PR.
 
@@ -38,11 +38,18 @@ text: |
 
   Not looked at: anything about a site battery, restarts, commissioning, more than two loads, or the time within which a reduction is commanded and its override of device protections.
 
+  ## Placement
+  Extend the existing requirement scenario package (`internal/reqscenario`): new verbs in its one adapter file, and new scenario files holding the matrix and the checks. To add: link loss, availability and register yield for the second load; progress, outcome and alert records for the second load; a change of standing policy during a run.
+  Rejected: a new package (duplicates the harness and its guards); the seeded day generator (a different thing from the scenario harness); core-package tests (not the received-command boundary).
+
+  ## Running and proof
+  The matrix is marked slow; the near-miss checks and a few combinations stay fast. The slow run is serial with a time limit per test binary, so each run is kept short or the test is split. Proof is an on-demand verbose run of the matrix showing a pass for each combination and the line for each criterion.
+
   ## A fault found
   It is fixed in place, in this PR, with its check. Only a fault too large for that has its attestation withdrawn and becomes its own maintenance solution under the closure task, which lands the check with the fix.
 
   ## Scope boundary
-  In: the named combinations, their checks, what the scenario harness needs to express them, and fixes for the faults they find; combinations too slow for a build are marked slow.
+  In: the named combinations, their checks, what the scenario harness needs to express them, and fixes for the faults they find.
   Out: any combination not named. Out: any new attestation.
 rationale: |-
   Looking for the rest of this kind of fault once, over a named set, stops the closing judgement finding faults one at a time. After the site-limit fix, so that the known faults do not hide others.
@@ -153,3 +160,13 @@ links:
     type: targets
   - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
     type: depends-on
+  - target: DEC-DEMAND-PRIORITY-ORDERED-LIST-WITH-SHARE-GROUPS
+    type: justified-by
+  - target: DEC-BUILD-CHECKS-AFFECTED-FAST-ONLY
+    type: justified-by
+  - target: DEF-DEMAND
+    type: uses-term
+  - target: DEF-GUARANTEED-DRAW
+    type: uses-term
+  - target: DEF-SURPLUS
+    type: uses-term

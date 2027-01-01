@@ -2,11 +2,11 @@ id: SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C2
 type: criterion
 title: Every targeted criterion is judged in the combinations where its conditions arise
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
 text: |-
-  For each targeted criterion, its statement is checked at every decision of each named combination where its conditions arise, and the combinations that exercise it are listed. Positive: a criterion holds where exercised. Near-miss: a check given a command that breaks its criterion fails. Boundary: a criterion that no combination exercises is reported as not exercised, not as holding. Out of scope: clauses of a criterion already proven by its own scenarios that need no second load or limit.
+  For each targeted criterion, its statement is checked at every decision of each named combination where its conditions arise. Each check is a function over a recorded run and counts the decisions where its condition arose; the test logs one line per targeted criterion with the combinations that exercise it. Positive: a criterion holds where exercised. Near-miss: each check, fed an altered run that breaks its criterion, fails. Boundary: a criterion with no exercising combination fails the test as not exercised; it is not reported as holding. Out of scope: clauses of a criterion already proven by its own scenarios that need no second load or limit.
 links:
   - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
     type: criterion-of
