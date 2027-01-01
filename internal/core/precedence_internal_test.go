@@ -159,7 +159,7 @@ func TestPrecedenceTableShape(t *testing.T) {
 		}
 	}
 	want := []ruleID{ruleRestartLost, ruleRestartFault, ruleCapReduction, ruleImportCut, ruleStale, ruleFailSafe, ruleFound, ruleFloorHold, ruleNoDemand, ruleForcedRoom,
-		ruleAllocAwaiting, ruleAllocGuaranteed, ruleAllocHigher, ruleAllocShared, ruleAllocGiveWay, ruleAllocProtected, ruleAllocated}
+		ruleAllocAwaiting, ruleAllocGuaranteed, ruleAllocHigher, ruleAllocShared, ruleAllocGiveWay, ruleAllocRoom, ruleAllocCapRoom, ruleAllocProtected, ruleAllocated}
 	if !slices.Equal(lowering, want) {
 		t.Errorf("the rules that lower a proposal apply in order %v, want %v", lowering, want)
 	}
@@ -502,6 +502,17 @@ func TestSelfStartedLoadStopIsHeldOnStaleDataForEveryKind(t *testing.T) {
 					t.Errorf("kind %d, %s: stopped inside its minimum on time at tick %d: %+v", kind, row, i, d)
 				}
 			}
+		}
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: every rule states what it is
+// to a load's claim of the site's room, so a rule added later cannot lower a
+// load without saying whether its claim is under it.
+func TestEveryRuleStatesWhatItIsToAClaim(t *testing.T) {
+	for _, e := range precedence {
+		if e.claim < claimBounds || e.claim > claimShared {
+			t.Errorf("rule %v (%q) states nothing about a load's claim", e.rule, e.binding)
 		}
 	}
 }

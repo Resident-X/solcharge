@@ -270,6 +270,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/allocate"
@@ -321,6 +322,14 @@ const (
 	// BindingSiteHardLimit: the site's hard limit holds a forced run below its
 	// power (REQ-LIMITED-FORCED-RUN-002.C1).
 	BindingSiteHardLimit Binding = "site-hard-limit"
+	// BindingUncommissioned: the load has no passing commissioning check, so
+	// the load gate neither starts nor raises it.
+	BindingUncommissioned Binding = "not-commissioned"
+	// BindingSelfStopped: the load stopped by itself and its restart is not
+	// due, or it is not restarted again.
+	BindingSelfStopped Binding = "stopped-by-itself"
+	// BindingIdle: the load reports it wants nothing.
+	BindingIdle Binding = "idle"
 )
 
 // Bindings returns the documented binding-constraint set.
@@ -329,7 +338,8 @@ func Bindings() []Binding {
 		BindingMaximum, BindingUnconfirmed, BindingHeadroom, BindingAwaitingLoadReading, BindingImportCap,
 		BindingImportCut, BindingCycling, BindingRequest, BindingScheduledRun, BindingNoDemand, BindingProtection, BindingAlternative, BindingLost,
 		BindingFault, BindingFailSafe, BindingGuaranteedDraw, BindingHigherRank, BindingSharedRank, BindingGiveWay, BindingOneChange, BindingBattery,
-		BindingSiteHardLimit}
+		BindingSiteHardLimit, BindingUncommissioned,
+		BindingSelfStopped, BindingIdle}
 }
 
 // instruction is which kind of instruction a [Command] is.
@@ -418,6 +428,10 @@ type Load struct {
 	FailSafeW    float64
 	// MaxSetBy is what sets the most the load may be commanded to.
 	MaxSetBy MaxSource
+	// OwnMaxW is the most the load could be commanded to were the site's hard
+	// limit not there, what surplus it misses is counted up to where that
+	// limit sets its maximum (REQ-MISSED-SURPLUS-001.C1). Zero for none.
+	OwnMaxW float64
 	// AlwaysAvailable declares a load that is always available, so it has no
 	// sessions (DEF-SESSION).
 	AlwaysAvailable bool
@@ -576,8 +590,9 @@ type Inputs struct {
 	// zero value is a load with no standing demands.
 	Standing demand.Outcome
 	// Uncommissioned says no commissioning pass covers the load, and UnderCheck
-	// that a commissioning check claims it. Only a preview reads them
-	// ([Config.ForcedRunNow]): the load gate holds such a load, not the decision.
+	// that a commissioning check claims it. The load gate holds such a load, not
+	// the decision; a preview ([Config.ForcedRunNow]) and [Config.Bar] read
+	// them.
 	Uncommissioned, UnderCheck bool
 	// RunState is the load's reported run state: whether it runs, or Unknown
 	// when it does not report it.
@@ -703,7 +718,10 @@ type State struct {
 	// fault until the load is next commanded to run: that command is at no
 	// more than its floor. Empty for none.
 	Restart Binding
-	// Available is the load's last known availability, kept while it is lost;
+	// CapClaim is what the load's claim of the site's room keeps from an
+	// underdraw cap that has ended.
+	CapClaim CapClaim
+	// Available is the load's last known availability, kept while it is lost.
 	// SessionStart is when it last became available, the start of its
 	// current session.
 	Available    bool
@@ -857,12 +875,27 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 		}
 	}
 	d := t.d
+	if d.Binding == BindingMaximum && cfg.siteSetsMax() {
+		// Its maximum is the site's hard limit's, not its own
+		// (REQ-LOSS-BY-CONSTRAINT-001.C1).
+		d.Binding, d.Reason = BindingSiteHardLimit, reason(BindingSiteHardLimit, nil, cfg.Zone)
+	}
+	t.nameBar(&d)
 	// A limited forced run keeps its own words, with what ends a one-off
 	// request and no standing demand's sentence.
 	if !d.Limit.Holds() {
 		sayWhatGoverns(&d, in, now, cfg.Zone)
 	} else if req, scheduled := effectiveRequest(in); !scheduled && req.Ends != "" {
 		d.Reason += " It holds " + req.Ends + "."
+	}
+	if d.StoppedByItself {
+		// Said over whatever else the reason names
+		// (REQ-SELF-STOPPED-LOAD-001.C3).
+		rest := d.Reason
+		if d.Binding == BindingSelfStopped {
+			rest = strings.TrimPrefix(rest, selfStoppedWords)
+		}
+		d.Reason = strings.TrimSpace(selfStopWords(d, cfg.Zone) + strings.TrimSpace(rest))
 	}
 	return d, t.next
 }
@@ -1489,19 +1522,12 @@ func (t *tick) record() {
 	if d.Command.W() > 0 && !d.Command.Keep() {
 		next.Restart = "" // the restart or resume at no more than the floor is made
 	}
-	entitled := !d.Command.Keep() && d.Command.W() >= cfg.Load.FloorW
-	if t.selfStopped {
-		// Judged from what its demand would start, not from the command sent
-		// while its restart is held (REQ-SELF-STOPPED-LOAD-001.C2).
-		entitled = t.entitled
-	}
-	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, entitled, now)
+	cfg.retry(ctl, in, &d, next, t.left, t.resumed, t.drawFresh, t.entitledToRun(d.Command), now)
 	cfg.countSelfStops(prev, next, t.selfStopped, cfg.stoppedAfterRunning(next.Protect, in), in, now)
 	t.nameForcedLimit(&d)
 	if t.selfStopped && !t.resumed {
 		d.StoppedByItself = true
 		d.RestartAt, d.RestartSpent = cfg.restartDue(next, now)
-		d.Reason = selfStopWords(d, cfg.Zone) + d.Reason
 	}
 	d.Conditions = Conditions{Fault: in.Fault, Idle: in.Satisfied, NotResponding: next.NotResponding,
 		KeepsStopping:       cfg.keepsStopping(next.SelfStops, next.SelfStopPending),
@@ -1525,6 +1551,21 @@ func (t *tick) record() {
 	next.Command = d.Command
 	next.ByHeadroom = t.drawFresh && cfg.byHeadroom(prev, *next, in, d.Command.W())
 	t.d = d
+}
+
+// entitledToRun is whether the load, commanded cmd, is entitled to run, which
+// its retries are judged on.
+func (t *tick) entitledToRun(cmd Command) bool {
+	cfg, a := t.cfg, t.in.Alloc
+	if !t.selfStopped {
+		return !cmd.Keep() && cmd.W() >= cfg.Load.FloorW
+	}
+	// Judged from what its demand would start, not from the command sent
+	// while its restart is held (REQ-SELF-STOPPED-LOAD-001.C2). A load not
+	// restarted again takes no room from the others, so what its demand would
+	// start is what it is entitled to, not what is left beside them
+	// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+	return t.entitled || a.Set && t.next.Retries >= cfg.RetryCount && a.CeilW >= cfg.Load.FloorW
 }
 
 // lost reports whether the load is lost at now: it has never reported, or its
@@ -1839,7 +1880,7 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	lc := lowerCtx{cfg: cfg, next: next, failSafeConfirmed: in.FailSafeConfirmed, found: foundRunning, fresh: fresh,
 		capRule: rule{on: capOn, w: capW}, reductions: kp.reductions, cmdW: cmdW,
 		noDemand: in.Standing.None() && req.Kind == RequestNone, drawFresh: drawFresh, allowanceW: allowanceW,
-		guaranteedFn: k.requestLevel, now: now, alloc: in.Alloc, room: cfg.roomRule(ctl, in, now)}
+		guaranteedFn: k.requestLevel, now: now, alloc: in.Alloc, room: cfg.startRoomRule(ctl, in, cmdW, base.w, now)}
 	var inForce []lowered
 	w := base.w
 	for _, e := range precedence {
@@ -2097,6 +2138,12 @@ func lowestCap(caps ...float64) float64 {
 	return low
 }
 
+// siteSetsMax is whether the site's hard limit holds the load's maximum below
+// its own.
+func (cfg Config) siteSetsMax() bool {
+	return cfg.Load.MaxSetBy == MaxBySiteLimit && cfg.Load.OwnMaxW > cfg.CeilingW()
+}
+
 // allocBinding reports whether b is one of the allocator's waiting reasons.
 func allocBinding(b Binding, w allocate.Wait) bool {
 	switch b {
@@ -2110,6 +2157,10 @@ func allocBinding(b Binding, w allocate.Wait) bool {
 		return w == allocate.WaitGiveWay
 	case BindingAwaitingLoadReading:
 		return w == allocate.WaitAwaiting
+	case BindingSiteHardLimit:
+		return w == allocate.WaitRoom
+	case BindingImportCap:
+		return w == allocate.WaitCapRoom
 	}
 	return false
 }

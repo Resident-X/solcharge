@@ -164,12 +164,26 @@ func TestOnOffGivesWayOnlyWhereTheProtectionsAllow(t *testing.T) {
 		}
 	})
 	t.Run("import above the site's import limit stops it at once", func(t *testing.T) {
-		d, _ := drive(cfg, st, 5*time.Second, 2*time.Minute, func(in *Inputs, _ time.Duration) {
-			in.Site.Grid.Value = 9000
-			in.AllowanceW = 3000
-		})
-		if d.Command.W() != 0 || d.Binding != BindingImportCap {
-			t.Errorf("import over the limit decided %v by %q, want it stopped by the limit", d.Command, d.Binding)
+		var stopped, after Decision
+		next := st
+		for at := 5 * time.Second; at <= 2*time.Minute; at += 5 * time.Second {
+			var d Decision
+			d, next = drive(cfg, next, at, at, func(in *Inputs, _ time.Duration) {
+				in.Site.Grid.Value = 9000
+				in.AllowanceW = 3000
+			})
+			if d.Command.W() == 0 && stopped.Binding == "" {
+				stopped = d
+			}
+			after = d
+		}
+		if stopped.Binding != BindingImportCap {
+			t.Errorf("import over the limit stopped it by %q, want the limit", stopped.Binding)
+		}
+		// Stopped, its minimum off time bars it, and it is told that ahead of
+		// the limit (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+		if after.Command.W() != 0 || after.Binding != BindingProtection {
+			t.Errorf("then decided %v by %q, want it off under its minimum off time", after.Command, after.Binding)
 		}
 	})
 	t.Run("a forced run is held inside the minimum off time", func(t *testing.T) {

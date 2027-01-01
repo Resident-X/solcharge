@@ -403,22 +403,34 @@ func (h *Path) Running(name string, snap Snapshot) (running bool, inForceW float
 	return f.gate[i].rec.Held(), f.gate[i].inForce.draw()
 }
 
+// SiteCount is the site's hard limit on one snapshot and each load's count
+// against it, by the load's place in the installation: what the room the loads
+// share is worked out from
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+type SiteCount struct {
+	LimitA   float64
+	CountA   []float64
+	AmpsPerW []float64
+}
+
 // siteRooms is each load's room under the site's hard limit on the snapshot:
 // the watts it could be counted at beside every other load as a pass would
 // count it, none of them lowered for it. It is the gate's own counting
 // ([Interface.view], [pass.siteBreach]), run on copies of the gate's records so
 // that reading it changes nothing
 // (DEC-ONE-COMMAND-GATE-AT-THE-LOAD-INTERFACE).
-func (f *Interface) siteRooms(snap Snapshot) []core.Room {
+func (f *Interface) siteRooms(snap Snapshot) ([]core.Room, SiteCount) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p := f.view(snap, snap.at, slices.Clone(f.gate))
 	rooms := make([]core.Room, len(p.loads))
+	count := SiteCount{LimitA: f.in().Site().HardLimitA + siteEpsA, CountA: make([]float64, len(p.loads)), AmpsPerW: make([]float64, len(p.loads))}
 	for i, v := range p.loads {
-		leftA := f.in().Site().HardLimitA + siteEpsA - (p.totalA - v.countedA)
-		rooms[i] = core.Room{Set: true, W: math.Max(leftA/f.in().AmpsAt(i, 1, v.rep.Voltage, snap.at), 0)}
+		count.CountA[i], count.AmpsPerW[i] = v.countedA, f.in().AmpsAt(i, 1, v.rep.Voltage, snap.at)
+		leftA := count.LimitA - (p.totalA - v.countedA)
+		rooms[i] = core.Room{Set: true, W: math.Max(leftA/count.AmpsPerW[i], 0)}
 	}
-	return rooms
+	return rooms, count
 }
 
 // siteEpsA forgives the rounding of the sum of currents judged against the

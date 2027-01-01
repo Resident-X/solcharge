@@ -3,10 +3,22 @@ type: decision
 category: tactical
 title: Allocation is a feasible set of loads, raised or started one load at a time
 status: active
-version: 3
+version: 8
 decided_by: david
 text: |
   A load is started only if surplus sustains its floor alongside the loads already running; the allocator does not start a load it cannot keep. Each step raises or starts at most one load, so the next measurement attributes the effect to that load. Reductions and safety actions are never deferred: they apply to every affected load at once. A reduction waits its turn only for a load that can be reduced now: a load that is lost, unavailable or faulted is never waited for, and one predicate says whether a load can be reduced, shared with the one that says whether it may take spare surplus. A raise or start that an accepted one-off request causes is never held back by the one-change rule, and does not use its step. Surplus must persist for the longest start time among the site's loads before any load gives way.
+
+  Room under a site limit (the site's hard limit or an import cap) is shared by two separate figures. A load's entitlement is worked out each decision from the whole room, never from what other loads now occupy, so arrival order does not change it. It is given in this order: forced runs; other guaranteed draw, urgent first, then by rank; then, under the hard limit, surplus-drawn power by rank. Under an import cap surplus-drawn power has no claim of its own, as surplus already bounds it. A load whose floor does not fit in what is left is entitled to none, and the room passes on. What a load claims is one figure: the highest level it could be commanded now if the site's limits left it all the room. That is what its demand asks for, under every bound on its own level, rounded down to a level it can be given. A load that would be commanded nothing claims nothing, and what it is counted at comes off the room first. One held at its floor claims its floor. One capped for drawing less than offered claims its capped level, also on a guaranteed draw or forced run. One measured, after its response time, drawing less than its last command claims that command until it is measured following it; having no such measurement yet lowers no claim. Surplus-drawn power claims no more than its share of surplus. Under one site limit a load claims no more than another site limit entitles it to.
+
+  Three exceptions:
+  (a) A wait that ends by itself (for lasting surplus, a reading, its turn to change, or another load to give way) does not lower a claim.
+  (b) A load whose device protection forbids a stop claims at least its floor.
+  (c) When an underdraw cap ends, the claim stays at the capped level of the highest draw measured since. The full claim returns when the draw exceeds the last draw measured under the cap by more than the tolerance, or when a new session begins (for a load with no sessions, a new demand occurrence). An unchanged draw, or a stop to give way, does not return it. A load that resumes draws into the headroom its cap leaves, which raises its claim; the other load gives way only after the give-way time.
+
+  Accepted cost: a load whose step is larger than the underdraw headroom may regain only free room until its next session.
+  What may be asked of the command gate this step is the lower of the entitlement and what fits beside the other loads as the gate counts them now. Forced runs ask first, then the others in raise order, each taking from the same free room.
+  A load above its entitlement gives way to it, or stops where that is below its floor, once another load that is not a forced run has been entitled to more than it has for the give-way time. That is the same time, clock and conditions as for surplus, and it holds for guaranteed and surplus-drawn power alike, with or without surplus. Until then it keeps its level, and the waiting load runs at what fits. Where the loads are counted above the hard limit, those above their entitlement are lowered at once; import above a cap is reduced as before.
+  Protected: a forced run's claim is also limited to the room the other loads now leave, so it lowers no other load, and no load takes the room it holds. A load whose device protection forbids a stop keeps its floor until it may stop. A load that cannot be reduced is never waited for. Whether a load can take room is judged once, for its claim, for the time a latest start keeps for its deadline and for a preview's held answer: a bar with no known end claims nothing beyond a floor it is held at and keeps no time; a bar with a known end keeps time only for a deadline after that end; and room another load will give up or finish with is a wait, which lowers neither and is not held. A load under a bar is told the bar, ahead of any site room limit, named in one place over the same judgement.
 rationale: |
   ## Context
   Surplus can fit one load but not two (for example 1.8 kW against a 0.8 kW heater plus a 1.4 kW charger floor).
@@ -18,7 +30,7 @@ rationale: |
   Reversible inside the allocator, but the attribution and confirmation rules depend on it.
 
   ## Consequences
-  Convergence speed across several loads is a benchmark concern.
+  Convergence speed across several loads is a benchmark concern. A load that is away (for example an unplugged car) keeps no time for its deadline on other loads, so they draw no grid for an absent load; a load that returns late may mean one of two deadlines is missed. Accepted by the owner, 2026-12-29.
 options_considered:
   - option: Choose the set of loads that surplus can sustain (each at or above its floor), in priority order, and change at most one load per step so each change's effect can be confirmed
     reason_rejected: ""

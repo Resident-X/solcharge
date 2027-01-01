@@ -71,6 +71,9 @@ unintended import and missed surplus) are these, and no others:
 - `one-change-per-step`
 - `battery-covering-draw`
 - `site-hard-limit`
+- `not-commissioned`
+- `stopped-by-itself`
+- `idle`
 
 ## The demand-windows section
 
@@ -103,6 +106,37 @@ energy delivered, of each of its latest completed runs (at most
 the rate it is predicted at is its `cautious_rate_w`; after them it is the mean
 of `samples`. The latest start, and the urgency judged from it, also allow for the
 last of `samples` where that is slower; the verdict and the expected time do not.
+
+`held_share` and `held_ceiling_w` are what is remembered of a late finish: when a
+deadline passes with the target short and no stop in force, the share of the
+offer (the level an import cap or the site's hard limit held the load at, or else
+its most) that the latest measured run of that occurrence delivered, and its
+power in watts, each the lower of the whole run and its latest stretch long
+enough to measure. Each is absent for none. `later_run` is the measured run since
+then whose figures cover the most energy, in the fields of `last_run`; a new late
+finish removes it. A demand with no more than its `wh` still to deliver is
+planned on its `share` and `watts`, a larger one on `held_share` and
+`held_ceiling_w`. The latest start assumes no more than the room, the room times
+the share, and that power; none of them changes a rate. `last_run` is the latest measured run: its `share`
+and power `watts` as a whole, `low_share` and `low_watts` the lower with its
+latest stretch, the energy those
+figures cover `wh` (all the run delivered where its measured steps are nearly all
+of it, otherwise theirs alone), and `at`, when it was last seen. `held` is that
+measurement for the run in progress: `span_for` and `span_wh` the offered time
+and energy since the energy meter last moved, `for`, `allowed_wh` and
+`delivered_wh` those of the steps wholly offered, `unsure` their timing
+uncertainty (above the learning tolerance of the time, the run is not judged),
+`open` whether the latest step was one, `latest` the latest of those steps,
+`stretch_share` and `stretch_w` what the latest stretch long enough delivered,
+`late` whether the run has finished late, and `run_wh` all the energy the run
+has delivered.
+
+`sections.house-load` is the site's house load over the recent time
+(`house_load_mean_time`), written with the time-to-target section: `minutes`
+holds, for each minute, `at`, the `sum_w` of its readings and their number `n`,
+and `read` is when the latest grid reading counted was received. The mean is what
+an import cap leaves a load for its latest start. After a restart the minutes no
+older than the recent time are kept.
 
 The run in progress is `in_run` and `run_for`, the time it has counted not held
 back and not discarded. The load is offered its most when commanded less than a

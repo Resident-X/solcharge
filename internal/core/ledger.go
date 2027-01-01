@@ -345,7 +345,7 @@ func account(prev Ledger, sc site.Config, si site.Inputs, loads []LedgerLoad, bo
 		}
 		next.start[l.Name] = entitlement{
 			guaranteedW: l.Cfg.guaranteedDraw(l.In, now), rank: l.Rank, group: l.Group,
-			binding: ledgerBinding(l.Decision.Binding), roomW: math.Max(0, l.Cfg.CeilingW()-l.Decision.Command.W()), eligible: l.eligible(),
+			binding: ledgerBinding(l.Decision.Binding), roomW: math.Max(0, l.Cfg.couldTakeW(l.Decision.Binding)-l.Decision.Command.W()), eligible: l.eligible(),
 		}
 		if !known || dt == 0 || l.Cfg.lost(l.In, now) {
 			continue
@@ -654,4 +654,14 @@ func missed(acc []accounted, exportW float64) {
 		}
 		rest -= take
 	}
+}
+
+// couldTakeW is the most the load could have taken of surplus it missed under
+// binding b: its own maximum where the site's hard limit sets its maximum
+// below that.
+func (cfg Config) couldTakeW(b Binding) float64 {
+	if b == BindingSiteHardLimit && cfg.siteSetsMax() {
+		return cfg.Load.OwnMaxW
+	}
+	return cfg.CeilingW()
 }

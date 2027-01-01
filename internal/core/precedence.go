@@ -77,7 +77,12 @@ const (
 	ruleAllocGiveWay
 	ruleOneChange
 	ruleBatteryHold
+	ruleUncommissioned
+	ruleSelfStopped
+	ruleIdle
 	ruleForcedRoom
+	ruleAllocRoom
+	ruleAllocCapRoom
 	// ruleEnd is one past the last rule: each rule before it has an entry.
 	ruleEnd
 )
@@ -172,9 +177,26 @@ func allocCeiling(w allocate.Wait) func(lowerCtx) rule {
 	}
 }
 
+// claimKind is what a rule is to what a load claims of the room under the
+// site's limits ([Config.ClaimW],
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+type claimKind int
+
+const (
+	// claimBounds: a bound on the load's own level, which its claim is under.
+	claimBounds claimKind = iota + 1
+	// claimWaits: a wait that ends by itself, which lowers no claim.
+	claimWaits
+	// claimShared: what other loads or a site limit leave it, worked out from
+	// the claims and never part of one.
+	claimShared
+)
+
 // entry is one rule's place in the precedence table. An entry with no
 // binding overrides a command without naming a constraint.
 type entry struct {
+	// claim says what the rule is to a load's claim of the site's room.
+	claim   claimKind
 	rule    ruleID
 	binding Binding
 	phase   phase
@@ -210,80 +232,88 @@ var precedence []entry
 func init() {
 	precedence = []entry{
 		// Loss and fault handling, shared by every kind.
-		{rule: ruleLost, binding: BindingLost, phase: phaseObserve},
-		{rule: ruleFault, binding: BindingFault, phase: phasePropose},
-		{rule: ruleAlternative, binding: BindingAlternative, phase: phaseRecord},
+		{claim: claimBounds, rule: ruleLost, binding: BindingLost, phase: phaseObserve},
+		{claim: claimBounds, rule: ruleFault, binding: BindingFault, phase: phasePropose},
+		{claim: claimBounds, rule: ruleAlternative, binding: BindingAlternative, phase: phaseRecord},
+		// The load gate neither starts nor raises a load with no passing
+		// commissioning check; the bar keeps it from taking room.
+		{claim: claimBounds, rule: ruleUncommissioned, binding: BindingUncommissioned, phase: phaseRecord},
+		// The other bars no rule above names ([tick.nameBar]).
+		{claim: claimBounds, rule: ruleSelfStopped, binding: BindingSelfStopped, phase: phaseRecord},
+		{claim: claimBounds, rule: ruleIdle, binding: BindingIdle, phase: phaseRecord},
 		// Hard limits, then the overrides that settle the command under them: a
 		// running load lifted to its floor, a standing command kept, neither ever
 		// over the limit.
-		{rule: ruleLimitReduction, binding: BindingImportCap, phase: phaseLimits, overTie: []ruleID{ruleRequest, ruleProtection},
+		{claim: claimShared, rule: ruleLimitReduction, binding: BindingImportCap, phase: phaseLimits, overTie: []ruleID{ruleRequest, ruleProtection},
 			apply: (*tick).reduceForLimit},
-		{rule: ruleFloorLift, phase: phaseLimits, apply: (*tick).liftToFloor},
-		{rule: ruleStandClamp, phase: phaseLimits, apply: (*tick).clampToStanding},
-		{rule: ruleUnavailable, binding: BindingUnavailable, phase: phasePropose},
+		{claim: claimBounds, rule: ruleFloorLift, phase: phaseLimits, apply: (*tick).liftToFloor},
+		{claim: claimBounds, rule: ruleStandClamp, phase: phaseLimits, apply: (*tick).clampToStanding},
+		{claim: claimBounds, rule: ruleUnavailable, binding: BindingUnavailable, phase: phasePropose},
 		// Safety holds and reductions that only lower the proposal.
-		{rule: ruleRestartLost, binding: BindingLost, phase: phasePropose, lower: restartHold(BindingLost), safety: true},
-		{rule: ruleRestartFault, binding: BindingFault, phase: phasePropose, lower: restartHold(BindingFault), safety: true},
-		{rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lower: func(c lowerCtx) rule { return c.capRule }},
-		{rule: ruleImportCut, binding: BindingImportCut, phase: phasePropose, lower: fromController(ruleImportCut)},
-		{rule: ruleStale, binding: BindingStale, phase: phasePropose,
+		{claim: claimWaits, rule: ruleRestartLost, binding: BindingLost, phase: phasePropose, lower: restartHold(BindingLost), safety: true},
+		{claim: claimWaits, rule: ruleRestartFault, binding: BindingFault, phase: phasePropose, lower: restartHold(BindingFault), safety: true},
+		{claim: claimShared, rule: ruleCapReduction, binding: BindingImportCap, phase: phasePropose, lower: func(c lowerCtx) rule { return c.capRule }},
+		{claim: claimShared, rule: ruleImportCut, binding: BindingImportCut, phase: phasePropose, lower: fromController(ruleImportCut)},
+		{claim: claimWaits, rule: ruleStale, binding: BindingStale, phase: phasePropose,
 			lower: staleRule},
-		{rule: ruleFailSafe, binding: BindingFailSafe, phase: phasePropose, safety: true,
+		{claim: claimBounds, rule: ruleFailSafe, binding: BindingFailSafe, phase: phasePropose, safety: true,
 			lower: func(c lowerCtx) rule { return rule{on: !c.failSafeConfirmed, w: c.cfg.Load.FloorW} }},
-		{rule: ruleFound, binding: BindingUnconfirmed, phase: phasePropose,
+		{claim: claimBounds, rule: ruleFound, binding: BindingUnconfirmed, phase: phasePropose,
 			lower: func(c lowerCtx) rule { return rule{on: c.found, w: c.cfg.Load.FloorW} }},
-		{rule: ruleFloorHold, binding: BindingNoSustainedSurplus, phase: phasePropose, lower: fromController(ruleFloorHold)},
+		{claim: claimWaits, rule: ruleFloorHold, binding: BindingNoSustainedSurplus, phase: phasePropose, lower: fromController(ruleFloorHold)},
 		// No standing demand covers the time: off, within the protections below.
-		{rule: ruleNoDemand, binding: BindingNoDemand, phase: phasePropose,
+		{claim: claimBounds, rule: ruleNoDemand, binding: BindingNoDemand, phase: phasePropose,
 			lower: func(c lowerCtx) rule { return rule{on: c.noDemand, w: 0} }},
 		// A forced run held to the highest step the site's hard limit leaves room
 		// for (DEC-LIMITED-FORCED-RUN-RUNS-AT-WHAT-FITS).
-		{rule: ruleForcedRoom, binding: BindingSiteHardLimit, phase: phasePropose,
+		{claim: claimShared, rule: ruleForcedRoom, binding: BindingSiteHardLimit, phase: phasePropose,
 			lower: func(c lowerCtx) rule { return c.room }},
 		// The cross-load allocator's ceiling, named by what holds the load back
 		// (DEC-GUARANTEED-DRAW-TAKES-SURPLUS-FIRST).
-		{rule: ruleAllocAwaiting, binding: BindingAwaitingLoadReading, phase: phasePropose, lower: allocCeiling(allocate.WaitAwaiting)},
-		{rule: ruleAllocGuaranteed, binding: BindingGuaranteedDraw, phase: phasePropose, lower: allocCeiling(allocate.WaitGuaranteed)},
-		{rule: ruleAllocHigher, binding: BindingHigherRank, phase: phasePropose, lower: allocCeiling(allocate.WaitPriority)},
-		{rule: ruleAllocShared, binding: BindingSharedRank, phase: phasePropose, lower: allocCeiling(allocate.WaitShared)},
-		{rule: ruleAllocGiveWay, binding: BindingGiveWay, phase: phasePropose, lower: allocCeiling(allocate.WaitGiveWay)},
+		{claim: claimWaits, rule: ruleAllocAwaiting, binding: BindingAwaitingLoadReading, phase: phasePropose, lower: allocCeiling(allocate.WaitAwaiting)},
+		{claim: claimShared, rule: ruleAllocGuaranteed, binding: BindingGuaranteedDraw, phase: phasePropose, lower: allocCeiling(allocate.WaitGuaranteed)},
+		{claim: claimShared, rule: ruleAllocHigher, binding: BindingHigherRank, phase: phasePropose, lower: allocCeiling(allocate.WaitPriority)},
+		{claim: claimShared, rule: ruleAllocShared, binding: BindingSharedRank, phase: phasePropose, lower: allocCeiling(allocate.WaitShared)},
+		{claim: claimWaits, rule: ruleAllocGiveWay, binding: BindingGiveWay, phase: phasePropose, lower: allocCeiling(allocate.WaitGiveWay)},
+		{claim: claimShared, rule: ruleAllocRoom, binding: BindingSiteHardLimit, phase: phasePropose, lower: allocCeiling(allocate.WaitRoom)},
+		{claim: claimShared, rule: ruleAllocCapRoom, binding: BindingImportCap, phase: phasePropose, lower: allocCeiling(allocate.WaitCapRoom)},
 		// An off load a device protection holds, with surplus that would start
 		// it: the ceiling is the allocator's as ever, and the protection is named
 		// (JRN-REVIEW-ENERGY-001.C1).
-		{rule: ruleAllocProtected, binding: BindingProtection, phase: phasePropose, lower: allocCeiling(allocate.WaitProtection)},
-		{rule: ruleAllocated, binding: BindingLatest, phase: phasePropose, lower: allocCeiling(allocate.WaitNone)},
+		{claim: claimShared, rule: ruleAllocProtected, binding: BindingProtection, phase: phasePropose, lower: allocCeiling(allocate.WaitProtection)},
+		{claim: claimShared, rule: ruleAllocated, binding: BindingLatest, phase: phasePropose, lower: allocCeiling(allocate.WaitNone)},
 		// A raise or start the loop holds back for the one change a step allows
 		// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
-		{rule: ruleOneChange, binding: BindingOneChange, phase: phaseRecord},
+		{claim: claimWaits, rule: ruleOneChange, binding: BindingOneChange, phase: phaseRecord},
 		// A demand the standing policy keeps off a discharging battery draws
 		// only surplus: its guaranteed draw is withheld at its source
 		// ([Config.guaranteedDraw]), and this names it where that is what holds
 		// the load back (REQ-BATTERY-DRAW-001.C4).
-		{rule: ruleBatteryHold, binding: BindingBattery, phase: phaseRecord},
+		{claim: claimShared, rule: ruleBatteryHold, binding: BindingBattery, phase: phaseRecord},
 		// Device protections, then one-off requests, then the standing policy's
 		// scheduled forced runs (a request outranks a scheduled run).
-		{rule: ruleProtection, binding: BindingProtection, phase: phaseGate},
-		{rule: ruleRequest, binding: BindingRequest, phase: phasePropose},
-		{rule: ruleScheduledRun, binding: BindingScheduledRun, phase: phasePropose},
+		{claim: claimBounds, rule: ruleProtection, binding: BindingProtection, phase: phaseGate},
+		{claim: claimBounds, rule: ruleRequest, binding: BindingRequest, phase: phasePropose},
+		{claim: claimBounds, rule: ruleScheduledRun, binding: BindingScheduledRun, phase: phasePropose},
 		// Control tuning of the system's own, then the objective: the continuous
 		// controller's limits.
-		{rule: ruleMinOffHold, binding: BindingNoSustainedSurplus, phase: phasePropose},
-		{rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: continuousLimit(continuous.NotSustained)},
-		{rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: continuousLimit(continuous.Latest)},
-		{rule: ruleController, binding: BindingHysteresis, phase: phasePropose, limit: continuousLimit(continuous.Hysteresis)},
-		{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: continuousLimit(continuous.Maximum), overTie: []ruleID{ruleAllocated}},
-		{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: continuousLimit(continuous.Unconfirmed)},
-		{rule: ruleController, binding: BindingHeadroom, phase: phasePropose, limit: continuousLimit(continuous.Headroom)},
-		{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: continuousLimit(continuous.Awaiting)},
-		{rule: ruleController, binding: BindingCycling, phase: phasePropose, limit: continuousLimit(continuous.Cycling)},
-		{rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: continuousLimit(continuous.ImportCap)},
+		{claim: claimWaits, rule: ruleMinOffHold, binding: BindingNoSustainedSurplus, phase: phasePropose},
+		{claim: claimWaits, rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: continuousLimit(continuous.NotSustained)},
+		{claim: claimWaits, rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: continuousLimit(continuous.Latest)},
+		{claim: claimWaits, rule: ruleController, binding: BindingHysteresis, phase: phasePropose, limit: continuousLimit(continuous.Hysteresis)},
+		{claim: claimBounds, rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: continuousLimit(continuous.Maximum), overTie: []ruleID{ruleAllocated}},
+		{claim: claimBounds, rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: continuousLimit(continuous.Unconfirmed)},
+		{claim: claimBounds, rule: ruleController, binding: BindingHeadroom, phase: phasePropose, limit: continuousLimit(continuous.Headroom)},
+		{claim: claimWaits, rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: continuousLimit(continuous.Awaiting)},
+		{claim: claimBounds, rule: ruleController, binding: BindingCycling, phase: phasePropose, limit: continuousLimit(continuous.Cycling)},
+		{claim: claimShared, rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: continuousLimit(continuous.ImportCap)},
 		// The on/off controller's limits.
-		{rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: onOffLimit(onoff.NotSustained)},
-		{rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: onOffLimit(onoff.Latest)},
-		{rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: onOffLimit(onoff.Unconfirmed)},
-		{rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: onOffLimit(onoff.Awaiting)},
-		{rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: onOffLimit(onoff.ImportCap)},
-		{rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: onOffLimit(onoff.Running), overTie: []ruleID{ruleAllocated}},
+		{claim: claimWaits, rule: ruleController, binding: BindingNoSustainedSurplus, phase: phasePropose, limit: onOffLimit(onoff.NotSustained)},
+		{claim: claimWaits, rule: ruleController, binding: BindingLatest, phase: phasePropose, limit: onOffLimit(onoff.Latest)},
+		{claim: claimBounds, rule: ruleController, binding: BindingUnconfirmed, phase: phasePropose, limit: onOffLimit(onoff.Unconfirmed)},
+		{claim: claimWaits, rule: ruleController, binding: BindingAwaitingLoadReading, phase: phasePropose, limit: onOffLimit(onoff.Awaiting)},
+		{claim: claimShared, rule: ruleController, binding: BindingImportCap, phase: phasePropose, limit: onOffLimit(onoff.ImportCap)},
+		{claim: claimBounds, rule: ruleController, binding: BindingMaximum, phase: phasePropose, limit: onOffLimit(onoff.Running), overTie: []ruleID{ruleAllocated}},
 	}
 }
 

@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS-C9-TEST-2
+type: evidence
+title: test evidence for SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C9
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-31T23:26:20.135093Z"
+artifact:
+  kind: external
+  reference: internal/config/limits_doc_test.go::TestTheDocumentsStateWhatTheLatestStartAllowsFor
+  artifact_version: c98e78ea71a53b5525878454da56b8ca4ca8d236
+attested_by: crun-b551ae41cca2084f
+links:
+  - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C9
+    type: satisfies

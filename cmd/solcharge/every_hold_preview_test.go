@@ -10,8 +10,9 @@ import (
 // DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD, OBL-USABILITY-001.C3: a load the
 // peak cap leaves no room for, whose minimum off time is still running, is
 // promised no start on returning room: every preview gives the time it is not
-// started before. With the time passed (near-miss) they promise the start when
-// room returns.
+// started before, naming the protection ahead of the cap
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME). With the time passed
+// (near-miss) they promise the start when room returns.
 func TestPreviewsOfNoRoomKeepAProtectionTime(t *testing.T) {
 	for _, c := range []struct {
 		name, minOff string
@@ -33,7 +34,7 @@ func TestPreviewsOfNoRoomKeepAProtectionTime(t *testing.T) {
 					t.Helper()
 					want := none + "It starts "
 					if c.held {
-						want = none + "It is not started before "
+						want = "Does not run now. " + offTimeWords + " It is not started before "
 					}
 					if !strings.HasPrefix(words, want) {
 						t.Errorf("%s previews %q, want %q", what, words, want)
@@ -54,15 +55,19 @@ func TestPreviewsOfNoRoomKeepAProtectionTime(t *testing.T) {
 
 // DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD, OBL-USABILITY-001.C3,
 // REQ-SELF-STOPPED-LOAD-001.C3: with a restart wait and a minimum off time
-// both running, the previews give the later of the two, whichever it is.
+// both running, the previews give the later of the two, whichever it is. Under a
+// peak cap with no room all three name the protection ahead of the self-stop and
+// the cap (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
 func TestPreviewsGiveTheLaterOfARestartAndAProtectionTime(t *testing.T) {
 	for _, c := range []struct {
 		name, minOff, interval string
 		off                    time.Duration
-		restartLater           bool
+		restartLater, capped   bool
 	}{
-		{"restart interval longer", "min_off: 5m", "45m", 5 * time.Minute, true},
-		{"restart interval shorter", "min_off: 20m", "5m", 20 * time.Minute, false},
+		{"restart interval longer", "min_off: 5m", "45m", 5 * time.Minute, true, false},
+		{"restart interval shorter", "min_off: 20m", "5m", 20 * time.Minute, false, false},
+		{"restart interval longer, capped", "min_off: 5m", "45m", 5 * time.Minute, true, true},
+		{"restart interval shorter, capped", "min_off: 20m", "5m", 20 * time.Minute, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l := heldWalkOf(t, []string{"min_off: 1s", c.minOff},
@@ -86,12 +91,25 @@ func TestPreviewsGiveTheLaterOfARestartAndAProtectionTime(t *testing.T) {
 				}
 				stop()
 				l.drawsAfter(time.Minute)
+				if c.capped {
+					l.limit = peakCap
+					l.room(floorW - 1)
+					capped := policyJSON(chargerFirst, fmt.Sprintf(`"peak_import_cap_w":%g,`, importCapW))
+					if a := l.change(capped); !a.Accepted {
+						t.Fatalf("the change was answered %+v", a)
+					}
+					l.drawsAfter(10 * time.Second)
+				}
 				// The load's reason gives the protection's end first, and the
 				// restart's once that has passed.
 				offEnds := l.timeInReason("heater")
 				target := l.previewOf("heater", `"command":"target","kwh":1`).Words
 				forced := l.previewOf("heater", kindsShort).Words
-				row := l.rows(policyJSON(chargerFirst, ""))["hot"]
+				var cap string
+				if c.capped {
+					cap = fmt.Sprintf(`"peak_import_cap_w":%g,`, importCapW)
+				}
+				row := l.rows(policyJSON(chargerFirst, cap))["hot"]
 				want := offEnds
 				if c.restartLater {
 					l.drawsAfter(offEnds.Add(15 * time.Second).Sub(l.r.vclk.Now()))
@@ -102,6 +120,9 @@ func TestPreviewsGiveTheLaterOfARestartAndAProtectionTime(t *testing.T) {
 				for what, words := range map[string]string{"the target": target, "the forced run": forced, "the policy change": row} {
 					if !strings.Contains(words, "no earlier than "+minuteFrom(want)) {
 						t.Errorf("%s previews %q, want the time %s", what, words, minuteFrom(want))
+					}
+					if named := "Does not run now. " + offTimeWords; c.capped && !strings.HasPrefix(words, named) {
+						t.Errorf("%s previews %q, want %q", what, words, named)
 					}
 				}
 			})

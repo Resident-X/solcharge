@@ -711,7 +711,8 @@ type Snapshot struct {
 	// when the snapshot was read.
 	sent []float64
 	// room is each load's room under the site's hard limit.
-	room []core.Room
+	room  []core.Room
+	count SiteCount
 	// stepA and stepW are each load's observed step in amps and in watts,
 	// zero for none.
 	stepA, stepW []float64
@@ -819,8 +820,18 @@ func (f *Interface) Snapshot() Snapshot {
 	for i := range f.drv {
 		s.stepA[i], s.stepW[i] = f.observedStep(i, f.coreConfig(i, s.reps[i].Voltage, s.at))
 	}
-	s.room = f.siteRooms(s)
+	s.room, s.count = f.siteRooms(s)
 	return s
+}
+
+// SiteCount is the site's hard limit and the named load's count against it on
+// the snapshot, both in amps, and the amps a watt of it draws.
+func (s Snapshot) SiteCount(name string) (limitA, countA, ampsPerW float64) {
+	i, ok := s.by.byKey[name]
+	if !ok || i >= len(s.count.CountA) {
+		return 0, 0, 0
+	}
+	return s.count.LimitA, s.count.CountA[i], s.count.AmpsPerW[i]
 }
 
 // Inputs are the decision core's inputs for the named load on the snapshot:

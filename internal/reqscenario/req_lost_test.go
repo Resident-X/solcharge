@@ -1,6 +1,7 @@
 package reqscenario_test
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"testing"
@@ -321,12 +322,15 @@ func TestASecondLoadsRaiseCountsTheFirstAtTheHigherOfItsCommandAndItsDraw(t *tes
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			// Refused the raise, it runs at the highest level that fits beside
+			// the first as counted.
+			held := math.Max(second, math.Floor((c.limit-math.Max(c.drawW, first))/p.StepW+1e-9)*p.StepW)
 			switch got := reach(t, c.limit, c.drawW); {
 			case got == target[c.drawW]:
 				if !c.want {
 					t.Errorf("second load raised to %v W with the first commanded %v W and drawing %v W under a site limit of %v W, want it refused", got, first, c.drawW, c.limit)
 				}
-			case got == second:
+			case got == held:
 				if c.want {
 					t.Errorf("second load refused a raise to %v W with the first commanded %v W and drawing %v W under a site limit of %v W, want it raised", target[c.drawW], first, c.drawW, c.limit)
 				}

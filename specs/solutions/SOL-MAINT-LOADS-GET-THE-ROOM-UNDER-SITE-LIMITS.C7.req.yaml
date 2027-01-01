@@ -1,0 +1,12 @@
+id: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C7
+type: criterion
+title: A latest start allows for another load's deadline demands under a shared site limit
+status: active
+version: 3
+measurement_type: binary
+verification: test
+text: |
+  Through the decision boundary in virtual time, where an import limit or the site hard limit keeps two loads from running together, a latest start allows for the other load's deadline demands. Positive: beside another load's demand the start is earlier than alone. Near-miss: where both fit together neither starts earlier. Boundary: a pair just reachable one after the other. Out of scope: whether both deadlines are met, and house load that rises after the latest start.
+links:
+  - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS
+    type: criterion-of

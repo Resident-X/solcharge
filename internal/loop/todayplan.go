@@ -91,6 +91,10 @@ type TodayDemand struct {
 // todayFacts are what a look at today needs of one load, all of it read, none
 // written: a decision and a preview both build it, from the loop's own records.
 type todayFacts struct {
+	// startW and lead are what a latest start is worked out from, as the
+	// decision's are.
+	startW  float64
+	lead    func(key string) func(time.Time, time.Duration) time.Duration
 	zone    *time.Location
 	now     time.Time
 	cfg     core.Config
@@ -228,7 +232,11 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 	case remaining <= 0:
 		td.HasVerdict, td.Met, td.Reached = true, true, true
 	case !by.IsZero():
-		facts := deadline.Facts{Now: at, AchievableW: f.cfg.AchievableW(f.in), OffLeft: f.cfg.OffLeft(f.prev, at)}
+		facts := deadline.Facts{Now: at, AchievableW: f.cfg.AchievableW(f.in), OffLeft: f.cfg.OffLeft(f.prev, at),
+			StartW: f.startW, MostW: f.cfg.CeilingW(), TakenWh: delivered}
+		if f.lead != nil {
+			facts.Lead = f.lead(e.Name)
+		}
 		var prior deadline.Standing
 		if occ := f.pending(e.Name, s); occ != nil && td.State == TodayActive {
 			prior = occ.Standing()
@@ -266,9 +274,10 @@ func (f todayFacts) judge(td *TodayDemand, e demand.Entry, s, en time.Time, serv
 }
 
 // inForce is whether the served demand is the one the load's latest decision
-// is serving: the same demand, occurrence and target.
+// is serving: the same demand, occurrence, target and deadline.
 func (f todayFacts) inForce(sv demand.Served) bool {
 	return f.live.Demand == sv.Key && f.live.HasTarget && !f.live.Deadline.IsZero() &&
+		f.live.Deadline.Equal(sv.By) &&
 		f.live.start.Equal(sv.Start) && f.live.TargetWh == sv.TargetWh
 }
 
@@ -324,7 +333,7 @@ func (l *Loop) todayFor(name string, entries []demand.Entry, ov demand.Override,
 	if len(entries) == 0 {
 		return nil
 	}
-	f := todayFacts{zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
+	f := todayFacts{startW: snap.look.Load(name).StartW, lead: func(key string) func(time.Time, time.Duration) time.Duration { return snap.look.Lead(name, key) }, zone: l.o.Loads.Zone(), now: snap.now, cfg: snap.cfg, in: snap.in, prev: snap.prev, ov: ov, book: l.books[name], live: l.progress[name]}
 	if snap.recap {
 		f.live = Progress{}
 	}
@@ -360,12 +369,31 @@ func (l *Loop) holdToday(today []TodayDemand, name, entry string, lim core.Force
 	}
 }
 
+// holdBarredRun marks the scheduled run's row where the limits leave it no
+// room and a bar holds the load too. The decision's reason names the bar in the
+// limit's place, so the row is judged as a preview judges it
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+func holdBarredRun(today []TodayDemand, p pending, now time.Time) {
+	run := p.cfg.ForcedRunNow(p.in, p.prev, now)
+	if !run.Hold.Holds() || !run.Limit.Holds() || run.Limit.LevelW > 0 {
+		return
+	}
+	for i := range today {
+		td := &today[i]
+		if td.Entry.Name == p.in.Standing.Entry && td.Entry.Kind == demand.KindRun && td.State == TodayActive && !td.BoundMet {
+			td.Held, td.Hold, td.Limit, td.StopExpected, td.StopUnknown = true, run.Hold, run.Limit, time.Time{}, false
+		}
+	}
+}
+
 // todaySnap is the snapshot's view of one load at a decision.
 type todaySnap struct {
 	now  time.Time
 	cfg  core.Config
 	in   core.Inputs
 	prev core.State
+	// look is what the latest starts read of the loads, as they are shown.
+	look deadline.Outlook
 	// recap says the verdicts are judged under a cap other than the one in force.
 	recap bool
 }
@@ -377,10 +405,10 @@ func rankedToday(all []TodayDemand) []TodayDemand {
 	return all
 }
 
-// previewInputs are the load's inputs as a preview judges its holds: the
-// snapshot's, with whether a commissioning pass covers the load and whether a
-// check claims it, which the load gate judges and the decision does not.
-func (l *Loop) previewInputs(name string, snap load.Snapshot) core.Inputs {
+// judgedInputs are the load's inputs as the decision and a preview judge its
+// holds: the snapshot's, with whether a commissioning pass covers the load and
+// whether a check claims it, which the load gate judges.
+func (l *Loop) judgedInputs(name string, snap load.Snapshot) core.Inputs {
 	in := snap.Inputs(name)
 	covered := false
 	r, reported := snap.Report(name)
@@ -403,7 +431,7 @@ func holds(run core.ForcedRun) bool {
 // outlast. A held row states no verdict and no time it is expected
 // by. A scheduled run that a limit holds below its power says so, as the plan
 // in force does (OBL-USABILITY-001.C3, REQ-LIMITED-FORCED-RUN-002.C1).
-func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in core.Inputs, now time.Time) {
+func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) {
 	for i := range rows {
 		td := &rows[i]
 		if !td.Applies || td.State == TodayEnded || td.Reached || td.BoundMet {
@@ -413,7 +441,16 @@ func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in cor
 		if td.Entry.Kind == demand.KindRun && in.Request.Kind == core.RequestNone {
 			asked.Request = core.Request{Kind: core.RequestForced, W: td.Entry.PowerW}
 		}
-		run := l.heldNow(name, cfg, asked, now)
+		// A scheduled run lowers no other load, so it is judged by the room
+		// there is now; a demand waits for room another load will give up.
+		var run core.ForcedRun
+		var held bool
+		if td.Entry.Kind == demand.KindRun {
+			run = l.heldNow(name, cfg, asked, now)
+			held = holds(run)
+		} else {
+			run, held = l.demandHeld(name, cfg, asked, now, look)
+		}
 		if td.State == TodayUpcoming {
 			h, o := run.Hold, run.Hold.Outlook()
 			lasts := o.Never || o.NotBefore.After(td.Start) || h.Stopped && (h.StopEndsAt.IsZero() || h.StopEndsAt.After(td.Start))
@@ -421,7 +458,7 @@ func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in cor
 				continue
 			}
 		}
-		if !holds(run) {
+		if !held {
 			// The one-off request's limit is not the scheduled run's.
 			if td.Entry.Kind == demand.KindRun && in.Request.Kind == core.RequestNone && td.State == TodayActive {
 				if r := cfg.ForcedRunNow(asked, l.states[name], now); r.Limit.Holds() {
@@ -447,9 +484,10 @@ func (l *Loop) PreviewPolicy(p config.Policy) []TodayDemand {
 	defer l.mu.Unlock()
 	snap := l.o.Loads.Snapshot()
 	now := snap.Time()
+	look := l.outlook(snap, l.shownAhead(snap, now, p.DemandsOf, l.bookOf, p.PeakImportCapW), now)
 	var all []TodayDemand
 	for _, n := range l.o.Loads.Names() {
-		cfg, in := snap.Config(n), l.previewInputs(n, snap)
+		cfg, in := snap.Config(n), l.judgedInputs(n, snap)
 		// Judged with the candidate's own import cap, so the load's live
 		// verdict, judged under another, is not shown for it.
 		recap := in.PeakCapW != p.PeakImportCapW
@@ -457,8 +495,8 @@ func (l *Loop) PreviewPolicy(p config.Policy) []TodayDemand {
 		sess, ended := l.sessionAt(n, cfg, in, now)
 		_, v := l.reqs[n].At(now, l.o.Loads.Zone(), sess, ended, cfg.Load.Conversion())
 		ov := l.overrideOf(n, v, sess, cfg, l.reportedLevel(n, snap, cfg, now))
-		rows := l.todayFor(n, p.DemandsOf(n), ov, todaySnap{now: now, cfg: cfg, in: in, prev: l.states[n], recap: recap})
-		l.holdRows(rows, n, cfg, l.governedAhead(n, p.DemandsOf(n), ov, cfg, requested(in, v), now), now)
+		rows := l.todayFor(n, p.DemandsOf(n), ov, todaySnap{now: now, cfg: cfg, in: in, prev: l.states[n], recap: recap, look: look})
+		l.holdRows(rows, n, cfg, l.governedAhead(n, p.DemandsOf(n), ov, cfg, requested(in, v), now, look), now, look)
 		all = append(all, rows...)
 	}
 	return rankedToday(all)
@@ -573,11 +611,18 @@ func (l *Loop) PreviewWithdraw(name string, kind request.Kind) (RequestPreview, 
 // decision's instant. The caller holds mu.
 func (l *Loop) preview(name string, cand request.Book, p RequestPreview) RequestPreview {
 	snap := l.o.Loads.Snapshot()
-	cfg, in, now := snap.Config(name), l.previewInputs(name, snap), snap.Time()
+	cfg, in, now := snap.Config(name), l.judgedInputs(name, snap), snap.Time()
 	zone := l.o.Loads.Zone()
 	sess, ended := l.sessionAt(name, cfg, in, now)
 	_, v0 := l.reqs[name].At(now, zone, sess, ended, cfg.Load.Conversion())
 	_, v1 := cand.At(now, zone, sess, ended, cfg.Load.Conversion())
+	books := func(n string) request.Book {
+		if n == name {
+			return cand
+		}
+		return l.bookOf(n)
+	}
+	look := l.outlook(snap, l.shownAhead(snap, now, l.standingOf, books, in.PeakCapW), now)
 	p.Now, p.NoChange = now.In(zone), sameView(v0, v1)
 	switch {
 	case p.Withdrawn:
@@ -588,7 +633,7 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 		// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION,
 		// DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST).
 		served := demand.ServedDemands(zone, l.standing[name], l.windowOcc(name), now, ov)
-		out := demand.ResolveWithPlans(zone, l.standing[name], l.windowOcc(name), now, ov, l.plansAhead(name, served, cfg, in, now))
+		out := demand.ResolveWithPlans(zone, l.standing[name], l.windowOcc(name), now, ov, l.plansAhead(name, served, cfg, in, now, look))
 		p.After = After{Stop: v1.Command == request.Stop, Forced: v1.Command == request.Forced, ForcedW: v1.W, ForcedEnds: v1.Ends,
 			Target: v1.Target.Set(), TargetText: v1.Target.Text, Standing: out.Entry, Governed: out.Governed,
 			TargetReached: ov.Reached(), AllReached: out.Reached && !v1.Target.Set(), Now: p.Now}
@@ -623,7 +668,7 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 					h.Stopped = p.After.Stop
 					p.After.Held = h
 				}
-			} else if run := l.heldNow(name, cfg, with, now); holds(run) {
+			} else if run, held := l.demandHeld(name, cfg, with, now, look); held {
 				p.After.Held, p.After.HeldLimit = run.Hold, run.Limit
 			}
 		}
@@ -639,7 +684,7 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 			p.Until = v1.EndsAt.In(zone)
 		}
 	case p.Kind == request.Goal:
-		l.previewTarget(name, &p, v1, sess, cfg, in, l.reportedLevel(name, snap, cfg, now), now)
+		l.previewTarget(name, &p, v1, sess, cfg, in, l.reportedLevel(name, snap, cfg, now), now, look)
 		p.EndsWithSession = !cfg.Load.AlwaysAvailable
 	}
 	return p
@@ -647,7 +692,7 @@ func (l *Loop) preview(name string, cand request.Book, p RequestPreview) Request
 
 // previewTarget is a target's expectation: the demand the one-off target
 // governs, judged by the planning step the decision takes. The caller holds mu.
-func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, sess request.Session, cfg core.Config, in core.Inputs, lv levelReading, now time.Time) {
+func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, sess request.Session, cfg core.Config, in core.Inputs, lv levelReading, now time.Time, look deadline.Outlook) {
 	zone := l.o.Loads.Zone()
 	ov := l.overrideOf(name, v, sess, cfg, lv)
 	served := demand.ServedDemands(zone, l.standing[name], l.windowOcc(name), now, ov)
@@ -662,7 +707,7 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 		return
 	}
 	// A held load's target states no verdict and declares no miss.
-	if run := l.heldNow(name, cfg, l.governedAhead(name, l.standing[name], ov, cfg, requested(in, v), now), now); holds(run) {
+	if run, held := l.demandHeld(name, cfg, l.governedAhead(name, l.standing[name], ov, cfg, requested(in, v), now, look), now, look); held {
 		p.Hold, p.Limit = run.Hold, run.Limit
 		if !s.By.IsZero() {
 			p.Deadline = s.By.In(zone)
@@ -684,7 +729,8 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 	}
 	f := todayFacts{book: l.books[name], live: l.progress[name]}
 	occ := f.pending(s.Key, s.Start)
-	facts := l.factsAhead(name, cfg, in, now)
+	facts := l.factsAhead(name, cfg, in, now, look)
+	facts.TakenWh, facts.Lead = s.DeliveredWh, facts.Leads(s.Key)
 	j := planAhead(cfg, lr, facts, occ, s.By, remaining)
 	p.Deadline, p.NeedsGrid = s.By.In(zone), j.Plan.Urgent
 	var expected time.Time
@@ -710,8 +756,10 @@ func (l *Loop) previewTarget(name string, p *RequestPreview, v request.View, ses
 
 // factsAhead is what a look at the next decision's plan reads of the load. The
 // caller holds mu.
-func (l *Loop) factsAhead(name string, cfg core.Config, in core.Inputs, now time.Time) deadline.Facts {
-	return deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now)}
+func (l *Loop) factsAhead(name string, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) deadline.Facts {
+	return deadline.Facts{Now: now, AchievableW: cfg.AchievableW(in), OffLeft: cfg.OffLeft(l.states[name], now),
+		StartW: look.Load(name).StartW, MostW: cfg.CeilingW(),
+		Leads: func(key string) func(time.Time, time.Duration) time.Duration { return look.Lead(name, key) }}
 }
 
 // planAhead is the decision's planning step for one demand, read only: from
@@ -728,18 +776,19 @@ func planAhead(cfg core.Config, lr deadline.Learner, facts deadline.Facts, occ *
 // demand, worked out without stepping the deadline records. As there, a demand
 // whose occurrence is finished, or whose target is reached, has none. The
 // caller holds mu.
-func (l *Loop) plansAhead(name string, served []demand.Served, cfg core.Config, in core.Inputs, now time.Time) map[string]deadline.Plan {
+func (l *Loop) plansAhead(name string, served []demand.Served, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) map[string]deadline.Plan {
 	var lr deadline.Learner
 	if x := l.learners[name]; x != nil {
 		lr = *x
 	}
-	f, facts := todayFacts{book: l.books[name]}, l.factsAhead(name, cfg, in, now)
+	f, facts := todayFacts{book: l.books[name]}, l.factsAhead(name, cfg, in, now, look)
 	plans := map[string]deadline.Plan{}
 	for _, d := range demand.DeadlinesOf(served) {
 		occ := f.pending(d.Key, d.Start)
 		if occ != nil && occ.Done || d.DeliveredWh >= d.TargetWh {
 			continue
 		}
+		facts.TakenWh, facts.Lead = d.DeliveredWh, facts.Leads(d.Key)
 		plans[d.Key] = planAhead(cfg, lr, facts, occ, d.Deadline, d.TargetWh-d.DeliveredWh).Plan
 	}
 	return plans
@@ -765,16 +814,45 @@ func (l *Loop) heldNow(name string, cfg core.Config, in core.Inputs, now time.Ti
 	return cfg.HeldNow(in, l.states[name], now, d.Command.W())
 }
 
+// demandHeld is [core.Config.DemandHeld] in the room the outlook leaves the
+// load, an import cap's room being what the house load now leaves of it, more
+// than all of it on surplus (DEC-PREVIEW-START-PROMISE-FROM-EVERY-HOLD). The
+// caller holds mu.
+func (l *Loop) demandHeld(name string, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) (core.ForcedRun, bool) {
+	d, _ := (Core{}).Decide(cfg, in, l.states[name], now)
+	x := look.Load(name)
+	// The outlook's cap is less the recent mean house load; a hold is read
+	// from the house load now.
+	capW := x.CapW + l.house.mean(now, l.houseOver) - l.houseNow(cfg, in, now)
+	return cfg.DemandHeld(in, l.states[name], now, d.Command.W(), capW, x.LeftA, x.AmpsPerW)
+}
+
+// houseNow is the grid's import as it reads now less what the controlled loads
+// draw, so room another load will give up is not counted against a cap; zero
+// with no fresh reading, and below zero on surplus. The caller holds mu.
+func (l *Loop) houseNow(cfg core.Config, in core.Inputs, now time.Time) float64 {
+	if !cfg.Site.Grid.Fresh(in.Site.Grid, now) {
+		return 0
+	}
+	w, snap := in.Site.Grid.Value, l.o.Loads.Snapshot()
+	for _, n := range l.o.Loads.Names() {
+		if r, ok := snap.Report(n); ok && snap.Config(n).DrawFresh(r.Draw, now) {
+			w -= max(r.Draw.Value, 0)
+		}
+	}
+	return w
+}
+
 // governedAhead gives the inputs what the next decision would read of the
 // load's standing demands and one-off target, worked out without stepping any
 // record. The caller holds mu.
-func (l *Loop) governedAhead(name string, entries []demand.Entry, ov demand.Override, cfg core.Config, in core.Inputs, now time.Time) core.Inputs {
+func (l *Loop) governedAhead(name string, entries []demand.Entry, ov demand.Override, cfg core.Config, in core.Inputs, now time.Time, look deadline.Outlook) core.Inputs {
 	if len(entries) == 0 && ov.TargetWh <= 0 {
 		return in
 	}
 	zone := l.o.Loads.Zone()
 	served := demand.ServedDemands(zone, entries, l.windowOcc(name), now, ov)
-	out := demand.ResolveWithPlans(zone, entries, l.windowOcc(name), now, ov, l.plansAhead(name, served, cfg, in, now))
+	out := demand.ResolveWithPlans(zone, entries, l.windowOcc(name), now, ov, l.plansAhead(name, served, cfg, in, now, look))
 	return governedBy(in, out, cfg)
 }
 
@@ -787,6 +865,12 @@ func governedBy(in core.Inputs, out demand.Outcome, cfg core.Config) core.Inputs
 	}
 	return in
 }
+
+// standingOf is the load's standing demands in force. The caller holds mu.
+func (l *Loop) standingOf(name string) []demand.Entry { return l.standing[name] }
+
+// bookOf is the load's one-off requests in force. The caller holds mu.
+func (l *Loop) bookOf(name string) request.Book { return l.reqs[name] }
 
 // windowOcc is the load's standing demands' window records, read only.
 func (l *Loop) windowOcc(name string) map[string]demand.Occurrence {

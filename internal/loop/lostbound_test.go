@@ -15,8 +15,9 @@ import (
 // with the car counted at that command, until its fail-safe time has passed.
 // The van's surplus leaves it a level just under the 2300 W the car leaves
 // (1955 W), exactly at it (2300 W) and just over it (2415 W): the first two
-// are passed inside the fail-safe time, the third is refused until it has
-// passed and passed once the car counts at its fail-safe draw.
+// are passed inside the fail-safe time, the third is held at the highest level
+// that fits until it has passed and passed once the car counts at its
+// fail-safe draw.
 func TestLostLoadAtItsHighCommandBoundsTheOtherLoadsGrants(t *testing.T) {
 	for _, c := range []struct {
 		name          string
@@ -25,7 +26,7 @@ func TestLostLoadAtItsHighCommandBoundsTheOtherLoadsGrants(t *testing.T) {
 	}{
 		{"just under the limit", 2200, 1955, 1955},
 		{"exactly at the limit", 2500, 2300, 2300},
-		{"just over the limit", 2700, 0, 2415},
+		{"just over the limit", 2700, 2300, 2415},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			text := strings.Replace(fixture, "hard_limit_a: 40", "hard_limit_a: 30", 1)

@@ -201,8 +201,9 @@ func TestTheSecondGivesWayWhenTheFirstsDrawRecovers(t *testing.T) {
 // counts at the higher of its command and its draw. The surplus is the same
 // under every limit, so the second is offered the same released level each
 // time; the first draws well under its capped command, so under a limit one
-// step short of the command plus that level the second is refused (counting
-// the first at its draw would admit it), and at the limit it runs.
+// step short of the command plus that level the second runs a step under it
+// (counting the first at its draw would admit the level itself), and at the
+// limit it runs at it.
 func TestTheHardLimitStillCountsTheFirstAtTheHigherOfCommandAndDraw(t *testing.T) {
 	var surplusW float64
 	reach := func(t *testing.T, limitW, volts float64) (first, second float64) {
@@ -229,8 +230,8 @@ func TestTheHardLimitStillCountsTheFirstAtTheHigherOfCommandAndDraw(t *testing.T
 	if draw+second > shortW || first+second <= shortW {
 		t.Fatalf("the limit %v W cannot tell the counts apart (first %v W, draw %v W, second %v W)", shortW, first, draw, second)
 	}
-	if f, s := reach(t, shortW, volts); s != 0 {
-		t.Errorf("under a limit %v W short of the first's command %v W and the second's %v W the second is at %v W (first %v W), want it refused: the first counts at its command, not its draw %v W", clear.StepW, first, second, s, f, draw)
+	if f, s := reach(t, shortW, volts); s != second-clear.StepW {
+		t.Errorf("under a limit %v W short of the first's command %v W and the second's %v W the second is at %v W (first %v W), want the highest level that fits %v W: the first counts at its command, not its draw %v W", clear.StepW, first, second, s, f, second-clear.StepW, draw)
 	}
 }
 

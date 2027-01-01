@@ -1,0 +1,19 @@
+id: EVD-SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS-C2-TEST-2
+type: evidence
+title: test evidence for SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C2
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2026-12-31T23:26:19.528207Z"
+artifact:
+  kind: external
+  references:
+    - internal/loop/siteroom_test.go::TestAForcedRunAndASurplusLoadShareTheHardLimit,TestAForcedRunAskedSecondLowersNothing,TestAForcedRunRisesIntoTheRoomASurplusLoadLeaves
+    - internal/loop/siteroom_settle_test.go::TestTheSettledLevelsAreThoseOfAFreshStart
+    - internal/loop/held_memory_test.go::TestALoadOffAfterACappedRunStartsAtWhatFits
+  artifact_version: c98e78ea71a53b5525878454da56b8ca4ca8d236
+attested_by: crun-b551ae41cca2084f
+links:
+  - target: SOL-MAINT-LOADS-GET-THE-ROOM-UNDER-SITE-LIMITS.C2
+    type: satisfies
