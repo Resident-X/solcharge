@@ -54,7 +54,7 @@ func TestJoinedChecksJudgeTheImportLimitTogether(t *testing.T) {
 	}
 }
 
-// A load whose command is all that is left on, with less than the excess to
+// REQ-CAP-REDUCTION-001.C2: a load whose command is all that is left on, with less than the excess to
 // give, must be off: "every load off" is the only way short of the excess.
 func TestJoinedChecksFailAShortfallWithALoadStillOn(t *testing.T) {
 	rec := &recorder{TB: t}
