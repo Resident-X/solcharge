@@ -12,11 +12,19 @@ import (
 // take effect while the others are in force, with the rule that forbids it.
 // A listed case never counts as holding.
 func forbidden(c combo, element string) string {
-	switch {
-	case element == "limit" && c.limit == "I" && c.set == "D" && c.demand == "D1":
+	switch element + " " + c.full() {
+	case "limit D/P1/I/D1",
+		"limit D/P2/I/D1":
 		return "surplus-only demands draw no grid under a steady house load, so no import reaches the limit (DEF-DEMAND)"
-	case element == "surplus-only" && c.limit == "I" && c.set == "D" && c.demand == "D4":
-		return "a steady house load leaving surplus short of the higher load's most feeds it first by rank, so the surplus-only load never runs beside an urgent deadline demand that imports past the limit (DEF-GUARANTEED-DRAW, REQ-GUARANTEED-DRAW-FIRST-001.C1)"
+	case "limit B/P1/I/D1/site-silent",
+		"limit B/P1/I/D1/meter-silent/on-higher",
+		"limit E/P1/I/D1/E3-own-choice/on-higher",
+		"limit E/P1/I/D1/E3-own-choice/on-lower",
+		"limit E/P1/I/D1/E4-less/on-higher":
+		return "surplus-only demands have no guaranteed draw, so no load here draws the import the limit would hold (DEF-DEMAND, DEF-GUARANTEED-DRAW)"
+	case "event E/P2/H/D1/E4-less/on-lower",
+		"event E/P2/H/D2/E4-less/on-lower":
+		return "the higher load is given the room under the site's hard limit first, by its rank or as a forced run, so the lower on/off load is never on while it would draw less (OBL-SAFETY-001.C8, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME)"
 	}
 	return ""
 }
@@ -88,6 +96,14 @@ func (tr *trace) tookEffect(element string) bool {
 	case "E1-cap":
 		return from(func(k int) bool { return tr.s[k].CapW > 0 && tr.s[k].GridNowW-tr.l(k, 0).DrawW-tr.l(k, 1).DrawW > 0 })
 	case "E2-surplus":
+		// With both loads on guaranteed draw, taken whatever the surplus
+		// (DEF-GUARANTEED-DRAW), a change of surplus is meant to alter little:
+		// it takes effect by reaching the decisions.
+		if c.demand == "D6" {
+			return from(func(k int) bool {
+				return tr.s[k].At > 12*minute && tr.s[k].GridW != tr.s[k-1].GridW
+			})
+		}
 		changed := 0
 		for k := 1; k < len(tr.s); k++ {
 			if tr.s[k].SurplusW != tr.s[k-1].SurplusW {
@@ -109,9 +125,21 @@ func (tr *trace) tookEffect(element string) bool {
 			return tr.l(k, i).DrawW < tr.l(k, i).LevelW-tr.p[i].ToleranceW && tr.s[k].At > 9*minute && tr.s[k].At < 45*minute
 		})
 	case "E5-register":
+		// The slower register yields less than the load draws, which is what
+		// the decisions count towards the target; where the latest start has
+		// passed or the load has not run, it cannot move earlier.
 		d := c.deadlineOn
+		const w = 300
 		return from(func(k int) bool {
-			return tr.s[k].At > 10*minute && tr.l(k, d).LatestStart != 0 && tr.l(k-1, d).LatestStart != 0 && tr.l(k, d).LatestStart < tr.l(k-1, d).LatestStart
+			if k < w || tr.s[k-w].At < 10*minute {
+				return false
+			}
+			drawn := 0.0
+			for j := k - w + 1; j <= k; j++ {
+				drawn += tr.l(j, d).DrawW / 3600
+			}
+			counted := tr.l(k, d).DeliveredWh - tr.l(k-w, d).DeliveredWh
+			return drawn > 100 && counted > 0 && counted < 0.7*drawn
 		})
 	case "E6-link":
 		return from(func(k int) bool { return tr.l(k, i).Lost })
@@ -211,9 +239,14 @@ func TestCombinedConditions(t *testing.T) {
 }
 
 // fastCombos are the sub-cases that stay in the build's run: between them the
-// condition of every check arises.
+// condition of every check arises. The surplus passing on to a smaller load
+// arises only where the higher load is on/off, in E/P3/H/D1/E2-surplus.
 func fastCombos() []string {
-	return []string{"A/P1/H/D6/forced-higher", "A/P1/I/D6/forced-higher"}
+	return []string{
+		"B/P1/I/D6/site-silent/forced-higher", "E/P1/H/D1/E3-own-choice/on-higher", "A/P4/H/D2",
+		"B/P2/H/D6/meter-silent/forced-lower,on-higher", "E/P1/D2/E1-cap", "E/P1/H/D4/E5-register",
+		"E/P1/H/D1/E6-link/on-higher", "E/P1/H/D1/E7-late/on-higher", "E/P3/H/D1/E2-surplus",
+	}
 }
 
 func pick(names []string) []combo {

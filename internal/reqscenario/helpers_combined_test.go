@@ -528,12 +528,17 @@ func (tr *trace) limitBound(k, i int) bool {
 }
 
 // protected is whether load i is an on/off load inside a minimum on or off time
-// at k, judged from the record.
+// at k, judged from the record. A load off since the run began is held its
+// minimum off time from when it was first seen stopped
+// (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 func (tr *trace) protected(k, i int) bool {
 	if !tr.c.onoff(i) {
 		return false
 	}
 	on := tr.l(k, i).LevelW > 0
+	if on && !tr.c.onoff(i) {
+		return false
+	}
 	want := tr.p[i].MinOff
 	if on {
 		want = tr.p[i].MinOn
@@ -543,7 +548,8 @@ func (tr *trace) protected(k, i int) bool {
 			return true
 		}
 	}
-	return false
+	// Off in every sample back to the start of the record.
+	return !on && tr.s[k].At <= want+settle && !slices.ContainsFunc(tr.s[:k], func(x rs.Sample) bool { return x.Loads[i].LevelW > 0 })
 }
 
 // found is what a check saw of one run: the samples where its condition arose
