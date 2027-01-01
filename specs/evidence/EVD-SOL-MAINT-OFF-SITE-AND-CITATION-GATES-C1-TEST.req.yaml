@@ -1,0 +1,16 @@
+id: EVD-SOL-MAINT-OFF-SITE-AND-CITATION-GATES-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-OFF-SITE-AND-CITATION-GATES.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2027-01-01T11:04:00.831634Z"
+artifact:
+  kind: external
+  reference: cmd/solcharge/core_dial_import_test.go::TestTheLoopAndTheCoreReachNoPackageThatDials,TestTheLoopAndTheCoreReachNoPackageThatAccepts,TestTheAcceptRuleJudgesByItsListOfNames,TestTheCoreDialRuleRefusesDirectAndIndirectChains
+  artifact_version: 7acb0b4cfddda653a8d6b4d7888b2679ca21a040
+attested_by: crun-081507a5661d596d
+links:
+  - target: SOL-MAINT-OFF-SITE-AND-CITATION-GATES.C1
+    type: satisfies
