@@ -1,7 +1,7 @@
 id: SOL-MAINT-OFF-SITE-AND-CITATION-GATES.C2
 type: criterion
 title: A test with no living citation and no listing fails the build
-status: active
+status: deprecated
 version: 1
 measurement_type: binary
 verification: test
@@ -10,3 +10,5 @@ text: |-
 links:
   - target: SOL-MAINT-OFF-SITE-AND-CITATION-GATES
     type: criterion-of
+attributes:
+  deprecation_reason: 'Already met by a stricter working gate: a test with no living citation fails, with no named list, outside the copied predecessor oracle'
