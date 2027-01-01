@@ -337,12 +337,20 @@ func (tr *trace) cutTwice() found {
 			}
 			removed[i] = tr.l(k-1, i).DrawW - tr.l(k, i).LevelW
 		}
-		need := tr.s[k].GridW - tr.entitledImport(k)
+		// The entitled import as the loads drew when the reading was taken.
+		guaranteed := 0.0
+		for i := range 2 {
+			guaranteed += math.Min(tr.guaranteed(k, i), tr.l(k-1, i).DrawW)
+		}
+		need := tr.s[k].GridW - math.Max(0, guaranteed-math.Max(0, tr.s[k].SurplusW))
 		if lim := tr.limitW(k); lim > 0 {
 			need = math.Max(need, tr.s[k].GridW-lim)
 		}
 		for i := range 2 {
-			if o := 1 - i; need > 0 && !tr.c.onoff(i) && removed[o] > tolW && removed[i]+tr.p[i].StepW >= need+tr.p[i].ExportMarginW {
+			// The other may still give what restores the export margin, and no
+			// more than that and a step.
+			if o := 1 - i; need > 0 && !tr.c.onoff(i) && removed[o] > tr.p[i].ExportMarginW+tr.p[i].StepW && removed[i]+tr.p[i].StepW >= need &&
+				-tr.s[k].GridNowW > tr.p[i].ExportMarginW+tr.p[i].StepW+tolW {
 				return true, fmt.Sprintf("load%d's reduction of %.0f W covers the %.0f W the reading shows, and load%d is reduced by %.0f W too", i, removed[i], need, o, removed[o])
 			}
 		}
