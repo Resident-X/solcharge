@@ -259,8 +259,12 @@ var dialSelectors = map[string][]string{
 
 // dials reports whether a name of the package at the import path is one of
 // dialSelectors.
-func dials(from, name string) bool {
-	return slices.ContainsFunc(dialSelectors[from], func(want string) bool {
+func dials(from, name string) bool { return named(dialSelectors, from, name) }
+
+// named reports whether a name of the package at the import path is one of
+// selectors.
+func named(selectors map[string][]string, from, name string) bool {
+	return slices.ContainsFunc(selectors[from], func(want string) bool {
 		if prefix, ok := strings.CutSuffix(want, "*"); ok {
 			return strings.HasPrefix(name, prefix)
 		}
@@ -283,6 +287,14 @@ func outboundCall(src []byte) (dialCall, error) {
 	if m := dialPattern.FindIndex(src); m != nil {
 		return dialCall{string(src[m[0]:m[1]]), 1 + bytes.Count(src[:m[0]], []byte("\n"))}, nil
 	}
+	return selectedName(src, dialSelectors)
+}
+
+// selectedName is the first use in one file's source of a name in selectors,
+// matched by import path and selector, or none (an empty name). A dot import of
+// one of their packages, or an unaliased one whose package name is not stated,
+// is itself a use.
+func selectedName(src []byte, selectors map[string][]string) (dialCall, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
 	if err != nil {
@@ -297,7 +309,7 @@ func outboundCall(src []byte) (dialCall, error) {
 		} else {
 			local, known = packageName(p)
 		}
-		_, listed := dialSelectors[p]
+		_, listed := selectors[p]
 		if !known {
 			if listed {
 				return dialCall{"unaliased import of " + p + ", whose package name is not stated", fset.Position(im.Pos()).Line}, nil
@@ -320,7 +332,7 @@ func outboundCall(src []byte) (dialCall, error) {
 			return true
 		}
 		from, name := imported[x.Name], sel.Sel.Name
-		if dials(from, name) {
+		if named(selectors, from, name) {
 			found = dialCall{from + "." + name, fset.Position(sel.Pos()).Line}
 		}
 		return true
