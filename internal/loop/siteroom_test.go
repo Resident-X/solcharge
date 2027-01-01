@@ -181,16 +181,16 @@ func TestAForcedRunAndASurplusLoadShareTheHardLimit(t *testing.T) {
 }
 
 // DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a forced run asked while a
-// surplus load draws lowers nothing: it takes the highest level that fits
-// beside it, and is off where its floor does not fit.
-func TestAForcedRunAskedSecondLowersNothing(t *testing.T) {
+// load draws surplus turns it down to what is left beside the run, and off
+// where that is below its floor.
+func TestAForcedRunAskedSecondTurnsTheSurplusLoadDown(t *testing.T) {
 	for _, c := range []struct {
 		name       string
 		limitW     float64
 		car, other float64
 	}{
-		{"the run takes what fits", 4600 + 2300, 4600, 2300},
-		{"its floor does not fit", 4600 + 1150, 4600, 0},
+		{"the surplus load turns down", 4600 + 2300, 2300, 4600},
+		{"what is left is below its floor", 4600 + 1150, 0, 4600},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := limitedPairWith(t, c.limitW, daytime("car solar", "car"), "  forced_runs:\n"+forcedRun("van", "11:10"),
@@ -314,24 +314,5 @@ func TestAnUnavailableLoadStartsAtOnceWhenItBecomesAvailable(t *testing.T) {
 				t.Errorf("half a minute after it becomes available the loads draw %v W and %v W, want 4600 and %v", car, vanW, c.van)
 			}
 		})
-	}
-}
-
-// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: where the load beside a
-// forced run falls for lack of surplus, the run rises into the room it leaves
-// and keeps it.
-func TestAForcedRunRisesIntoTheRoomASurplusLoadLeaves(t *testing.T) {
-	const limit = 4600 + 2300
-	p := limitedPairWith(t, limit, daytime("car solar", "car"), "  forced_runs:\n"+forcedRun("van", "11:10"),
-		"    - {load: van, demand: run van}\n    - {load: car, demand: car solar}\n")
-	p.within(t, 9*time.Minute, limit)
-	if car, vanW := p.within(t, 10*time.Minute, limit); car != 4600 || vanW != 2300 {
-		t.Fatalf("beside the car the run is at %v W and the car %v W, want 2300 and 4600", vanW, car)
-	}
-	p.site.SetSolar(simsite.Constant(500))
-	_, vanW := p.within(t, 20*time.Minute, limit)
-	p.loop.Stop()
-	if vanW != 4600 {
-		t.Errorf("with the surplus gone the run draws %v W, want its full 4600 W", vanW)
 	}
 }

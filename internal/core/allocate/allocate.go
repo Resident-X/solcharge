@@ -86,6 +86,9 @@ type Load struct {
 	unwaited bool
 	// Forced is set for a load under a forced run.
 	Forced bool
+	// ForcedW is the level the forced run would be given were the other loads
+	// to leave it all the room, zero where none would run.
+	ForcedW float64
 	// Protected is set for a running load a device protection forbids a stop.
 	Protected bool
 	// CountA is what the load is counted at against the site's hard limit, and
@@ -167,6 +170,9 @@ type Grant struct {
 	// and Why says so in plain words, naming the load or protection.
 	Wait Wait
 	Why  string
+	// Holder, for a forced run other loads keep down, says in plain words what
+	// holds the room and what ends the wait.
+	Holder string
 	// Rank and Group are what the energy ledger attributes by.
 	Rank  int
 	Group string
@@ -307,6 +313,7 @@ func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 func allocatePaired(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, next State) {
 	limited, short := entitle(cfg, pool, loads, order, grants)
 	giveWay(cfg, st, now, pool, limited, order, grants, short, next)
+	makeRoomForForced(pool.Room, loads, order, grants)
 }
 
 // entitle fills grants with what each load is entitled to: its share of the

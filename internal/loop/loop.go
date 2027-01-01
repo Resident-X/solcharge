@@ -916,6 +916,9 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) (order,
 		ld.ClaimW = p.cfg.ClaimW(in, p.prev, ld.TakesSpare, heldOff, ld.Protected, now)
 		ld.OwnClaimW = p.cfg.OwnClaimW(in, p.prev, ld.TakesSpare, heldOff, ld.Protected, now)
 		_, ld.CountA, ld.AmpsPerW = snap.SiteCount(p.name)
+		if !p.claimed {
+			ld.ForcedW = p.cfg.ForcedW(in, p.prev, heldOff, ld.Protected, now)
+		}
 		loads[i] = ld
 	}
 	// Each load is counted at its draw when the site measurement was taken,

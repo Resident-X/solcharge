@@ -45,6 +45,9 @@ type ForcedLimit struct {
 	// Scheduled is whether the run is the standing policy's scheduled one and
 	// not a one-off request.
 	Scheduled bool
+	// Holder says what other load holds the room and what ends the wait,
+	// empty where none does.
+	Holder string
 }
 
 // Holds reports whether a limit holds the run.
@@ -53,10 +56,14 @@ func (l ForcedLimit) Holds() bool { return l.By != "" }
 // Words says that the run is limited, to what and by which limit, or that it
 // does not run and which limit holds it (REQ-LIMITED-FORCED-RUN-002.C1).
 func (l ForcedLimit) Words() string {
+	s := "The forced run is limited to " + plain.Power(math.Round(l.LevelW)) + " by " + l.By + "."
 	if !(l.LevelW > 0) {
-		return "The forced run is not running. " + strings.ToUpper(l.By[:1]) + l.By[1:] + " leaves no room for it."
+		s = "The forced run is not running. " + strings.ToUpper(l.By[:1]) + l.By[1:] + " leaves no room for it."
 	}
-	return "The forced run is limited to " + plain.Power(math.Round(l.LevelW)) + " by " + l.By + "."
+	if l.Holder != "" {
+		s += " " + plain.Sentence(l.Holder)
+	}
+	return s
 }
 
 // failSafeOffWords is the unconfirmed fail-safe's reason where the site's hard
@@ -177,7 +184,12 @@ func (cfg Config) forcedLimit(k controller, ctl continuous.Config, in Inputs, b 
 	if low == nil || math.Abs(low.w-w) > wattTolerance {
 		return ForcedLimit{}, b
 	}
-	return ForcedLimit{By: low.by, LevelW: w, Scheduled: scheduled}, low.bind
+	lim := ForcedLimit{By: low.by, LevelW: w, Scheduled: scheduled}
+	// Only a site limit is shared with other loads.
+	if in.Alloc.Set && (low.by == limitSiteHard || low.by == limitSiteImport || low.by == limitPeakCap) {
+		lim.Holder = in.Alloc.Holder
+	}
+	return lim, low.bind
 }
 
 // ForcedHold is everything known to keep a load from doing what is asked of

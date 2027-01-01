@@ -92,14 +92,23 @@ func (tr *trace) counted(k, i int) float64 {
 
 // room is the draw a limit in force leaves load i at k, beside the other as it
 // is counted: the site's hard limit, and the lowest limit on import. A forced
-// run lowers no other load to take the room it holds
+// run turns down or stops the other's surplus-drawn power to take room, so of
+// a load it can reduce only what that load keeps is held
 // (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
 func (tr *trace) room(k, i int) float64 {
 	o := 1 - i
-	room := tr.siteLimitW - tr.counted(k, o)
+	held := tr.counted(k, o)
+	if l := tr.l(k, o); tr.forced(k, i) && !tr.forced(k, o) && l.Available && !l.Lost && l.MeterFresh {
+		keeps := tr.guaranteed(k, o)
+		if tr.protected(k, o) {
+			keeps = math.Max(keeps, tr.p[o].FloorW)
+		}
+		held = math.Min(held, keeps)
+	}
+	room := tr.siteLimitW - held
 	if lim := tr.limitW(k); lim > 0 {
 		house := tr.s[k].GridNowW - tr.l(k, 0).DrawW - tr.l(k, 1).DrawW
-		room = math.Min(room, lim-house-tr.l(k, o).DrawW)
+		room = math.Min(room, lim-house-math.Min(tr.l(k, o).DrawW, held))
 	}
 	return room
 }
@@ -170,7 +179,7 @@ func (tr *trace) forcedFits(want func(level, fit float64) string) found {
 // It waits for a fresh site reading (REQ-RAISE-UNDER-CAP-001.C3), a device
 // protection (OBL-SAFETY-001.C15), a measurement of itself
 // (DEC-PREDECESSOR-DIVERGENCES, unmeasured-load-floor-or-off) and the room
-// another load holds, which it does not lower
+// another load keeps: a guaranteed draw, another forced run, a protected floor
 // (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
 func (tr *trace) forcedStarts() found {
 	return tr.persists(time.Minute+settle, func(k int) (bool, string) {
