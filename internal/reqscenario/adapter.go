@@ -778,6 +778,7 @@ func (r *Rig) build() {
 		drivers[secondName], plain[secondName] = r.second.sim, true
 		steps[secondName] = newStep(&r.second.rec)
 		r.second.check = steps[secondName].check
+		safetycheck.Join(st.check, r.second.check)
 	}
 	ps, err := load.New(r.inst, r.clk, r.sim, drivers)
 	if err != nil {

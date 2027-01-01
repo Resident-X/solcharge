@@ -759,14 +759,10 @@ func (l *Loop) decide() {
 	// The cross-load allocator hands each load what it may draw before the
 	// per-load decisions, and the ledger its rank and group
 	// (DEC-LAYERED-PURE-DECISION-CORE).
-	order := l.allocate(snap, ps, now)
+	order, giveWay := l.allocate(snap, ps, now)
 	var issued []load.Issued
 	var sent []int // the loads the loop issues a command to, by place in ps
-	for i := range ps {
-		p := &ps[i]
-		p.d, p.next = l.steps[p.name].Decide(p.cfg, p.in, p.prev, now)
-		l.lastD[p.name] = p.d
-	}
+	l.decideShared(ps, giveWay, now)
 	l.oneChange(ps, order, now)
 	for i, p := range ps {
 		// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: a load under a
@@ -870,10 +866,10 @@ func (l *Loop) unlisted(idx, top int) int {
 // grant into its inputs, returning the order in which a start or raise may go
 // ahead. A site with one load has nothing to share, and its load is decided on
 // its own limits as it always was. The caller holds mu.
-func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
+func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) (order, giveWay []int) {
 	bat, batteryMember := l.batteryClaim(snap, ps, now)
 	if len(ps) < 2 && !batteryMember {
-		return nil
+		return nil, nil
 	}
 	var draws []site.PairedDraw
 	midChange := false
@@ -947,13 +943,18 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	for i := range ps {
 		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}
 	}
-	order := res.RaiseOrder[:0:0]
-	for _, i := range res.RaiseOrder {
-		if i < len(ps) { // the battery is no load to start or raise
-			order = append(order, i)
+	isLoad := func(i int) bool { return i < len(ps) } // the battery is no load to start, raise or lower
+	return filter(res.RaiseOrder, isLoad), filter(res.GiveWayOrder, isLoad)
+}
+
+func filter(in []int, keep func(int) bool) []int {
+	var out []int
+	for _, i := range in {
+		if keep(i) {
+			out = append(out, i)
 		}
 	}
-	return order
+	return out
 }
 
 // heldBy says in plain words which protection hold, start or stop, keeps the

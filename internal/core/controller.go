@@ -148,7 +148,7 @@ func (refusingController) requestLevel(float64) float64 { return 0 }
 func (cfg Config) inputsFor(in Inputs, next *State, siteFresh, drawFresh bool, capW, allowanceW float64,
 	now time.Time) continuous.Inputs {
 	return continuous.Inputs{AllowanceW: allowanceW, Draw: in.LoadDraw, DrawFresh: drawFresh, Grid: in.Site.Grid,
-		GridFresh: cfg.Site.Grid.Fresh(in.Site.Grid, now), SurplusStale: !siteFresh, CapW: capW, Window: next.Window}
+		GridFresh: cfg.Site.Grid.Fresh(in.Site.Grid, now), SurplusStale: !siteFresh, CapW: capW, Window: next.Window, Shed: in.Shed}
 }
 
 // continuousController is the controller of a continuous load

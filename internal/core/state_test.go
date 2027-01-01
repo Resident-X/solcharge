@@ -17,7 +17,7 @@ import (
 // The fields a tick sets afresh, as [core.State] documents them: on a
 // connected tick, and on a lost one. Every other field is carried forward.
 var (
-	connectedResets = []string{"Command", "Run", "Window", "Control", "Protect", "LimitCap", "PeakCap", "StepW", "CommandedAt",
+	connectedResets = []string{"Command", "Run", "Window", "Control", "Protect", "LimitCap", "PeakCap", "Given", "StepW", "CommandedAt",
 		"Available", "AbsentSince", "LostSince", "LostCountedW", "SentAt", "SelfStopped", "SelfStops",
 		"SelfStopPending", "StopSatisfied", "ByHeadroom"}
 	lostResets = []string{"LimitCap", "PeakCap", "LostSince", "Protect", "Restart", "Control", "LostCountedW", "SelfStopPending"}
@@ -49,6 +49,7 @@ func everyFieldSet(t *testing.T, now time.Time) core.State {
 		Protect: protect.State{Begun: coretest.T0, Known: true, Running: true, StartedAt: coretest.T0,
 			Seen: protect.Running},
 		LimitCap:      continuous.CapStretch{OverSince: now.Add(-time.Minute)},
+		Given:         []core.Reduction{{At: now.Add(-2 * time.Minute), W: 2000}},
 		PeakCap:       continuous.CapStretch{OverSince: now.Add(-time.Minute)},
 		AutoStoppedAt: coretest.At(time.Minute),
 		StepW:         200,

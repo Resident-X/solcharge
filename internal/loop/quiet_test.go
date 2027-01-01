@@ -50,14 +50,14 @@ func TestReductionDoesNotWaitForALostLowestRankedLoad(t *testing.T) {
 		}
 		if d.at.Before(lostAfter) {
 			before++
-			if d.in.Alloc.Grant.Reduce {
-				t.Errorf("at %v the car may reduce while the van, still connected, is the lowest-ranked to reduce", d.at.Sub(from))
+			if len(d.in.Shed.Others) != 1 {
+				t.Errorf("at %v the car counts on %d loads, want the van, still connected", d.at.Sub(from), len(d.in.Shed.Others))
 			}
 			continue
 		}
 		after++
-		if !d.in.Alloc.Grant.Reduce {
-			t.Errorf("at %v the car may not reduce, waiting for the lost van", d.at.Sub(from))
+		if len(d.in.Shed.Others) != 0 || d.in.Shed.GivenW != 0 {
+			t.Errorf("at %v the car counts on the lost van", d.at.Sub(from))
 		}
 	}
 	if before == 0 || after == 0 {

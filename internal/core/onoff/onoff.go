@@ -176,11 +176,14 @@ type Inputs struct {
 	CapW float64
 	// Window is the site window, this tick's measurements included.
 	Window site.Window
+	// Shed is the other loads' part in the reading's excess
+	// (continuous.Share).
+	Shed continuous.Share
 }
 
 func (i Inputs) engine() continuous.Inputs {
 	return continuous.Inputs{AllowanceW: i.AllowanceW, Draw: i.Draw, DrawFresh: i.DrawFresh, Grid: i.Grid,
-		GridFresh: i.GridFresh, SurplusStale: i.SurplusStale, CapW: i.CapW, Window: i.Window}
+		GridFresh: i.GridFresh, Shed: i.Shed, SurplusStale: i.SurplusStale, CapW: i.CapW, Window: i.Window}
 }
 
 // State is the controller's memory between ticks. The zero value is a load

@@ -294,16 +294,20 @@ func (c combo) script() ([]act, time.Duration) {
 		_ = loMax
 		acts = []act{
 			surplus(0, 9000),
-			surplus(12*minute, hiFloor-200), // below the higher load's floor
-			surplus(18*minute, 9000),
-			surplus(23*minute, 500), surplus(23*minute+30*time.Second, 9000), // a change shorter than the start time
-			surplus(28*minute, c.maxW(0)+loFloor-200), // room below a floor
-			surplus(35*minute, 9000),
-			{42 * minute, func(r *rs.Rig, _ *testing.T) {
+			// Below the higher load's floor, for long enough that the floor
+			// holds of both end, one import stopping one load, and the surplus
+			// then stays to be passed on.
+			surplus(12*minute, hiFloor-200),
+			surplus(24*minute, 9000),
+			surplus(29*minute, 500), surplus(29*minute+30*time.Second, 9000), // a change shorter than the start time
+			surplus(34*minute, c.maxW(0)+loFloor-200), // room below a floor
+			surplus(41*minute, 9000),
+			{48 * minute, func(r *rs.Rig, _ *testing.T) {
 				r.SetSurplus(r.DrawW() + r.Second().DrawW() + 50) // export within the margin
 			}},
-			surplus(48*minute, 9000), surplus(55*minute, -1500), surplus(62*minute, 3000), surplus(75*minute, 9000),
+			surplus(54*minute, 9000), surplus(61*minute, -1500), surplus(68*minute, 3000), surplus(81*minute, 9000),
 		}
+		long += 6 * time.Minute
 	}
 	if c.forcedOn >= 0 {
 		acts = append(acts, c.askForced(time.Minute))

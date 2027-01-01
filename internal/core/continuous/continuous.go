@@ -222,6 +222,10 @@ type Inputs struct {
 	// headroom and reductions and the floor hold's import tally read the
 	// whole of it.
 	Window site.Window
+	// Shed is the other loads' part in the reading's excess, and ImportLimit
+	// that the cap in force is the site's import limit.
+	Shed        Share
+	ImportLimit bool
 }
 
 // Commanded is one command in a load's command record: W, in force from At
@@ -262,7 +266,10 @@ type State struct {
 	// the load's next measurement arrives, deepens it, as the same cut.
 	CutFor           time.Time
 	CutFromW, CutToW float64
-	CutMadeAt        time.Time
+	// CutShed is the other loads' part as the last cut read it, which a
+	// deeper cut for the same site measurement reads again.
+	CutShed   Share
+	CutMadeAt time.Time
 	// beforeCut is the run of similar cuts as it stood before the last cut,
 	// so a cut deepened for the same site measurement is counted once.
 	beforeCut cutRun
@@ -750,23 +757,26 @@ func (cfg Config) Cut(in Inputs, cmdW float64, s State, now time.Time) (float64,
 		return cmdW, false, s
 	}
 	at := g.Received
-	target, ok := cfg.cutTo(in, at)
+	target, ok := cfg.cutTo(in, at, in.Shed)
+	shed := in.Shed
 	if s.cutStands(cmdW) && s.CutFor.Before(at) {
-		if w, k := cfg.cutTo(in, s.CutFor); k && (!ok || w < target) {
-			at, target, ok = s.CutFor, w, true
+		if w, k := cfg.cutTo(in, s.CutFor, s.CutShed); k && (!ok || w < target) {
+			at, target, ok, shed = s.CutFor, w, true, s.CutShed
 		}
 	}
 	if !ok || target >= cmdW {
 		return cmdW, false, s
 	}
-	return target, true, s.noteCut(cfg, at, cmdW, target, now)
+	s = s.noteCut(cfg, at, cmdW, target, now)
+	s.CutShed = shed
+	return target, true, s
 }
 
 // cutTo is the level the site measurement received at the given time cuts
 // the load to, from its grid reading and with the load counted at the high
 // end of the range the window now holds for it; ok is false where it shows
 // no import beyond entitlement or the window holds no range for it.
-func (cfg Config) cutTo(in Inputs, at time.Time) (float64, bool) {
+func (cfg Config) cutTo(in Inputs, at time.Time, shed Share) (float64, bool) {
 	x, ok := in.Window.At(at)
 	if !ok {
 		return 0, false
@@ -779,7 +789,15 @@ func (cfg Config) cutTo(in Inputs, at time.Time) (float64, bool) {
 	if !(gridW > 0) || !(drawW > guaranteedW) {
 		return 0, false
 	}
-	return math.Max(cfg.GuaranteedLevel(guaranteedW), cfg.step(drawW-gridW-cfg.ExportMarginW)), true
+	leftW := drawW - gridW - cfg.ExportMarginW
+	if shed.Set {
+		owedW := shed.owed(gridW+cfg.ExportMarginW, pathCut)
+		if !(owedW > 0) {
+			return 0, false
+		}
+		leftW = drawW - owedW
+	}
+	return math.Max(cfg.GuaranteedLevel(guaranteedW), cfg.step(leftW)), true
 }
 
 // cutStands reports whether the command cmdW is still where the last cut set
@@ -899,9 +917,19 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 		!s.CutAt.IsZero() && (now.Sub(s.CutAt) < cfg.CapInterval || !g.Received.After(s.CutAt)) {
 		return cmdW, false, s
 	}
-	w := cmdW - cfg.stepUp(g.Value-in.CapW)
+	excessW := g.Value - in.CapW
+	p := pathCap
+	if in.ImportLimit {
+		p = pathLimit
+	}
+	owedW := in.Shed.owed(excessW, p)
+	if !(owedW > 0) {
+		return cmdW, false, s // a load asked for nothing keeps its turn
+	}
+	w := cmdW - cfg.stepUp(owedW)
 	if capW, ok := cfg.capLevel(in, cmdW); ok && in.DrawFresh {
-		w = math.Min(w, capW)
+		// The others' part leaves that much more headroom.
+		w = math.Min(w, cfg.step(capW+excessW-owedW))
 	}
 	if w < cfg.FloorW {
 		w = 0
@@ -979,12 +1007,12 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 			// drawn when the grid was read. DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
 			// draw a battery covers is import (site.Sample.ImportW).
 			if x, ok := in.Window.At(in.Grid.Received); ok {
-				_, u := site.LoadCausedImport(x.ImportW(), x.Draw.HighW, g, now.Sub(prevTick))
+				_, u := site.LoadCausedImport(in.Shed.holdImport(x.ImportW()), x.Draw.HighW, g, now.Sub(prevTick))
 				s.SpellImportWh += u
 			}
 		}
 	}
-	if s.SpellSince.IsZero() {
+	if s.SpellSince.IsZero() || in.Shed.holdWaits() {
 		return cmdW, false, s
 	}
 	if cfg.FloorHoldImportWh > 0 && s.SpellImportWh >= cfg.FloorHoldImportWh || now.Sub(s.SpellSince) >= cfg.FloorHoldTime {

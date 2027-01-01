@@ -621,6 +621,9 @@ type Inputs struct {
 	// Alloc is what the cross-load allocator lets the load do; unset, nothing
 	// beyond the load's own controller limits it.
 	Alloc Allocation
+	// Shed is the other loads' part in the site reading's excess; unset, the
+	// load takes all of it.
+	Shed continuous.Share
 }
 
 // Allocation is the cross-load allocator's grant to one load, handed to the
@@ -689,6 +692,10 @@ type State struct {
 	// PeakCap is the timing of reductions for the lowest import cap in force,
 	// the shared cap rule's own stretch, whichever kind the load is.
 	PeakCap continuous.CapStretch
+	// Given is the reductions commanded that a site reading may not yet show:
+	// when each was commanded, and what the load was drawing under its command
+	// then ([Config.PendingW]).
+	Given []Reduction
 	// AutoStoppedAt is when the core last stopped the load on its own, which
 	// the configured minimum off hold runs from.
 	AutoStoppedAt time.Time
@@ -1548,6 +1555,7 @@ func (t *tick) record() {
 	if next.DrawSeen {
 		d.CountedW = math.Max(d.CountedW, next.DrawW)
 	}
+	next.Given = cfg.given(ctl, prev.Given, in, t.cmdW, d.Command, t.drawFresh, now)
 	next.Command = d.Command
 	next.ByHeadroom = t.drawFresh && cfg.byHeadroom(prev, *next, in, d.Command.W())
 	t.d = d
@@ -1856,20 +1864,6 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	// only inside one kind's controller.
 	capIn := cfg.inputsFor(in, next, siteFresh, drawFresh, lowestCap(cfg.ImportLimitW, in.PeakCapW), allowanceW, now)
 	capW, capOn, capStretch := ctl.ReduceFor(capIn, cmdW, next.PeakCap, now)
-	// REQ-CAP-REDUCTION-001.C3: with several loads drawing, a reduction that is
-	// not the site's import limit, which never waits, lowers surplus-drawn power
-	// before guaranteed draw and, within each, the lowest-ranked demand's load
-	// first: a load that is not next is left as it is.
-	if in.Alloc.Set && !in.Alloc.Reduce {
-		capOn = false
-		kept := kp.reductions[:0:0]
-		for _, r := range kp.reductions {
-			if r.id != ruleImportCut && r.id != ruleFloorHold {
-				kept = append(kept, r)
-			}
-		}
-		kp.reductions = kept
-	}
 	// OBL-SAFETY-001.C7: a load found running at the first decision, by its
 	// report or by its draw alike, is commanded at no more than its floor on it:
 	// one rule, one name. OBL-SAFETY-001.C7, OBL-SAFETY-001.C13: after a lost
@@ -2082,6 +2076,7 @@ func effectiveRequest(in Inputs) (req Request, scheduled bool) {
 func (cfg Config) limitReduction(ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool, next *State,
 	siteFresh, drawFresh bool, now time.Time) (float64, bool, continuous.CapStretch) {
 	limitIn := cfg.inputsFor(in, next, siteFresh, drawFresh, cfg.ImportLimitW, 0, now)
+	limitIn.ImportLimit = true
 	mayDrawW := cmdW
 	if !(cmdW > 0) && (foundRunning || !next.Protect.Known) {
 		mayDrawW = cfg.Load.FloorW

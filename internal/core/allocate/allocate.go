@@ -167,11 +167,6 @@ type Grant struct {
 	// and Why says so in plain words, naming the load or protection.
 	Wait Wait
 	Why  string
-	// Reduce is whether an import cut or peak-cap reduction may lower the
-	// load now: surplus-drawn power is reduced before guaranteed draw, and
-	// within each the lowest-ranked demand's load first
-	// (REQ-CAP-REDUCTION-001.C3). The site's import limit never waits on it.
-	Reduce bool
 	// Rank and Group are what the energy ledger attributes by.
 	Rank  int
 	Group string
@@ -185,6 +180,9 @@ type Result struct {
 	// go ahead, at most one a step: guaranteed draws first, then by rank, then
 	// in the order given.
 	RaiseOrder []int
+	// GiveWayOrder lists the loads by the order in which they give way to a
+	// site reading's excess.
+	GiveWayOrder []int
 }
 
 // Config is what the allocator is tuned by.
@@ -277,7 +275,7 @@ func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 	}
 	sort.SliceStable(order, func(a, b int) bool { return loads[order[a]].Rank < loads[order[b]].Rank })
 	res.RaiseOrder = raiseOrder(loads, order)
-	reduceOrder(loads, order, res.Grants)
+	res.GiveWayOrder = giveWayOrder(loads, order)
 	if !pool.OK {
 		if pool.Unpaired {
 			// The decision starts no give-way clock and advances none, but a
@@ -1073,39 +1071,13 @@ func raiseOrder(loads []Load, byRank []int) []int {
 	return append(first, rest...)
 }
 
-// reduceOrder marks which loads an import cut or peak-cap reduction may lower
-// now: surplus-drawn power before guaranteed draw, and within each the
-// lowest-ranked demand's load first; a load that cannot be reduced now (a
-// protection holds it, it draws nothing, or it is lost, unavailable or faulted)
-// is not the one waited for (REQ-CAP-REDUCTION-001.C3).
-func reduceOrder(loads []Load, byRank []int, gs []Grant) {
-	tiers := []func(Load) bool{
-		func(l Load) bool { return l.CmdW > math.Max(l.FloorW, l.GuaranteedW) }, // surplus-drawn power above its floor
-		func(l Load) bool { return l.CmdW > l.GuaranteedW },                     // surplus-drawn power at its floor
-		func(l Load) bool { return l.CmdW > 0 },                                 // guaranteed draw
-	}
-	// reducible is whether the tier's load can be lowered now: the core acts
-	// on a reduction of it, and no protection holds it where it is.
-	reducible := func(l Load) bool { return !l.CannotReduce && (l.HeldBy == "" || l.CmdW > l.FloorW) }
-	for _, in := range tiers {
-		low := 0
-		for _, i := range byRank {
-			if l := loads[i]; in(l) && reducible(l) && l.Rank > low {
-				low = l.Rank
-			}
-		}
-		if low == 0 {
-			continue
-		}
-		for _, i := range byRank {
-			if l := loads[i]; in(l) && reducible(l) && l.Rank == low {
-				gs[i].Reduce = true
-			}
-		}
-		return
-	}
-	// Nothing draws: nothing to wait for.
-	for i := range gs {
-		gs[i].Reduce = true
-	}
+// giveWayOrder lists the loads by the order in which they give way to a site
+// reading's excess: lowest-ranked demand first and urgent demands, which
+// byRank ranks ahead of every other, last
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+// REQ-CAP-REDUCTION-001.C3). Equal ranks keep the installation's order.
+func giveWayOrder(loads []Load, byRank []int) []int {
+	out := append([]int(nil), byRank...)
+	sort.SliceStable(out, func(a, b int) bool { return loads[out[a]].Rank > loads[out[b]].Rank })
+	return out
 }

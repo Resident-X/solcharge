@@ -7,12 +7,13 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/allocate"
+	"github.com/Resident-X/solcharge/internal/core/continuous"
 	"github.com/Resident-X/solcharge/internal/core/coretest"
 	"github.com/Resident-X/solcharge/internal/core/protect"
 )
 
-func grant(ceilW float64, w allocate.Wait, why string, reduce bool) core.Allocation {
-	return core.Allocation{Set: true, Grant: allocate.Grant{CeilW: ceilW, Wait: w, Why: why, Reduce: reduce}}
+func grant(ceilW float64, w allocate.Wait, why string) core.Allocation {
+	return core.Allocation{Set: true, Grant: allocate.Grant{CeilW: ceilW, Wait: w, Why: why}}
 }
 
 // REQ-GUARANTEED-DRAW-FIRST-001.C3, REQ-SURPLUS-PASSES-ON-001.C2: a raise goes
@@ -33,7 +34,7 @@ func TestAllocatorCeilingHoldsARaiseAndNamesWhatHoldsTheSurplus(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			l := coretest.Steady(t, coretest.Cfg)
-			l.In.Alloc = grant(2000, c.wait, "surplus serves the water", true)
+			l.In.Alloc = grant(2000, c.wait, "surplus serves the water")
 			l.SurplusW = 6000 // the surplus alone would raise the load
 			l.Run(3 * time.Minute)
 			if l.D.Command.W() != 2000 || l.D.Binding != c.binding || !strings.Contains(l.D.Reason, "Surplus serves the water.") {
@@ -44,7 +45,7 @@ func TestAllocatorCeilingHoldsARaiseAndNamesWhatHoldsTheSurplus(t *testing.T) {
 	// Near-miss and boundary: a ceiling one step above the command lets it rise
 	// exactly to it; with no allocator the same surplus raises it further.
 	l := coretest.Steady(t, coretest.Cfg)
-	l.In.Alloc = grant(2100, allocate.WaitPriority, "surplus serves the car", true)
+	l.In.Alloc = grant(2100, allocate.WaitPriority, "surplus serves the car")
 	l.SurplusW = 6000
 	l.Run(3 * time.Minute)
 	if l.D.Command.W() != 2100 {
@@ -65,7 +66,7 @@ func TestGivingWayRespectsDeviceProtections(t *testing.T) {
 	cfg := coretest.Cfg
 	cfg.Load.Protections = protect.Declared{MinOn: 20 * time.Minute}
 	l := coretest.Steady(t, cfg)
-	l.In.Alloc = grant(0, allocate.WaitNone, "", true)
+	l.In.Alloc = grant(0, allocate.WaitNone, "")
 	l.Tick()
 	if l.D.Command.W() == 0 || l.D.Binding != core.BindingProtection || l.D.Hold == nil ||
 		!strings.Contains(l.D.Reason, "minimum on time") {
@@ -78,33 +79,36 @@ func TestGivingWayRespectsDeviceProtections(t *testing.T) {
 	}
 	// Without a protection, the same ceiling stops it at once.
 	free := coretest.Steady(t, coretest.Cfg)
-	free.In.Alloc = grant(0, allocate.WaitNone, "", true)
+	free.In.Alloc = grant(0, allocate.WaitNone, "")
 	free.Tick()
 	if free.D.Command.W() != 0 {
 		t.Errorf("with no protection: %+v, want it stopped", free.D)
 	}
 }
 
-// REQ-CAP-REDUCTION-001.C3: an import cut waits for the load the allocator
-// says is next to be reduced; the site's import limit never waits.
-func TestImportCutWaitsForItsTurnButTheImportLimitNeverDoes(t *testing.T) {
+// REQ-CAP-REDUCTION-001.C3, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME:
+// an import cut takes only what the other loads are not giving up; the site's
+// import limit reduces a load asked for the whole excess.
+func TestImportCutTakesOnlyWhatOthersDoNotGive(t *testing.T) {
 	l := coretest.Steady(t, coretest.Cfg)
-	l.In.Alloc = grant(7400, allocate.WaitNone, "", false)
-	l.SurplusW = 1500 // 500 W of import at 2000 W: the load would be cut
+	// 500 W of import at 2000 W, all of it and the margin already being given.
+	l.In.Shed = continuous.Share{Set: true, GivenW: 500 + coretest.Cfg.Control.ExportMarginW,
+		Self: continuous.Peer{LevelW: 2000, SpareW: 600, FloorW: 1400}}
+	l.SurplusW = 1500
 	l.Tick()
 	if l.D.Command.W() != 2000 || l.D.Binding == core.BindingImportCut {
-		t.Errorf("not next to be reduced: %+v, want it left as it is", l.D)
+		t.Errorf("the excess is covered elsewhere: %+v, want it left as it is", l.D)
 	}
-	l.In.Alloc = grant(7400, allocate.WaitNone, "", true)
+	l.In.Shed.GivenW = 0
 	l.Tick()
 	if l.D.Command.W() >= 2000 || l.D.Binding != core.BindingImportCut {
-		t.Errorf("next to be reduced: %+v, want it cut", l.D)
+		t.Errorf("nothing else gives it: %+v, want it cut", l.D)
 	}
 	// The site's import limit reduces it whoever is next.
 	cfg := coretest.Cfg
 	cfg.ImportLimitW, cfg.CapTime, cfg.CapInterval = 3000, 0, 0
 	lim := coretest.Steady(t, cfg)
-	lim.In.Alloc = grant(7400, allocate.WaitNone, "", false)
+	lim.In.Alloc = grant(7400, allocate.WaitNone, "")
 	lim.SurplusW = -3000
 	lim.Tick()
 	if lim.D.Command.W() >= 2000 || lim.D.Binding != core.BindingImportCap {
@@ -195,7 +199,7 @@ func TestAllocatorWaitReasonsReadAsSentencesInTheDecision(t *testing.T) {
 			}
 			l := coretest.Steady(t, coretest.Cfg)
 			g := c.g
-			g.CeilW, g.Reduce = 2000, true
+			g.CeilW = 2000
 			l.In.Alloc = core.Allocation{Set: true, Grant: g}
 			l.SurplusW = 6000
 			l.Run(3 * time.Minute)

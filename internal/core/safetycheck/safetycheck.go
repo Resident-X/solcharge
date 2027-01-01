@@ -50,7 +50,8 @@
 // that is neither off nor strictly below the command in force when that
 // stretch began; the stretch starts at the receive time of the first fresh
 // reading above the limit and ends at the first fresh reading at or below it,
-// and a stale reading neither starts, ends nor judges it. With an import cap
+// and a stale reading neither starts, ends nor judges it. Checks of one site's
+// loads joined ([Join]) judge this one rule together. With an import cap
 // in force, the lowest non-zero of the site's import limit and the standing
 // peak-import cap, and a fresh site reading, it fails a raise, measured from
 // the level the load is taken to draw at least (below), by more than the cap
@@ -142,6 +143,16 @@ type Check struct {
 	// decision ([Check.Gated]); awaiting: a decision's passed command is not
 	// judged yet.
 	gated, awaiting bool
+	// site is set where the check judges the import limit with the site's
+	// other loads ([Join]), and round is its part in the latest decision;
+	// dropped is the latest gated decision's inputs, for one dropped unsent.
+	site    *siteCheck
+	round   round
+	dropped struct {
+		cfg core.Config
+		in  core.Inputs
+		now time.Time
+	}
 }
 
 // overStretch is the check's own record of a stretch of fresh site readings
@@ -237,6 +248,7 @@ func (c *Check) Decide(cfg core.Config, in core.Inputs, prev core.State, now tim
 				now.Format(time.RFC3339))
 		}
 		c.awaiting = true
+		c.dropped.cfg, c.dropped.in, c.dropped.now = cfg, in, now
 		return d, next
 	}
 	c.judgeSent(cfg, in, now, d.Command, d.Resume)
@@ -254,7 +266,14 @@ func (c *Check) Gated() { c.gated = true }
 // Dropped records that the decision just taken was dropped unsent, as one
 // taken too late to act on is: nothing reached the load, so there is nothing
 // to judge.
-func (c *Check) Dropped() { c.awaiting = false }
+func (c *Check) Dropped() {
+	if c.awaiting && c.site != nil {
+		// Nothing was sent: the load stays at the command in force.
+		o := c.dropped
+		c.part(o.cfg, o.in, o.now, c.last.W(), lostLoad(o.cfg, o.in, o.now))
+	}
+	c.awaiting = false
+}
 
 // Passed judges and records the command the gate passed for the decision
 // just taken, sent as a resume where resume is set, as [Check.Decide] judges
@@ -288,6 +307,9 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a lost load is not commanded,
 		// so nothing is sent, and nothing changes the check's record.
 		c.overLimit(cfg, in, now, 0) // a lost load's command no longer holds: off
+		if c.site != nil {
+			c.part(cfg, in, now, 0, true)
+		}
 		if !lost {
 			c.tb.Errorf("safetycheck: at %s nothing is sent to a load that is not lost (last report %s, loss bound %s)",
 				now.Format(time.RFC3339), in.LastReport.Format(time.RFC3339), cfg.LossBound)
@@ -366,6 +388,9 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 		}
 	}
 	c.seen = append(c.seen, o)
+	if c.site != nil {
+		c.part(cfg, in, now, cmd.W(), lost)
+	}
 	c.record(cmd, now, resume)
 }
 
@@ -453,7 +478,8 @@ func (c *Check) limits(cfg core.Config, in core.Inputs, now time.Time, cmd core.
 	gridFresh := stale(g, cfg.Site.Grid, now) == ""
 	// REQ-CAP-REDUCTION-001.C1: import may stay above the site's import limit
 	// for no longer than the configured time.
-	if since, fromW, due := c.overLimit(cfg, in, now, prevW); due && cmd.W() > 0 && !(cmd.W() < fromW) {
+	// A load joined with others is judged with them ([Join]).
+	if since, fromW, due := c.overLimit(cfg, in, now, prevW); due && c.site == nil && cmd.W() > 0 && !(cmd.W() < fromW) {
 		out = append(out, fmt.Sprintf("is neither off nor below the %v W in force when import went above the %v W import limit at %s, %s ago (cap time %s, import now %v W)",
 			fromW, cfg.ImportLimitW, since.Format(time.RFC3339), now.Sub(since), cfg.CapTime, g.Value))
 	}
