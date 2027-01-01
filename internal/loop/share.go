@@ -51,12 +51,15 @@ func (l *Loop) decideShared(ps []pending, giveWay []int, now time.Time) {
 					continue
 				}
 				q := peers[j]
+				equal := o.in.Alloc.Rank == p.in.Alloc.Rank && o.in.Standing.Urgent == p.in.Standing.Urgent
 				if decided[j] {
-					// What it gave is counted; only its hold's claim is left.
+					// What it gave is counted; only what it still has is left.
 					q = continuous.Peer{HoldW: q.HoldW, KeptW: kept[j]}
-				} else {
-					q.Equal = o.in.Alloc.Rank == p.in.Alloc.Rank && o.in.Standing.Urgent == p.in.Standing.Urgent
+					if !equal && !peers[j].Held {
+						q.KeptW += math.Min(peers[j].FloorW, o.d.Command.W())
+					}
 				}
+				q.Equal = equal
 				s.Others = append(s.Others, q)
 			}
 			p.in.Shed = s

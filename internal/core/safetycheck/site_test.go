@@ -1,0 +1,78 @@
+package safetycheck_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/safetycheck"
+)
+
+// REQ-CAP-REDUCTION-001.C2, REQ-CAP-REDUCTION-001.C3,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: checks of one site's loads,
+// joined, judge the import limit together. At the cap time the commands must
+// have fallen by the excess in all, or every load be off, with none raised; a
+// load need give nothing where the other covers it. 800 W over the limit, from
+// two loads at 3000 W.
+func TestJoinedChecksJudgeTheImportLimitTogether(t *testing.T) {
+	for _, x := range []struct {
+		name          string
+		first, second float64
+		fail          bool
+	}{
+		{"one gives it all, the other nothing", 2200, 3000, false},
+		{"shared between them", 2600, 2600, false},
+		{"one watt short of the excess", 2201, 3000, true},
+		{"nothing given", 3000, 3000, true},
+		{"one raised while the other gives more than the excess", 1400, 3400, true},
+		{"one off, the other giving nothing", 0, 3000, false},
+		{"both off", 0, 0, false},
+	} {
+		rec := &recorder{TB: t}
+		a, b := safetycheck.New(rec), safetycheck.New(rec)
+		safetycheck.Join(a, b)
+		a.StartFrom(w(3000), coretest.At(-time.Hour))
+		b.StartFrom(w(3000), coretest.At(-time.Hour))
+		judge := func(d time.Duration, first, second float64) {
+			in := coretest.Fresh(coretest.At(d))
+			in.Site.Grid.Value = 5800
+			a.Judge(limitCfg(), in, coretest.At(d), w(first))
+			b.Judge(limitCfg(), in, coretest.At(d), w(second))
+		}
+		judge(0, 3000, 3000)
+		rec.errs = nil
+		judge(time.Minute, x.first, x.second)
+		failed := false
+		for _, e := range rec.errs {
+			failed = failed || strings.Contains(e, "import limit")
+		}
+		if failed != x.fail {
+			t.Errorf("%s: %v, want failed %v", x.name, rec.errs, x.fail)
+		}
+	}
+}
+
+// A load whose command is all that is left on, with less than the excess to
+// give, must be off: "every load off" is the only way short of the excess.
+func TestJoinedChecksFailAShortfallWithALoadStillOn(t *testing.T) {
+	rec := &recorder{TB: t}
+	a, b := safetycheck.New(rec), safetycheck.New(rec)
+	safetycheck.Join(a, b)
+	a.StartFrom(w(1400), coretest.At(-time.Hour))
+	b.StartFrom(w(1400), coretest.At(-time.Hour))
+	in := func(d time.Duration) (x core.Inputs) {
+		x = coretest.Fresh(coretest.At(d))
+		x.Site.Grid.Value = 8000
+		return x
+	}
+	a.Judge(limitCfg(), in(0), coretest.At(0), w(1400))
+	b.Judge(limitCfg(), in(0), coretest.At(0), w(1400))
+	rec.errs = nil
+	a.Judge(limitCfg(), in(time.Minute), coretest.At(time.Minute), w(0))
+	b.Judge(limitCfg(), in(time.Minute), coretest.At(time.Minute), w(1400))
+	if len(rec.errs) != 1 {
+		t.Errorf("one load left on, 1400 W fallen of 3000 W over: %v, want one failure", rec.errs)
+	}
+}

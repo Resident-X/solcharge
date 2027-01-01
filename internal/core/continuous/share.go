@@ -36,8 +36,9 @@ type Peer struct {
 	// HoldW is what a load already held at its floor by the floor hold will
 	// give up when that hold stops it.
 	HoldW float64
-	// KeptW is the surplus-drawn power above its floor that a load already
-	// decided still has.
+	// KeptW is what a load already decided still has that goes before this
+	// load is stopped: surplus-drawn power above its floor, and its floor
+	// where it ranks below this load.
 	KeptW float64
 }
 
@@ -133,7 +134,8 @@ func weightOf(p Peer) float64 {
 
 // holdWaits is whether the floor hold stops nothing yet: another load still
 // has surplus-drawn power above its floor, which goes before any load at its
-// floor is stopped.
+// floor is stopped, or a lower-ranked load still runs on surplus at its floor,
+// which is stopped first.
 func (s Share) holdWaits() bool {
 	for _, o := range s.Others {
 		if o.SpareW+o.KeptW > 0 {
@@ -152,7 +154,12 @@ func (s Share) holdImport(importW float64) float64 {
 	}
 	importW -= s.GivenW
 	for _, o := range s.Others {
-		importW -= o.SpareW + o.HoldW
+		importW -= o.SpareW
+		// Members of a rank stop together where one's stop would not cover
+		// the import.
+		if !o.Equal || o.HoldW >= importW {
+			importW -= o.HoldW
+		}
 	}
 	return math.Max(importW, 0)
 }
