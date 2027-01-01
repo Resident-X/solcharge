@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Combined conditions are proven for the criteria they bear on
 status: active
-version: 2
+version: 3
 text: |
   A bounded proof of combined conditions, built after the site limits are fixed: two faults that no test had combined overturned nine attested criteria, so the same kind is looked for once over a named set. A fault it finds is fixed here. One PR.
 
@@ -39,8 +39,18 @@ text: |
   Not looked at: anything about a site battery, restarts, commissioning, more than two loads, or the time within which a reduction is commanded and its override of device protections.
 
   ## Placement
-  Extend the existing requirement scenario package (`internal/reqscenario`): new verbs in its one adapter file, and new scenario files holding the matrix and the checks. To add: link loss, availability and register yield for the second load; progress, outcome and alert records for the second load; a change of standing policy during a run.
+  Extend the existing requirement scenario package (`internal/reqscenario`): new verbs in its one adapter file, and new scenario files holding the matrix and the checks. To add: for the second load, link loss, availability, register yield, a one-off forced run, and progress, outcome and alert records; a draw of its own choice on one load alone; a change of standing policy during a run.
   Rejected: a new package (duplicates the harness and its guards); the seeded day generator (a different thing from the scenario harness); core-package tests (not the received-command boundary).
+
+  ## How the combinations enter
+  Rule: each demand and event enters where the running program takes it in, and has the effect on the loop and the simulated site that the program gives it. Program code that only decides whether a request is admitted, or words, publishes or records, is not crossed. Named exceptions:
+  - Site readings and the peak-import cap come from the simulated site, as in simulation mode, not the broker; each reading is decided on as it arrives. A cap in force from the start is put there by the existing harness verb.
+  - Loads are simulated loads, not device drivers.
+  - One-off forced runs and targets go to the loop's request path, not the home-automation intake. The intake's bounds (allowances, power, duration and energy ranges, answer time, queue, repeated ids) only decide whether a request reaches the loop, and every request here is inside them.
+  - A policy change repeats the program's apply step: judged by the configuration's own policy check from the document the owner would send, its cap (none if unset) and battery threshold put on the simulated site, then policy and document handed to the loop. The intake's held request bounds are not updated.
+  - Every load counts as commissioned, so the commissioning hooks are not set. Restarts, and so a kept policy, are out of scope.
+  - What a criterion says is shown or told is judged on what the loop reports for the view (reason, binding, progress, outcomes, alerts). The view's wording and delivery of that report are not crossed: they are made per load, so a second load or a limit changes them only through the report.
+  None of the targeted criteria judges request admission or commissioning.
 
   ## Running and proof
   The matrix is marked slow; the near-miss checks and a few combinations stay fast. The slow run is serial with a time limit per test binary, so each run is kept short or the test is split. Proof is an on-demand verbose run of the matrix showing a pass for each combination and the line for each criterion.

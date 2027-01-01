@@ -2,13 +2,13 @@ id: SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C1
 type: criterion
 title: The named combinations run through the decision boundary
 status: active
-version: 2
+version: 3
 measurement_type: binary
 verification: test
 text: |-
   Each of these two-load combinations runs through the decision boundary in virtual time.
   Pairings: P1 two continuous loads; P2 continuous ranked above on/off; P3 on/off ranked above continuous; P4 two continuous loads in one share group, equal weights under H and unequal under I. In P4 "higher" means the first-listed member, which has the larger weight under I, and "lower" the other.
-  Limits: H a site hard limit, I a site import limit. H is set so there is room for one load at its most and the other above its floor but below its most. Under I the limit binds by a house-load rise that takes import above it while loads draw; that two-load sizing applies under I only where both draws are guaranteed (in D6, once the deadline is urgent), since surplus-only draw is never served from the grid. With an on/off load, whose floor is its most, the on/off load is the one at its most and the continuous load is the part-way one.
+  Limits: H a site hard limit, I a site import limit. H is set so there is room for one load at its most and the other above its floor but below its most. Under I the limit binds by a house-load rise that takes import above it while loads draw; that two-load sizing applies under I only where both draws are guaranteed (in D6, once the deadline is urgent), since surplus-only draw is never served from the grid. In D1 the loads are still drawing from the grid while held at their floor, so there the house-load rise keeps import above the limit with the loads at their floor for longer than the configured import-limit time, and they are configured to stay there that long (the floor hold, or an on/off load's minimum run), so the limit's reduction is what acts. With an on/off load, whose floor is its most, the on/off load is the one at its most and the continuous load is the part-way one.
   Demands: D1 surplus only on both; D2 forced run on the higher; D3 forced run on the lower; D4 deadline on the higher; D5 deadline on the lower; D6 forced run on one and deadline on the other. A forced run ends, and a deadline and its latest start fall, within the run.
   Set A, 48: P1-P4 x H,I x D1-D6, readings fresh, with surplus for both under H and a house load that makes the limit bind under I.
   Set B, 24: P1,P2 x H,I x D1,D6 x site meter silent, one load's meter silent, a load unavailable then available again.
@@ -23,7 +23,7 @@ text: |-
   - E6 a load's link lost and restored: P1,P2 x H,I x D1,D3 (8).
   - E7 a deadline demand arriving after its latest start: P1,P2 x H,I x D1 (4).
   - E8 the standing policy changed during the run, its order or what it allows: P1,P2 x H,I x D1,D2 (8).
-  Where a set does not say which load carries the event or demand (B, D6, E3, E4, E6, E7), both mirrors run as sub-cases of the same combination; in E8 a change of order and a change of what is allowed both run as sub-cases of the same combination. Sub-cases do not change the count of combinations.
+  Where a set does not say which load carries the event or demand (B, D6, E3, E4, E6, E7), both mirrors run as sub-cases of the same combination; in E8 a change of order and a change of what is allowed both run as sub-cases of the same combination. A change of order reverses the two ranks. A change of what is allowed sets a peak-import cap during the run, below the import then drawn with a house load: under D2 it holds the forced run back, and under D1 it is set while the loads are held at their floor, sized as for the import limit in D1. The standing policy's bounds on one-off requests are not changed: they only decide which later requests are admitted and leave a run in force as it is. Sub-cases do not change the count of combinations.
   Out of scope: more than two loads, a site battery, restarts, and any other combination.
 links:
   - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
