@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Combined conditions are proven for the criteria they bear on
 status: active
-version: 5
+version: 6
 text: |
   A bounded proof of combined conditions, built after the site limits are fixed: two faults that no test had combined overturned nine attested criteria, so the same kind is looked for once over a named set. A fault it finds is fixed here. One PR.
 
@@ -39,7 +39,7 @@ text: |
   Not looked at: anything about a site battery, restarts, commissioning, more than two loads, the time within which a reduction is commanded and its override of device protections, or the order a standing policy reads back in.
 
   ## Placement
-  Extend the existing requirement scenario package (`internal/reqscenario`): new verbs in its one adapter file, and new scenario files holding the matrix and the checks. To add: for the second load, link loss, availability, register yield, a one-off forced run, and progress, outcome and alert records; a draw of its own choice on one load alone; a change of standing policy during a run.
+  Extend the existing requirement scenario package (`internal/reqscenario`): new verbs in its one adapter file, and new scenario files holding the matrix and the checks. To add: for the second load, link loss, availability, register yield, a one-off forced run, and progress, outcome and alert records; a draw of its own choice on one load alone; a change of standing policy during a run. Also for the second load, link renewal with its fail-safe, register step and per-step accounts; a lost link silences that load's meter, and its restore renews the link and fail-safe.
   Rejected: a new package (duplicates the harness and its guards); the seeded day generator (a different thing from the scenario harness); core-package tests (not the received-command boundary).
 
   ## How the combinations enter
