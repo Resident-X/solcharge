@@ -179,3 +179,7 @@ links:
     type: uses-term
   - target: DEF-SURPLUS
     type: uses-term
+brief_confirmation:
+  confirmer: independent brief reviewer (claude-sonnet-5-6)
+  fingerprint: dc1d4aad41447f83b0c2b61f424c510f3aac8e8bd0294b538ab8be2368cf7d24
+  gating_profile: ""
