@@ -1,0 +1,58 @@
+package continuous
+
+import "testing"
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: the one place a reduction
+// reads a reading's excess. A load at its floor is stopped only for what no
+// load's power above its floor covers, and guaranteed draw is lowered only
+// for what stopping cannot.
+func TestALoadIsStoppedOnlyForWhatNothingAboveAFloorCovers(t *testing.T) {
+	s := Share{Set: true, Self: Peer{LevelW: 1400, FloorW: 1400}, Others: []Peer{{LevelW: 2400, SpareW: 1000, FloorW: 1400}}}
+	held := s
+	held.Self.Held = true
+	busy := s
+	busy.Others = []Peer{{LevelW: 2400, SpareW: 1000, FloorW: 1400, Busy: true}}
+	for _, c := range []struct {
+		name   string
+		s      Share
+		excess float64
+		p      path
+		want   float64
+	}{
+		{"covered by the other's spare", s, 999, pathLimit, 0},
+		{"boundary: exactly its spare", s, 1000, pathLimit, 0},
+		{"one watt beyond it stops this one", s, 1001, pathLimit, 1},
+		{"a cap leaves a protected load running", held, 1001, pathCap, 0},
+		{"the import limit does not", held, 1001, pathLimit, 1},
+		{"a load inside its interval cannot give now", busy, 500, pathCap, 500},
+		{"it can still be turned down by a cut", busy, 500, pathCut, 0},
+		{"already given", Share{Set: true, GivenW: 500, Self: s.Self}, 500, pathLimit, 0},
+		{"unshared: the whole excess", Share{}, 500, pathLimit, 500},
+	} {
+		if got := c.s.owed(c.excess, c.p); got != c.want {
+			t.Errorf("%s: owed %v W, want %v W", c.name, got, c.want)
+		}
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a floor hold counts no
+// import another's stop will meet; members of one rank both count it where one
+// stop would not cover it.
+func TestAFloorHoldCountsOnlyImportNoOtherIsGivingUp(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		equal         bool
+		importW, want float64
+	}{
+		{"lower rank: its claim comes off", false, 1600, 200},
+		{"lower rank: its claim covers it", false, 1400, 0},
+		{"equal rank: one stop covers it", true, 1399, 0},
+		{"equal rank, boundary: exactly covered", true, 1400, 0},
+		{"equal rank, one watt beyond: both count it all", true, 1401, 1401},
+	} {
+		s := Share{Set: true, Others: []Peer{{HoldW: 1400, Equal: c.equal}}}
+		if got := s.holdImport(c.importW); got != c.want {
+			t.Errorf("%s: counts %v W of %v W, want %v W", c.name, got, c.importW, c.want)
+		}
+	}
+}
