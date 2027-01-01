@@ -1,33 +1,44 @@
 id: SOL-MAINT-OFF-SITE-AND-CITATION-GATES
 type: deliverable
 category: solution
-title: The off-site and citation gates
+title: The import gate also refuses a package that accepts a connection
 status: active
-version: 1
+version: 2
 text: |
-  The standing obligations on off-site features and on citations are enforced by build gates. One PR.
+  The import gate also refuses a package that accepts or listens for a connection: a change that lets the control loop or the decision core reach one, by any chain of the module's own imports, fails the build. One PR.
 
   ## Behaviour
-  - A change that lets the decision loop reach code that can open a connection or wait on one fails the build, and an outside consumer that is blocked, slow or failing never delays a decision.
-  - Every test either cites a living node or is on a named list of tests that verify no rule, which only shrinks; a test that does neither fails the build. Tests that verify a rule and cite nothing today are cited, not listed.
+  - Accepting is judged by a closed list of names, matched by import path and name: net.Listen*; net/http ListenAndServe*, Serve* and Server; github.com/coder/websocket Accept. Nothing is inferred about what code would do, and forms not on the list are not covered.
+  - A package that uses the network library only to split an address still passes.
+  - The gate's finding says the package reached accepts a connection where it does not dial one.
 
-  That an off-site feature's failure removes only what it adds is already proven (TestLosingAnOffSiteClientRemovesOnlyWhatItAdded). The dashboard card's citations are already gated (TestEveryCardRuleCitesALivingNode).
+  ## Already in place, not rebuilt
+  - The refusal of a direct or indirect chain to a package that dials (TestTheLoopAndTheCoreReachNoPackageThatDials).
+  - The gate that fails a test with no living citation. It is stricter than a named list of uncited tests would be: it has no list, and only the copied predecessor oracle is outside it.
+  - Proof that decisions stay on time with the outside consumer blocked, and that losing an off-site client removes only what it added.
+
+  ## Placement
+  Extend the existing seam in cmd/solcharge/core_dial_import_test.go: give coreDialViolations the accepting packages along with the dialling ones. The graph walk is unchanged; only its "which dials" wording changes. Whether the accept list sits beside dialSelectors or is derived from the program lists of the off-site names check is left to implementation.
+
+  Rejected:
+  - Adding listen names to dialSelectors: the guard that reads them deliberately passes the program's own listeners and would start refusing them.
+  - Refusing any transitive import of net: it fails today, because the configuration package uses net.SplitHostPort.
+  - A new gate or package: it duplicates the graph walk.
+  - Widening TestLoopImportsNoIOPackage: it reads only the loop's own files, so it misses indirect chains.
 
   ## Scope boundary
-  In: the two gates and the citations they demand, each proven to fail on a breaking change.
-  Out: a mechanical check that every rule in product code is cited; that stays judged by inspection. Out: any change in behaviour. Out: the card's format, analysis and size, which the static-analysis gate does not cover. Out: any off-site feature. Out: any attestation.
-rationale: |-
-  Both are build gates and nothing else, so they can land together without touching control behaviour.
+  In: the accepting names in the import gate, proven to fail on a breaking change, with the gate kept in the fast suite.
+  Out: accepting forms not on the list. Out: the dial refusal and the citation gate, which exist. Out: any change in behaviour. Out: any off-site feature. Out: any attestation.
+rationale: |
+  The dial refusal and the citation gate already exist, so the one missing part is a package that accepts a connection: the loop could import the charger link, which accepts websockets, and the build would pass. It is a build check only, small, and touches no control behaviour. The loop and the core reach no such package today, and the charger link does not import the loop, so the forbidden import would compile.
 links:
   - target: OBL-LOCAL-CORE-001.C3
     type: targets
-  - target: PER-MAINTAINER-001.C7
-    type: targets
-  - target: DEC-CODE-CITES-LIVING-NODES
-    type: justified-by
   - target: DEC-LAYERED-PURE-DECISION-CORE
     type: justified-by
   - target: DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY
     type: justified-by
   - target: TSK-MAINT-FIRST-RELEASE-CLOSURE.C1
     type: derives-from
+  - target: DEC-OFFSITE-GATES-REFUSE-UNLISTED
+    type: justified-by

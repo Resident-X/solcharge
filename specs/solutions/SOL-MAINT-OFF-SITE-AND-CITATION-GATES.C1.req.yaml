@@ -1,12 +1,12 @@
 id: SOL-MAINT-OFF-SITE-AND-CITATION-GATES.C1
 type: criterion
-title: A loop that can reach a connection fails the build
+title: A loop that can reach an accepting package fails the build
 status: active
-version: 1
+version: 2
 measurement_type: binary
 verification: test
-text: |-
-  The build's checks fail when the decision loop comes to depend, directly or through another package, on code that opens or waits on a connection. Positive: an import of a package that dials. Near-miss: an import of a package that only holds data passes. Boundary: a dependency reached only through a second package. A run with the outside consumer blocked takes its decisions on time. Out of scope: any off-site feature, and what its failure removes.
+text: |
+  The build's checks fail when the control loop or the decision core reaches, by any chain of the module's own imports, a package that accepts or listens for a connection, as they already do for one that dials. Accepting is judged by a closed list of names, matched by import path and name: net.Listen*; net/http ListenAndServe*, Serve* and Server; github.com/coder/websocket Accept. Other forms are not covered. Positive: the loop imports the charger link. Near-miss: a package that uses the network library only to split an address passes. Boundary: the accepting package is reached only through a second package. Out of scope: names not on the list, and any behaviour change.
 links:
   - target: SOL-MAINT-OFF-SITE-AND-CITATION-GATES
     type: criterion-of
