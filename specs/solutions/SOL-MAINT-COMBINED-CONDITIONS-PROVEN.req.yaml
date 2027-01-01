@@ -3,7 +3,7 @@ type: deliverable
 category: solution
 title: Combined conditions are proven for the criteria they bear on
 status: active
-version: 3
+version: 4
 text: |
   A bounded proof of combined conditions, built after the site limits are fixed: two faults that no test had combined overturned nine attested criteria, so the same kind is looked for once over a named set. A fault it finds is fixed here. One PR.
 
@@ -36,7 +36,7 @@ text: |
   - REQ-UNCOMMANDED-DRAW-001 .C1, .C2
   - REQ-UNDERDRAW-HEADROOM-001 .C1
 
-  Not looked at: anything about a site battery, restarts, commissioning, more than two loads, or the time within which a reduction is commanded and its override of device protections.
+  Not looked at: anything about a site battery, restarts, commissioning, more than two loads, the time within which a reduction is commanded and its override of device protections, or the order a standing policy reads back in.
 
   ## Placement
   Extend the existing requirement scenario package (`internal/reqscenario`): new verbs in its one adapter file, and new scenario files holding the matrix and the checks. To add: for the second load, link loss, availability, register yield, a one-off forced run, and progress, outcome and alert records; a draw of its own choice on one load alone; a change of standing policy during a run.
