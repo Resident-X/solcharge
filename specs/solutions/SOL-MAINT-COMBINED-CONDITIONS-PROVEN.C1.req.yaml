@@ -2,18 +2,15 @@ id: SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C1
 type: criterion
 title: The named combinations run through the decision boundary
 status: active
-version: 4
+version: 5
 measurement_type: binary
 verification: test
 text: |-
   Each of these two-load combinations runs through the decision boundary in virtual time.
   Pairings: P1 two continuous loads; P2 continuous ranked above on/off; P3 on/off ranked above continuous; P4 two continuous loads in one share group, equal weights under H and unequal under I. In P4 "higher" means the first-listed member, which has the larger weight under I, and "lower" the other.
-  Limits: H a site hard limit, I a site import limit. Under I the limit binds by a house-load rise that takes import above it while loads draw.
-  Sizing: this brief names the combinations and what each must exercise, and no one sizing reaches every case. Each case is sized (levels, limits, surplus, house load, event times) so that the condition it is there for arises; the exercise count per criterion and outcome shows that it did. A case, or part of one, that the requirements or decisions make impossible is listed in the scenario file with the rule that forbids it and is never counted as holding. Examples:
-  - under H, a lower on/off load stays off while the higher load takes the room first, so in D1 it cannot be the load that draws less than commanded, or whose register slows before urgency (a forced run asked for before the higher load draws, or an urgent deadline, does start it);
-  - a peak-import cap does not stop an on/off load inside its minimum run, which the import limit does;
-  - a change of order does not lower a forced run already holding the room.
-  Demands: D1 surplus only on both; D2 forced run on the higher; D3 forced run on the lower; D4 deadline on the higher; D5 deadline on the lower; D6 forced run on one and deadline on the other. A forced run ends, and a deadline and its latest start fall, within the run.
+  Limits: H a site hard limit, I a site import limit.
+  How each case is produced is found in the build. A case, or part of one, that the requirements or decisions forbid is listed in the scenario file with that rule and is never counted as holding.
+  Demands: D1 surplus only on both; D2 forced run on the higher; D3 forced run on the lower; D4 deadline on the higher; D5 deadline on the lower; D6 forced run on one and deadline on the other.
   Set A, 48: P1-P4 x H,I x D1-D6, readings fresh.
   Set B, 24: P1,P2 x H,I x D1,D6 x site meter silent, one load's meter silent, a load unavailable then available again.
   Set C, 6: P1 x D1-D6 with no limit, as the control.
@@ -27,8 +24,8 @@ text: |-
   - E6 a load's link lost and restored: P1,P2 x H,I x D1,D3 (8).
   - E7 a deadline demand arriving after its latest start: P1,P2 x H,I x D1 (4).
   - E8 the standing policy changed during the run, its order or what it allows: P1,P2 x H,I x D1,D2 (8).
-  Where a set does not say which load carries the event or demand (B, D6, E3, E4, E6, E7), both mirrors run as sub-cases of the same combination; in E8 a change of order and a change of what is allowed both run as sub-cases of the same combination. A change of order reverses the two ranks. A change of what is allowed sets a peak-import cap during the run, below the import then drawn with a house load. The standing policy's bounds on one-off requests are not changed: they only decide which later requests are admitted and leave a run in force as it is. Sub-cases do not change the count of combinations.
-  Out of scope: more than two loads, a site battery, restarts, a change of share-group membership or weights during a run (left to that behaviour's own scenarios), and any other combination.
+  Where a set does not say which load carries the event or demand (B, D6, E3, E4, E6, E7), both mirrors run as sub-cases of the same combination; in E8 a change of order and a change of what is allowed both run as sub-cases of the same combination. A change of order reverses the two ranks. A change of what is allowed sets a peak-import cap during the run; the standing policy's bounds on one-off requests are not changed. Sub-cases do not change the count of combinations.
+  Out of scope: more than two loads, a site battery, restarts, a change of share-group membership or weights during a run, and any other combination.
 links:
   - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN
     type: criterion-of
