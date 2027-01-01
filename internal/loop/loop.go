@@ -1105,7 +1105,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 		// An urgent demand's guaranteed draw is the most its load can draw, so
 		// it starts without waiting for surplus to be sustained and takes
 		// surplus first (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST, DEF-GUARANTEED-DRAW).
-		in.AllowanceW = math.Max(in.AllowanceW, cfg.AchievableW(in))
+		in.AllowanceW = math.Max(in.AllowanceW, cfg.CeilingW())
 	}
 	return in
 }

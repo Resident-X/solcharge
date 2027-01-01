@@ -861,7 +861,7 @@ func (l *Loop) governedAhead(name string, entries []demand.Entry, ov demand.Over
 func governedBy(in core.Inputs, out demand.Outcome, cfg core.Config) core.Inputs {
 	in.Standing, in.AllowanceW = out, out.AllowanceW
 	if out.Urgent {
-		in.AllowanceW = math.Max(in.AllowanceW, cfg.AchievableW(in))
+		in.AllowanceW = math.Max(in.AllowanceW, cfg.CeilingW())
 	}
 	return in
 }
