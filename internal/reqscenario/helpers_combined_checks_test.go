@@ -980,7 +980,10 @@ func checks() []check {
 			}
 			// An on/off load whose step alone covers the excess goes off though
 			// the other, which could not cover it, has then nothing left to
-			// give (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+			// give. The other is left running only by that amount: stopping
+			// it would not have saved the on/off load from having to go, as
+			// the excess is more than all it has to give
+			// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
 			excess := tr.s[k].GridW - tr.limitW(k)
 			if tr.c.onoff(cut) && excess > spare && tr.l(k-1, cut).DrawW >= excess {
 				return true, ""
@@ -1016,6 +1019,26 @@ func checks() []check {
 		if tr.shared() {
 			tr.c.pairing = "P1"
 		}
+	}, func(tr *trace, k int) {
+		// An on/off forced run stopped while the surplus load at its floor
+		// keeps running, though stopping that load would just have covered
+		// the excess.
+		tr.c.pairing, tr.c.event = "P2", ""
+		floor := tr.p[0].FloorW
+		for j := k - 1; j <= k; j++ {
+			for i := range 2 {
+				l := &tr.s[j].Loads[i]
+				l.Available, l.Lost, l.Urgent, l.ForcedHeld = true, false, false, i == 1
+				l.LevelW, l.DrawW = floor, floor
+			}
+		}
+		for j := range k {
+			tr.s[j].Loads[0].LevelW = floor
+		}
+		tr.s[k-1].Loads[1].LevelW, tr.s[k-1].Loads[1].DrawW = combOnOffW, combOnOffW
+		o := &tr.s[k].Loads[1]
+		o.LevelW, o.DrawW, o.Binding = 0, 0, "import-cap"
+		tr.s[k].GridW, tr.s[k].GridNowW, tr.s[k].GridFresh = tr.limitW(k)+floor, tr.limitW(k), true
 	}}
 
 	add("REQ-DEADLINE-OUTCOME-001.C1", "stopped by the household", func(tr *trace) found {
