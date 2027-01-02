@@ -108,3 +108,65 @@ func TestAForcedRunLeavesAGuaranteedDrawAlone(t *testing.T) {
 		})
 	}
 }
+
+// REQ-LIMITED-FORCED-RUN-002.C1,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: under an import cap a
+// satisfied load keeps its minimum offer though it draws none of it, and a
+// forced run says the level that leaves: at nothing, that it is not running.
+func TestAForcedRunBesideAKeptOfferSaysTheLevelItRunsAt(t *testing.T) {
+	t.Parallel()
+	const houseW = 1000
+	p := rs.New(t, twoLoads(rs.Setup{})).Params()
+	for _, c := range []struct {
+		name  string
+		limit bool // the site's import limit, not the policy's peak-import cap
+		capW  float64
+		run   float64
+		want  string
+	}{
+		{"positive: the peak-import cap", false, 3000, 0, "The forced run is not running. The policy's peak-import cap leaves no room for it."},
+		{"positive: the import limit", true, 3000, 0, "The forced run is not running. The site's import limit leaves no room for it."},
+		{"boundary: its floor fits beside the offer", false, houseW + 2*p.FloorW, p.FloorW, "by the policy's peak-import cap."},
+		{"boundary: one watt short of its floor", false, houseW + 2*p.FloorW - 1, 0, "The forced run is not running."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			setup := twoLoads(rs.Setup{})
+			if c.limit {
+				setup.ImportLimitW = strconv.FormatFloat(c.capW, 'f', 0, 64)
+			}
+			r := rs.New(t, setup)
+			r.SetSurplus(3000)
+			r.Run(5 * time.Minute)
+			r.Satisfy(true)
+			r.SetSurplus(-houseW)
+			if !c.limit {
+				r.PeakCap(c.capW)
+			}
+			r.Run(5 * time.Minute)
+			if got := r.LevelW(); got != p.FloorW {
+				t.Fatalf("the satisfied load is offered %v W, want its minimum %v W", got, p.FloorW)
+			}
+			r.Second().Plug(true)
+			r.Run(every)
+			by := "the policy's peak-import cap"
+			if c.limit {
+				by = "the site's import limit"
+			}
+			level, limit, err := r.Second().PreviewForced(3000, time.Hour)
+			if err != nil || level != c.run || limit != by {
+				t.Errorf("the preview says %v W by %q (%v), want %v W by %q", level, limit, err, c.run, by)
+			}
+			if err := r.Second().AskForced(3000, time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			r.Run(10 * time.Minute)
+			if got := r.Second().LevelW(); got != c.run {
+				t.Errorf("the run is at %v W, want %v W", got, c.run)
+			}
+			if got := r.Second().Reason(); !strings.Contains(got, c.want) {
+				t.Errorf("the run says %q, want %q", got, c.want)
+			}
+		})
+	}
+}

@@ -57,6 +57,7 @@
 //	Setup.Link               the home-automation view over a healthy, blocked, slow or failing link; Rig.LinkPublishes() the publishes tried
 //	Setup.Recording          the site recorder over a healthy, unwritable, blocked or failing location; Rig.RecordingWrites() the writes begun, Rig.RecordingDropped() the lines dropped
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
+//	Load.PreviewForced(w, d) what the second load's forced run would run at, and the limit holding it, through the loop's preview
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
 //	Setup.BatteryThresholdPct the battery's own priority entry, above the loads' demands, with a threshold at this state of charge
 //	Setup.BatteryShareWeight the battery's entry in one share group with the first load's first demand, with this weight

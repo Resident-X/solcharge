@@ -1957,10 +1957,23 @@ func (l *Load) Plug(available bool) { l.sim.Plug(available) }
 // SetYield changes the share of its draw the second load's register counts.
 func (l *Load) SetYield(y float64) { l.sim.SetYield(y) }
 
+// Satisfy makes the load report itself satisfied, as [Rig.Satisfy] does.
+func (l *Load) Satisfy(satisfied bool) { l.sim.Satisfy(satisfied) }
+
 // AskForced is a one-off request to run the second load at w watts whatever
 // the surplus for d, through the loop's request path as [Rig.AskForced] is.
 func (l *Load) AskForced(w float64, d time.Duration) error {
 	return l.r.lp.Request(secondName, request.Request{Kind: request.Forced, W: w, For: d})
+}
+
+// PreviewForced is what [Load.AskForced] would do now, changing nothing: the
+// level it would run at and the limit that holds it there.
+func (l *Load) PreviewForced(w float64, d time.Duration) (levelW float64, limitedBy string, err error) {
+	p, err := l.r.lp.PreviewRequest(secondName, request.Request{Kind: request.Forced, W: w, For: d})
+	if p.Limit.Holds() {
+		return p.Limit.LevelW, p.Limit.By, err
+	}
+	return p.PowerW, "", err
 }
 
 // ReverseOrder changes the standing policy while the system runs, reversing

@@ -422,7 +422,19 @@ func (l *Loop) judgedInputs(name string, snap load.Snapshot) core.Inputs {
 			in.OthersGiveW += w
 		}
 	}
+	in.OthersKeptW = l.othersKept(name)
 	return in
+}
+
+// othersKept is what the other loads' minimum offers hold that they are not
+// drawing, as the latest allocation saw them ([core.Inputs.OthersKeptW]).
+func (l *Loop) othersKept(name string) (w float64) {
+	for n, k := range l.keeps {
+		if n != name {
+			w += k
+		}
+	}
+	return w
 }
 
 // holds reports whether a run judged by the core is held, or has no room.

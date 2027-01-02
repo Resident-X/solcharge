@@ -624,6 +624,11 @@ type Inputs struct {
 	// OBL-USABILITY-001.C3). The decision does not read it: it starts nothing
 	// before a reading shows the room.
 	OthersGiveW float64
+	// OthersKeptW is the part of the minimum offers other satisfied loads keep
+	// that they are not drawing. A forced run does not withdraw them, so it is
+	// started or raised under an import cap only into what they leave
+	// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+	OthersKeptW float64
 	// Alloc is what the cross-load allocator lets the load do; unset, nothing
 	// beyond the load's own controller limits it.
 	Alloc Allocation
@@ -1361,6 +1366,23 @@ func (t *tick) propose() {
 		p.d = Decision{Command: commandAt(t.k, 0, noCeiling), Binding: bindingOfRule(ruleUnavailable)}
 	default:
 		p.d = decideAvailable(t.cfg, t.ctl, t.k, t.in, p.cmdW, p.found, &p.next, t.siteFresh, t.drawFresh, t.now)
+		t.leaveOffers()
+	}
+}
+
+// leaveOffers holds a forced run's start or raise under an import cap to what
+// other loads' minimum offers leave, as the load gate does
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+func (t *tick) leaveOffers() {
+	p := &t.p
+	capW := lowestCap(t.cfg.ImportLimitW, t.in.PeakCapW)
+	req, _ := effectiveRequest(t.in)
+	if req.Kind != RequestForced || !(capW > 0) || !(t.in.OthersKeptW > 0) || !(t.siteFresh && t.drawFresh) ||
+		p.d.Command.Keep() || !(p.d.Command.W() > p.cmdW) {
+		return
+	}
+	if fit := t.cfg.capFitW(t.ctl, t.in, capW, p.cmdW); fit+wattTolerance < p.d.Command.W() {
+		p.d.Command, p.d.Binding = commandAt(t.k, fit, fit), bindingOfRule(ruleCapReduction)
 	}
 }
 

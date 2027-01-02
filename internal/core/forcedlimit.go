@@ -609,14 +609,26 @@ func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
 	var b Binding
 	capW, cmdW := lowestCap(cfg.ImportLimitW, in.PeakCapW), prev.Command.W()
 	if capW > 0 && cfg.Site.Grid.Fresh(in.Site.Grid, now) && (!(cmdW > 0) || cfg.Load.Draw.Fresh(in.LoadDraw, now)) {
-		grid := in.Site.Grid.Value
-		if fit := cfg.fitW(ctl, ctl.CapHeadroom(capW, grid, cmdW, in.LoadDraw.Value-grid)); fit+wattTolerance < power {
+		if fit := cfg.capFitW(ctl, in, capW, cmdW); fit+wattTolerance < power {
 			w, b = math.Min(w, fit), bindingOfRule(ruleCapReduction)
 		}
 	}
 	lim, _ := cfg.forcedLimit(k, ctl, in, b, w, now)
 	run := ForcedRun{PowerW: power, Limit: lim, OwnMaximum: lim.Holds() && most <= w+wattTolerance}
 	return run.held(cfg.forcedHold(k, in, prev, g, power, w, now), w)
+}
+
+// capFitW is the level the import cap capW lets a forced run commanded cmdW
+// reach: what fits the headroom, and no start or raise into the room other
+// loads' minimum offers keep.
+func (cfg Config) capFitW(ctl continuous.Config, in Inputs, capW, cmdW float64) float64 {
+	grid := in.Site.Grid.Value
+	room := ctl.CapHeadroom(capW, grid, cmdW, in.LoadDraw.Value-grid)
+	fit := cfg.fitW(ctl, room)
+	if !(in.OthersKeptW > 0) {
+		return fit
+	}
+	return math.Max(cfg.fitW(ctl, room-in.OthersKeptW), math.Min(cmdW, fit))
 }
 
 // nameForcedLimit gives the decision the limit that holds its forced run, and
