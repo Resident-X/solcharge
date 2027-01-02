@@ -33,6 +33,9 @@ type Peer struct {
 	// its weight in the rank.
 	Equal  bool
 	Weight float64
+	// Missed is a load that has not followed a reduction: it is still asked,
+	// and is counted on for nothing by any other.
+	Missed bool
 	// HoldW is what a load already held at its floor by the floor hold will
 	// give up when that hold stops it.
 	HoldW float64
@@ -94,6 +97,10 @@ func (s Share) owed(excessW float64, p path) float64 {
 	return x1 + x2 + x3
 }
 
+// Together is self's part of rem given up with the equal loads of its rank
+// (see together).
+func Together(self Peer, equals []Peer, rem float64) float64 { return together(self, equals, rem) }
+
 // together is self's part of rem given up with the equal loads: the levels
 // left are in proportion to the weights, none below its floor while another is
 // above its own.
@@ -135,14 +142,15 @@ func weightOf(p Peer) float64 {
 // holdWaits is whether the floor hold stops nothing yet: another load still
 // has surplus-drawn power above its floor, which goes before any load at its
 // floor is stopped, or a lower-ranked load still runs on surplus at its floor,
-// which is stopped first.
-func (s Share) holdWaits() bool {
+// which is stopped first, and that power with what is already being given up
+// covers all of the importW on the reading. With less, the hold stops at its
+// own bounds.
+func (s Share) holdWaits(importW float64) bool {
+	still := 0.0
 	for _, o := range s.Others {
-		if o.SpareW+o.KeptW > 0 {
-			return true
-		}
+		still += o.SpareW + o.KeptW
 	}
-	return false
+	return still > 0 && s.GivenW+still >= importW
 }
 
 // holdImport is the import the floor hold counts against this load: what no

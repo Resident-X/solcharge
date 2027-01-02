@@ -1012,7 +1012,11 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 			}
 		}
 	}
-	if s.SpellSince.IsZero() || in.Shed.holdWaits() {
+	importW := math.Max(in.Grid.Value, 0)
+	if x, ok := in.Window.At(in.Grid.Received); ok {
+		importW = x.ImportW()
+	}
+	if s.SpellSince.IsZero() || in.Shed.holdWaits(importW) {
 		return cmdW, false, s
 	}
 	if cfg.FloorHoldImportWh > 0 && s.SpellImportWh >= cfg.FloorHoldImportWh || now.Sub(s.SpellSince) >= cfg.FloorHoldTime {

@@ -135,6 +135,9 @@ type Check struct {
 	// takeover (DEC-PROTECTIONS-DECLARED-HOLDS-ARE-TUNING).
 	selfStarted bool
 	over        overStretch
+	// follow is the check's own record of whether the load follows its
+	// reductions, from the commands and measurements it sees.
+	follow followRecord
 	// link is the latest link establishment the check has seen the load
 	// report on: one reported anew is a lost stretch, by the check's own
 	// reading (REQ-LINK-ESTABLISHMENT-001.C3).
@@ -160,6 +163,25 @@ type Check struct {
 type overStretch struct {
 	since time.Time // receive time of its first reading; zero for none
 	fromW float64   // the command in force when it began
+	// drawW is what the load was drawing under that command then, which is
+	// all it can be counted as giving.
+	drawW float64
+}
+
+// followRecord is the reductions of a load's command not yet judged, and
+// whether one has been missed: the load's draw, measured after its declared
+// response time, did not come down to what it was asked, within the tolerance
+// or half the reduction (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+type followRecord struct {
+	asked   []askedCut
+	missed  bool
+	marginW float64
+	cutAt   time.Time // the latest reduction commanded
+}
+
+type askedCut struct {
+	at           time.Time
+	toW, marginW float64
 }
 
 // runRecord is the check's own record of whether the load runs, for the
@@ -303,6 +325,7 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	if lost {
 		c.lose()
 	}
+	c.judgeFollowing(cfg, in, now)
 	if cmd.None() {
 		// DEC-DEVICES-OWN-THEIR-FAIL-SAFE: a lost load is not commanded,
 		// so nothing is sent, and nothing changes the check's record.
@@ -390,6 +413,9 @@ func (c *Check) judgeSent(cfg core.Config, in core.Inputs, now time.Time, cmd co
 	c.seen = append(c.seen, o)
 	if c.site != nil {
 		c.part(cfg, in, now, cmd.W(), lost)
+	}
+	if !cmd.Keep() && cmd.W() < c.last.W() {
+		c.noteCut(cfg, in, now, cmd.W())
 	}
 	c.record(cmd, now, resume)
 }
@@ -510,9 +536,53 @@ func (c *Check) overLimit(cfg core.Config, in core.Inputs, now time.Time, fromW 
 		return time.Time{}, 0, false
 	}
 	if c.over.since.IsZero() {
-		c.over = overStretch{since: g.Received, fromW: fromW}
+		c.over = overStretch{since: g.Received, fromW: fromW, drawW: drawnUnder(cfg, in, now, fromW)}
 	}
 	return c.over.since, c.over.fromW, now.Sub(c.over.since) >= cfg.CapTime
+}
+
+// drawnUnder is what a fresh measurement shows the load drawing under a
+// command of w watts, and w where there is none.
+func drawnUnder(cfg core.Config, in core.Inputs, now time.Time, w float64) float64 {
+	if stale(in.LoadDraw, cfg.Load.Draw, now) != "" {
+		return w
+	}
+	return math.Min(math.Max(in.LoadDraw.Value, 0), w)
+}
+
+// judgeFollowing brings the follow record up to the load's measurement.
+func (c *Check) judgeFollowing(cfg core.Config, in core.Inputs, now time.Time) {
+	if stale(in.LoadDraw, cfg.Load.Draw, now) != "" {
+		return
+	}
+	response := cfg.Control.ResponseTime
+	if cfg.Kind == core.KindOnOff {
+		response = cfg.OnOff.ResponseTime
+	}
+	draw, f := in.LoadDraw, &c.follow
+	if f.missed && draw.Value <= c.last.W()+f.marginW {
+		f.missed = false
+	}
+	var waiting []askedCut
+	for _, a := range f.asked {
+		switch {
+		case !draw.Received.After(a.at.Add(response)):
+			waiting = append(waiting, a)
+		case draw.Value > a.toW+a.marginW:
+			f.missed, f.marginW = true, a.marginW
+		}
+	}
+	f.asked = waiting
+}
+
+// noteCut records a reduction of the command in force to toW, to be judged.
+func (c *Check) noteCut(cfg core.Config, in core.Inputs, now time.Time, toW float64) {
+	c.follow.cutAt = now
+	w := drawnUnder(cfg, in, now, c.last.W())
+	if stale(in.LoadDraw, cfg.Load.Draw, now) == "" && w > toW {
+		c.follow.asked = append(c.follow.asked,
+			askedCut{at: now, toW: toW, marginW: math.Min(cfg.ToleranceW(), (w-toW)/2)})
+	}
 }
 
 // lowestCap is the lowest non-zero of the caps, zero for none.
@@ -701,6 +771,7 @@ func (c *Check) excused(cfg core.Config, in core.Inputs, now time.Time) bool {
 // measured before it confirms a later raise (OBL-SAFETY-001.C2).
 func (c *Check) lose() {
 	c.last, c.change, c.pending, c.lapsed = core.Command{}, Change{}, false, true
+	c.follow.asked = nil
 	c.run.stopSent, c.run.startSent, c.run.byItself = false, time.Time{}, false
 }
 

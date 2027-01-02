@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"github.com/Resident-X/solcharge/internal/core/continuous"
 )
 
 // A forced run turns down or stops other loads' surplus-drawn power at once,
@@ -11,6 +13,10 @@ import (
 // allow it. It lowers no other forced run and no guaranteed draw, and stops no
 // load against its device protections; nothing is raised until a reading shows
 // the room (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+
+// stuck is a load a forced run cannot take room from: one that cannot be
+// lowered, or has not followed being lowered. It is counted at what it draws.
+func (l Load) stuck() bool { return l.CannotReduce || l.NotFollowing }
 
 // forcedSide is one site limit: what it leaves the loads in all, and what a
 // watt of load i takes of it.
@@ -35,8 +41,10 @@ func forcedSides(room Room, loads []Load) []forcedSide {
 
 // makeRoomForForced lowers the grants of the loads a forced run takes room
 // from, and tells a forced run that is kept down what holds the room and what
-// ends the wait. No other load is given back what the run is to have.
-func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant) {
+// ends the wait. No other load is given back what the run is to have. turned is
+// the loads already turned down for a run, and now is filled with those that
+// still are.
+func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant, turned, now map[string]bool) {
 	sides := forcedSides(room, loads)
 	var forced []int
 	for _, i := range order {
@@ -54,7 +62,7 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant) {
 	for i, l := range loads {
 		plan[i] = l.CmdW
 		switch {
-		case l.Forced || l.CannotReduce || l.holdsFloor():
+		case l.Forced || l.stuck() || l.holdsFloor():
 			lowest[i] = l.CmdW
 		case l.Protected:
 			lowest[i] = math.Min(math.Max(l.FloorW, l.GuaranteedW), l.CmdW)
@@ -67,7 +75,7 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant) {
 		switch {
 		case l.AmpsPerW <= 0:
 			return 0
-		case l.Forced || l.CannotReduce:
+		case l.Forced || l.stuck():
 			return math.Max(s.counts(i), plan[i]*s.per(i))
 		}
 		return plan[i] * s.per(i)
@@ -94,7 +102,7 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant) {
 			for i := range loads {
 				switch {
 				case i == f:
-				case loads[i].Forced || loads[i].CannotReduce:
+				case loads[i].Forced || loads[i].stuck():
 					left -= used(s, i)
 				case loads[i].AmpsPerW > 0:
 					left -= lowest[i] * s.per(i)
@@ -104,32 +112,56 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant) {
 		}
 		level := floorOrOff(l, most+roomEps)
 		if level > l.CmdW {
-			// Turned down above their floors first, then stopped.
-			for _, stop := range []bool{false, true} {
-				for _, i := range lowestFirst {
-					o := loads[i]
-					if i == f || o.AmpsPerW <= 0 || !(plan[i] > lowest[i]) {
-						continue
-					}
-					need := 0.0
-					for _, s := range sides {
-						need = math.Max(need, over(s, f, level)/s.per(i))
-					}
-					if !(need > roomEps) {
-						break
-					}
-					to := plan[i] - need
-					if o.StepW > 0 {
-						to = math.Floor((to+roomEps)/o.StepW) * o.StepW
-					}
-					switch {
-					case !stop:
-						to = math.Max(to, math.Max(o.FloorW, lowest[i]))
-					case to < o.FloorW-roomEps:
-						to = lowest[i]
-					}
-					plan[i] = math.Max(math.Min(to, plan[i]), lowest[i])
+			// Turned down above their floors first, then stopped; members of
+			// one rank are turned down together, by their weights.
+			need := func(i int) float64 {
+				n := 0.0
+				for _, s := range sides {
+					n = math.Max(n, over(s, f, level)/s.per(i))
 				}
+				return n
+			}
+			gives := func(i int) bool { return i != f && loads[i].AmpsPerW > 0 && plan[i] > lowest[i] }
+			stepped := func(i int, w float64) float64 {
+				if step := loads[i].StepW; step > 0 {
+					return math.Floor((w+roomEps)/step) * step
+				}
+				return w
+			}
+			for k := 0; k < len(lowestFirst); {
+				var rank []int
+				first := loads[lowestFirst[k]]
+				for ; k < len(lowestFirst) && loads[lowestFirst[k]].Rank == first.Rank && loads[lowestFirst[k]].Urgent == first.Urgent; k++ {
+					if i := lowestFirst[k]; gives(i) {
+						rank = append(rank, i)
+					}
+				}
+				if len(rank) == 0 || !(need(rank[0]) > roomEps) {
+					continue
+				}
+				want := need(rank[0])
+				peers := make([]continuous.Peer, len(rank))
+				for x, i := range rank {
+					peers[x] = continuous.Peer{LevelW: plan[i], Weight: loads[i].Weight,
+						SpareW: math.Max(plan[i]-math.Max(loads[i].FloorW, lowest[i]), 0)}
+				}
+				for x, i := range rank {
+					part := continuous.Together(peers[x], slices.Delete(slices.Clone(peers), x, x+1), want)
+					if part > 0 {
+						to := math.Max(stepped(i, plan[i]-part), math.Max(loads[i].FloorW, lowest[i]))
+						plan[i] = math.Max(math.Min(to, plan[i]), lowest[i])
+					}
+				}
+			}
+			for _, i := range lowestFirst {
+				if !gives(i) || !(need(i) > roomEps) {
+					continue
+				}
+				to := stepped(i, plan[i]-need(i))
+				if to < loads[i].FloorW-roomEps {
+					to = lowest[i]
+				}
+				plan[i] = math.Max(math.Min(to, plan[i]), lowest[i])
 			}
 		}
 		// Kept down: what holds the room, and what ends the wait.
@@ -155,6 +187,15 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant) {
 	}
 	for _, i := range order {
 		l, g := loads[i], &grants[i]
+		if !l.Forced && l.AmpsPerW > 0 && !l.CannotReduce && l.NotFollowing {
+			// Nothing raises it while the run waits on the room.
+			g.CeilW = math.Min(g.CeilW, l.CmdW)
+			if g.CeilW < l.ClaimW-math.Max(l.StepW, 1)/2 && g.Wait != WaitProtection {
+				g.Wait = roomWait(g.Wait, room)
+				g.Why = "held while " + first + "'s forced run needs the room: it was asked to turn down and has not"
+			}
+			continue
+		}
 		if l.Forced || l.AmpsPerW <= 0 || l.CannotReduce || l.holdsFloor() || !(l.ClaimW > 0) {
 			continue
 		}
@@ -165,6 +206,12 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant) {
 		cut := plan[i] < l.CmdW
 		if !cut && !(bound < l.ClaimW-math.Max(l.StepW, 1)/2) {
 			continue
+		}
+		// A load says it was turned down only where it was, for as long as it
+		// is held there.
+		down := cut || turned[l.Name]
+		if down {
+			now[l.Name] = true
 		}
 		most := math.Max(floorOrOff(l, bound+roomEps), plan[i])
 		// Where something else keeps it lower still, that is what it is told.
@@ -180,21 +227,29 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant) {
 		}
 		// A share of a site limit, as any other: a bar on the load is told
 		// ahead of it.
-		if g.Wait != WaitRoom && g.Wait != WaitCapRoom {
-			g.Wait = WaitRoom
-			if !(room.HardA > 0) {
-				g.Wait = WaitCapRoom
-			}
-		}
+		g.Wait = roomWait(g.Wait, room)
 		switch {
-		case g.CeilW > 0:
+		case g.CeilW > 0 && down:
 			g.Why = "turned down to make room for " + first + "'s forced run"
-		case l.CmdW > 0:
+		case g.CeilW > 0:
+			g.Why = "held lower because of " + first + "'s forced run"
+		case down:
 			g.Why = "turned off to make room for " + first + "'s forced run"
 		default:
 			g.Why = "waiting: " + first + "'s forced run is using the power the site allows"
 		}
 	}
+}
+
+// roomWait is the wait of a load kept down by a site limit.
+func roomWait(w Wait, room Room) Wait {
+	switch {
+	case w == WaitRoom || w == WaitCapRoom:
+		return w
+	case room.HardA > 0:
+		return WaitRoom
+	}
+	return WaitCapRoom
 }
 
 // holderWords says what holds the room forced run f, given level watts, waits
@@ -209,14 +264,20 @@ func holderWords(loads []Load, f int, plan []float64, level float64) string {
 	var out []string
 	if level < l.ForcedW-math.Max(l.StepW, 1)/2 {
 		for i, o := range loads {
-			if i == f || o.AmpsPerW <= 0 || !(plan[i] > 0 || o.DrawW > 0) {
+			// No load that draws nothing is named; one that cannot be lowered
+			// may be counted without a measurement of its draw.
+			if i == f || o.AmpsPerW <= 0 || !(o.DrawW > 0 || o.CannotReduce && o.CountA > 0) {
 				continue
 			}
 			switch {
 			case o.Forced:
 				out = append(out, o.Name+"'s forced run is using it. "+then+" when that run ends.")
-			case o.CannotReduce:
+			case o.CannotReduce && o.DrawW > 0:
 				out = append(out, o.Name+" is drawing power and cannot be turned down. "+then+" when it draws less.")
+			case o.CannotReduce:
+				out = append(out, o.Name+" may be drawing power and cannot be turned down. "+then+" when it draws less.")
+			case o.NotFollowing:
+				out = append(out, o.Name+" was asked to turn down and has not. "+then+" when it does.")
 			case o.Protected && o.HeldBy != "":
 				out = append(out, o.Name+" "+o.HeldBy+". "+then+" after that.")
 			case o.GuaranteedW > 0:
@@ -227,7 +288,7 @@ func holderWords(loads []Load, f int, plan []float64, level float64) string {
 	if len(out) == 0 {
 		var turning []string
 		for i, o := range loads {
-			if i != f && !o.Forced && o.AmpsPerW > 0 && o.CountA > plan[i]*o.AmpsPerW+math.Max(o.StepW, 1)*o.AmpsPerW {
+			if i != f && !o.Forced && !o.stuck() && o.DrawW > 0 && o.AmpsPerW > 0 && o.CountA > plan[i]*o.AmpsPerW+math.Max(o.StepW, 1)*o.AmpsPerW {
 				turning = append(turning, o.Name)
 			}
 		}

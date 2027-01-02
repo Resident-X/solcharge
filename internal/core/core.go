@@ -702,6 +702,11 @@ type State struct {
 	// when each was commanded, and what the load was drawing under its command
 	// then ([Config.PendingW]).
 	Given []Reduction
+	// Missed is set from a reduction the load has not followed until a
+	// measurement shows it down at the command then in force, within
+	// MissedMarginW ([Config.NotFollowing]).
+	Missed        bool
+	MissedMarginW float64
 	// AutoStoppedAt is when the core last stopped the load on its own, which
 	// the configured minimum off hold runs from.
 	AutoStoppedAt time.Time
@@ -1562,7 +1567,9 @@ func (t *tick) record() {
 	if next.DrawSeen {
 		d.CountedW = math.Max(d.CountedW, next.DrawW)
 	}
-	next.Given = cfg.given(ctl, prev.Given, in, t.cmdW, d.Command, t.drawFresh, now)
+	var given []Reduction
+	given, next.Missed, next.MissedMarginW = cfg.following(in, prev, now)
+	next.Given = cfg.given(ctl, given, in, t.cmdW, d.Command, t.drawFresh, now)
 	next.Command = d.Command
 	next.ByHeadroom = t.drawFresh && cfg.byHeadroom(prev, *next, in, d.Command.W())
 	t.d = d
@@ -2261,20 +2268,26 @@ func (cfg Config) byHeadroom(prev, next State, in Inputs, cmdW float64) bool {
 	return cmdW > ctl.CapW(math.Max(in.LoadDraw.Value, 0))-step*(1-1e-9)
 }
 
-// StartHeldWords says in plain words which declared protection holds a load that
-// is off from starting on this tick, and until when; empty where none does. It
-// is judged on the tick's own state, never a previous decision's, so a hold on
-// its first tick, or on the first tick after a restart, is already seen
-// (OBL-SAFETY-001.C6, REQ-GIVE-WAY-001.C2).
-func (cfg Config) StartHeldWords(prev State, now time.Time) string {
+// HeldWords says, in plain words, which protection keeps the load as it is on
+// this tick, from stopping where it is commanded to run and from starting where
+// it is off, and until when; empty where none does. It is judged on the tick's
+// own state, never a previous decision's, so a hold on its first tick, or on
+// the first tick after a restart, is already seen, and so is one no decision
+// has yet run into (OBL-SAFETY-001.C6, REQ-GIVE-WAY-001.C2).
+func (cfg Config) HeldWords(prev State, now time.Time) string {
 	decl := cfg.Load.Protections
-	if prev.Command.W() > 0 || prev.Protect.Running {
+	var h ProtectionHold
+	var ok bool
+	switch {
+	case prev.Command.W() > 0:
+		h, ok = decl.StopHold(prev.Protect, now)
+	case !prev.Protect.Running:
+		h, ok = decl.StartHold(prev.Protect, now)
+	}
+	if !ok {
 		return ""
 	}
-	if h, ok := decl.StartHold(prev.Protect, now); ok {
-		return HoldWords(h, cfg.Zone)
-	}
-	return ""
+	return HoldWords(h, cfg.Zone)
 }
 
 // HoldWords says in plain words which declared protection holds the load and

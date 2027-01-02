@@ -905,6 +905,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) (order,
 		in := p.in
 		reducible := p.cfg.Reducible(in, now)
 		ld.CannotReduce = !reducible
+		ld.NotFollowing = !p.claimed && p.cfg.NotFollowing(in, p.prev, now)
 		ld.TakesSpare = reducible && !in.Satisfied &&
 			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
 		ld.Satisfied = in.Satisfied && p.cfg.Kind != core.KindOnOff
@@ -925,7 +926,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) (order,
 		}
 		loads[i] = ld
 		l.gives[p.name] = 0
-		if !ld.Forced && !ld.CannotReduce && !ld.Satisfied {
+		if !ld.Forced && !ld.CannotReduce && !ld.NotFollowing && !ld.Satisfied {
 			kept := ld.GuaranteedW
 			if ld.Protected {
 				kept = max(kept, ld.FloorW)
@@ -974,14 +975,14 @@ func filter(in []int, keep func(int) bool) []int {
 
 // heldBy says in plain words which protection hold, start or stop, keeps the
 // load where it is: the hold the load's previous decision recorded while it
-// still runs, else the start hold judged on this tick's own state, which closes
-// the lag on a first tick or after a restart (REQ-GIVE-WAY-001.C1, .C2,
-// OBL-SAFETY-001.C6).
+// still runs, else the stop or start hold judged on this tick's own state,
+// which closes the lag on a first tick or after a restart, and sees a hold no
+// decision has run into (REQ-GIVE-WAY-001.C1, .C2, OBL-SAFETY-001.C6).
 func (l *Loop) heldBy(p pending, now time.Time) string {
 	if h := l.lastD[p.name].Hold; h != nil && h.Ends.After(now) {
 		return core.HoldWords(*h, p.cfg.Zone)
 	}
-	return p.cfg.StartHeldWords(p.prev, now)
+	return p.cfg.HeldWords(p.prev, now)
 }
 
 // batteryName is the name the battery goes by in the allocator.

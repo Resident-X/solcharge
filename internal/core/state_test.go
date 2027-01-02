@@ -30,7 +30,7 @@ var (
 	// (DrawW), which an ended underdraw cap's memory follows too (CapClaim).
 	// Every other field is still carried forward.
 	runningFreshResets = append(append([]string(nil), connectedResets...),
-		"StaleSince", "Restart", "ReducedAt", "NotResponding", "DrawW", "CapClaim")
+		"StaleSince", "Restart", "ReducedAt", "Missed", "MissedMarginW", "NotResponding", "DrawW", "CapClaim")
 )
 
 // everyFieldSet is a previous state, at now, with every field set to a

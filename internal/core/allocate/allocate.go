@@ -67,6 +67,9 @@ type Load struct {
 	// CannotReduce is set for a load that cannot be lowered now (lost,
 	// unavailable or faulted): a reduction never waits for it.
 	CannotReduce bool
+	// NotFollowing is set for a load that has not followed a reduction: it is
+	// still asked, and nothing waits for it to give way.
+	NotFollowing bool
 	// Satisfied is set for a continuous load that reports itself satisfied: it
 	// is offered its floor, never more, and takes none of the spare, which
 	// passes to the next load in order. A load whose offer cannot be held at a
@@ -209,6 +212,9 @@ type Config struct {
 // been above the ceiling a higher-ranked demand needs it to give way to.
 type State struct {
 	Since map[string]time.Time
+	// TurnedDown is the loads a forced run has turned down or off and still
+	// holds there, which is what lets them say so.
+	TurnedDown map[string]bool
 }
 
 // Pool is the surplus the loads share: the loads' measured draw less the grid
@@ -247,6 +253,13 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 		judged[i].ClaimW, judged[i].unwaited = l.OwnClaimW, true
 		own, ownNext := allocateClaimed(cfg, st, now, pool, judged)
 		res.Grants[i] = own.Grants[i]
+		delete(next.TurnedDown, l.Name)
+		if ownNext.TurnedDown[l.Name] {
+			if next.TurnedDown == nil {
+				next.TurnedDown = map[string]bool{}
+			}
+			next.TurnedDown[l.Name] = true
+		}
 		delete(next.Since, l.Name)
 		if since, ok := ownNext.Since[l.Name]; ok {
 			next.Since[l.Name] = since
@@ -260,7 +273,7 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Result, State) {
 	n := len(loads)
 	res := Result{Grants: make([]Grant, n)}
-	next := State{Since: map[string]time.Time{}}
+	next := State{Since: map[string]time.Time{}, TurnedDown: map[string]bool{}}
 	for i, l := range loads {
 		res.Grants[i] = Grant{CeilW: math.Max(l.GuaranteedW, 0), Rank: l.Rank, Group: l.Group}
 	}
@@ -288,7 +301,7 @@ func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 			// dip it shows ends one, judged as a paired decision would judge
 			// it: the clock is kept only where that judgement keeps it
 			// (REQ-GIVE-WAY-001.C2, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
-			scratch := State{Since: map[string]time.Time{}}
+			scratch := State{Since: map[string]time.Time{}, TurnedDown: map[string]bool{}}
 			judged := append([]Grant(nil), res.Grants...)
 			asPaired := pool
 			asPaired.OK, asPaired.Unpaired = true, false
@@ -299,6 +312,7 @@ func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 				}
 			}
 		}
+		next.TurnedDown = st.TurnedDown
 		holdUnpaired(loads, res.Grants)
 		fitNow(pool.Room, loads, res.RaiseOrder, res.Grants)
 		return res, next
@@ -324,7 +338,7 @@ func allocatePaired(cfg Config, st State, now time.Time, pool Pool, loads []Load
 			}
 		}
 	}
-	makeRoomForForced(pool.Room, loads, order, grants)
+	makeRoomForForced(pool.Room, loads, order, grants, st.TurnedDown, next.TurnedDown)
 }
 
 // entitle fills grants with what each load is entitled to: its share of the
@@ -576,7 +590,9 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			g.CeilW, g.Wait, g.Why = alt[i].CeilW, alt[i].Wait, alt[i].Why
 		}
 		why := "waiting for " + l.Name + " to give way"
-		if now.Sub(since) < cfg.GiveWay {
+		if l.NotFollowing {
+			why = l.Name + " was asked to turn down and has not"
+		} else if now.Sub(since) < cfg.GiveWay {
 			why += " once the surplus has lasted " + plain.Duration(cfg.GiveWay)
 		} else if l.HeldBy != "" && g.CeilW < l.FloorW {
 			why += ". " + l.Name + " " + l.HeldBy

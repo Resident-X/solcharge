@@ -47,7 +47,8 @@ func (l *Loop) decideShared(ps []pending, giveWay []int, now time.Time) {
 					continue
 				}
 				s.GivenW += given[j]
-				if !known[j] {
+				// A load that has not followed is counted on for nothing.
+				if !known[j] || peers[j].Missed {
 					continue
 				}
 				q := peers[j]
@@ -76,7 +77,7 @@ func (l *Loop) decideShared(ps []pending, giveWay []int, now time.Time) {
 		switch {
 		case w > cmdW:
 			given[i] = 0
-		case w < cmdW && known[i]:
+		case w < cmdW && known[i] && !peers[i].Missed:
 			given[i] = math.Max(given[i], peers[i].LevelW-w)
 		}
 		if known[i] && p.cfg.HeldAtFloor(p.next) {

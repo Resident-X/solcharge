@@ -1,6 +1,7 @@
 package safetycheck
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -19,6 +20,10 @@ type siteCheck struct {
 	since   time.Time
 	excessW float64
 	judged  time.Time // the decision last judged, so it is judged once
+	// open is the decision some member has a part in, and due whether any of
+	// those parts judges it: one left without every member's part fails.
+	open time.Time
+	due  bool
 }
 
 // round is one load's part in one decision, for the site's judgement.
@@ -27,20 +32,39 @@ type round struct {
 	due, lost  bool
 	since      time.Time
 	fromW, toW float64
-	importW    float64
-	limitW     float64
+	// drawW is the most the load can be counted as having given from.
+	drawW float64
+	// missed is a load that has not followed, and excused one that cannot
+	// give now: its draw is stale, or it is inside the interval since its
+	// own last reduction.
+	missed, stale, within bool
+	importW               float64
+	limitW                float64
 }
 
 // Join makes the checks of one site's loads judge the site's import limit
 // together, in place of each requiring its own load to be lowered. At every
 // decision past the cap time, once every load's command has been judged: no
-// load is above the command it had when the stretch began, and the commands
-// have fallen from those by at least the excess in all, or every load is off. A
-// lost load counts for neither.
+// load is above the command it had when the stretch began, and what the loads
+// that follow have been asked to give, counted from no more than each was
+// drawing then, covers the excess, or every such load is off. A load that has
+// not followed counts for nothing, as do a lost load and one whose draw is
+// stale; one inside the interval since its own last reduction need not be off.
+// A decision that a load has no part in fails.
 func Join(checks ...*Check) {
 	s := &siteCheck{tb: checks[0].tb, members: checks}
 	for _, c := range checks {
 		c.site = s
+	}
+	s.tb.Cleanup(s.unjudged)
+}
+
+// unjudged fails a decision left without every member's part.
+func (s *siteCheck) unjudged() {
+	if s.due && !s.open.Equal(s.judged) {
+		s.tb.Errorf("safetycheck: at %s a load of the site was left unjudged while import was over the import limit",
+			s.open.Format(time.RFC3339))
+		s.due = false
 	}
 }
 
@@ -65,8 +89,11 @@ func (s *siteCheck) judge(now time.Time) {
 		if r.due {
 			due, since, excess = true, r.since, r.importW-r.limitW
 		}
-		fallen += r.fromW - r.toW
-		allOff = allOff && !(r.toW > 0)
+		if r.stale || r.missed {
+			continue
+		}
+		fallen += math.Max(math.Min(r.drawW, r.fromW)-r.toW, 0)
+		allOff = allOff && (!(r.toW > 0) || r.within)
 	}
 	if !due {
 		return
@@ -81,7 +108,7 @@ func (s *siteCheck) judge(now time.Time) {
 		}
 	}
 	if !allOff && fallen < s.excessW {
-		s.tb.Errorf("safetycheck: at %s the loads' commands have fallen %v W in all since import went above the import limit at %s, short of the %v W over it, with a load still on",
+		s.tb.Errorf("safetycheck: at %s the loads that follow have been asked for %v W in all since import went above the import limit at %s, short of the %v W over it, with one still on",
 			now.Format(time.RFC3339), fallen, since.Format(time.RFC3339), s.excessW)
 	}
 }
@@ -90,7 +117,15 @@ func (s *siteCheck) judge(now time.Time) {
 // once every load's is in.
 func (c *Check) part(cfg core.Config, in core.Inputs, now time.Time, toW float64, lost bool) {
 	since, fromW, due := c.overLimit(cfg, in, now, c.last.W())
+	if !now.Equal(c.site.open) {
+		c.site.unjudged()
+		c.site.open, c.site.due = now, false
+	}
+	c.site.due = c.site.due || due && !lost
 	c.round = round{now: now, due: due, lost: lost, since: since, fromW: fromW, toW: toW,
+		drawW: c.over.drawW, missed: c.follow.missed,
+		stale:   stale(in.LoadDraw, cfg.Load.Draw, now) != "",
+		within:  !c.follow.cutAt.IsZero() && now.Sub(c.follow.cutAt) < cfg.CapInterval,
 		importW: in.Site.Grid.Value, limitW: cfg.ImportLimitW}
 	c.site.judge(now)
 }

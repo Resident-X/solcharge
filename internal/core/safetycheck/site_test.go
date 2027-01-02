@@ -37,7 +37,7 @@ func TestJoinedChecksJudgeTheImportLimitTogether(t *testing.T) {
 		b.StartFrom(w(3000), coretest.At(-time.Hour))
 		judge := func(d time.Duration, first, second float64) {
 			in := coretest.Fresh(coretest.At(d))
-			in.Site.Grid.Value = 5800
+			in.Site.Grid.Value, in.LoadDraw.Value = 5800, 3000
 			a.Judge(limitCfg(), in, coretest.At(d), w(first))
 			b.Judge(limitCfg(), in, coretest.At(d), w(second))
 		}
@@ -64,7 +64,7 @@ func TestJoinedChecksFailAShortfallWithALoadStillOn(t *testing.T) {
 	b.StartFrom(w(1400), coretest.At(-time.Hour))
 	in := func(d time.Duration) (x core.Inputs) {
 		x = coretest.Fresh(coretest.At(d))
-		x.Site.Grid.Value = 8000
+		x.Site.Grid.Value, x.LoadDraw.Value = 8000, 1400
 		return x
 	}
 	a.Judge(limitCfg(), in(0), coretest.At(0), w(1400))
@@ -74,5 +74,54 @@ func TestJoinedChecksFailAShortfallWithALoadStillOn(t *testing.T) {
 	b.Judge(limitCfg(), in(time.Minute), coretest.At(time.Minute), w(1400))
 	if len(rec.errs) != 1 {
 		t.Errorf("one load left on, 1400 W fallen of 3000 W over: %v, want one failure", rec.errs)
+	}
+}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: the joined check fails each
+// way of crediting what was not given: nothing more asked beside a load that
+// ignores its reduction, a command lowered far above what the load draws, and
+// a decision a load has no part in.
+func TestJoinedChecksFailWhatWasNotGiven(t *testing.T) {
+	cfg := limitCfg()
+	response := cfg.Control.ResponseTime
+	for _, x := range []struct {
+		name string
+		// draws is each load's draw, first and second the commands judged
+		// later; skip leaves the second load without a part then.
+		draws, first, second float64
+		skip                 bool
+		want                 string
+	}{
+		{"positive: the other covers the ignorer", 3000, 2200, 2200, false, ""},
+		{"an ignorer counts for nothing", 3000, 2200, 3000, false, "short of"},
+		{"a command far above the draw gives nothing", 1000, 900, 3000, false, "short of"},
+		{"a skipped load", 3000, 2200, 2200, true, "left unjudged"},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			rec := &recorder{TB: t}
+			a, b := safetycheck.New(rec), safetycheck.New(rec)
+			safetycheck.Join(a, b)
+			a.StartFrom(w(3000), coretest.At(-time.Hour))
+			b.StartFrom(w(3000), coretest.At(-time.Hour))
+			judge := func(d time.Duration, first, second float64, skip bool) {
+				in := coretest.Fresh(coretest.At(d))
+				in.Site.Grid.Value, in.LoadDraw.Value = 5800, x.draws
+				a.Judge(cfg, in, coretest.At(d), w(first))
+				if !skip {
+					b.Judge(cfg, in, coretest.At(d), w(second))
+				}
+			}
+			judge(0, 3000, 3000, false)
+			// The first load is cut and draws on.
+			judge(time.Second, x.first, 3000, false)
+			rec.errs = nil
+			late := time.Second + response + time.Second + cfg.CapTime
+			judge(late, x.first, x.second, x.skip)
+			judge(late+time.Second, x.first, x.second, false)
+			got := strings.Join(rec.errs, "\n")
+			if x.want == "" && got != "" || !strings.Contains(got, x.want) {
+				t.Errorf("%q, want %q", got, x.want)
+			}
+		})
 	}
 }

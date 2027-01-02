@@ -31,7 +31,7 @@ func TestAStartHoldsEndIsSaidInTheConfiguredZone(t *testing.T) {
 		cfg := core.Config{Zone: c.zone}
 		cfg.Load.Protections = protect.Declared{MinOff: 10 * time.Minute}
 		want := "is held by its minimum off time until " + now.Add(10*time.Minute).In(c.in).Format("15:04:05 MST on 2 Jan")
-		if got := cfg.StartHeldWords(prev, now); got != want {
+		if got := cfg.HeldWords(prev, now); got != want {
 			t.Errorf("%s: the words are %q, want %q", c.name, got, want)
 		}
 	}

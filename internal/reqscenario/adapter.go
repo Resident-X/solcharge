@@ -170,9 +170,13 @@ func secondLoadFor(s Setup) string {
 	return text
 }
 
-// secondLoadText with the setup's statement of its cautious rate.
+// secondLoadText with the setup's statement of its cautious rate and of the
+// loads' response time.
 func secondWithRate(s Setup) string {
 	text := secondLoadFor(s)
+	if s.ResponseTime != "" {
+		text = mustReplace(text, "    fail_safe_confirm_time: 90s\n", "    fail_safe_confirm_time: 90s\n    response_time: "+s.ResponseTime+"\n")
+	}
 	if s.SecondCautiousRateW != "" {
 		text = mustReplace(text, "    fail_safe_confirm_time: 90s\n", "    fail_safe_confirm_time: 90s\n    cautious_rate_w: "+s.SecondCautiousRateW+"\n")
 	}
