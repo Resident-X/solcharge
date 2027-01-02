@@ -294,7 +294,6 @@ func TestASilentMeterExcusesOnlyWhatItHides(t *testing.T) {
 		{"its own meter, held past the time", 900, 0, 1380, 0, true},
 		{"near-miss: within the time", 500, 0, 1380, 0, false},
 		{"the other's meter, offered above the surplus", 300, 1, 3000, 2000, true},
-		{"positive: the other's meter, offered within it", 300, 1, 2000, 2000, false},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			tr := written(x.n, combo{pairing: "P1"}, func(_ int, s *rs.Sample, a, b *rs.LoadSample) {
@@ -347,21 +346,15 @@ func TestAnOnOffLoadsStopExcusesOnlyWhatItDrewBeyondWhatWasOwed(t *testing.T) {
 	for _, x := range []struct {
 		name            string
 		given, exported float64 // what the continuous load gives, and what is exported after
-		silent          bool    // the on/off load's meter is silent once it stops
 		bad             bool
 	}{
-		{"positive: 400 W owed of its 2000 W", 100, 1700, false, false},
-		{"more than it drew beyond what was owed", 100, 2000, false, true},
-		{"nothing owed: it had no cause to go", 2300, 1700, false, true},
-		{"silent: what it can be drawing", 100, 2000, true, false},
-		{"silent: counted once", 100, 2600, true, true},
+		{"positive: 400 W owed of its 2000 W", 100, 1700, false},
+		{"more than it drew beyond what was owed", 100, 2000, true},
+		{"nothing owed: it had no cause to go", 2300, 1700, true},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			tr := written(100, combo{pairing: "P2"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
 				s.SurplusW = 9000
-				if x.silent {
-					b.MeterFresh, b.MeterW = false, 2000
-				}
 				if k < 40 {
 					runs(a, 4600, 4600)
 					runs(b, 2000, 2000)
@@ -402,96 +395,110 @@ func TestAStopSurplusCannotCarryIsNoTurn(t *testing.T) {
 	}
 }
 
-// OBL-OBJECTIVE-001.C6, OBL-SAFETY-001.C9: a silent meter excuses no more
-// than its load can be drawing of an import the site reading shows.
-func TestASilentMeterExcusesOnlyItsOwnDrawOfAnImport(t *testing.T) {
+// REQ-IMPORT-CONSERVATION-001.C1: beside the measured loads' share of the
+// import, a silent load's latest draw is booked whole, as the system books it.
+func TestASilentLoadsLatestDrawIsAttributedAsImport(t *testing.T) {
 	for _, x := range []struct {
-		name  string
-		grid  float64
-		never bool // the silent load is never lowered
-		bad   bool
+		name          string
+		grid, bookedW float64
+		bad           bool
 	}{
-		{"positive: the other load's excess shows", 4600, false, true},
-		{"boundary: one watt past what it hides", 1000 + 1380 + tolW + 1, false, true},
-		{"boundary: what it hides", 1000 + 1380 + tolW, false, false},
-		{"less than it draws, and it is never lowered", 1000 + 1380 + tolW, true, true},
-	} {
-		for _, id := range []string{"OBL-OBJECTIVE-001.C6", "OBL-SAFETY-001.C9"} {
-			tr := written(900, combo{pairing: "P1", limit: "I"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
-				runs(a, 4600, 4600)
-				runs(b, 1380, 1380)
-				if k < 5 && !x.never {
-					runs(b, 2000, 1380)
-				}
-				b.MeterFresh, b.MeterW = false, 1380
-				s.GridNowW = x.grid
-			})
-			tr.importLimit = 1000
-			if id == "OBL-OBJECTIVE-001.C6" {
-				// No limit here: the import no load is entitled to.
-				for k := range tr.s {
-					tr.s[k].GridNowW -= 1000
-				}
-			}
-			if got := len(judged(t, id, tr)) > 0; got != x.bad {
-				t.Errorf("%s, %s: judged a departure %v, want %v", id, x.name, got, x.bad)
-			}
-		}
-	}
-}
-
-// OBL-OBJECTIVE-001.C6: a silent forced run is counted once, so it hides none
-// of the import another load has no claim to.
-func TestASilentForcedRunIsCountedOnce(t *testing.T) {
-	for _, x := range []struct {
-		name string
-		grid float64
-		bad  bool
-	}{
-		{"positive: the other load's import shows", 9200, true},
-		{"boundary: one watt past the forced run", 4600 + tolW + 1, true},
-		{"boundary: the forced run alone", 4600 + tolW, false},
+		{"positive: the import and the latest draw", 500, 2500, false},
+		{"positive: exporting, the latest draw alone", -500, 2000, false},
+		{"more than both", 500, 2800, true},
+		{"the latest draw left out", 500, 500, true},
 	} {
 		t.Run(x.name, func(t *testing.T) {
-			tr := written(900, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
-				a.ForcedHeld = true
-				runs(a, 4600, 4600)
-				if k < 5 {
-					runs(a, 5000, 4600) // lowered since the excess began
-				}
-				a.MeterFresh, a.MeterW = false, 4600
-				runs(b, 4600, 4600)
+			tr := written(181, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
 				s.GridNowW = x.grid
+				runs(a, 2000, 2000)
+				runs(b, 1000, 1000)
+				a.MeterFresh, a.MeterW = false, 2000
+				a.IntendedWh = x.bookedW * float64(k) / 3600
 			})
-			if got := len(judged(t, "OBL-OBJECTIVE-001.C6", tr)) > 0; got != x.bad {
-				t.Errorf("judged a departure %v, want %v", got, x.bad)
+			if got := judged(t, "REQ-IMPORT-CONSERVATION-001.C1", tr); (len(got) > 0) != x.bad {
+				t.Errorf("failed %v, want %v", got, x.bad)
 			}
 		})
 	}
 }
 
-// REQ-CAP-REDUCTION-001.C2: the cap excuses a silent load only while it is off
-// or lowered since the excess began.
-func TestASilentLoadNeverLoweredDoesNotPassTheCap(t *testing.T) {
+// REQ-INTENDED-IMPORT-001.C5: a silent load's latest draw is intended as far
+// as it is guaranteed, whatever the surplus, as the system books it.
+func TestASilentLoadsGuaranteedDrawIsIntendedImport(t *testing.T) {
 	for _, x := range []struct {
-		name       string
-		to         float64
-		lower, bad bool
-	}{
-		{"positive: lowered since the excess began", 1380, true, false},
-		{"never lowered", 1380, false, true},
-	} {
+		name   string
+		booked float64 // the silent load's intended import
+		bad    bool
+	}{{"positive: its latest draw", 1380, false}, {"its whole power", 4600, true}} {
 		t.Run(x.name, func(t *testing.T) {
-			tr := written(900, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
-				runs(a, x.to, x.to)
-				if k < 5 && x.lower {
-					runs(a, 2000, x.to)
-				}
-				a.MeterFresh, a.MeterW = false, x.to
-				s.CapW, s.GridNowW = 1000, 1000+x.to
+			tr := written(181, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
+				s.SurplusW, s.GridNowW = 1500, 1500
+				a.ForcedHeld, b.ForcedHeld = true, true
+				runs(a, 1380, 1380)
+				runs(b, 2000, 2000)
+				a.MeterFresh, a.MeterW = false, 1380
+				a.IntendedWh = x.booked * float64(k) / 3600
+				b.IntendedWh = 1500 * float64(k) / 3600
 			})
-			if got := len(judged(t, "REQ-CAP-REDUCTION-001.C2", tr)) > 0; got != x.bad {
-				t.Errorf("judged a departure %v, want %v", got, x.bad)
+			if got := judged(t, "REQ-INTENDED-IMPORT-001.C5", tr); (len(got) > 0) != x.bad {
+				t.Errorf("failed %v, want %v", got, x.bad)
+			}
+		})
+	}
+}
+
+// DEC-PREDECESSOR-DIVERGENCES, unmeasured-load-floor-or-off: a silent meter
+// holds its load at most at its floor, and nothing above it.
+func TestASilentMeterHoldsItsLoadOnlyUpToTheFloor(t *testing.T) {
+	for _, x := range []struct {
+		name  string
+		level float64
+		held  bool
+	}{{"positive: off", 0, true}, {"boundary: at the floor", 1380, true}, {"boundary: past the floor", 1380 + tolW + 1, false}} {
+		tr := written(1, combo{pairing: "P1"}, func(_ int, _ *rs.Sample, a, _ *rs.LoadSample) {
+			runs(a, x.level, x.level)
+			a.MeterFresh = false
+		})
+		if got := tr.heldByItsMeter(0, 0); got != x.held {
+			t.Errorf("%s: held %v, want %v", x.name, got, x.held)
+		}
+	}
+}
+
+// REQ-LIMITED-FORCED-RUN-001.C1, the same decision: a silent load is never
+// started.
+func TestASilentLoadsForcedRunNeedNotStart(t *testing.T) {
+	for _, fresh := range []bool{true, false} {
+		tr := written(900, combo{pairing: "P1"}, func(_ int, s *rs.Sample, a, _ *rs.LoadSample) {
+			a.ForcedHeld, a.MeterFresh = true, fresh
+		})
+		if got := judged(t, "REQ-LIMITED-FORCED-RUN-001.C1", tr); (len(got) > 0) != fresh {
+			t.Errorf("meter fresh %v: failed %v", fresh, got)
+		}
+	}
+}
+
+// REQ-LOST-LOAD-001.C2, .C4: past its fail-safe time a lost load is counted at
+// its fail-safe draw, whatever it drew.
+func TestALostLoadPastItsFailSafeTimeIsCountedAtItsFailSafeDraw(t *testing.T) {
+	for _, x := range []struct {
+		name     string
+		failSafe time.Duration
+		bad      bool
+	}{{"positive: past it", time.Millisecond, false}, {"within it", time.Hour, true}} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(900, combo{pairing: "P1"}, func(_ int, _ *rs.Sample, a, b *rs.LoadSample) {
+				runs(a, 0, 2000)
+				a.Lost = true
+				runs(b, 4370, 4370)
+			})
+			tr.siteLimitW = 5000
+			tr.p[0].CountedPerW, tr.p[1].CountedPerW = 1, 1
+			tr.p[0].FailSafeTime = x.failSafe
+			got := judged(t, "REQ-LOST-LOAD-001.C4", tr)
+			if x.bad != (len(got) > 0) {
+				t.Errorf("failed %v, want %v", got, x.bad)
 			}
 		})
 	}

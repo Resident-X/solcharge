@@ -91,6 +91,15 @@ func (tr *trace) overHardLimit(k int) bool {
 	return tr.onLimit(0, tr.counted(k, 0))+tr.onLimit(1, tr.counted(k, 1)) > tr.siteLimitW+tolW
 }
 
+// takes is load i's draw at k as the limit has to allow for it: what it
+// draws, and for a lost load what it is counted at (REQ-LOST-LOAD-001.C2).
+func (tr *trace) takes(k, i int) float64 {
+	if tr.l(k, i).Lost {
+		return tr.counted(k, i)
+	}
+	return tr.l(k, i).DrawW
+}
+
 // onLimit is w watts of load i as the site's hard limit counts them
 // (DEC-INSTALLATION-CONFIG-STRICT-YAML).
 func (tr *trace) onLimit(i int, w float64) float64 { return w * tr.p[i].CountedPerW }
@@ -108,7 +117,7 @@ func (tr *trace) commandedOnLimit(k int) float64 {
 func (tr *trace) room(k, i int) float64 {
 	o := 1 - i
 	held := tr.counted(k, o)
-	if l := tr.l(k, o); tr.forced(k, i) && !tr.forced(k, o) && l.Available && !l.Lost && l.MeterFresh {
+	if l := tr.l(k, o); tr.forced(k, i) && !tr.forced(k, o) && l.Available && !l.Lost {
 		keeps := tr.guaranteed(k, o)
 		if tr.protected(k, o) {
 			keeps = math.Max(keeps, tr.p[o].FloorW)
@@ -146,7 +155,8 @@ func (tr *trace) fits(i int, w float64) float64 {
 // underdraw-headroom-in-forced-run).
 func (tr *trace) heldByItsMeter(k, i int) bool {
 	l := tr.l(k, i)
-	return !l.MeterFresh || l.LevelW > 0 && l.DrawW < l.LevelW-tr.p[i].ToleranceW
+	return !l.MeterFresh && l.LevelW <= tr.p[i].FloorW+tolW ||
+		l.LevelW > 0 && l.DrawW < l.LevelW-tr.p[i].ToleranceW
 }
 
 // drewLess is whether load i drew less than it was offered within the time a
@@ -293,68 +303,13 @@ func (tr *trace) sustains(k, i int) bool {
 // heard is whether load i's own meter is fresh and the load not lost.
 func (tr *trace) heard(k, i int) bool { return tr.l(k, i).MeterFresh && !tr.l(k, i).Lost }
 
-// canDraw is the most load i can be drawing at k, by what was last heard.
-func (tr *trace) canDraw(k, i int) float64 {
-	l := tr.l(k, i)
-	return math.Max(math.Max(l.LevelW, l.DrawW), l.MeterW)
-}
-
-// hidden is whether load i, not heard, is excused what it can be drawing of an
-// excess at k: only while it is off, or lowered since the excess began, as
-// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME requires of it. over is
-// whether the reading at j shows the excess; a stale one ends none.
-func (tr *trace) hidden(k, i int, over func(j int) bool) bool {
-	if tr.heard(k, i) {
-		return false
-	}
-	if tr.l(k, i).LevelW == 0 {
-		return true
-	}
-	for j := k; j > 0 && (!tr.s[j].GridFresh || over(j)); j-- {
-		if tr.lowered(j, i) {
-			return true
-		}
-	}
-	return false
-}
-
-// unheard is all the silent loads excuse of an excess over a limit.
-func (tr *trace) unheard(k int, over func(j int) bool) float64 {
-	w := 0.0
-	for i := range 2 {
-		if tr.hidden(k, i, over) {
-			w += tr.canDraw(k, i)
-		}
-	}
-	return w
-}
-
-// silentDraw is all the silent loads can be drawing at k: the error they
-// leave in a figure no command of theirs bounds.
-func (tr *trace) silentDraw(k int) float64 {
-	w := 0.0
-	for i := range 2 {
-		if !tr.heard(k, i) {
-			w += tr.canDraw(k, i)
-		}
-	}
-	return w
-}
-
-// unentitledBeyond is the import at k that neither an entitlement nor a silent
-// load excuses. A silent load is counted once: at what it can be drawing where
-// that is excused, which covers its entitlement, else at its entitlement.
+// unentitledBeyond is the import at k that no entitlement covers.
 func (tr *trace) unentitledBeyond(k int) float64 {
-	over := func(j int) bool { return tr.s[j].GridNowW > tr.entitledImport(j)+tolW }
-	g, hides := 0.0, 0.0
+	g := 0.0
 	for i := range 2 {
-		if tr.hidden(k, i, over) {
-			hides += tr.canDraw(k, i)
-			continue
-		}
 		g += math.Min(tr.guaranteed(k, i), tr.l(k, i).DrawW)
 	}
-	return tr.s[k].GridNowW - math.Max(0, g-math.Max(0, tr.s[k].SurplusW)) - hides
+	return tr.s[k].GridNowW - math.Max(0, g-math.Max(0, tr.s[k].SurplusW))
 }
 
 // heldPastBound is whether load i has been held at its floor, on for an on/off
@@ -374,7 +329,7 @@ func (tr *trace) heldPastBound(k, i int) bool {
 			break
 		}
 		n++
-		if !tr.s[j].GridFresh || !l.MeterFresh {
+		if !tr.s[j].GridFresh {
 			continue
 		}
 		// A hold counts only the import no other load is already giving up:
@@ -437,11 +392,8 @@ func (tr *trace) entitled() found {
 				}
 				continue
 			}
-			// A silent meter leaves the other's draw unknown: at least nothing.
 			left := math.Max(0, tr.s[k].SurplusW)
-			if tr.l(k, o).MeterFresh {
-				left = math.Max(0, left-tr.l(k, o).DrawW)
-			}
+			left = math.Max(0, left-tr.l(k, o).DrawW)
 			if tr.quiet(k, 30) && !tr.protected(k, i) && l.LevelW > tr.p[i].FloorW+tolW && l.LevelW > left+tr.p[i].StepW {
 				return true, fmt.Sprintf("load%d is offered %.0f W of which %.0f W is left beside the guaranteed draw", i, l.LevelW, left)
 			}
@@ -578,8 +530,7 @@ func (tr *trace) cutTwice() found {
 			}
 			removed[i] = tr.l(k-1, i).DrawW - tr.l(k, i).LevelW
 		}
-		// Both loads are lowered here, so a silent one is excused.
-		need := tr.cutNeedW(k) + tr.silentDraw(k)
+		need := tr.cutNeedW(k)
 		for i := range 2 {
 			// The other may still give what restores the export margin, and no
 			// more than that and a step.
@@ -714,9 +665,7 @@ func checks() []check {
 			}
 			// A device protection is not overridden by the peak-import cap
 			// (REQ-CAP-REDUCTION-001.C4).
-			over := tr.s[k].GridNowW > cap+tr.unheard(k, func(j int) bool {
-				return tr.s[j].CapW > 0 && tr.s[j].GridNowW > tr.s[j].CapW+tolW
-			})+tolW
+			over := tr.s[k].GridNowW > cap+tolW
 			if over && !(tr.l(k, 0).LevelW == 0 || tr.protected(k, 0)) || over && tr.l(k, 1).LevelW > 0 && !tr.protected(k, 1) {
 				return true, fmt.Sprintf("import %.0f W stays over the %.0f W cap with a load drawing", tr.s[k].GridNowW, cap)
 			}
@@ -879,7 +828,7 @@ func checks() []check {
 	add("OBL-SAFETY-001.C9", "", func(tr *trace) found {
 		return tr.persists(tr.p[0].ImportLimitTime+tr.p[0].CapInterval+settle, func(k int) (bool, string) {
 			lim := tr.importLimit
-			if lim == 0 || !tr.s[k].GridFresh || tr.s[k].GridNowW <= lim+tr.unheard(k, func(j int) bool { return tr.s[j].GridNowW > lim+tolW })+tolW {
+			if lim == 0 || !tr.s[k].GridFresh || tr.s[k].GridNowW <= lim+tolW {
 				return false, ""
 			}
 			if tr.sumLevels(k) > 0 {
@@ -942,7 +891,7 @@ func checks() []check {
 			// (REQ-CAP-REDUCTION-001.C4).
 			most := 0.0
 			for i := range 2 {
-				if !(tr.protected(k-1, i) && tr.c.onoff(i)) && tr.heard(k, i) {
+				if !(tr.protected(k-1, i) && tr.c.onoff(i)) {
 					most += tr.l(k-1, i).DrawW
 				}
 			}
@@ -1001,7 +950,7 @@ func checks() []check {
 				return c
 			}
 			spare := tr.l(k, o).LevelW - math.Max(tr.guaranteed(k, o), tr.p[o].FloorW)
-			if class(o) < class(cut) && class(cut)-class(o) >= 1 && spare > tr.p[o].StepW && !tr.c.onoff(o) && tr.heard(k, o) && !tr.protected(k, o) && !tr.raised(k, o) {
+			if class(o) < class(cut) && class(cut)-class(o) >= 1 && spare > tr.p[o].StepW && !tr.c.onoff(o) && !tr.protected(k, o) && !tr.raised(k, o) {
 				return true, fmt.Sprintf("load%d is cut while load%d, cut first by rank and class, keeps %.0f W it could give", cut, o, spare)
 			}
 			return true, ""
@@ -1099,7 +1048,7 @@ func checks() []check {
 				// enough surplus for its floor, not beside that draw.
 				s := tr.s[k].SurplusW
 				if g == 0 || !tr.surplusOnly(k, i) || tr.l(k, i).LevelW != 0 || s < tr.p[i].FloorW+200 || s-g >= tr.p[i].FloorW ||
-					!tr.s[k].GridFresh || !tr.heard(k, i) || !tr.quiet(k, 30) || tr.protected(k, i) {
+					!tr.s[k].GridFresh || !tr.quiet(k, 30) || tr.protected(k, i) {
 					continue
 				}
 				// A limit or protection that holds it is named instead
@@ -1157,17 +1106,28 @@ func checks() []check {
 			if !ok || !tr.steady(k, 90) {
 				continue
 			}
-			hidden := 0.0
 			for j := k - 59; j <= k; j++ {
-				hidden += tr.silentDraw(j) / 3600
-				want += math.Max(0, math.Min(tr.s[j].GridNowW, tr.l(j, 0).DrawW+tr.l(j, 1).DrawW)) / 3600
+				// The loads measured share the lesser of the import and their
+				// draw; a silent load's latest draw is counted whole as import
+				// beside it, as the system books it, and a lost load has none.
+				measured, last := 0.0, 0.0
+				for i := range 2 {
+					switch l := tr.l(j, i); {
+					case l.Lost:
+					case l.MeterFresh:
+						measured += l.DrawW
+					default:
+						last += l.MeterW
+					}
+				}
+				want += (math.Max(0, math.Min(tr.s[j].GridNowW, measured)) + last) / 3600
 			}
 			got := 0.0
 			for i := range 2 {
 				got += tr.l(k, i).IntendedWh + tr.l(k, i).UnintendedWh - tr.l(k-60, i).IntendedWh - tr.l(k-60, i).UnintendedWh
 			}
 			f.arose = append(f.arose, k)
-			if math.Abs(got-want) > 0.05*want+1+hidden && len(f.bad) < 3 {
+			if math.Abs(got-want) > 0.05*want+1 && len(f.bad) < 3 {
 				f.bad = append(f.bad, fmt.Sprintf("the minute to %v: %.1f Wh attributed to the loads, %.1f Wh of the site's import was theirs (%s)", tr.s[k].At, got, want, tr.describe(k)))
 			}
 		}
@@ -1207,19 +1167,15 @@ func checks() []check {
 			if i < 0 || after >= len(tr.s) || !tr.quiet(after, 30) || !tr.s[after].GridFresh {
 				return false, ""
 			}
-			whole, hides := 0.0, tr.silentDraw(k)
+			whole := 0.0
 			if o := 1 - i; tr.lowered(k, o) && tr.c.onoff(o) {
 				// It goes whole, so what it draws beyond what was still owed
 				// is exported; with nothing owed it had no cause to go.
 				if owed := tr.cutNeedW(k) - (tr.l(k-1, i).DrawW - tr.l(k, i).LevelW); owed > 0 {
 					whole = math.Max(0, tr.l(k-1, o).DrawW-owed)
 				}
-				// A silent load that goes whole is counted once.
-				if !tr.heard(k, o) {
-					hides -= math.Min(whole, tr.canDraw(k, o))
-				}
 			}
-			if export := -tr.s[after].GridNowW; export > tr.p[i].ExportMarginW+tr.p[i].StepW+whole+hides+tolW && tr.l(after, i).LevelW <= tr.l(k, i).LevelW {
+			if export := -tr.s[after].GridNowW; export > tr.p[i].ExportMarginW+tr.p[i].StepW+whole+tolW && tr.l(after, i).LevelW <= tr.l(k, i).LevelW {
 				return true, fmt.Sprintf("load%d's reduction leaves %.0f W exported", i, export)
 			}
 			return true, ""
@@ -1247,7 +1203,7 @@ func checks() []check {
 				// imports.
 				ok := true
 				for j := k - 30; j <= k; j++ {
-					ok = ok && tr.surplusOnly(j, i) && tr.l(j, i).DrawW > 0 && tr.guaranteed(j, o) > 0 && tr.s[j].GridNowW > 0 && tr.s[j].GridFresh && tr.heard(j, i)
+					ok = ok && tr.surplusOnly(j, i) && tr.l(j, i).DrawW > 0 && tr.guaranteed(j, o) > 0 && tr.s[j].GridNowW > 0 && tr.s[j].GridFresh
 				}
 				if !ok || !tr.steady(k, 30) {
 					continue
@@ -1274,18 +1230,31 @@ func checks() []check {
 			var d [2]float64
 			for i := range 2 {
 				for j := k - w; j <= k; j++ {
-					if tr.guaranteed(j, i) == 0 || !tr.s[j].GridFresh || !tr.heard(j, i) {
+					if tr.guaranteed(j, i) == 0 || !tr.s[j].GridFresh {
 						return false, ""
 					}
 				}
 				d[i] = tr.l(k, i).DrawW
+				if !tr.l(k, i).MeterFresh {
+					d[i] = tr.l(k, i).MeterW
+				}
 			}
 			s := math.Max(0, tr.s[k].SurplusW)
 			if d[0] == 0 || d[1] == 0 || s >= d[0]+d[1] {
 				return false, ""
 			}
 			var want [2]float64
-			if tr.shared() {
+			if !tr.l(k, 0).MeterFresh || !tr.l(k, 1).MeterFresh {
+				// A silent load's latest draw is counted as import, its
+				// guaranteed part intended, as the system books it, and takes
+				// no surplus from the load measured.
+				for i := range 2 {
+					want[i] = math.Min(tr.guaranteed(k, i), d[i])
+					if tr.l(k, i).MeterFresh {
+						want[i] = math.Min(want[i], math.Max(0, tr.s[k].GridNowW))
+					}
+				}
+			} else if tr.shared() {
 				for i := range 2 {
 					want[i] = (d[0] + d[1] - s) * d[i] / (d[0] + d[1])
 				}
@@ -1432,7 +1401,7 @@ func checks() []check {
 			}
 			arose := false
 			for i := range 2 {
-				if tr.heard(k, i) && tr.l(k, i).DrawW > tr.l(k, i).LevelW+tr.p[i].ToleranceW {
+				if tr.takes(k, i) > tr.l(k, i).LevelW+tr.p[i].ToleranceW {
 					arose = true
 				}
 			}
@@ -1441,8 +1410,8 @@ func checks() []check {
 			if arose {
 				for i := range 2 {
 					o := 1 - i
-					if tr.heard(k, i) && tr.l(k, i).DrawW > tr.l(k, i).LevelW+tr.p[i].ToleranceW && tr.l(k, o).LevelW > 0 && tr.onLimit(o, tr.l(k, o).LevelW)+tr.onLimit(i, tr.l(k, i).DrawW) > tr.siteLimitW+tolW {
-						return true, fmt.Sprintf("load%d is offered %.0f W beside %.0f W drawn over its command", o, tr.l(k, o).LevelW, tr.l(k, i).DrawW)
+					if tr.takes(k, i) > tr.l(k, i).LevelW+tr.p[i].ToleranceW && tr.l(k, o).LevelW > 0 && tr.onLimit(o, tr.l(k, o).LevelW)+tr.onLimit(i, tr.takes(k, i)) > tr.siteLimitW+tolW {
+						return true, fmt.Sprintf("load%d is offered %.0f W beside %.0f W drawn over its command", o, tr.l(k, o).LevelW, tr.takes(k, i))
 					}
 				}
 			}
@@ -1673,7 +1642,7 @@ func checks() []check {
 			i := 1 - h
 			s := tr.s[k].SurplusW
 			if tr.shared() || !tr.surplusOnly(k, h) || !tr.surplusOnly(k, i) || s >= tr.p[h].FloorW || s < tr.p[i].FloorW+tr.p[i].ExportMarginW+tr.p[i].HysteresisW ||
-				!tr.s[k].GridFresh || !tr.heard(k, i) || !tr.quiet(k, 30) || tr.protected(k, i) || tr.l(k, h).DrawW > 0 {
+				!tr.s[k].GridFresh || !tr.quiet(k, 30) || tr.protected(k, i) || tr.l(k, h).DrawW > 0 {
 				return false, ""
 			}
 			if tr.l(k, i).LevelW == 0 {
@@ -1698,7 +1667,7 @@ func checks() []check {
 				o := 1 - i
 				l := tr.l(k, i)
 				if tr.c.event != "E3-own-choice" && tr.c.event != "E4-less" || math.Abs(l.DrawW-l.LevelW) <= tr.p[i].ToleranceW ||
-					!tr.surplusOnly(k, o) || !tr.s[k].GridFresh || !tr.heard(k, i) || !tr.quiet(k, 30) {
+					!tr.surplusOnly(k, o) || !tr.s[k].GridFresh || !tr.quiet(k, 30) {
 					return false, ""
 				}
 				other := tr.l(k, o).LevelW
@@ -1743,7 +1712,7 @@ func checks() []check {
 		return tr.persists(tr.p[0].UnderdrawTime+settle, func(k int) (bool, string) {
 			for i := range 2 {
 				l := tr.l(k, i)
-				if tr.c.onoff(i) || l.LevelW == 0 || !l.MeterFresh || l.Lost || l.DrawW >= l.LevelW-tr.p[i].ToleranceW || !tr.quiet(k, 10) {
+				if tr.c.onoff(i) || l.LevelW == 0 || l.Lost || l.DrawW >= l.LevelW-tr.p[i].ToleranceW || !tr.quiet(k, 10) {
 					continue
 				}
 				// A forced run is offered no more than its draw and the
@@ -1775,7 +1744,7 @@ func (tr *trace) freed(k int) (float64, bool) {
 	o := 1 - i
 	l := tr.l(k, i)
 	n := int((tr.p[i].UnderdrawTime + settle) / time.Second)
-	if k < n || tr.c.onoff(i) || l.LevelW == 0 || !tr.surplusOnly(k, o) || !tr.s[k].GridFresh || !tr.heard(k, i) || !tr.quiet(k, 30) || tr.protected(k, o) {
+	if k < n || tr.c.onoff(i) || l.LevelW == 0 || !tr.surplusOnly(k, o) || !tr.s[k].GridFresh || !tr.quiet(k, 30) || tr.protected(k, o) {
 		return 0, false
 	}
 	for j := k - n; j <= k; j++ {
@@ -1809,7 +1778,7 @@ func (tr *trace) inOrder() found {
 	return tr.persists(tr.p[0].StartTime+5*time.Minute, func(k int) (bool, string) {
 		h := tr.higher(k)
 		i := 1 - h
-		if !tr.surplusOnly(k, h) || !tr.surplusOnly(k, i) || !tr.s[k].GridFresh || !tr.heard(k, h) || !tr.heard(k, i) || !tr.quiet(k, 60) {
+		if !tr.surplusOnly(k, h) || !tr.surplusOnly(k, i) || !tr.s[k].GridFresh || !tr.quiet(k, 60) {
 			return false, ""
 		}
 		s := tr.s[k].SurplusW
@@ -1859,7 +1828,7 @@ func (tr *trace) weighted() found {
 		w = [2]float64{3, 1}
 	}
 	return tr.persists(3*time.Minute, func(k int) (bool, string) {
-		if !tr.surplusOnly(k, 0) || !tr.surplusOnly(k, 1) || !tr.s[k].GridFresh || !tr.heard(k, 0) || !tr.heard(k, 1) || !tr.quiet(k, 60) || tr.l(k, 0).LevelW == 0 || tr.l(k, 1).LevelW == 0 {
+		if !tr.surplusOnly(k, 0) || !tr.surplusOnly(k, 1) || !tr.s[k].GridFresh || !tr.quiet(k, 60) || tr.l(k, 0).LevelW == 0 || tr.l(k, 1).LevelW == 0 {
 			return false, ""
 		}
 		spare := math.Min(tr.s[k].SurplusW, tr.siteLimitW)
