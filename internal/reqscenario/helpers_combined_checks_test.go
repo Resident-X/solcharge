@@ -425,6 +425,26 @@ func (tr *trace) entitled() found {
 	})
 }
 
+// spoilStoppedFirst stops the higher load, an on/off one on surplus alone,
+// for an import excess over watts while the lower one keeps level.
+func spoilStoppedFirst(level func(tr *trace, o int) float64, over float64) func(tr *trace, k int) {
+	return func(tr *trace, k int) {
+		h := tr.higher(k)
+		o := 1 - h
+		tr.c.pairing = []string{"P3", "P2"}[h]
+		for _, j := range []int{k - 1, k} {
+			for i := range 2 {
+				l := &tr.s[j].Loads[i]
+				l.ForcedHeld, l.Urgent, l.Available, l.Lost = false, false, true, false
+			}
+			tr.s[j].Loads[o].LevelW = level(tr, o)
+		}
+		tr.s[k-1].Loads[h].LevelW, tr.s[k-1].Loads[h].DrawW = combOnOffW, combOnOffW
+		tr.s[k].Loads[h].LevelW, tr.s[k].Loads[h].Binding = 0, "import-cap"
+		tr.s[k].GridFresh, tr.s[k].GridW = true, tr.limitW(k)+over
+	}
+}
+
 // spoilHold leaves a surplus-only load at its floor, with no surplus and the
 // other on a forced run, past the floor hold's time.
 func spoilHold(tr *trace, k int) {
@@ -983,19 +1003,23 @@ func checks() []check {
 			}
 			spare := tr.l(k, o).LevelW - math.Max(tr.guaranteed(k, o), tr.p[o].FloorW)
 			givable, least := !tr.c.onoff(o), tr.p[o].StepW
+			excess := tr.s[k].GridW - tr.limitW(k)
 			// Where guaranteed draw is cut, an unprotected surplus-only load
-			// has the whole of its level to give, by stopping.
-			if class(cut) >= 2 && tr.guaranteed(k, o) == 0 {
+			// has the whole of its level to give, by stopping; and so it has
+			// where an on/off load is stopped though stopping this one would
+			// have covered the excess.
+			instead := tr.c.onoff(cut) && tr.l(k, cut).LevelW == 0 && excess <= tr.l(k, o).LevelW
+			if (class(cut) >= 2 || instead) && tr.guaranteed(k, o) == 0 {
 				spare, givable, least = tr.l(k, o).LevelW, true, tolW
 			}
-			// An on/off load whose step alone covers the excess goes off though
+			// Where guaranteed draw is lowered, an on/off load whose step alone
+			// covers the excess goes off though
 			// the other, which could not cover it, has then nothing left to
 			// give. The other is left running only by that amount: stopping
 			// it would not have saved the on/off load from having to go, as
 			// the excess is more than all it has to give
 			// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
-			excess := tr.s[k].GridW - tr.limitW(k)
-			if tr.c.onoff(cut) && excess > spare && tr.l(k-1, cut).DrawW >= excess {
+			if class(cut) >= 2 && tr.c.onoff(cut) && excess > spare && tr.l(k-1, cut).DrawW >= excess {
 				return true, ""
 			}
 			if class(o) < class(cut) && spare > least && givable && !tr.protected(k, o) && !tr.raised(k, o) {
@@ -1049,7 +1073,8 @@ func checks() []check {
 		o := &tr.s[k].Loads[1]
 		o.LevelW, o.DrawW, o.Binding = 0, 0, "import-cap"
 		tr.s[k].GridW, tr.s[k].GridNowW, tr.s[k].GridFresh = tr.limitW(k)+floor, tr.limitW(k), true
-	}}
+	}, spoilStoppedFirst(func(*trace, int) float64 { return 3000 }, 1800),
+		spoilStoppedFirst(func(tr *trace, o int) float64 { return tr.p[o].FloorW }, 1000)}
 
 	add("REQ-DEADLINE-OUTCOME-001.C1", "stopped by the household", func(tr *trace) found {
 		var f found
