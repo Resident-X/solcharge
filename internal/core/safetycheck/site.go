@@ -19,6 +19,8 @@ type siteCheck struct {
 	// on the reading it first fell due on.
 	since   time.Time
 	excessW float64
+	// counted is the decision the excess was last taken at.
+	counted time.Time
 	// base is what each load is counted as giving from: the command and draw
 	// when the stretch began, and again each time a reading taken with every
 	// reduction in it is still over the limit.
@@ -45,9 +47,9 @@ type round struct {
 	importW               float64
 	limitW                float64
 	// nowW is what the load draws under the command in force before this
-	// decision; cutAt its last reduction before it, read the reading's receipt.
+	// decision, and read the reading's receipt.
 	nowW                     float64
-	cutAt, read              time.Time
+	read                     time.Time
 	response, reduceInterval time.Duration
 }
 
@@ -57,8 +59,9 @@ type round struct {
 // load is above the command it had when the stretch began, and what the loads
 // that follow have been asked to give, counted from no more than each was
 // drawing then, covers the excess, or every load is off. A reading received
-// after the response time of the last reduction, and no sooner than the cap
-// interval after it, that is still over the limit is a further excess, to be
+// after the response time of when the excess was last counted, and no sooner
+// than the cap interval after it, that is still over the limit is a further
+// excess, whatever has been reduced since, to be
 // covered in the same way from what was in force before it. A load that cannot be
 // relied on (lost, its draw stale, or not following) is credited nothing, and
 // where the excess is not covered must be off or lowered since the stretch
@@ -95,11 +98,7 @@ func (s *siteCheck) judge(now time.Time) {
 	var since time.Time
 	due, allOff := false, true
 	var now0 round
-	var lastCut time.Time
 	for _, c := range s.members {
-		if c.round.cutAt.After(lastCut) {
-			lastCut = c.round.cutAt
-		}
 		if c.round.due {
 			now0 = c.round
 		}
@@ -108,12 +107,12 @@ func (s *siteCheck) judge(now time.Time) {
 		// A new stretch, or a further excess once every reduction shows.
 		switch {
 		case !now0.since.Equal(s.since):
-			s.since, s.excessW, s.base = now0.since, now0.importW-now0.limitW, nil
+			s.since, s.counted, s.excessW, s.base = now0.since, now, now0.importW-now0.limitW, nil
 			for _, c := range s.members {
 				s.base = append(s.base, math.Min(c.round.drawW, c.round.fromW))
 			}
-		case !lastCut.IsZero() && now0.read.After(lastCut.Add(now0.response)) && now.Sub(lastCut) >= now0.reduceInterval:
-			s.excessW, s.base = now0.importW-now0.limitW, nil
+		case now0.read.After(s.counted.Add(now0.response)) && now.Sub(s.counted) >= now0.reduceInterval:
+			s.counted, s.excessW, s.base = now, now0.importW-now0.limitW, nil
 			for _, c := range s.members {
 				s.base = append(s.base, c.round.nowW)
 			}
@@ -159,8 +158,8 @@ func (c *Check) part(cfg core.Config, in core.Inputs, now time.Time, toW float64
 		stale:   stale(in.LoadDraw, cfg.Load.Draw, now) != "",
 		within:  !c.follow.cutAt.IsZero() && now.Sub(c.follow.cutAt) < cfg.CapInterval,
 		importW: in.Site.Grid.Value, limitW: cfg.ImportLimitW,
-		nowW:  drawnUnder(cfg, in, now, c.last.W()),
-		cutAt: c.follow.cutAt, read: in.Site.Grid.Received,
+		nowW:     drawnUnder(cfg, in, now, c.last.W()),
+		read:     in.Site.Grid.Received,
 		response: cfg.Control.ResponseTime, reduceInterval: cfg.CapInterval}
 	c.site.judge(now)
 }

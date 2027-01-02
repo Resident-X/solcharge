@@ -219,3 +219,32 @@ func TestJoinedChecksRequireAFurtherExcessCovered(t *testing.T) {
 		})
 	}
 }
+
+// REQ-CAP-REDUCTION-001.C2, OBL-SAFETY-001.C9: a further excess is due from
+// when the excess was last counted, so trimming one load more often than the
+// cap interval does not put it off. Two loads at 3000 W, 4000 W over.
+func TestJoinedChecksAreNotPutOffByATrim(t *testing.T) {
+	cfg := limitCfg()
+	rec := &recorder{TB: t}
+	a, b := safetycheck.New(rec), safetycheck.New(rec)
+	safetycheck.Join(a, b)
+	a.StartFrom(w(3000), coretest.At(-time.Hour))
+	b.StartFrom(w(3000), coretest.At(-time.Hour))
+	step := max(cfg.Control.ResponseTime, cfg.CapInterval) * 2 / 3
+	judge := func(d time.Duration, grid, first float64) {
+		in := coretest.Fresh(coretest.At(d))
+		in.Site.Grid.Value, in.LoadDraw.Value = grid, first+1
+		a.Judge(cfg, in, coretest.At(d), w(first))
+		in.LoadDraw.Value = 3000
+		b.Judge(cfg, in, coretest.At(d), w(3000))
+	}
+	judge(0, 5800, 3000)
+	judge(time.Minute, 5800, 2200)
+	rec.errs = nil
+	for i := range 4 {
+		judge(time.Minute+time.Duration(i+1)*step, 9000, float64(2199-i))
+	}
+	if !strings.Contains(strings.Join(rec.errs, "\n"), "short of") {
+		t.Errorf("%v, want the further excess found short", rec.errs)
+	}
+}
