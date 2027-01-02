@@ -1,0 +1,30 @@
+id: EVD-SOL-MAINT-COMBINED-CONDITIONS-PROVEN-C3-TEST
+type: evidence
+title: test evidence for SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C3
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2027-01-02T14:12:06.620946Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_combined_conditions_test.go::TestCombinedConditions
+    - internal/reqscenario/req_shared_excess_test.go::TestAnImportCutIsTakenOnceLowestRankFirst,TestMembersOfOneRankGiveWayTogether,TestTheNextRankGivesWayForALoadThatDoesNotFollow,TestOneImportDoesNotStopTwoLoadsAtTheirFloors
+    - internal/reqscenario/req_forced_makes_room_test.go::TestAForcedRunTurnsDownPowerDrawnFromSpareSun,TestAForcedRunLeavesAGuaranteedDrawAlone
+    - internal/reqscenario/req_urgent_under_import_limit_test.go::TestAnUrgentDemandTakesSurplusFirstUnderAnyImportLimit,TestAnUrgentDemandGivesWayLastUnderACap
+    - internal/loop/siteroom_test.go::TestAForcedRunPreviewCountsTheSurplusLoadTurningDown
+    - internal/reqscenario/req_hostile_load_test.go::TestALoadThatIgnoresItsReductionDelaysTheNextByOneResponseTime,TestALoadThatFollowsLateIsNotCountedUntilItsDrawComesDown,TestALoadThatStopsReportingIsNotWaitedFor,TestAnIgnorersExcessIsTakenOnce,TestTheFloorHoldDoesNotWaitOnALoadThatIgnores,TestAForcedRunLeavesAProtectedLoadItsFloor,TestAnIgnorersSpareIsNotCountedOn
+    - internal/core/allocate/forced_test.go::TestAForcedRunTurnsDownTheNextInPlaceOfAnIgnorer,TestAForcedRunTurnsDownOneRankTogetherByWeight,TestOnlyALoadTheRunTurnedDownSaysSo
+    - internal/core/share_test.go::TestFollowingIsJudgedFromTheDrawAfterTheResponseTime
+    - internal/core/continuous/floorhold_test.go::TestPowerThatGivesWayFirstCountsTowardsTheFloor
+    - internal/loop/share_missed_test.go::TestALoadThatHasNotFollowedIsCountedOnForNothing
+    - internal/core/safetycheck/site_test.go::TestJoinedChecksFailWhatWasNotGiven
+    - internal/reqscenario/req_uncommanded_draw_test.go::TestAForcedRunDrawingLessLeavesWhatItDoesNotDraw
+    - internal/core/continuous/share_internal_test.go::TestAProtectedLoadGivesOnlyWhatIsAboveItsFloor
+    - internal/core/satisfied_hold_test.go::TestASatisfiedLoadsBurstsAddUpToTheHoldsBounds
+  artifact_version: c028a5e7ca6193241fd664bd5c2d925bae1ba9b4
+attested_by: crun-5503350c09b38eaf
+links:
+  - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C3
+    type: satisfies

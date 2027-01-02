@@ -1,0 +1,20 @@
+id: EVD-SOL-MAINT-COMBINED-CONDITIONS-PROVEN-C1-TEST
+type: evidence
+title: test evidence for SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C1
+status: active
+version: 1
+result: pass
+method: test
+observed_at: "2027-01-02T14:12:06.417297Z"
+artifact:
+  kind: external
+  references:
+    - internal/reqscenario/req_combined_conditions_test.go::TestCombinedConditions
+    - internal/reqscenario/req_combined_exceptions_test.go::TestARunLackingANamedConditionIsReported
+  artifact_version: c028a5e7ca6193241fd664bd5c2d925bae1ba9b4
+attested_by: crun-5503350c09b38eaf
+text: |-
+  On-demand verbose run of the combination matrix at c028a5e7 (go test -count=1 -v -run '^TestCombinedConditions$' ./internal/reqscenario): passed with no failure and no skip, a pass line for each combination produced, and a line showing where the condition arose for each of the 49 targeted criteria.
+links:
+  - target: SOL-MAINT-COMBINED-CONDITIONS-PROVEN.C1
+    type: satisfies
