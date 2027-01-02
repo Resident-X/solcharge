@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core/plain"
@@ -21,8 +22,8 @@ type ProtectionHold = protect.Hold
 var reasons = map[Binding]string{
 	BindingStale:               "A measurement it relies on is out of date. Nothing is started or raised.",
 	BindingUnavailable:         "The load is not available, so it stays off.",
-	BindingNoSustainedSurplus:  "Surplus has not lasted long enough, or its allowance without it is spent. The load is not started or kept on.",
-	BindingLatest:              "The newest site measurement does not leave enough surplus.",
+	BindingNoSustainedSurplus:  "Surplus has not lasted long enough, or its allowance is used up. The load is not started.",
+	BindingLatest:              "There is not enough surplus for this load to draw more right now.",
 	BindingScheduledRun:        "A scheduled forced run holds the load at its set power. It holds until its window or bound ends.",
 	BindingNoDemand:            "No standing demand covers this time, so the load is off.",
 	BindingHysteresis:          "Surplus is not far enough above the level to raise the load.",
@@ -31,7 +32,7 @@ var reasons = map[Binding]string{
 	BindingHeadroom:            "The load draws less than it is offered. Its offer is held down.",
 	BindingAwaitingLoadReading: "Waiting for the load's own measurement first.",
 	BindingImportCap:           "Grid import is at or over a limit, so the load is held down.",
-	BindingImportCut:           "Grid import is over what the load may cause. The load is cut back.",
+	BindingImportCut:           "The house was drawing from the grid, so this load was turned down.",
 	BindingCycling:             "A household load is switching on and off. The load is held lower until that settles.",
 	BindingRequest:             "A one-off request sets the load.",
 	BindingProtection:          "The load is held as it is.",
@@ -49,6 +50,42 @@ var reasons = map[Binding]string{
 	BindingSelfStopped:         selfStoppedWords,
 	BindingIdle:                satisfiedWords,
 	BindingBattery:             "The battery is covering the site's draw. This demand is kept off it. The load draws only solar surplus until the battery stops discharging.",
+}
+
+// The words of a binding whose table words would not be true of a load in that
+// state.
+const (
+	holdingFloorWords = "There is not enough surplus. This load waits at its lowest level before it is stopped."
+	waitingRiseWords  = "Surplus has not lasted long enough to turn this load up."
+	noRoomWords       = "This load is off: the site's hard limit leaves no room for it."
+)
+
+// stateWords makes the decision's binding and reason true of the load as it is
+// commanded (REQ-LOSS-BY-CONSTRAINT-001.C1): a load at its most is not short
+// of surplus, one drawing less than offered is held by its own draw, and a
+// load that runs is not told it is not started.
+func (cfg Config) stateWords(d *Decision, next State) {
+	was := reasons[d.Binding]
+	on := d.Command.W() > 0
+	var words string
+	switch {
+	case d.Binding == BindingLatest && on && d.Command.W() >= cfg.CeilingW()-wattTolerance:
+		d.Binding = BindingMaximum
+	case d.Binding == BindingLatest && on && next.Control.Capped:
+		d.Binding = BindingHeadroom
+	case d.Binding == BindingNoSustainedSurplus && on && cfg.HeldAtFloor(next):
+		words = holdingFloorWords
+	case d.Binding == BindingNoSustainedSurplus && on:
+		words = waitingRiseWords
+	case d.Binding == BindingSiteHardLimit && !on && !d.Command.Keep():
+		words = noRoomWords
+	}
+	if words == "" {
+		words = reasons[d.Binding]
+	}
+	if rest, ok := strings.CutPrefix(d.Reason, was); ok {
+		d.Reason = words + rest
+	}
 }
 
 // holdWords is how each declared protection a [Hold] names reads in a reason.

@@ -173,7 +173,9 @@ func restartHold(b Binding) func(lowerCtx) rule {
 // allocator names this wait as what holds the load back.
 func allocCeiling(w allocate.Wait) func(lowerCtx) rule {
 	return func(c lowerCtx) rule {
-		return rule{on: c.alloc.Set && c.alloc.Wait == w, w: c.alloc.CeilW}
+		// A ceiling at the load's most holds nothing back, so it is not
+		// named.
+		return rule{on: c.alloc.Set && c.alloc.Wait == w && c.alloc.CeilW < c.cfg.CeilingW()-wattTolerance, w: c.alloc.CeilW}
 	}
 }
 

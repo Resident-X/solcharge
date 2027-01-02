@@ -895,6 +895,7 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 	} else if req, scheduled := effectiveRequest(in); !scheduled && req.Ends != "" {
 		d.Reason += " It holds " + req.Ends + "."
 	}
+	cfg.stateWords(&d, t.next)
 	if d.StoppedByItself {
 		// Said over whatever else the reason names
 		// (REQ-SELF-STOPPED-LOAD-001.C3).

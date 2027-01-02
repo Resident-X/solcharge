@@ -313,6 +313,17 @@ func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 func allocatePaired(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, next State) {
 	limited, short := entitle(cfg, pool, loads, order, grants)
 	giveWay(cfg, st, now, pool, limited, order, grants, short, next)
+	// A load that is off is not said to be limited.
+	for i, l := range loads {
+		if g := &grants[i]; !(l.CmdW > 0) && !(g.CeilW > 0) {
+			switch g.Wait {
+			case WaitRoom:
+				g.Why = "off: the site's hard limit leaves no room for it"
+			case WaitCapRoom:
+				g.Why = "off: the import limit leaves no room for it"
+			}
+		}
+	}
 	makeRoomForForced(pool.Room, loads, order, grants)
 }
 
@@ -360,9 +371,9 @@ func entitle(cfg Config, pool Pool, loads []Load, order []int, grants []Grant) (
 		if grants[i].Wait == WaitProtection {
 			continue
 		}
-		grants[i].Wait, grants[i].Why = WaitRoom, "limited by the site's hard limit"
+		grants[i].Wait, grants[i].Why = WaitRoom, "held down to keep within the site's hard limit"
 		if pool.Room.Capped && g[i] < math.Min(l.GuaranteedW, l.ClaimW) && pool.Room.CapW < pool.Room.HardA/math.Max(l.AmpsPerW, roomEps) {
-			grants[i].Wait, grants[i].Why = WaitCapRoom, "limited by the import cap in force"
+			grants[i].Wait, grants[i].Why = WaitCapRoom, "held down to keep grid import within its limit"
 		}
 	}
 	return limited, short

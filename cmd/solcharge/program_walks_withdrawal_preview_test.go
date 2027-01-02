@@ -63,7 +63,7 @@ func TestEachWithdrawalIsPreviewedInTheWordsTheLoadThenBearsOut(t *testing.T) {
 	stop := func(*policyWalk) string { return `"command":"stop"` }
 
 	const (
-		short  = "The newest site measurement does not leave enough surplus."
+		short  = "There is not enough surplus for this load to draw more right now."
 		offWhy = "No standing demand covers this time. The load is off."
 		notFar = "Surplus is not far enough above the level to raise the load."
 	)

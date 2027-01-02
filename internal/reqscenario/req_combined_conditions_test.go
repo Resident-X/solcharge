@@ -246,7 +246,7 @@ func fastCombos() []string {
 		"B/P1/H/D6/site-silent/forced-higher", "E/P1/H/D1/E3-own-choice/on-higher", "A/P4/H/D2",
 		"B/P2/H/D6/meter-silent/forced-lower,on-higher", "E/P1/D2/E1-cap", "E/P1/D3/E1-cap", "E/P1/D4/E1-cap", "E/P1/H/D4/E5-register",
 		"E/P1/H/D1/E6-link/on-higher", "E/P1/H/D1/E7-late/on-higher", "E/P3/H/D1/E2-surplus",
-		"E/P2/I/D1/E2-surplus", "E/P1/I/D2/E4-less/on-higher",
+		"E/P2/I/D1/E2-surplus", "E/P1/I/D2/E4-less/on-higher", "A/P1/H/D4",
 	}
 }
 
