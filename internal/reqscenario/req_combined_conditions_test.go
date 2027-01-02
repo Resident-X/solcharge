@@ -1,7 +1,6 @@
 package reqscenario_test
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -374,7 +373,7 @@ func TestCombinedConditions(t *testing.T) {
 		if un == "" {
 			un = "none"
 		}
-		t.Log(fmt.Sprintf("%s: arose in %d samples of %d combinations: %s; not produced: %s", ch.id, m.arose[ch.id], len(where), strings.Join(where, " "), un))
+		t.Logf("%s: arose in %d samples of %d combinations: %s; not produced: %s", ch.id, m.arose[ch.id], len(where), strings.Join(where, " "), un)
 	}
 }
 

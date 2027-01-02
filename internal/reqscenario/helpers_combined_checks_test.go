@@ -85,12 +85,6 @@ func (tr *trace) counted(k, i int) float64 {
 	return w
 }
 
-// overHardLimit is whether what the loads may be taking at k passes the
-// site's hard limit, which overrides a device protection (OBL-SAFETY-001.C15).
-func (tr *trace) overHardLimit(k int) bool {
-	return tr.onLimit(0, tr.counted(k, 0))+tr.onLimit(1, tr.counted(k, 1)) > tr.siteLimitW+tolW
-}
-
 // takes is load i's draw at k as the limit has to allow for it: what it
 // draws, and for a lost load what it is counted at (REQ-LOST-LOAD-001.C2).
 func (tr *trace) takes(k, i int) float64 {
@@ -1794,7 +1788,7 @@ func checks() []check {
 				return false, ""
 			}
 			if tr.l(k, i).LevelW == 0 {
-				return true, fmt.Sprintf("the lower load does not run on surplus that covers its floor")
+				return true, "the lower load does not run on surplus that covers its floor"
 			}
 			return true, ""
 		})

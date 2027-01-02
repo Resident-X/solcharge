@@ -2,7 +2,6 @@ package reqscenario_test
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -772,5 +771,3 @@ func (tr *trace) describe(k int) string {
 	}
 	return out
 }
-
-func near0(v float64) bool { return math.Abs(v) < 1e-6 }
