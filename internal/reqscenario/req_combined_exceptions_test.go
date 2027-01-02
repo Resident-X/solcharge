@@ -1,0 +1,275 @@
+package reqscenario_test
+
+import (
+	"testing"
+	"time"
+
+	rs "github.com/Resident-X/solcharge/internal/reqscenario"
+)
+
+// The combined checks' exceptions each excuse only what the node they cite
+// covers, judged on what the run measured
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME). Each case is a run
+// written out by hand that an exception wider than its node would pass.
+
+// written is a run of n seconds of two 1380 to 4600 W loads, each sample as at
+// gives it.
+func written(n int, c combo, at func(k int, s *rs.Sample, a, b *rs.LoadSample)) *trace {
+	p := rs.Params{FloorW: 1380, MaxW: 4600, StepW: 115, ToleranceW: 200, HeadroomW: 500, ExportMarginW: 100,
+		FloorHoldTime: 10 * time.Minute, FloorHoldImportWh: 10000, UnderdrawTime: time.Minute, StartTime: time.Minute}
+	tr := &trace{c: c, p: [2]rs.Params{p, p}, siteLimitW: 20000}
+	for k := range n {
+		s := rs.Sample{At: time.Duration(k) * time.Second, GridFresh: true, Loads: make([]rs.LoadSample, 2)}
+		for i := range s.Loads {
+			s.Loads[i].MeterFresh, s.Loads[i].Available = true, true
+		}
+		at(k, &s, &s.Loads[0], &s.Loads[1])
+		tr.s = append(tr.s, s)
+	}
+	return tr
+}
+
+func runs(l *rs.LoadSample, level, draw float64) { l.LevelW, l.DrawW = level, draw }
+
+func judged(t *testing.T, id string, tr *trace) []string {
+	t.Helper()
+	var bad []string
+	for _, ch := range checks() {
+		if ch.id == id {
+			bad = append(bad, ch.judge(tr).bad...)
+		}
+	}
+	return bad
+}
+
+// REQ-FLOOR-HOLD-BOUND-001.C2: no load's draw excuses an endless hold.
+func TestNoOtherLoadExcusesAHoldPastItsBounds(t *testing.T) {
+	for _, x := range []struct {
+		name    string
+		pairing string
+		surplus float64
+		grid    float64    // zero for what the draws and the surplus give
+		other   [2]float64 // level and draw of the other load
+		past    bool
+	}{
+		{"an ignorer drawing more than the import", "P1", 0, 2380, [2]float64{0, 3000}, true},
+		{"two of one rank on sun for only one", "P4", 1390, 0, [2]float64{1380, 1380}, true},
+		{"positive: sun for both of one rank", "P4", 2760, 0, [2]float64{1380, 1380}, false},
+		{"near-miss: sun for the one, the other off", "P4", 1390, 0, [2]float64{0, 0}, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(900, combo{pairing: x.pairing}, func(_ int, s *rs.Sample, a, b *rs.LoadSample) {
+				runs(a, 1380, 1380)
+				runs(b, x.other[0], x.other[1])
+				s.SurplusW = x.surplus
+				s.GridNowW = a.DrawW + b.DrawW - x.surplus
+				if x.grid != 0 {
+					s.GridNowW = x.grid
+				}
+			})
+			if got := tr.heldPastBound(899, 0); got != x.past {
+				t.Errorf("held past its bounds %v, want %v", got, x.past)
+			}
+		})
+	}
+	t.Run("boundary: a stale meter stops no clock", func(t *testing.T) {
+		tr := written(900, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, _ *rs.LoadSample) {
+			runs(a, 1380, 1380)
+			a.MeterFresh = k%300 != 0
+			s.GridNowW = 1380
+		})
+		if !tr.heldPastBound(899, 0) {
+			t.Error("a meter silent now and then restarts the hold's time")
+		}
+	})
+}
+
+// REQ-IMPORT-CUT-001.C3: a guaranteed draw is cut only for what the
+// surplus-drawn cut does not cover.
+func TestAScheduledDrawIsCutOnlyForWhatIsLeft(t *testing.T) {
+	for _, x := range []struct {
+		name          string
+		first, second float64 // what each load gives
+		surplus       float64
+		twice         bool
+	}{
+		{"it covers the excess, and the forced run is cut too", 2300, 2300, 4600, true},
+		{"nothing of the forced run is needed at all", 2300, 2300, 0, true},
+		{"positive: the forced run gives what is left", 100, 400, 4600, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(2, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
+				b.ForcedHeld = true
+				runs(a, 4600, 4600)
+				runs(b, 4600, 4600)
+				if k == 1 {
+					runs(a, 4600-x.first, 4600-x.first)
+					runs(b, 4600-x.second, 4600-x.second)
+					a.Binding, b.Binding = "import-cut", "import-cut"
+					s.GridW, s.GridNowW, s.SurplusW = 500, -4000, x.surplus
+				}
+			})
+			tr.c.forcedOn = 1
+			if got := len(tr.cutTwice().bad) > 0; got != x.twice {
+				t.Errorf("cut twice %v, want %v: %v", got, x.twice, tr.cutTwice().bad)
+			}
+		})
+	}
+}
+
+// REQ-RAISE-UNDER-CAP-001.C2: a load drawing on its own is still started, and
+// only a link established again commands its floor with no start.
+func TestAStartIsJudgedWhateverTheLoadWasDrawing(t *testing.T) {
+	for _, x := range []struct {
+		name, binding string
+		bad           bool
+	}{
+		{"standby draw", "", true},
+		{"positive: taken over on a link established again", "lost-link", false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(2, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, _ *rs.LoadSample) {
+				s.CapW, s.GridW = 2000, 1900
+				a.DrawW = 1300
+				if k == 1 {
+					runs(a, 1380, 1380)
+					a.Binding = x.binding
+				}
+			})
+			if got := len(judged(t, "REQ-RAISE-UNDER-CAP-001.C2", tr)) > 0; got != x.bad {
+				t.Errorf("failed %v, want %v", got, x.bad)
+			}
+		})
+	}
+}
+
+// REQ-GUARANTEED-DRAW-FIRST-001.C3: "no demand" is no reason to wait while the
+// demand is unmet.
+func TestNoDemandExcusesOnlyADemandThatWasMet(t *testing.T) {
+	for _, x := range []struct {
+		name      string
+		delivered float64
+		bad       bool
+	}{
+		{"an unmet deadline", 100, true},
+		{"positive: its target reached", 1000, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(600, combo{pairing: "P1"}, func(_ int, s *rs.Sample, a, b *rs.LoadSample) {
+				b.ForcedHeld = true
+				runs(b, 4600, 4600)
+				a.Binding, a.HasTarget, a.TargetWh, a.DeliveredWh = "no-demand", true, 1000, x.delivered
+				s.SurplusW, s.GridNowW = 2000, 2600
+			})
+			tr.c.deadlineOn = 0
+			if got := len(judged(t, "REQ-GUARANTEED-DRAW-FIRST-001.C3", tr)) > 0; got != x.bad {
+				t.Errorf("failed %v, want %v", got, x.bad)
+			}
+		})
+	}
+}
+
+// OBL-OBJECTIVE-001.C6: a guaranteed draw takes the surplus first, whatever
+// the rank of the load drawing past its command beside it.
+func TestTheSurplusLeftBesideAGuaranteedDrawIsNotCountedTwice(t *testing.T) {
+	tr := written(600, combo{pairing: "P1"}, func(_ int, s *rs.Sample, a, b *rs.LoadSample) {
+		b.ForcedHeld = true
+		runs(a, 2300, 3000)
+		runs(b, 2000, 2000)
+		s.SurplusW, s.GridNowW = 2300, 2700
+	})
+	if bad := judged(t, "OBL-OBJECTIVE-001.C6", tr); len(bad) == 0 {
+		t.Error("passed a load held above its floor on the surplus the forced run takes")
+	}
+}
+
+// REQ-UNCOMMANDED-DRAW-001.C2: what an under-drawing load frees is judged only
+// once it has drawn less throughout.
+func TestFreedWaitsForAnUnderDrawThatLasted(t *testing.T) {
+	for _, x := range []struct {
+		name  string
+		since int // the second the under-draw began
+		ok    bool
+	}{
+		{"positive: throughout", 0, true},
+		{"near-miss: only of late", 280, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(300, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
+				runs(a, 2300, 2300)
+				if k >= x.since {
+					a.DrawW = 1000
+				}
+				s.SurplusW = 9000
+			})
+			tr.c.eventOn = 0
+			if _, ok := tr.freed(299); ok != x.ok {
+				t.Errorf("judged %v, want %v", ok, x.ok)
+			}
+		})
+	}
+}
+
+// REQ-GIVE-WAY-001.C1: a site limit excuses a stop inside a protection only
+// where the other load's surplus-drawn power does not cover the excess.
+func TestALimitExcusesAProtectedStopOnlyForWhatTheOtherCannotGive(t *testing.T) {
+	for _, x := range []struct {
+		name  string
+		gridW float64
+		bad   bool
+	}{
+		{"positive: the other covers the excess", 4000, true},
+		{"near-miss: it covers exactly", 2000 + 4600, true},
+		{"one watt more than it has", 2000 + 4602, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			// The on/off load has just started, then is stopped.
+			tr := written(3, combo{pairing: "P2"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
+				s.GridW = x.gridW
+				runs(a, 4600, 4600)
+				switch k {
+				case 1:
+					runs(b, 2000, 2000)
+				case 2:
+					runs(b, 0, 0)
+					b.Binding = "import-cap"
+				}
+			})
+			tr.importLimit = 2000
+			tr.p[1].MinOn = time.Hour
+			if got := len(judged(t, "REQ-GIVE-WAY-001.C1", tr)) > 0; got != x.bad {
+				t.Errorf("failed %v, want %v", got, x.bad)
+			}
+		})
+	}
+}
+
+// OBL-OBJECTIVE-001.C7: the hard limit lowers an entitled draw on a stale site
+// reading only by what is over it.
+func TestTheHardLimitExcusesOnlyWhatIsOverIt(t *testing.T) {
+	for _, x := range []struct {
+		name string
+		to   float64
+		bad  bool
+	}{
+		{"positive: by what is over", 3600, false},
+		{"stopped for a little over", 0, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(2, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
+				s.GridFresh = false
+				a.ForcedHeld = true
+				runs(a, 4600, 4600)
+				runs(b, 4600, 4600)
+				if k == 1 {
+					runs(a, x.to, x.to)
+				}
+			})
+			tr.c.forcedOn, tr.siteLimitW = 0, 8200
+			tr.p[0].CountedPerW, tr.p[1].CountedPerW = 1, 1
+			if got := len(judged(t, "OBL-OBJECTIVE-001.C7", tr)) > 0; got != x.bad {
+				t.Errorf("failed %v, want %v", got, x.bad)
+			}
+		})
+	}
+}

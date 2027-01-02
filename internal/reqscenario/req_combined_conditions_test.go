@@ -399,7 +399,6 @@ func TestCombinedConditionsChecksFailABrokenRun(t *testing.T) {
 	for _, ch := range checks() {
 		t.Run(ch.id, func(t *testing.T) {
 			tried := 0
-			caught := make([]bool, 1+len(ch.also))
 			for _, tr := range traces {
 				f := ch.judge(tr)
 				for _, b := range f.bad {
@@ -410,23 +409,21 @@ func TestCombinedConditionsChecksFailABrokenRun(t *testing.T) {
 				}
 				tried++
 				for n, spoil := range append([]func(*trace, int){ch.spoil}, ch.also...) {
+					caught := false
 					for _, at := range []int{len(f.arose) / 2, 0, len(f.arose) - 1, len(f.arose) / 4} {
 						broken := tr.clone()
 						spoil(broken, f.arose[at])
-						if len(ch.judge(broken).bad) > 0 {
-							caught[n] = true
+						if caught = len(ch.judge(broken).bad) > 0; caught {
 							break
 						}
+					}
+					if !caught {
+						t.Errorf("%s: the check passes a run altered to break the criterion in way %d", tr.c.full(), n)
 					}
 				}
 			}
 			if tried == 0 {
 				t.Fatalf("the condition arises in no combination kept in the build")
-			}
-			for n, ok := range caught {
-				if !ok {
-					t.Errorf("the check passes every run altered to break the criterion in way %d", n)
-				}
 			}
 		})
 	}
