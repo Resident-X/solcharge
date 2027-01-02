@@ -17,7 +17,7 @@ func atCeiling(t *testing.T, ceilW float64) *coretest.Loop {
 	t.Helper()
 	l := coretest.NewLoop(t, coretest.Cfg)
 	l.SurplusW = 20000
-	l.In.Alloc = grant(ceilW, allocate.WaitNone, "", true)
+	l.In.Alloc = grant(ceilW, allocate.WaitNone, "")
 	l.Run(15 * time.Minute)
 	return l
 }
@@ -55,14 +55,14 @@ func holdLoop(t *testing.T, wait allocate.Wait) (*coretest.Loop, time.Time) {
 	t.Helper()
 	l := coretest.Steady(t, coretest.Cfg)
 	l.Cfg.Load.Protections = protect.Declared{MinOff: 20 * time.Minute}
-	l.In.Alloc = grant(0, allocate.WaitNone, "", true)
+	l.In.Alloc = grant(0, allocate.WaitNone, "")
 	l.Tick()
 	if l.D.Command.W() != 0 {
 		t.Fatalf("setup: asked to give way: %+v, want it stopped", l.D)
 	}
 	stopped := l.Now
 	l.SurplusW = 6000
-	l.In.Alloc = grant(0, wait, "", false)
+	l.In.Alloc = grant(0, wait, "")
 	return l, stopped
 }
 

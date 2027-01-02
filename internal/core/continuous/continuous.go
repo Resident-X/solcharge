@@ -203,6 +203,8 @@ type Inputs struct {
 	// fresh.
 	Draw      site.Reading
 	DrawFresh bool
+	// Satisfied is whether a continuous load reports itself satisfied.
+	Satisfied bool
 	// Grid is the site's latest grid measurement, positive for import, and
 	// GridFresh whether it is fresh.
 	Grid      site.Reading
@@ -222,6 +224,10 @@ type Inputs struct {
 	// headroom and reductions and the floor hold's import tally read the
 	// whole of it.
 	Window site.Window
+	// Shed is the other loads' part in the reading's excess, and ImportLimit
+	// that the cap in force is the site's import limit.
+	Shed        Share
+	ImportLimit bool
 }
 
 // Commanded is one command in a load's command record: W, in force from At
@@ -262,7 +268,10 @@ type State struct {
 	// the load's next measurement arrives, deepens it, as the same cut.
 	CutFor           time.Time
 	CutFromW, CutToW float64
-	CutMadeAt        time.Time
+	// CutShed is the other loads' part as the last cut read it, which a
+	// deeper cut for the same site measurement reads again.
+	CutShed   Share
+	CutMadeAt time.Time
 	// beforeCut is the run of similar cuts as it stood before the last cut,
 	// so a cut deepened for the same site measurement is counted once.
 	beforeCut cutRun
@@ -279,6 +288,11 @@ type State struct {
 	// sustain began, zero with none, and SpellImportWh its unintended import.
 	SpellSince    time.Time
 	SpellImportWh float64
+	// Yields is [Share.YieldW] as it stood at each site measurement still in
+	// the smoothing span, so that a measurement is judged with what could
+	// give way when it was taken (Config.FloorHold). It is evidence, not part
+	// of a spell.
+	Yields []Yield
 	// LastTick is the previous tick, and LastFresh whether its site and load
 	// measurements were both fresh: import accrues only between fresh ticks.
 	LastTick  time.Time
@@ -508,6 +522,39 @@ func (s State) inForce(cfg Config, i int, t time.Time) bool {
 // Stopped ends any spell at the floor: the load has stopped.
 func (s State) Stopped() State {
 	s.SpellSince, s.SpellImportWh = time.Time{}, 0
+	return s
+}
+
+// Yield is the power that gave way before a load at one site measurement.
+type Yield struct {
+	At time.Time
+	W  float64
+}
+
+// yieldAt is the power recorded as giving way at the measurement taken at.
+func (s State) yieldAt(at time.Time) float64 {
+	for _, y := range s.Yields {
+		if y.At.Equal(at) {
+			return y.W
+		}
+	}
+	return 0
+}
+
+// noteYield records w against the newest measurement of the window, replacing
+// what an earlier tick recorded for it, and drops what has left the span. The
+// record is a new one: the state it came from is not written to.
+func (s State) noteYield(at time.Time, w float64, span time.Duration) State {
+	var out []Yield
+	for _, y := range s.Yields {
+		if !y.At.Equal(at) && !y.At.Before(at.Add(-span)) {
+			out = append(out, y)
+		}
+	}
+	if w > 0 {
+		out = append(out, Yield{at, w})
+	}
+	s.Yields = out
 	return s
 }
 
@@ -750,23 +797,26 @@ func (cfg Config) Cut(in Inputs, cmdW float64, s State, now time.Time) (float64,
 		return cmdW, false, s
 	}
 	at := g.Received
-	target, ok := cfg.cutTo(in, at)
+	target, ok := cfg.cutTo(in, at, in.Shed)
+	shed := in.Shed
 	if s.cutStands(cmdW) && s.CutFor.Before(at) {
-		if w, k := cfg.cutTo(in, s.CutFor); k && (!ok || w < target) {
-			at, target, ok = s.CutFor, w, true
+		if w, k := cfg.cutTo(in, s.CutFor, s.CutShed); k && (!ok || w < target) {
+			at, target, ok, shed = s.CutFor, w, true, s.CutShed
 		}
 	}
 	if !ok || target >= cmdW {
 		return cmdW, false, s
 	}
-	return target, true, s.noteCut(cfg, at, cmdW, target, now)
+	s = s.noteCut(cfg, at, cmdW, target, now)
+	s.CutShed = shed
+	return target, true, s
 }
 
 // cutTo is the level the site measurement received at the given time cuts
 // the load to, from its grid reading and with the load counted at the high
 // end of the range the window now holds for it; ok is false where it shows
 // no import beyond entitlement or the window holds no range for it.
-func (cfg Config) cutTo(in Inputs, at time.Time) (float64, bool) {
+func (cfg Config) cutTo(in Inputs, at time.Time, shed Share) (float64, bool) {
 	x, ok := in.Window.At(at)
 	if !ok {
 		return 0, false
@@ -779,7 +829,15 @@ func (cfg Config) cutTo(in Inputs, at time.Time) (float64, bool) {
 	if !(gridW > 0) || !(drawW > guaranteedW) {
 		return 0, false
 	}
-	return math.Max(cfg.GuaranteedLevel(guaranteedW), cfg.step(drawW-gridW-cfg.ExportMarginW)), true
+	leftW := drawW - gridW - cfg.ExportMarginW
+	if shed.Set {
+		owedW := shed.owed(gridW+cfg.ExportMarginW, pathCut)
+		if !(owedW > 0) {
+			return 0, false
+		}
+		leftW = drawW - owedW
+	}
+	return math.Max(cfg.GuaranteedLevel(guaranteedW), cfg.step(leftW)), true
 }
 
 // cutStands reports whether the command cmdW is still where the last cut set
@@ -883,7 +941,9 @@ func CapStretchStep(in Inputs, s CapStretch) CapStretch {
 // than the floor. With the draw stale the window counts the load at nothing,
 // so only the excess bounds the reduction. A further reduction within one
 // stretch above the cap waits the configured interval after the last, for a
-// measurement taken after it; the interval spaces reductions within a
+// measurement taken after it, except that a load still gives inside it, on a
+// reading that shows the last cut, where a load still to give holds
+// guaranteed draw ([Share.beforeGuaranteed]); the interval spaces reductions within a
 // stretch only, so once import falls back under the cap the next stretch's
 // first reduction is due the configured time after it begins. It returns the
 // level it reduces to and whether it reduces.
@@ -896,12 +956,23 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 		return cmdW, false, s // a stale reading reduces nothing; none over the cap
 	}
 	if !(cmdW > 0) || now.Sub(s.OverSince) < cfg.CapTime ||
-		!s.CutAt.IsZero() && (now.Sub(s.CutAt) < cfg.CapInterval || !g.Received.After(s.CutAt)) {
+		!s.CutAt.IsZero() && (now.Sub(s.CutAt) < cfg.CapInterval || !g.Received.After(s.CutAt)) &&
+			!(in.Shed.beforeGuaranteed() && !s.CutAt.IsZero() && cfg.Responded(s.CutAt, g.Received)) {
 		return cmdW, false, s
 	}
-	w := cmdW - cfg.stepUp(g.Value-in.CapW)
+	excessW := g.Value - in.CapW
+	p := pathCap
+	if in.ImportLimit {
+		p = pathLimit
+	}
+	owedW := in.Shed.owed(excessW, p)
+	if !(owedW > 0) {
+		return cmdW, false, s // a load asked for nothing keeps its turn
+	}
+	w := cmdW - cfg.stepUp(owedW)
 	if capW, ok := cfg.capLevel(in, cmdW); ok && in.DrawFresh {
-		w = math.Min(w, capW)
+		// The others' part leaves that much more headroom.
+		w = math.Min(w, cfg.step(capW+excessW-owedW))
 	}
 	if w < cfg.FloorW {
 		w = 0
@@ -911,7 +982,12 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 }
 
 // FloorHold bounds a spell at the floor that surplus, with the grid draw the
-// load's guaranteed draw entitles, does not sustain. Each direction takes the
+// load's guaranteed draw entitles, does not sustain. Surplus counts, beside
+// what the load itself draws and what is exported, the power other loads give
+// up before this one is stopped ([Share.YieldW]): while that sustains the
+// floor there is no spell, no ceiling and no bound running. That one
+// judgement starts and ends a spell; once one runs, its bounds wait on no
+// other load. Each direction takes the
 // end of the load's range that keeps it from its own failure
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). A spell
 // begins when the mean surplus of the current run over the smoothing span up
@@ -954,32 +1030,44 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY); a site
 // measurement the window holds no range for accrues nothing. It ends when
 // surplus with the entitled draw sustains the floor again as above, or the
-// load stops.
+// load stops. While a satisfied load is not drawing, the spell keeps its time
+// and import and adds to neither.
 // It returns the most it lets the load draw and whether it is in force.
 func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
 	fresh := in.GridFresh && !in.SurplusStale && in.DrawFresh
 	prevTick, prevFresh := s.LastTick, s.LastFresh
 	s.LastTick, s.LastFresh = now, fresh
 	g := math.Max(in.AllowanceW, 0)
+	// A satisfied load measured not drawing needs no surplus, so its offer
+	// starts no spell, is not stopped, and adds no time or import to a spell
+	// already running, which it keeps
+	// (DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN).
+	idle := in.Satisfied && in.DrawFresh && !cfg.Drawing(in.Draw.Value)
+	if in.GridFresh {
+		s = s.noteYield(in.Grid.Received, in.Shed.YieldW, cfg.Site.Smooth)
+	}
 	if !(cmdW > 0) || g >= cfg.FloorW {
 		return cmdW, false, s.Stopped()
 	}
+	if idle && !s.SpellSince.IsZero() && now.After(prevTick) {
+		s.SpellSince = s.SpellSince.Add(now.Sub(prevTick))
+	}
 	if fresh {
 		covers := func(surplusW float64) bool { return cfg.step(surplusW+g-cfg.ExportMarginW) >= cfg.FloorW }
-		if starts, ends, ok := cfg.floorJudge(in.Window, covers); ok {
+		if starts, ends, ok := cfg.floorJudge(in.Window, s.yieldAt, covers); ok {
 			switch {
 			case !s.SpellSince.IsZero() && ends:
 				s = s.Stopped()
-			case s.SpellSince.IsZero() && starts:
+			case s.SpellSince.IsZero() && starts && !idle:
 				s.SpellSince, s.SpellImportWh = now, 0
 			}
 		}
-		if !s.SpellSince.IsZero() && prevFresh && prevTick.After(s.SpellSince.Add(-time.Nanosecond)) && now.After(prevTick) {
+		if !idle && !s.SpellSince.IsZero() && prevFresh && prevTick.After(s.SpellSince.Add(-time.Nanosecond)) && now.After(prevTick) {
 			// REQ-FLOOR-HOLD-BOUND-001: the load at the most it can have
 			// drawn when the grid was read. DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
 			// draw a battery covers is import (site.Sample.ImportW).
 			if x, ok := in.Window.At(in.Grid.Received); ok {
-				_, u := site.LoadCausedImport(x.ImportW(), x.Draw.HighW, g, now.Sub(prevTick))
+				_, u := site.LoadCausedImport(in.Shed.holdImport(x.ImportW()), x.Draw.HighW, g, now.Sub(prevTick))
 				s.SpellImportWh += u
 			}
 		}
@@ -987,6 +1075,8 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 	if s.SpellSince.IsZero() {
 		return cmdW, false, s
 	}
+	// REQ-FLOOR-HOLD-BOUND-001 states no exception: the bounds of a spell
+	// always apply, and until them the load is held at most at its floor.
 	if cfg.FloorHoldImportWh > 0 && s.SpellImportWh >= cfg.FloorHoldImportWh || now.Sub(s.SpellSince) >= cfg.FloorHoldTime {
 		return 0, true, s
 	}
@@ -1170,7 +1260,7 @@ func floorFigures(x site.Sample) (startW, endW float64) {
 // holds no site measurement: no judgement is made. covers tells whether a
 // surplus sustains the floor.
 // REQ-FLOOR-HOLD-BOUND-001.C3
-func (cfg Config) floorJudge(w site.Window, covers func(surplusW float64) bool) (starts, ends, ok bool) {
+func (cfg Config) floorJudge(w site.Window, yield func(at time.Time) float64, covers func(surplusW float64) bool) (starts, ends, ok bool) {
 	e := w.Evidence()
 	var newest time.Time
 	switch {
@@ -1190,16 +1280,18 @@ func (cfg Config) floorJudge(w site.Window, covers func(surplusW float64) bool) 
 			continue
 		}
 		startW, endW := floorFigures(x)
-		startSum, n = startSum+startW, n+1
-		endSum, paired = endSum+endW, paired+1
+		y := yield(x.At)
+		startSum, n = startSum+startW+y, n+1
+		endSum, paired = endSum+endW+y, paired+1
 	}
 	for _, a := range e.Awaiting {
 		if a.At.Before(from) {
 			continue
 		}
 		startW, endW := floorFigures(a.Sample)
-		startSum, n = startSum+startW, n+1
-		waitingCover = waitingCover && covers(endW)
+		y := yield(a.At)
+		startSum, n = startSum+startW+y, n+1
+		waitingCover = waitingCover && covers(endW+y)
 	}
 	starts = !covers(startSum / float64(n))
 	ends = paired > 0 && waitingCover && covers(endSum/float64(paired))

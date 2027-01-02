@@ -19,6 +19,7 @@ type holdRig struct {
 	s     State
 	run   site.Run
 	w     site.Window
+	shed  Share // the other loads' part in each reading
 	// clone marks a rig cloned by settles, which does not check itself.
 	clone bool
 }
@@ -47,7 +48,7 @@ func (h *holdRig) hold(sec int, grid, draw site.Reading, cmdW, allowanceW float6
 	h.w = site.NextWindow(h.cfg.Site, h.w, h.run, sin, draw, h.drawB,
 		func(x time.Time) site.Commands { return h.s.Commanded(h.cfg, x) }, h.cfg.Keep(), now)
 	in := Inputs{Grid: grid, GridFresh: true, Draw: draw, DrawFresh: h.drawB.Fresh(draw, now), AllowanceW: allowanceW,
-		Window: h.w}
+		Window: h.w, Shed: h.shed}
 	got, on, s := h.cfg.FloorHold(in, cmdW, h.s, now)
 	h.s = s
 	if !h.clone {
@@ -533,5 +534,61 @@ func TestFloorFiguresEndNeverAboveStart(t *testing.T) {
 					c.x, startW, endW, c.wantStart, c.wantEnd)
 			}
 		})
+	}
+}
+
+// REQ-FLOOR-HOLD-BOUND-001.C2: once a spell runs the time bound applies
+// whatever other loads are counted to give: their spare, which covers all the
+// import here, comes out of the energy tally only.
+func TestAFloorHoldsTimeBoundWaitsOnNoOtherLoad(t *testing.T) {
+	for _, x := range []struct {
+		name  string
+		spare float64
+		sec   int
+		stops bool
+	}{
+		{"positive: another's spare covers, at the time bound", 2000, 601, true},
+		{"near-miss: within the bound", 2000, 590, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			h := newHoldRig(t)
+			h.shed = Share{Set: true, Others: []Peer{{LevelW: 3400, SpareW: x.spare, FloorW: 1400}}}
+			var got float64
+			for sec := 0; sec <= x.sec; sec++ {
+				got, _ = h.hold(sec, h.rd(100, sec), h.rd(1400, sec), 1400, 0)
+			}
+			if (got == 0) != x.stops {
+				t.Errorf("at +%d s the hold gives %v W, want stopped %v", x.sec, got, x.stops)
+			}
+		})
+	}
+}
+
+// REQ-FLOOR-HOLD-BOUND-001.C3,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: surplus counts what gives
+// way before the load, so that covering the floor there is no spell, and one
+// watt short there is; re-ticking changes neither (hold checks it every tick).
+func TestPowerThatGivesWayFirstCountsTowardsTheFloor(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		yield float64
+		on    bool
+	}{{"boundary: exactly covering", 200, false}, {"boundary: one watt short", 199, true}} {
+		h := newHoldRig(t)
+		// The load draws 1400 W with 100 W imported: 1300 W of surplus
+		// against a 1400 W floor and a 100 W margin.
+		h.shed = Share{Set: true, YieldW: c.yield}
+		var got float64
+		var on bool
+		for sec := 0; sec <= 60; sec += 5 {
+			got, on = h.hold(sec, h.rd(100, sec), h.rd(1400, sec), 2000, 0)
+		}
+		want := 2000.0
+		if c.on {
+			want = h.cfg.FloorW
+		}
+		if on != c.on || got != want {
+			t.Errorf("%s: held %v at %v W, want held %v at %v W", c.name, on, got, c.on, want)
+		}
 	}
 }

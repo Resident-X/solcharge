@@ -57,6 +57,7 @@
 //	Setup.Link               the home-automation view over a healthy, blocked, slow or failing link; Rig.LinkPublishes() the publishes tried
 //	Setup.Recording          the site recorder over a healthy, unwritable, blocked or failing location; Rig.RecordingWrites() the writes begun, Rig.RecordingDropped() the lines dropped
 //	Rig.PeakCap(w)           the standing policy's peak-import cap, zero for none
+//	Load.PreviewForced(w, d) what the second load's forced run would run at, and the limit holding it, through the loop's preview
 //	Setup.Battery            the site declares a battery, measured with the grid; Rig.SetBattery(w) its power, positive while it discharges
 //	Setup.BatteryThresholdPct the battery's own priority entry, above the loads' demands, with a threshold at this state of charge
 //	Setup.BatteryShareWeight the battery's entry in one share group with the first load's first demand, with this weight
@@ -90,6 +91,9 @@
 //	Setup.Sessionless        the load's device type declares no sessions (with OnOff, an always-available on/off load)
 //	Setup.OnOff              the load is an on/off load of a synthetic discrete device type; Load.ActualOnW what it really draws
 //	Rig.Reason()             the plain-words reason of the latest decision
+//	Rig.Sample()             the site and every load as they stand now, with what the loop reported of each at its latest decision
+//	Rig.DropLink()/RestoreLink()  the link to the load and its meter go, and come back new with the fail-safe confirmed; Load has them too, with Plug, SetYield and AskForced
+//	Rig.ReverseOrder()/SetPolicyCap(w)  the standing policy changed while running, applied as the program applies it
 //	SequenceWithRestarts     a seeded input sequence that also restarts the system and requests stops and forced runs
 //	Sequence(seed, n)        a seeded input sequence; Rig.Play applies it
 //
@@ -225,6 +229,8 @@ type Setup struct {
 	// SecondScheduledRuns are the standing policy's scheduled forced runs for
 	// the second load (Setup.SecondLoad needed), listed as the first's are.
 	SecondScheduledRuns []Window
+	// SecondCautiousRateW is CautiousRateW for the second load.
+	SecondCautiousRateW string
 	// Share, where set, puts the first demand of each load (Setup.StandingDemands
 	// and Setup.SecondDemands) in one share group, so the two hold one rank;
 	// each member carries its weight, zero for none.
@@ -483,6 +489,12 @@ type Params struct {
 	// fail-safe takes over; until then the load counts at its last command
 	// or its draw.
 	FailSafeTime time.Duration
+	// FailSafeW is what that fail-safe leaves the load drawing, and
+	// CountedPerW how many watts of the site's hard limit a watt of the
+	// load's draw is counted at: more than one for a load commanded only in
+	// watts, counted at its lowest supply voltage
+	// (DEC-INSTALLATION-CONFIG-STRICT-YAML).
+	FailSafeW, CountedPerW float64
 	// MinOn, MinOff, MaxStops and StopPeriod are the load's device
 	// protections as the configuration gives them: it may not be stopped
 	// within MinOn of starting nor started within MinOff of stopping, and
@@ -563,4 +575,52 @@ type Input struct {
 	Restart bool
 	Stop    bool
 	ForcedW float64
+}
+
+// Sample is the run at one moment ([Rig.Sample]).
+type Sample struct {
+	// At is the time since the rig began; SurplusW the surplus the site would
+	// have with every load off; GridNowW the grid as it is, positive for
+	// import; CapW the peak-import cap in force, zero for none.
+	At                       time.Duration
+	SurplusW, GridNowW, CapW float64
+	// GridW is the site measurement the latest decision used, GridReceived
+	// when it arrived and GridFresh whether it is still fresh now.
+	GridW        float64
+	GridFresh    bool
+	GridReceived time.Duration
+	// Loads are the first load, then the second.
+	Loads []LoadSample
+}
+
+// LoadSample is one load at one moment.
+type LoadSample struct {
+	// LevelW is the level it is commanded at, DrawW what it truly draws and
+	// MeterW what its meter last read, MeterFresh while that is fresh.
+	LevelW, DrawW, MeterW  float64
+	MeterFresh, Available  bool
+	Lost, ForcedHeld       bool
+	Binding, Reason        string
+	Demand                 string
+	HasTarget, Urgent      bool
+	Overdue                bool
+	TargetWh, DeliveredWh  float64
+	Deadline, LatestStart  time.Duration
+	Outcomes               []OutcomeSample
+	Alerts                 []string
+	SolarWh, IntendedWh    float64
+	UnintendedWh, MissedWh float64
+	// UnintendedByWh and MissedByWh are the per-constraint totals summed.
+	UnintendedByWh, MissedByWh float64
+}
+
+// OutcomeSample is one ended deadline occurrence.
+type OutcomeSample struct {
+	Deadline              time.Duration
+	Met, Stopped, Reached bool
+	ShortfallWh           float64
+	// ReachedAt is the time since the rig began at which the target was
+	// reached, zero where it was not.
+	ReachedAt time.Duration
+	Cause     string
 }

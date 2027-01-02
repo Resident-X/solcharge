@@ -236,6 +236,9 @@ func TestAReaderThatNeverCatchesUpSaysWhichAndWhy(t *testing.T) {
 	t.Run("nothing arrives", func(t *testing.T) {
 		_, _, _, v := readerRig(t)
 		v.c.Disconnect(0)
+		// The broker must take the marker inside the bound, so this one is long
+		// enough for that on a loaded machine.
+		const bound = 2 * time.Second
 		_, err := v.read(bound, readerToday)
 		says(t, err, "it did not arrive")
 

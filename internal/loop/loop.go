@@ -225,6 +225,12 @@ type Loop struct {
 	steps map[string]Step
 	alloc allocate.State           // the allocator's memory between decisions
 	lastD map[string]core.Decision // each load's latest decision, for what holds it
+	// gives is, per load, the surplus-drawn power it would give up for a forced
+	// run, as the last allocation found it.
+	gives map[string]float64
+	// keeps is, per satisfied load, the part of its minimum offer it is not
+	// drawing, which a forced run does not withdraw.
+	keeps map[string]float64
 	// offeredMost is, for each deadline load, whether its command is the most,
 	// or came down from there by the underdraw headroom alone, for how the learner
 	// judges its draw.
@@ -306,6 +312,8 @@ func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, noProg: map[string]noProgressSpell{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
 		lastD:       map[string]core.Decision{},
+		gives:       map[string]float64{},
+		keeps:       map[string]float64{},
 		offeredMost: map[string]bool{},
 		houseOver:   o.Loads.Tuning().HouseLoadMeanTime,
 		held:        map[string]float64{},
@@ -759,14 +767,10 @@ func (l *Loop) decide() {
 	// The cross-load allocator hands each load what it may draw before the
 	// per-load decisions, and the ledger its rank and group
 	// (DEC-LAYERED-PURE-DECISION-CORE).
-	order := l.allocate(snap, ps, now)
+	order, giveWay := l.allocate(snap, ps, now)
 	var issued []load.Issued
 	var sent []int // the loads the loop issues a command to, by place in ps
-	for i := range ps {
-		p := &ps[i]
-		p.d, p.next = l.steps[p.name].Decide(p.cfg, p.in, p.prev, now)
-		l.lastD[p.name] = p.d
-	}
+	l.decideShared(ps, giveWay, now)
 	l.oneChange(ps, order, now)
 	for i, p := range ps {
 		// DEC-COMMISSIONING-RUNS-INSIDE-THE-RUNNING-SYSTEM: a load under a
@@ -870,57 +874,28 @@ func (l *Loop) unlisted(idx, top int) int {
 // grant into its inputs, returning the order in which a start or raise may go
 // ahead. A site with one load has nothing to share, and its load is decided on
 // its own limits as it always was. The caller holds mu.
-func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
+func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) (order, giveWay []int) {
 	bat, batteryMember := l.batteryClaim(snap, ps, now)
 	if len(ps) < 2 && !batteryMember {
-		return nil
+		return nil, nil
 	}
-	var draws []site.PairedDraw
+	draws := make([]site.PairedDraw, 0, len(ps))
 	midChange := false
 	var marginW float64
 	loads := make([]allocate.Load, len(ps))
 	for i, p := range ps {
 		r, _ := snap.Report(p.name)
 		draws = append(draws, site.PairedDraw{Window: p.prev.Window, Reading: r.Draw, Bounds: p.cfg.Load.Draw})
-		fresh := p.cfg.DrawFresh(r.Draw, now)
 		if p.cfg.MidChange(p.prev, p.in.Site.Grid.Received) {
 			midChange = true
 		}
 		// One margin per site (OBL-OBJECTIVE-001.C3): every load's margin is the one site tuning value, so the max is that value.
 		marginW = max(marginW, p.cfg.Control.ExportMarginW, p.cfg.OnOff.ExportMarginW)
-		o := p.in.Standing
-		ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
-			MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
-			GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev, now), StartNeedW: p.cfg.StartNeedW(p.in, p.prev, now)}
-		// A load with no demand listed in the priority order, and one whose only
-		// demand is a one-off target of its own, sit below every listed demand
-		// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION, DEC-PRIORITY-ATTACHES-TO-DEMANDS).
-		if o.Entry == "" || o.Entry == demand.OwnEntry {
-			ld.Rank, ld.Group, ld.Weight = l.unlisted(i, bat.Rank), "", 0
-		}
-		if fresh {
-			ld.DrawW = max(r.Draw.Value, 0)
-			ld.ReserveW = p.cfg.ReserveW(p.prev, p.in.Observed.StepW, ld.DrawW)
-		}
-		in := p.in
-		reducible := p.cfg.Reducible(in, now)
-		ld.CannotReduce = !reducible
-		ld.TakesSpare = reducible && !in.Satisfied &&
-			in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
-		ld.Satisfied = in.Satisfied && p.cfg.Kind != core.KindOnOff
-		ld.HeldBy = l.heldBy(p, now)
-		if p.claimed {
-			// The check commands it: it is counted at its draw, and is neither
-			// reduced nor offered spare surplus by the allocator.
-			ld.CannotReduce, ld.TakesSpare, ld.Satisfied = true, false, false
-		}
-		ld.Forced = in.Request.Kind == core.RequestForced || in.Standing.RunW > 0
-		ld.Protected = ld.HeldBy != "" && ld.CmdW > 0
-		heldOff := ld.HeldBy != "" && ld.CmdW <= 0
-		ld.ClaimW = p.cfg.ClaimW(in, p.prev, ld.TakesSpare, heldOff, ld.Protected, now)
-		ld.OwnClaimW = p.cfg.OwnClaimW(in, p.prev, ld.TakesSpare, heldOff, ld.Protected, now)
-		_, ld.CountA, ld.AmpsPerW = snap.SiteCount(p.name)
-		loads[i] = ld
+		loads[i] = l.allocLoad(snap, p, i, bat.Rank, now)
+		l.recordGives(loads[i])
+	}
+	for i := range ps {
+		ps[i].in.OthersKeptW = l.othersKept(ps[i].name)
 	}
 	// Each load is counted at its draw when the site measurement was taken,
 	// the lower of its measurements either side, and a site measurement is used
@@ -928,17 +903,7 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	// (REQ-NO-OVERSTATED-SURPLUS-001.C4,
 	// DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
 	surplus, paired, ok := ps[0].cfg.Site.PairedSurplus(ps[0].in.Site, draws, now)
-	room := allocate.Room{}
-	room.HardA, _, _ = snap.SiteCount(ps[0].name)
-	// Under an import cap the loads may draw the cap less what the grid meter
-	// shows beyond their own paired draw; a battery's discharge is not counted.
-	if c := ps[0].cfg.LowestCap(ps[0].in.PeakCapW); c > 0 && ok {
-		drawn := surplus + ps[0].in.Site.Grid.Value
-		if ps[0].cfg.Site.BatteryDeclared {
-			drawn += ps[0].in.Site.Battery.Value
-		}
-		room.Capped, room.CapW = true, math.Max(c+drawn-ps[0].in.Site.Grid.Value, 0)
-	}
+	room := allocRoom(snap, ps[0], surplus, ok)
 	if batteryMember {
 		loads = append(loads, l.batteryLoad(bat, snap.Site().Battery, surplus))
 	}
@@ -947,25 +912,109 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) []int {
 	for i := range ps {
 		ps[i].in.Alloc = core.Allocation{Set: true, Grant: res.Grants[i]}
 	}
-	order := res.RaiseOrder[:0:0]
-	for _, i := range res.RaiseOrder {
-		if i < len(ps) { // the battery is no load to start or raise
-			order = append(order, i)
+	isLoad := func(i int) bool { return i < len(ps) } // the battery is no load to start, raise or lower
+	return filter(res.RaiseOrder, isLoad), filter(res.GiveWayOrder, isLoad)
+}
+
+// allocLoad is load i as the allocator sees it; batteryRank is the rank of the
+// battery's entry in the priority list.
+func (l *Loop) allocLoad(snap load.Snapshot, p pending, i, batteryRank int, now time.Time) allocate.Load {
+	r, _ := snap.Report(p.name)
+	fresh := p.cfg.DrawFresh(r.Draw, now)
+	o := p.in.Standing
+	ld := allocate.Load{Name: p.name, Rank: o.Rank, Group: o.Group, Weight: o.Weight, Urgent: o.Urgent, FloorW: p.cfg.Load.FloorW,
+		MaxW: p.cfg.CeilingW(), StepW: p.cfg.StepW(), CmdW: p.prev.Command.W(),
+		GuaranteedW: p.cfg.GuaranteedLevelW(p.in, p.prev, now), StartNeedW: p.cfg.StartNeedW(p.in, p.prev, now)}
+	// A load with no demand listed in the priority order, and one whose only
+	// demand is a one-off target of its own, sit below every listed demand
+	// (DEC-ONE-OFF-TARGET-REPLACES-FOR-SESSION, DEC-PRIORITY-ATTACHES-TO-DEMANDS).
+	if o.Entry == "" || o.Entry == demand.OwnEntry {
+		ld.Rank, ld.Group, ld.Weight = l.unlisted(i, batteryRank), "", 0
+	}
+	if fresh {
+		ld.DrawW = max(r.Draw.Value, 0)
+		ld.ReserveW = p.cfg.ReserveW(p.prev, p.in.Observed.StepW, ld.DrawW)
+	}
+	in := p.in
+	reducible := p.cfg.Reducible(in, now)
+	ld.CannotReduce = !reducible
+	ld.NotFollowing = !p.claimed && p.cfg.NotFollowing(in, p.prev, now)
+	ld.TakesSpare = reducible && !in.Satisfied &&
+		in.Request.Kind == core.RequestNone && in.Standing.RunW == 0 && !in.Standing.None()
+	ld.Satisfied = in.Satisfied && p.cfg.Kind != core.KindOnOff
+	ld.HeldBy = l.heldBy(p, now)
+	if p.claimed {
+		// The check commands it: it is counted at its draw, and is neither
+		// reduced nor offered spare surplus by the allocator.
+		ld.CannotReduce, ld.TakesSpare, ld.Satisfied = true, false, false
+	}
+	ld.Forced = in.Request.Kind == core.RequestForced || in.Standing.RunW > 0
+	ld.Protected = ld.HeldBy != "" && ld.CmdW > 0
+	heldOff := ld.HeldBy != "" && ld.CmdW <= 0
+	ld.ClaimW = p.cfg.ClaimW(in, p.prev, ld.TakesSpare, heldOff, ld.Protected, now)
+	ld.OwnClaimW = p.cfg.OwnClaimW(in, p.prev, ld.TakesSpare, heldOff, ld.Protected, now)
+	_, ld.CountA, ld.AmpsPerW = snap.SiteCount(p.name)
+	if !p.claimed {
+		ld.ForcedW = p.cfg.ForcedW(in, p.prev, heldOff, ld.Protected, now)
+	}
+	return ld
+}
+
+// recordGives records what load ld can still give up and what it keeps beyond
+// its draw.
+func (l *Loop) recordGives(ld allocate.Load) {
+	l.gives[ld.Name], l.keeps[ld.Name] = 0, 0
+	if ld.Satisfied && ld.CmdW > 0 {
+		l.keeps[ld.Name] = max(ld.CmdW-ld.DrawW, 0)
+	}
+	if !ld.Forced && !ld.CannotReduce && !ld.NotFollowing && !ld.Satisfied {
+		kept := ld.GuaranteedW
+		if ld.Protected {
+			kept = max(kept, ld.FloorW)
+		}
+		l.gives[ld.Name] = max(ld.CmdW-kept, 0)
+	}
+}
+
+// allocRoom is what the site's limits leave the loads: the hard limit, and
+// under an import cap what the cap leaves. first is the first load's inputs,
+// which hold what every load's say of the site; ok is whether the surplus is
+// known.
+func allocRoom(snap load.Snapshot, first pending, surplus float64, ok bool) allocate.Room {
+	room := allocate.Room{}
+	room.HardA, _, _ = snap.SiteCount(first.name)
+	// Under an import cap the loads may draw the cap less what the grid meter
+	// shows beyond their own paired draw; a battery's discharge is not counted.
+	if c := first.cfg.LowestCap(first.in.PeakCapW); c > 0 && ok {
+		drawn := surplus + first.in.Site.Grid.Value
+		if first.cfg.Site.BatteryDeclared {
+			drawn += first.in.Site.Battery.Value
+		}
+		room.Capped, room.CapW = true, math.Max(c+drawn-first.in.Site.Grid.Value, 0)
+	}
+	return room
+}
+
+func filter(in []int, keep func(int) bool) []int {
+	var out []int
+	for _, i := range in {
+		if keep(i) {
+			out = append(out, i)
 		}
 	}
-	return order
+	return out
 }
 
 // heldBy says in plain words which protection hold, start or stop, keeps the
 // load where it is: the hold the load's previous decision recorded while it
-// still runs, else the start hold judged on this tick's own state, which closes
-// the lag on a first tick or after a restart (REQ-GIVE-WAY-001.C1, .C2,
-// OBL-SAFETY-001.C6).
+// still runs, else the stop or start hold judged on this tick's own state,
+// which closes the lag on a first tick or after a restart, and sees a hold no
+// decision has run into (REQ-GIVE-WAY-001.C1, .C2, OBL-SAFETY-001.C6).
 func (l *Loop) heldBy(p pending, now time.Time) string {
 	if h := l.lastD[p.name].Hold; h != nil && h.Ends.After(now) {
 		return core.HoldWords(*h, p.cfg.Zone)
 	}
-	return p.cfg.StartHeldWords(p.prev, now)
+	return p.cfg.HeldWords(p.prev, now)
 }
 
 // batteryName is the name the battery goes by in the allocator.
@@ -1105,7 +1154,7 @@ func (l *Loop) withStanding(name string, snap load.Snapshot, in core.Inputs, pre
 		// An urgent demand's guaranteed draw is the most its load can draw, so
 		// it starts without waiting for surplus to be sustained and takes
 		// surplus first (DEC-URGENT-DEMANDS-TAKE-SURPLUS-FIRST, DEF-GUARANTEED-DRAW).
-		in.AllowanceW = math.Max(in.AllowanceW, cfg.AchievableW(in))
+		in.AllowanceW = math.Max(in.AllowanceW, cfg.CeilingW())
 	}
 	return in
 }

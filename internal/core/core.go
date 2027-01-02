@@ -618,9 +618,23 @@ type Inputs struct {
 	// SiteRoom is what the other loads leave of the site's hard limit, as the
 	// load gate counts them; unset for no limit.
 	SiteRoom Room
+	// OthersGiveW is the surplus-drawn power the other loads would give up for
+	// a forced run, which a preview of one counts as room
+	// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+	// OBL-USABILITY-001.C3). The decision does not read it: it starts nothing
+	// before a reading shows the room.
+	OthersGiveW float64
+	// OthersKeptW is the part of the minimum offers other satisfied loads keep
+	// that they are not drawing. A forced run does not withdraw them, so it is
+	// started or raised under an import cap only into what they leave
+	// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+	OthersKeptW float64
 	// Alloc is what the cross-load allocator lets the load do; unset, nothing
 	// beyond the load's own controller limits it.
 	Alloc Allocation
+	// Shed is the other loads' part in the site reading's excess; unset, the
+	// load takes all of it.
+	Shed continuous.Share
 }
 
 // Allocation is the cross-load allocator's grant to one load, handed to the
@@ -689,6 +703,15 @@ type State struct {
 	// PeakCap is the timing of reductions for the lowest import cap in force,
 	// the shared cap rule's own stretch, whichever kind the load is.
 	PeakCap continuous.CapStretch
+	// Given is the reductions commanded that a site reading may not yet show:
+	// when each was commanded, and what the load was drawing under its command
+	// then ([Config.PendingW]).
+	Given []Reduction
+	// Missed is set from a reduction the load has not followed until a
+	// measurement shows it down at the command then in force, within
+	// MissedMarginW ([Config.NotFollowing]).
+	Missed        bool
+	MissedMarginW float64
 	// AutoStoppedAt is when the core last stopped the load on its own, which
 	// the configured minimum off hold runs from.
 	AutoStoppedAt time.Time
@@ -888,6 +911,7 @@ func (cfg Config) decideWith(k controller, in Inputs, prev State, now time.Time,
 	} else if req, scheduled := effectiveRequest(in); !scheduled && req.Ends != "" {
 		d.Reason += " It holds " + req.Ends + "."
 	}
+	cfg.stateWords(&d, t.next)
 	if d.StoppedByItself {
 		// Said over whatever else the reason names
 		// (REQ-SELF-STOPPED-LOAD-001.C3).
@@ -1342,6 +1366,23 @@ func (t *tick) propose() {
 		p.d = Decision{Command: commandAt(t.k, 0, noCeiling), Binding: bindingOfRule(ruleUnavailable)}
 	default:
 		p.d = decideAvailable(t.cfg, t.ctl, t.k, t.in, p.cmdW, p.found, &p.next, t.siteFresh, t.drawFresh, t.now)
+		t.leaveOffers()
+	}
+}
+
+// leaveOffers holds a forced run's start or raise under an import cap to what
+// other loads' minimum offers leave, as the load gate does
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+func (t *tick) leaveOffers() {
+	p := &t.p
+	capW := lowestCap(t.cfg.ImportLimitW, t.in.PeakCapW)
+	req, _ := effectiveRequest(t.in)
+	if req.Kind != RequestForced || !(capW > 0) || !(t.in.OthersKeptW > 0) || !(t.siteFresh && t.drawFresh) ||
+		p.d.Command.Keep() || !(p.d.Command.W() > p.cmdW) {
+		return
+	}
+	if fit := t.cfg.capFitW(t.ctl, t.in, capW, p.cmdW); fit+wattTolerance < p.d.Command.W() {
+		p.d.Command, p.d.Binding = commandAt(t.k, fit, fit), bindingOfRule(ruleCapReduction)
 	}
 }
 
@@ -1548,6 +1589,9 @@ func (t *tick) record() {
 	if next.DrawSeen {
 		d.CountedW = math.Max(d.CountedW, next.DrawW)
 	}
+	var given []Reduction
+	given, next.Missed, next.MissedMarginW = cfg.following(in, prev, now)
+	next.Given = cfg.given(ctl, given, in, t.cmdW, d.Command, t.drawFresh, now)
 	next.Command = d.Command
 	next.ByHeadroom = t.drawFresh && cfg.byHeadroom(prev, *next, in, d.Command.W())
 	t.d = d
@@ -1856,20 +1900,6 @@ func decideAvailable(cfg Config, ctl continuous.Config, k controller, in Inputs,
 	// only inside one kind's controller.
 	capIn := cfg.inputsFor(in, next, siteFresh, drawFresh, lowestCap(cfg.ImportLimitW, in.PeakCapW), allowanceW, now)
 	capW, capOn, capStretch := ctl.ReduceFor(capIn, cmdW, next.PeakCap, now)
-	// REQ-CAP-REDUCTION-001.C3: with several loads drawing, a reduction that is
-	// not the site's import limit, which never waits, lowers surplus-drawn power
-	// before guaranteed draw and, within each, the lowest-ranked demand's load
-	// first: a load that is not next is left as it is.
-	if in.Alloc.Set && !in.Alloc.Reduce {
-		capOn = false
-		kept := kp.reductions[:0:0]
-		for _, r := range kp.reductions {
-			if r.id != ruleImportCut && r.id != ruleFloorHold {
-				kept = append(kept, r)
-			}
-		}
-		kp.reductions = kept
-	}
 	// OBL-SAFETY-001.C7: a load found running at the first decision, by its
 	// report or by its draw alike, is commanded at no more than its floor on it:
 	// one rule, one name. OBL-SAFETY-001.C7, OBL-SAFETY-001.C13: after a lost
@@ -2082,6 +2112,7 @@ func effectiveRequest(in Inputs) (req Request, scheduled bool) {
 func (cfg Config) limitReduction(ctl continuous.Config, in Inputs, cmdW float64, foundRunning bool, next *State,
 	siteFresh, drawFresh bool, now time.Time) (float64, bool, continuous.CapStretch) {
 	limitIn := cfg.inputsFor(in, next, siteFresh, drawFresh, cfg.ImportLimitW, 0, now)
+	limitIn.ImportLimit = true
 	mayDrawW := cmdW
 	if !(cmdW > 0) && (foundRunning || !next.Protect.Known) {
 		mayDrawW = cfg.Load.FloorW
@@ -2259,20 +2290,26 @@ func (cfg Config) byHeadroom(prev, next State, in Inputs, cmdW float64) bool {
 	return cmdW > ctl.CapW(math.Max(in.LoadDraw.Value, 0))-step*(1-1e-9)
 }
 
-// StartHeldWords says in plain words which declared protection holds a load that
-// is off from starting on this tick, and until when; empty where none does. It
-// is judged on the tick's own state, never a previous decision's, so a hold on
-// its first tick, or on the first tick after a restart, is already seen
-// (OBL-SAFETY-001.C6, REQ-GIVE-WAY-001.C2).
-func (cfg Config) StartHeldWords(prev State, now time.Time) string {
+// HeldWords says, in plain words, which protection keeps the load as it is on
+// this tick, from stopping where it is commanded to run and from starting where
+// it is off, and until when; empty where none does. It is judged on the tick's
+// own state, never a previous decision's, so a hold on its first tick, or on
+// the first tick after a restart, is already seen, and so is one no decision
+// has yet run into (OBL-SAFETY-001.C6, REQ-GIVE-WAY-001.C2).
+func (cfg Config) HeldWords(prev State, now time.Time) string {
 	decl := cfg.Load.Protections
-	if prev.Command.W() > 0 || prev.Protect.Running {
+	var h ProtectionHold
+	var ok bool
+	switch {
+	case prev.Command.W() > 0:
+		h, ok = decl.StopHold(prev.Protect, now)
+	case !prev.Protect.Running:
+		h, ok = decl.StartHold(prev.Protect, now)
+	}
+	if !ok {
 		return ""
 	}
-	if h, ok := decl.StartHold(prev.Protect, now); ok {
-		return HoldWords(h, cfg.Zone)
-	}
-	return ""
+	return HoldWords(h, cfg.Zone)
 }
 
 // HoldWords says in plain words which declared protection holds the load and

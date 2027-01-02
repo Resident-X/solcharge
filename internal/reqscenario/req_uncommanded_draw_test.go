@@ -158,3 +158,44 @@ func TestARunningLoadsMeasuredDrawNotItsCommandIsCountedAgainstSurplus(t *testin
 		})
 	}
 }
+
+// REQ-UNCOMMANDED-DRAW-001.C2, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME:
+// a forced run drawing less than it is offered claims its capped level, not the
+// power it was asked for, so what it leaves is offered to the other load on
+// surplus (positive). One drawing all it is offered, and one short of it by no
+// more than the tolerance, keep their whole claim (near-miss, boundary).
+func TestAForcedRunDrawingLessLeavesWhatItDoesNotDraw(t *testing.T) {
+	p := rs.New(t, uncommandedSetup).Params()
+	// Enough for the forced run at its most and the other part-way.
+	surplus := p.MaxW + p.FloorW + 10*p.StepW
+	whole := quantised(surplus-p.MaxW, p)
+	for _, c := range []struct {
+		name  string
+		drawW float64
+		freed bool
+	}{
+		{"near-miss: it draws all it is offered", 0, false},
+		{"boundary: short by the tolerance", p.MaxW - p.ToleranceW, false},
+		{"positive: it draws far less", 1000, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := rs.New(t, uncommandedSetup)
+			if c.drawW > 0 {
+				r.Cap(c.drawW)
+			}
+			if err := r.AskForced(p.MaxW, time.Hour); err != nil {
+				t.Fatal(err)
+			}
+			r.SetSurplus(surplus)
+			r.Run(15 * time.Minute)
+			got := r.Second().LevelW()
+			if !c.freed && got > whole+p.StepW {
+				t.Errorf("the other load is offered %v W, want about %v W beside the whole claim", got, whole)
+			}
+			if c.freed && got < p.MaxW {
+				t.Errorf("the other load is offered %v W, want its most %v W out of what the forced run leaves of %v W", got, p.MaxW, surplus)
+			}
+		})
+	}
+}

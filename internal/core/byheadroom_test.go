@@ -45,8 +45,8 @@ func TestACommandAtTheHeadroomLevelIsDownByTheHeadroomWhateverIsNamed(t *testing
 				}
 				l.Tick()
 			}
-			if tc.ceilW == level && l.D.Binding != core.BindingLatest {
-				t.Fatalf("premise: the allocator's ceiling is named on the tie: %+v", l.D)
+			if tc.ceilW == level && l.D.Binding != core.BindingHeadroom {
+				t.Fatalf("premise: a load drawing less than offered names its headroom on the tie: %+v", l.D)
 			}
 			if l.St.ByHeadroom != tc.want {
 				t.Errorf("a command of %v W against a headroom level of %v W: by the headroom %v, want %v", l.D.Command.W(), level, l.St.ByHeadroom, tc.want)

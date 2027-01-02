@@ -108,14 +108,14 @@ func urgentAlone(t testing.TB, cfg Config, in Inputs, prev State, now time.Time,
 // sharing it.
 func urgentBeside(t testing.TB, cfg Config, in Inputs, prev State, now time.Time, surplusW float64, room allocate.Room,
 	others ...allocate.Load) Decision {
-	heldOff := cfg.StartHeldWords(prev, now) != ""
+	heldOff := cfg.HeldWords(prev, now) != ""
 	const perW = 1.0 / 230
 	ld := allocate.Load{Name: "a", Rank: 1, Urgent: true, FloorW: cfg.Load.FloorW, MaxW: cfg.CeilingW(), StepW: cfg.StepW(),
 		GuaranteedW: cfg.GuaranteedLevelW(in, prev, now), TakesSpare: cfg.Reducible(in, now) && !in.Satisfied,
 		ClaimW:    cfg.ClaimW(in, prev, true, heldOff, false, now),
 		OwnClaimW: cfg.OwnClaimW(in, prev, true, heldOff, false, now), AmpsPerW: perW}
 	if heldOff {
-		ld.HeldBy = cfg.StartHeldWords(prev, now)
+		ld.HeldBy = cfg.HeldWords(prev, now)
 	}
 	res, _ := allocate.Allocate(allocate.Config{}, allocate.State{}, now,
 		allocate.Pool{W: surplusW, OK: true, Room: room}, append([]allocate.Load{ld}, others...))

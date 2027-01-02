@@ -185,7 +185,8 @@ func settleCase(t *testing.T, kind string, rng *rand.Rand) {
 	fresh := newSettleRun(t, inst, passes, limitW, c)
 	fresh.advance(12 * time.Minute)
 	fresh.p.loop.Stop()
-	// A forced run asked for while another load holds the room lowers nothing,
+	// A forced run asked for while another load holds the room lowers no
+	// guaranteed draw or forced run,
 	// so it may settle below what it has when asked for first.
 	for i := range settleLoads {
 		if c.forcedW[i] > 0 && r.cmdW[i] < fresh.cmdW[i] {

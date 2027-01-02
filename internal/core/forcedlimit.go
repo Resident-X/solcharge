@@ -45,6 +45,9 @@ type ForcedLimit struct {
 	// Scheduled is whether the run is the standing policy's scheduled one and
 	// not a one-off request.
 	Scheduled bool
+	// Holder says what other load holds the room and what ends the wait,
+	// empty where none does.
+	Holder string
 }
 
 // Holds reports whether a limit holds the run.
@@ -53,10 +56,14 @@ func (l ForcedLimit) Holds() bool { return l.By != "" }
 // Words says that the run is limited, to what and by which limit, or that it
 // does not run and which limit holds it (REQ-LIMITED-FORCED-RUN-002.C1).
 func (l ForcedLimit) Words() string {
+	s := "The forced run is limited to " + plain.Power(math.Round(l.LevelW)) + " by " + l.By + "."
 	if !(l.LevelW > 0) {
-		return "The forced run is not running. " + strings.ToUpper(l.By[:1]) + l.By[1:] + " leaves no room for it."
+		s = "The forced run is not running. " + strings.ToUpper(l.By[:1]) + l.By[1:] + " leaves no room for it."
 	}
-	return "The forced run is limited to " + plain.Power(math.Round(l.LevelW)) + " by " + l.By + "."
+	if l.Holder != "" {
+		s += " " + plain.Sentence(l.Holder)
+	}
+	return s
 }
 
 // failSafeOffWords is the unconfirmed fail-safe's reason where the site's hard
@@ -177,7 +184,12 @@ func (cfg Config) forcedLimit(k controller, ctl continuous.Config, in Inputs, b 
 	if low == nil || math.Abs(low.w-w) > wattTolerance {
 		return ForcedLimit{}, b
 	}
-	return ForcedLimit{By: low.by, LevelW: w, Scheduled: scheduled}, low.bind
+	lim := ForcedLimit{By: low.by, LevelW: w, Scheduled: scheduled}
+	// Only a site limit is shared with other loads.
+	if in.Alloc.Set && (low.by == limitSiteHard || low.by == limitSiteImport || low.by == limitPeakCap) {
+		lim.Holder = in.Alloc.Holder
+	}
+	return lim, low.bind
 }
 
 // ForcedHold is everything known to keep a load from doing what is asked of
@@ -511,7 +523,8 @@ func (cfg Config) HeldNow(in Inputs, prev State, now time.Time, decidedW float64
 	case RequestStop:
 		return ForcedRun{Hold: cfg.StopNow(in, prev, now)}
 	case RequestNone:
-		in.Request, in.Standing.RunW = Request{Kind: RequestForced, W: cfg.CeilingW()}, 0
+		// A demand turns no other load down.
+		in.Request, in.Standing.RunW, in.OthersGiveW = Request{Kind: RequestForced, W: cfg.CeilingW()}, 0, 0
 	}
 	run := cfg.ForcedRunNow(in, prev, now)
 	if run.Limit.LevelW > 0 {
@@ -580,6 +593,10 @@ type ForcedRun struct {
 // fail-safe that keeps the load lower still is given as its hold. It commands
 // nothing.
 func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
+	if req, _ := effectiveRequest(in); req.Kind == RequestForced {
+		in.SiteRoom.W += in.OthersGiveW
+		in.Site.Grid.Value -= in.OthersGiveW
+	}
 	ctl := cfg.controlFor(prev, in.Observed.StepW)
 	k := cfg.controllerFor(ctl)
 	g := cfg.guaranteedDraw(in, now)
@@ -592,14 +609,26 @@ func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
 	var b Binding
 	capW, cmdW := lowestCap(cfg.ImportLimitW, in.PeakCapW), prev.Command.W()
 	if capW > 0 && cfg.Site.Grid.Fresh(in.Site.Grid, now) && (!(cmdW > 0) || cfg.Load.Draw.Fresh(in.LoadDraw, now)) {
-		grid := in.Site.Grid.Value
-		if fit := cfg.fitW(ctl, ctl.CapHeadroom(capW, grid, cmdW, in.LoadDraw.Value-grid)); fit+wattTolerance < power {
+		if fit := cfg.capFitW(ctl, in, capW, cmdW); fit+wattTolerance < power {
 			w, b = math.Min(w, fit), bindingOfRule(ruleCapReduction)
 		}
 	}
 	lim, _ := cfg.forcedLimit(k, ctl, in, b, w, now)
 	run := ForcedRun{PowerW: power, Limit: lim, OwnMaximum: lim.Holds() && most <= w+wattTolerance}
 	return run.held(cfg.forcedHold(k, in, prev, g, power, w, now), w)
+}
+
+// capFitW is the level the import cap capW lets a forced run commanded cmdW
+// reach: what fits the headroom, and no start or raise into the room other
+// loads' minimum offers keep.
+func (cfg Config) capFitW(ctl continuous.Config, in Inputs, capW, cmdW float64) float64 {
+	grid := in.Site.Grid.Value
+	room := ctl.CapHeadroom(capW, grid, cmdW, in.LoadDraw.Value-grid)
+	fit := cfg.fitW(ctl, room)
+	if !(in.OthersKeptW > 0) {
+		return fit
+	}
+	return math.Max(cfg.fitW(ctl, room-in.OthersKeptW), math.Min(cmdW, fit))
 }
 
 // nameForcedLimit gives the decision the limit that holds its forced run, and

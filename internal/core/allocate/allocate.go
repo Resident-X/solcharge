@@ -67,6 +67,9 @@ type Load struct {
 	// CannotReduce is set for a load that cannot be lowered now (lost,
 	// unavailable or faulted): a reduction never waits for it.
 	CannotReduce bool
+	// NotFollowing is set for a load that has not followed a reduction: it is
+	// still asked, and nothing waits for it to give way.
+	NotFollowing bool
 	// Satisfied is set for a continuous load that reports itself satisfied: it
 	// is offered its floor, never more, and takes none of the spare, which
 	// passes to the next load in order. A load whose offer cannot be held at a
@@ -86,6 +89,9 @@ type Load struct {
 	unwaited bool
 	// Forced is set for a load under a forced run.
 	Forced bool
+	// ForcedW is the level the forced run would be given were the other loads
+	// to leave it all the room, zero where none would run.
+	ForcedW float64
 	// Protected is set for a running load a device protection forbids a stop.
 	Protected bool
 	// CountA is what the load is counted at against the site's hard limit, and
@@ -167,11 +173,9 @@ type Grant struct {
 	// and Why says so in plain words, naming the load or protection.
 	Wait Wait
 	Why  string
-	// Reduce is whether an import cut or peak-cap reduction may lower the
-	// load now: surplus-drawn power is reduced before guaranteed draw, and
-	// within each the lowest-ranked demand's load first
-	// (REQ-CAP-REDUCTION-001.C3). The site's import limit never waits on it.
-	Reduce bool
+	// Holder, for a forced run other loads keep down, says in plain words what
+	// holds the room and what ends the wait.
+	Holder string
 	// Rank and Group are what the energy ledger attributes by.
 	Rank  int
 	Group string
@@ -185,6 +189,9 @@ type Result struct {
 	// go ahead, at most one a step: guaranteed draws first, then by rank, then
 	// in the order given.
 	RaiseOrder []int
+	// GiveWayOrder lists the loads by the order in which they give way to a
+	// site reading's excess.
+	GiveWayOrder []int
 }
 
 // Config is what the allocator is tuned by.
@@ -205,6 +212,9 @@ type Config struct {
 // been above the ceiling a higher-ranked demand needs it to give way to.
 type State struct {
 	Since map[string]time.Time
+	// TurnedDown is the loads a forced run has turned down or off and still
+	// holds there, which is what lets them say so.
+	TurnedDown map[string]bool
 }
 
 // Pool is the surplus the loads share: the loads' measured draw less the grid
@@ -243,6 +253,13 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 		judged[i].ClaimW, judged[i].unwaited = l.OwnClaimW, true
 		own, ownNext := allocateClaimed(cfg, st, now, pool, judged)
 		res.Grants[i] = own.Grants[i]
+		delete(next.TurnedDown, l.Name)
+		if ownNext.TurnedDown[l.Name] {
+			if next.TurnedDown == nil {
+				next.TurnedDown = map[string]bool{}
+			}
+			next.TurnedDown[l.Name] = true
+		}
 		delete(next.Since, l.Name)
 		if since, ok := ownNext.Since[l.Name]; ok {
 			next.Since[l.Name] = since
@@ -256,7 +273,7 @@ func Allocate(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Res
 func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Load) (Result, State) {
 	n := len(loads)
 	res := Result{Grants: make([]Grant, n)}
-	next := State{Since: map[string]time.Time{}}
+	next := State{Since: map[string]time.Time{}, TurnedDown: map[string]bool{}}
 	for i, l := range loads {
 		res.Grants[i] = Grant{CeilW: math.Max(l.GuaranteedW, 0), Rank: l.Rank, Group: l.Group}
 	}
@@ -277,14 +294,14 @@ func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 	}
 	sort.SliceStable(order, func(a, b int) bool { return loads[order[a]].Rank < loads[order[b]].Rank })
 	res.RaiseOrder = raiseOrder(loads, order)
-	reduceOrder(loads, order, res.Grants)
+	res.GiveWayOrder = giveWayOrder(loads, order)
 	if !pool.OK {
 		if pool.Unpaired {
 			// The decision starts no give-way clock and advances none, but a
 			// dip it shows ends one, judged as a paired decision would judge
 			// it: the clock is kept only where that judgement keeps it
 			// (REQ-GIVE-WAY-001.C2, DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY).
-			scratch := State{Since: map[string]time.Time{}}
+			scratch := State{Since: map[string]time.Time{}, TurnedDown: map[string]bool{}}
 			judged := append([]Grant(nil), res.Grants...)
 			asPaired := pool
 			asPaired.OK, asPaired.Unpaired = true, false
@@ -295,6 +312,7 @@ func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 				}
 			}
 		}
+		next.TurnedDown = st.TurnedDown
 		holdUnpaired(loads, res.Grants)
 		fitNow(pool.Room, loads, res.RaiseOrder, res.Grants)
 		return res, next
@@ -309,6 +327,18 @@ func allocateClaimed(cfg Config, st State, now time.Time, pool Pool, loads []Loa
 func allocatePaired(cfg Config, st State, now time.Time, pool Pool, loads []Load, order []int, grants []Grant, next State) {
 	limited, short := entitle(cfg, pool, loads, order, grants)
 	giveWay(cfg, st, now, pool, limited, order, grants, short, next)
+	// A load that is off is not said to be limited.
+	for i, l := range loads {
+		if g := &grants[i]; !(l.CmdW > 0) && !(g.CeilW > 0) {
+			switch g.Wait {
+			case WaitRoom:
+				g.Why = "off: the site's hard limit leaves no room for it"
+			case WaitCapRoom:
+				g.Why = "off: the import limit leaves no room for it"
+			}
+		}
+	}
+	makeRoomForForced(pool.Room, loads, order, grants, st.TurnedDown, next.TurnedDown)
 }
 
 // entitle fills grants with what each load is entitled to: its share of the
@@ -355,9 +385,9 @@ func entitle(cfg Config, pool Pool, loads []Load, order []int, grants []Grant) (
 		if grants[i].Wait == WaitProtection {
 			continue
 		}
-		grants[i].Wait, grants[i].Why = WaitRoom, "limited by the site's hard limit"
+		grants[i].Wait, grants[i].Why = WaitRoom, "held down to keep within the site's hard limit"
 		if pool.Room.Capped && g[i] < math.Min(l.GuaranteedW, l.ClaimW) && pool.Room.CapW < pool.Room.HardA/math.Max(l.AmpsPerW, roomEps) {
-			grants[i].Wait, grants[i].Why = WaitCapRoom, "limited by the import cap in force"
+			grants[i].Wait, grants[i].Why = WaitCapRoom, "held down to keep grid import within its limit"
 		}
 	}
 	return limited, short
@@ -395,7 +425,15 @@ func unclaimedSurplus(loads []Load, pool Pool) float64 {
 func claimGuaranteed(loads []Load, order []int, rem *float64) []float64 {
 	covered := make([]float64, len(loads))
 	for _, i := range order {
-		covered[i] = math.Min(loads[i].GuaranteedW, *rem)
+		w := loads[i].GuaranteedW
+		if c := loads[i].ClaimW; c > 0 {
+			// One capped for drawing less than offered claims its capped
+			// level, on a forced run or other guaranteed draw too: what it
+			// does not draw passes on (REQ-UNCOMMANDED-DRAW-001.C2,
+			// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+			w = math.Min(w, c)
+		}
+		covered[i] = math.Min(w, *rem)
 		*rem -= covered[i]
 	}
 	return covered
@@ -560,7 +598,9 @@ func giveWay(cfg Config, st State, now time.Time, pool Pool, loads []Load, order
 			g.CeilW, g.Wait, g.Why = alt[i].CeilW, alt[i].Wait, alt[i].Why
 		}
 		why := "waiting for " + l.Name + " to give way"
-		if now.Sub(since) < cfg.GiveWay {
+		if l.NotFollowing {
+			why = l.Name + " was asked to turn down and has not"
+		} else if now.Sub(since) < cfg.GiveWay {
 			why += " once the surplus has lasted " + plain.Duration(cfg.GiveWay)
 		} else if l.HeldBy != "" && g.CeilW < l.FloorW {
 			why += ". " + l.Name + " " + l.HeldBy
@@ -1073,39 +1113,13 @@ func raiseOrder(loads []Load, byRank []int) []int {
 	return append(first, rest...)
 }
 
-// reduceOrder marks which loads an import cut or peak-cap reduction may lower
-// now: surplus-drawn power before guaranteed draw, and within each the
-// lowest-ranked demand's load first; a load that cannot be reduced now (a
-// protection holds it, it draws nothing, or it is lost, unavailable or faulted)
-// is not the one waited for (REQ-CAP-REDUCTION-001.C3).
-func reduceOrder(loads []Load, byRank []int, gs []Grant) {
-	tiers := []func(Load) bool{
-		func(l Load) bool { return l.CmdW > math.Max(l.FloorW, l.GuaranteedW) }, // surplus-drawn power above its floor
-		func(l Load) bool { return l.CmdW > l.GuaranteedW },                     // surplus-drawn power at its floor
-		func(l Load) bool { return l.CmdW > 0 },                                 // guaranteed draw
-	}
-	// reducible is whether the tier's load can be lowered now: the core acts
-	// on a reduction of it, and no protection holds it where it is.
-	reducible := func(l Load) bool { return !l.CannotReduce && (l.HeldBy == "" || l.CmdW > l.FloorW) }
-	for _, in := range tiers {
-		low := 0
-		for _, i := range byRank {
-			if l := loads[i]; in(l) && reducible(l) && l.Rank > low {
-				low = l.Rank
-			}
-		}
-		if low == 0 {
-			continue
-		}
-		for _, i := range byRank {
-			if l := loads[i]; in(l) && reducible(l) && l.Rank == low {
-				gs[i].Reduce = true
-			}
-		}
-		return
-	}
-	// Nothing draws: nothing to wait for.
-	for i := range gs {
-		gs[i].Reduce = true
-	}
+// giveWayOrder lists the loads by the order in which they give way to a site
+// reading's excess: lowest-ranked demand first and urgent demands, which
+// byRank ranks ahead of every other, last
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+// REQ-CAP-REDUCTION-001.C3). Equal ranks keep the installation's order.
+func giveWayOrder(loads []Load, byRank []int) []int {
+	out := append([]int(nil), byRank...)
+	sort.SliceStable(out, func(a, b int) bool { return loads[out[a]].Rank > loads[out[b]].Rank })
+	return out
 }

@@ -106,6 +106,18 @@ func (cfg Config) OwnClaimW(in Inputs, prev State, takesSpare, heldOff, heldOn b
 	return w
 }
 
+// ForcedW is the level a forced run on the inputs would be given were the
+// other loads to leave it all the room under the site's limits, zero where
+// none would run: its own bounds and its bars apply
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+func (cfg Config) ForcedW(in Inputs, prev State, heldOff, heldOn bool, now time.Time) float64 {
+	if req, _ := effectiveRequest(in); req.Kind != RequestForced {
+		return 0
+	}
+	in.SiteRoom = Room{}
+	return math.Min(cfg.GuaranteedLevelW(in, prev, now), cfg.ClaimW(in, prev, false, heldOff, heldOn, now))
+}
+
 // CapRoomW is what an import cap leaves one load for a latest start: the cap
 // less the mean house load, counting on no solar or battery, and less the
 // forced runs on other loads, +Inf with no cap

@@ -417,7 +417,24 @@ func (l *Loop) judgedInputs(name string, snap load.Snapshot) core.Inputs {
 	}
 	// A load that has never reported is not known to lack a pass.
 	in.Uncommissioned, in.UnderCheck = !covered && !r.LastReport.IsZero(), l.o.Loads.Claimed(name)
+	for n, w := range l.gives {
+		if n != name {
+			in.OthersGiveW += w
+		}
+	}
+	in.OthersKeptW = l.othersKept(name)
 	return in
+}
+
+// othersKept is what the other loads' minimum offers hold that they are not
+// drawing, as the latest allocation saw them ([core.Inputs.OthersKeptW]).
+func (l *Loop) othersKept(name string) (w float64) {
+	for n, k := range l.keeps {
+		if n != name {
+			w += k
+		}
+	}
+	return w
 }
 
 // holds reports whether a run judged by the core is held, or has no room.
@@ -441,8 +458,9 @@ func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in cor
 		if td.Entry.Kind == demand.KindRun && in.Request.Kind == core.RequestNone {
 			asked.Request = core.Request{Kind: core.RequestForced, W: td.Entry.PowerW}
 		}
-		// A scheduled run lowers no other load, so it is judged by the room
-		// there is now; a demand waits for room another load will give up.
+		// A scheduled run turns other loads' surplus-drawn power down at once,
+		// so it is judged by the room that leaves; a demand waits for room
+		// another load will give up.
 		var run core.ForcedRun
 		var held bool
 		if td.Entry.Kind == demand.KindRun {
@@ -861,7 +879,7 @@ func (l *Loop) governedAhead(name string, entries []demand.Entry, ov demand.Over
 func governedBy(in core.Inputs, out demand.Outcome, cfg core.Config) core.Inputs {
 	in.Standing, in.AllowanceW = out, out.AllowanceW
 	if out.Urgent {
-		in.AllowanceW = math.Max(in.AllowanceW, cfg.AchievableW(in))
+		in.AllowanceW = math.Max(in.AllowanceW, cfg.CeilingW())
 	}
 	return in
 }

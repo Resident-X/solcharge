@@ -9,8 +9,8 @@ import (
 
 // The words the card shows for the reasons the walk judges by their sentence.
 const (
-	notLastedWords   = "Surplus has not lasted long enough, or its allowance without it is spent. The load is not started or kept on."
-	notEnoughWords   = "The newest site measurement does not leave enough surplus."
+	notLastedWords   = "Surplus has not lasted long enough, or its allowance is used up. The load is not started."
+	notEnoughWords   = "There is not enough surplus for this load to draw more right now."
 	staleWords       = "A measurement it relies on is out of date. Nothing is started or raised."
 	requestWords     = "A one-off request sets the load."
 	unavailableWords = "The load is not available, so it stays off."

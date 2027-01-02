@@ -24,7 +24,7 @@ func TestTwoForcedRunsStartingTogetherSettleAtWhatFits(t *testing.T) {
 		t.Errorf("the runs draw %.0f W and %.0f W under a 30 A limit, want 4600 W and 2300 W", car, other)
 	}
 	last := p.obs[len(p.obs)-1]
-	const want = "The forced run is limited to 2.3 kW by the site's hard limit."
+	const want = "The forced run is limited to 2.3 kW by the site's hard limit. Car's forced run is using it. It can draw more when that run ends."
 	for _, v := range last.Loads {
 		switch {
 		case v.Name == "van" && v.Reason != want:

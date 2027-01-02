@@ -360,7 +360,7 @@ func walkOwnerReviews(t *testing.T, rel walkedRelease, seed *walkSeed) {
 	w.setSolar(4400)
 	w.until("the charger runs", 120*time.Second, func() bool { return w.val("solcharge/load/charger/state") == "running" && w.chargerW() >= 1300 })
 	// What it says while running is not what it said while held back.
-	if r := plain("charger"); strings.Contains(r, "does not leave enough surplus") || strings.Contains(r, "waiting for every load") {
+	if r := plain("charger"); strings.Contains(r, "not enough surplus") || strings.Contains(r, "waiting for every load") {
 		t.Fatalf("the charger's reason did not change when it began to run: %q", r)
 	}
 	plain("heater")

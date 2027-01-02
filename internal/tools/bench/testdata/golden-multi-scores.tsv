@@ -9,11 +9,11 @@ multi-deadline-just-unachievable/1	intended-import-wh	2210.824	2210.824	0.000	no
 multi-deadline-just-unachievable/1	solar-used-wh	6973.203	6973.203	0.000	no change
 multi-deadline-just-unachievable/1	missed-surplus-wh	6.601	6.601	0.000	no change
 multi-deadline-just-unachievable/1	net-cost	-0.349	-0.349	0.000	no change
-multi-onoff-protections/1	unintended-import-wh	58.070	58.070	0.000	no change
-multi-onoff-protections/1	intended-import-wh	1.636	1.636	0.000	no change
-multi-onoff-protections/1	solar-used-wh	7566.300	7566.300	0.000	no change
-multi-onoff-protections/1	missed-surplus-wh	671.433	671.433	0.000	no change
-multi-onoff-protections/1	net-cost	-0.361	-0.361	0.000	no change
+multi-onoff-protections/1	unintended-import-wh	61.343	61.343	0.000	no change
+multi-onoff-protections/1	intended-import-wh	0.546	0.546	0.000	no change
+multi-onoff-protections/1	solar-used-wh	7563.896	7563.896	0.000	no change
+multi-onoff-protections/1	missed-surplus-wh	679.171	679.171	0.000	no change
+multi-onoff-protections/1	net-cost	-0.360	-0.360	0.000	no change
 multi-share-by-weight/1	unintended-import-wh	0.000	0.000	0.000	no change
 multi-share-by-weight/1	intended-import-wh	0.000	0.000	0.000	no change
 multi-share-by-weight/1	solar-used-wh	9932.007	9932.007	0.000	no change
@@ -24,11 +24,11 @@ multi-grid-first/1	intended-import-wh	83.800	83.800	0.000	no change
 multi-grid-first/1	solar-used-wh	5251.846	5251.846	0.000	no change
 multi-grid-first/1	missed-surplus-wh	891.060	891.060	0.000	no change
 multi-grid-first/1	net-cost	-0.260	-0.260	0.000	no change
-total	unintended-import-wh	66.237	66.237	0.000	no change
-total	intended-import-wh	4226.706	4226.706	0.000	no change
-total	solar-used-wh	36976.939	36976.939	0.000	no change
-total	missed-surplus-wh	2182.556	2182.556	0.000	no change
-total	net-cost	-1.829	-1.829	0.000	no change
+total	unintended-import-wh	69.510	69.510	0.000	no change
+total	intended-import-wh	4225.615	4225.615	0.000	no change
+total	solar-used-wh	36974.534	36974.534	0.000	no change
+total	missed-surplus-wh	2190.294	2190.294	0.000	no change
+total	net-cost	-1.828	-1.828	0.000	no change
 multi-load	multi-deadline-just-achievable/1	PASS
 multi-load	multi-deadline-just-unachievable/1	PASS
 multi-load	multi-onoff-protections/1	PASS

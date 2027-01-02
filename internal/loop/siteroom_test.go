@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -181,16 +182,16 @@ func TestAForcedRunAndASurplusLoadShareTheHardLimit(t *testing.T) {
 }
 
 // DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a forced run asked while a
-// surplus load draws lowers nothing: it takes the highest level that fits
-// beside it, and is off where its floor does not fit.
-func TestAForcedRunAskedSecondLowersNothing(t *testing.T) {
+// load draws surplus turns it down to what is left beside the run, and off
+// where that is below its floor.
+func TestAForcedRunAskedSecondTurnsTheSurplusLoadDown(t *testing.T) {
 	for _, c := range []struct {
 		name       string
 		limitW     float64
 		car, other float64
 	}{
-		{"the run takes what fits", 4600 + 2300, 4600, 2300},
-		{"its floor does not fit", 4600 + 1150, 4600, 0},
+		{"the surplus load turns down", 4600 + 2300, 2300, 4600},
+		{"what is left is below its floor", 4600 + 1150, 0, 4600},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := limitedPairWith(t, c.limitW, daytime("car solar", "car"), "  forced_runs:\n"+forcedRun("van", "11:10"),
@@ -204,6 +205,22 @@ func TestAForcedRunAskedSecondLowersNothing(t *testing.T) {
 				t.Errorf("the car draws %v W and the run %v W, want %v and %v", car, vanW, c.car, c.other)
 			}
 		})
+	}
+}
+
+// OBL-USABILITY-001.C3, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: the
+// preview of a forced run beside a load drawing surplus counts the room that
+// load would give up.
+func TestAForcedRunPreviewCountsTheSurplusLoadTurningDown(t *testing.T) {
+	const limit = 4600 + 2300
+	p := limitedPairWith(t, limit, daytime("car solar", "car"), "", "    - {load: car, demand: car solar}\n")
+	if car, _ := p.within(t, 9*time.Minute, limit); car != 4600 {
+		t.Fatalf("the car draws %v W, want 4600", car)
+	}
+	got, err := p.loop.PreviewRequest("van", request.Request{Kind: request.Forced, W: 4600, For: time.Hour})
+	p.loop.Stop()
+	if err != nil || got.Limit.Holds() {
+		t.Errorf("the preview says %+v (%v), want the run at its full power", got.Limit, err)
 	}
 }
 
@@ -317,16 +334,15 @@ func TestAnUnavailableLoadStartsAtOnceWhenItBecomesAvailable(t *testing.T) {
 	}
 }
 
-// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: where the load beside a
-// forced run falls for lack of surplus, the run rises into the room it leaves
-// and keeps it.
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a forced run that has turned
+// a surplus load down keeps its power when the surplus then goes.
 func TestAForcedRunRisesIntoTheRoomASurplusLoadLeaves(t *testing.T) {
 	const limit = 4600 + 2300
 	p := limitedPairWith(t, limit, daytime("car solar", "car"), "  forced_runs:\n"+forcedRun("van", "11:10"),
 		"    - {load: van, demand: run van}\n    - {load: car, demand: car solar}\n")
 	p.within(t, 9*time.Minute, limit)
-	if car, vanW := p.within(t, 10*time.Minute, limit); car != 4600 || vanW != 2300 {
-		t.Fatalf("beside the car the run is at %v W and the car %v W, want 2300 and 4600", vanW, car)
+	if car, vanW := p.within(t, 10*time.Minute, limit); car != 2300 || vanW != 4600 {
+		t.Fatalf("beside the car the run is at %v W and the car %v W, want 4600 and 2300", vanW, car)
 	}
 	p.site.SetSolar(simsite.Constant(500))
 	_, vanW := p.within(t, 20*time.Minute, limit)

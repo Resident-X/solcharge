@@ -41,7 +41,8 @@ func (k onOffController) observe(c observeCtx) {
 
 func onOffInputs(in continuous.Inputs) onoff.Inputs {
 	return onoff.Inputs{AllowanceW: in.AllowanceW, Draw: in.Draw, DrawFresh: in.DrawFresh, Grid: in.Grid,
-		GridFresh: in.GridFresh, SurplusStale: in.SurplusStale, CapW: in.CapW, Window: in.Window}
+		GridFresh: in.GridFresh, SurplusStale: in.SurplusStale, CapW: in.CapW, Window: in.Window,
+		Shed: in.Shed}
 }
 
 func (k onOffController) propose(c proposeCtx) kindProposal {

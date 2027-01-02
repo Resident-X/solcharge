@@ -557,6 +557,14 @@ func (m *Simulated) Unsilence() {
 	m.silent = time.Time{}
 }
 
+// SentSince is the commands the load received after the first n, so a caller
+// following a long run need not copy them all again each time.
+func (m *Simulated) SentSince(n int) []Delivery {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]Delivery(nil), m.sent[min(n, len(m.sent)):]...)
+}
+
 // Sent is every command the load received, in order, with when.
 func (m *Simulated) Sent() []Delivery {
 	m.mu.Lock()
