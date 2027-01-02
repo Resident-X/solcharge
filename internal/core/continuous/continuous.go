@@ -203,6 +203,8 @@ type Inputs struct {
 	// fresh.
 	Draw      site.Reading
 	DrawFresh bool
+	// Satisfied is whether a continuous load reports itself satisfied.
+	Satisfied bool
 	// Grid is the site's latest grid measurement, positive for import, and
 	// GridFresh whether it is fresh.
 	Grid      site.Reading
@@ -989,7 +991,11 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 	prevTick, prevFresh := s.LastTick, s.LastFresh
 	s.LastTick, s.LastFresh = now, fresh
 	g := math.Max(in.AllowanceW, 0)
-	if !(cmdW > 0) || g >= cfg.FloorW {
+	// A satisfied load measured not drawing needs no surplus, so no spell runs
+	// on its offer; once it draws, it is held like any other
+	// (DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN).
+	idle := in.Satisfied && in.DrawFresh && !cfg.Drawing(in.Draw.Value)
+	if !(cmdW > 0) || g >= cfg.FloorW || idle {
 		return cmdW, false, s.Stopped()
 	}
 	if fresh {
