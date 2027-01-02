@@ -32,8 +32,6 @@ func forbidden(c combo, element string) string {
 	case "limit D/P1/I/D1",
 		"limit D/P2/I/D1":
 		return "surplus-only demands draw no grid under a steady house load, so no import reaches the limit (DEF-DEMAND)"
-	case "event E/P2/H/D2/E4-less/on-lower":
-		return "the higher load is given the room under the site's hard limit first, by its rank or as a forced run, so the lower on/off load is never on while it would draw less (OBL-SAFETY-001.C8, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME)"
 	}
 	return ""
 }

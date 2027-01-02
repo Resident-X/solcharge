@@ -321,12 +321,24 @@ func (c combo) onoffBesideForced() bool {
 	return c.limit == "H" && c.demand == "D6" && c.onoff(c.deadlineOn)
 }
 
+// lateHigher is the run where the higher load's forced run is asked for once
+// the lower on/off load is running and drawing less, inside its minimum on time.
+func (c combo) lateHigher() bool {
+	return c.limit == "H" && c.pairing == "P2" && c.demand == "D2" && c.event == "E4-less" && c.eventOn == 1
+}
+
+// lateHigherAt is when the higher load of [combo.lateHigher] comes.
+const lateHigherAt = 10*minute + 30*time.Second
+
 // forcedAt is when the forced run is asked for: before surplus has started any
 // load, or, where the other load goes silent or is lost under the hard limit,
 // once it has, so that the run is limited by what that load is counted at.
 func (c combo) forcedAt() time.Duration {
 	if c.onoffBesideForced() {
 		return 15 * minute
+	}
+	if c.lateHigher() {
+		return lateHigherAt
 	}
 	// An on/off forced run beside a lost load draws once the lost load's
 	// fail-safe has taken over; beside a silent one it never fits.
@@ -443,6 +455,12 @@ func (c combo) script() ([]act, time.Duration) {
 		acts = append(acts,
 			act{0, func(r *rs.Rig, _ *testing.T) { r.Plug(false) }},
 			act{11 * minute, func(r *rs.Rig, _ *testing.T) { r.Plug(true) }})
+	}
+	if c.lateHigher() {
+		acts = slices.DeleteFunc(acts, func(a act) bool { return a.at < 8*minute })
+		acts = append(acts, surplus(0, 0), surplus(8*minute, 9000),
+			act{0, func(r *rs.Rig, _ *testing.T) { r.Plug(false) }},
+			act{lateHigherAt - time.Second, func(r *rs.Rig, _ *testing.T) { r.Plug(true) }})
 	}
 	// A lost on/off load's room comes back once its fail-safe has taken over.
 	if c.event == "E6-link" {

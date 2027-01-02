@@ -463,6 +463,16 @@ func outcomeFor(l rs.LoadSample) (rs.OutcomeSample, bool) {
 	return rs.OutcomeSample{}, false
 }
 
+// occurrence is the deadline occurrence the run's record is judged for: the
+// standing demand's at 90 minutes, or E7's one-off target at 45 minutes; the
+// load is negative where the run has neither.
+func (tr *trace) occurrence() (load int, due time.Duration) {
+	if tr.c.event == "E7-late" {
+		return max(tr.c.eventOn, 0), 45 * minute
+	}
+	return tr.c.deadlineOn, 90 * minute
+}
+
 // takeover is whether load i is commanded at k no more than the floor on a
 // link established again (OBL-SAFETY-001.C7).
 func (tr *trace) takeover(k, i int) bool {
@@ -1043,36 +1053,41 @@ func checks() []check {
 
 	add("REQ-DEADLINE-OUTCOME-001.C1", "stopped by the household", func(tr *trace) found {
 		var f found
-		if tr.c.deadlineOn < 0 {
+		load, due := tr.occurrence()
+		if load < 0 {
 			return f
 		}
 		k := len(tr.s) - 1
-		o, ok := outcomeFor(tr.l(k, tr.c.deadlineOn))
-		// E7's one-off target has its own occurrence, at 45 minutes.
-		if l := tr.l(k, max(tr.c.eventOn, 0)); tr.c.event == "E7-late" && !l.Overdue &&
-			!slices.ContainsFunc(l.Outcomes, func(o rs.OutcomeSample) bool { return o.Deadline == 45*minute }) {
-			f.arose, f.bad = []int{k}, []string{"the late deadline's ended occurrence has no record"}
-			return f
-		}
-		if !ok && tr.l(k, tr.c.deadlineOn).Overdue {
+		l := tr.l(k, load)
+		n := slices.IndexFunc(l.Outcomes, func(o rs.OutcomeSample) bool { return o.Deadline == due })
+		if n < 0 && l.Overdue {
 			return f // still served past its deadline: it has not ended
 		}
 		f.arose = []int{k}
-		switch {
-		case !ok:
+		if n < 0 {
 			f.bad = []string{"the ended occurrence has no record"}
+			return f
+		}
+		switch o := l.Outcomes[n]; {
 		case o.Met && !o.Reached:
 			f.bad = []string{"met with no time the target was reached"}
 		case !o.Met && !o.Reached && o.ShortfallWh <= 0:
 			f.bad = []string{"missed with no shortfall"}
 		}
 		return f
-	}, func(tr *trace, k int) { tr.s[k].Loads[tr.c.deadlineOn].Outcomes = nil })
-	// The late deadline's record alone gone.
-	out[len(out)-1].also = []func(*trace, int){func(tr *trace, _ int) {
-		tr.c.event, tr.c.eventOn = "E7-late", tr.c.deadlineOn
-		l := &tr.s[len(tr.s)-1].Loads[tr.c.eventOn]
-		l.Outcomes, l.Overdue = slices.DeleteFunc(slices.Clone(l.Outcomes), func(o rs.OutcomeSample) bool { return o.Deadline == 45*minute }), false
+	}, func(tr *trace, k int) {
+		load, _ := tr.occurrence()
+		tr.s[k].Loads[load].Outcomes, tr.s[k].Loads[load].Overdue = nil, false
+	})
+	// The record kept, with neither a time reached nor a shortfall.
+	out[len(out)-1].also = []func(*trace, int){func(tr *trace, k int) {
+		load, due := tr.occurrence()
+		l := &tr.s[k].Loads[load]
+		for n := range l.Outcomes {
+			if l.Outcomes[n].Deadline == due {
+				l.Outcomes[n].Reached, l.Outcomes[n].ShortfallWh = false, 0
+			}
+		}
 	}}
 
 	add("REQ-ENTITLEMENT-OWN-LOAD-001.C1", "a minimum-power allowance", func(tr *trace) found { return tr.entitled() }, spoilEntitled)
