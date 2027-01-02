@@ -166,7 +166,7 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant, tur
 		}
 		// Kept down: what holds the room, and what ends the wait.
 		if level < l.ForcedW-math.Max(l.StepW, 1)/2 || level > l.CmdW {
-			grants[f].Holder = holderWords(loads, f, plan, level)
+			grants[f].Holder = holderWords(loads, f, plan, level, turned)
 		}
 		plan[f] = math.Max(level, l.CmdW)
 		if first == "" && level > 0 {
@@ -185,23 +185,23 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant, tur
 			free[k] -= used(s, i)
 		}
 	}
+	// What the runs themselves hold of each side.
+	runs := make([]float64, len(sides))
+	for k, s := range sides {
+		for _, f := range forced {
+			runs[k] += used(s, f)
+		}
+	}
 	for _, i := range order {
 		l, g := loads[i], &grants[i]
-		if !l.Forced && l.AmpsPerW > 0 && !l.CannotReduce && l.NotFollowing {
-			// Nothing raises it while the run waits on the room.
-			g.CeilW = math.Min(g.CeilW, l.CmdW)
-			if g.CeilW < l.ClaimW-math.Max(l.StepW, 1)/2 && g.Wait != WaitProtection {
-				g.Wait = roomWait(g.Wait, room)
-				g.Why = "held while " + first + "'s forced run needs the room: it was asked to turn down and has not"
-			}
-			continue
-		}
 		if l.Forced || l.AmpsPerW <= 0 || l.CannotReduce || l.holdsFloor() || !(l.ClaimW > 0) {
 			continue
 		}
-		bound := math.Inf(1)
+		// The most it can have beside the runs, and were they to hold nothing.
+		bound, without := math.Inf(1), math.Inf(1)
 		for k, s := range sides {
 			bound = math.Min(bound, plan[i]+math.Max(free[k], 0)/s.per(i))
+			without = math.Min(without, plan[i]+math.Max(free[k]+runs[k], 0)/s.per(i))
 		}
 		cut := plan[i] < l.CmdW
 		if !cut && !(bound < l.ClaimW-math.Max(l.StepW, 1)/2) {
@@ -210,25 +210,29 @@ func makeRoomForForced(room Room, loads []Load, order []int, grants []Grant, tur
 		// A load says it was turned down only where it was, for as long as it
 		// is held there.
 		down := cut || turned[l.Name]
-		if down {
-			now[l.Name] = true
-		}
 		most := math.Max(floorOrOff(l, bound+roomEps), plan[i])
 		// Where something else keeps it lower still, that is what it is told.
 		if !cut && g.CeilW < most-roomEps {
 			continue
 		}
+		if down {
+			now[l.Name] = true
+		}
+		// A run is told as the reason only where it is what lowers the load.
+		byRun := cut || floorOrOff(l, without+roomEps) > most
 		g.CeilW = math.Min(g.CeilW, most)
 		for k, s := range sides {
 			free[k] -= math.Max(g.CeilW-plan[i], 0) * s.per(i)
 		}
-		if g.Wait == WaitProtection {
+		if g.Wait == WaitProtection || !byRun {
 			continue
 		}
 		// A share of a site limit, as any other: a bar on the load is told
 		// ahead of it.
 		g.Wait = roomWait(g.Wait, room)
 		switch {
+		case g.CeilW > 0 && l.NotFollowing:
+			g.Why = "held while " + first + "'s forced run needs the room: it was asked to turn down and has not"
 		case g.CeilW > 0 && down:
 			g.Why = "turned down to make room for " + first + "'s forced run"
 		case g.CeilW > 0:
@@ -255,7 +259,7 @@ func roomWait(w Wait, room Room) Wait {
 // holderWords says what holds the room forced run f, given level watts, waits
 // for, and what ends the wait, in the household's words; empty where no other
 // load holds it.
-func holderWords(loads []Load, f int, plan []float64, level float64) string {
+func holderWords(loads []Load, f int, plan []float64, level float64, turned map[string]bool) string {
 	l := loads[f]
 	then := "It can start"
 	if level > 0 || l.CmdW > 0 {
@@ -288,7 +292,9 @@ func holderWords(loads []Load, f int, plan []float64, level float64) string {
 	if len(out) == 0 {
 		var turning []string
 		for i, o := range loads {
-			if i != f && !o.Forced && !o.stuck() && o.DrawW > 0 && o.AmpsPerW > 0 && o.CountA > plan[i]*o.AmpsPerW+math.Max(o.StepW, 1)*o.AmpsPerW {
+			// Only a load this run has lowered, now or before, is being
+			// turned down for it.
+			if i != f && !o.Forced && !o.stuck() && (plan[i] < o.CmdW || turned[o.Name]) && o.DrawW > 0 && o.AmpsPerW > 0 && o.CountA > plan[i]*o.AmpsPerW+math.Max(o.StepW, 1)*o.AmpsPerW {
 				turning = append(turning, o.Name)
 			}
 		}

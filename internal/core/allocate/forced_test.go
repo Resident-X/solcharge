@@ -127,3 +127,53 @@ func TestOnlyALoadTheRunTurnedDownSaysSo(t *testing.T) {
 		}
 	})
 }
+
+// A load that has not followed is held and told of the run only where what is
+// free beside the run does not cover its claim; on or commanded off, with room
+// enough it is left its own ceiling and reason.
+// (REQ-LOSS-BY-CONSTRAINT-001.C1,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME)
+func TestAnIgnorerIsToldOfARunOnlyWhereTheRunNeedsTheRoom(t *testing.T) {
+	run := forcedLoad()
+	run.CmdW, run.DrawW, run.CountA = runW, runW, runW/230
+	for _, c := range []struct {
+		name          string
+		limitW, cmdW  float64
+		claimW, drawW float64
+		byRun         bool
+	}{
+		{"positive: ample room", 13800, 1380, 4600, 1380, false},
+		{"positive: ample room, commanded off", 13800, 0, 4600, 0, false},
+		{"boundary: the claim just fits", runW + 4600, 1380, 4600, 1380, false},
+		{"near-miss: one step short", runW + 4485, 1380, 4600, 1380, true},
+		{"commanded off with no room", runW + 100, 0, 4600, 0, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			low := roomLoad("low", 3, c.cmdW)
+			low.NotFollowing, low.ClaimW, low.DrawW, low.CountA = true, c.claimW, c.drawW, c.drawW/230
+			alone, _ := forcedAt(c.limitW, allocate.State{}, low)
+			res, _ := forcedAt(c.limitW, allocate.State{}, run, low)
+			g := res.Grants[1]
+			if said := strings.Contains(g.Why, "run's forced run"); said != c.byRun {
+				t.Errorf("it says %q, want the run named %v", g.Why, c.byRun)
+			}
+			if !c.byRun && g.CeilW != alone.Grants[0].CeilW {
+				t.Errorf("ceiling %v W beside the run, %v W without it", g.CeilW, alone.Grants[0].CeilW)
+			}
+		})
+	}
+}
+
+// Only a load the run has lowered is said to be being turned down for it: one
+// drawing above its command by its own choice is not.
+// (REQ-LIMITED-FORCED-RUN-002.C1)
+func TestOnlyALoadTheRunLoweredIsBeingTurnedDown(t *testing.T) {
+	run := forcedLoad()
+	run.CmdW, run.DrawW, run.CountA = 1380, 1380, 6
+	own := roomLoad("own", 2, 1380)
+	own.DrawW, own.CountA = 2300, 10
+	res, _ := forcedAt(runW+1380+500, allocate.State{}, run, own)
+	if said := res.Grants[0].Why + res.Grants[0].Holder; strings.Contains(said, "own is being turned down") {
+		t.Errorf("the run says %q of a load it never lowered", said)
+	}
+}
