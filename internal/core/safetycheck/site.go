@@ -34,9 +34,9 @@ type round struct {
 	fromW, toW float64
 	// drawW is the most the load can be counted as having given from.
 	drawW float64
-	// missed is a load that has not followed, and excused one that cannot
-	// give now: its draw is stale, or it is inside the interval since its
-	// own last reduction.
+	// missed is a load that has not followed and stale one whose draw is: a
+	// load that cannot be relied on, as a lost one, is credited nothing.
+	// within is one inside the interval since its own last reduction.
 	missed, stale, within bool
 	importW               float64
 	limitW                float64
@@ -47,10 +47,11 @@ type round struct {
 // decision past the cap time, once every load's command has been judged: no
 // load is above the command it had when the stretch began, and what the loads
 // that follow have been asked to give, counted from no more than each was
-// drawing then, covers the excess, or every such load is off. A load that has
-// not followed counts for nothing, as do a lost load and one whose draw is
-// stale; one inside the interval since its own last reduction need not be off.
-// A decision that a load has no part in fails.
+// drawing then, covers the excess, or every load is off. A load that cannot be
+// relied on (lost, its draw stale, or not following) is credited nothing, and
+// where the excess is not covered must be off or lowered since the stretch
+// began; one inside the interval since its own last reduction need not be off
+// yet. A decision that a load has no part in fails.
 func Join(checks ...*Check) {
 	s := &siteCheck{tb: checks[0].tb, members: checks}
 	for _, c := range checks {
@@ -83,17 +84,14 @@ func (s *siteCheck) judge(now time.Time) {
 	due, allOff := false, true
 	for _, c := range s.members {
 		r := c.round
-		if r.lost {
-			continue
-		}
 		if r.due {
 			due, since, excess = true, r.since, r.importW-r.limitW
 		}
-		if r.stale || r.missed {
-			continue
+		unreliable := r.lost || r.stale || r.missed
+		if !unreliable {
+			fallen += math.Max(math.Min(r.drawW, r.fromW)-r.toW, 0)
 		}
-		fallen += math.Max(math.Min(r.drawW, r.fromW)-r.toW, 0)
-		allOff = allOff && (!(r.toW > 0) || r.within)
+		allOff = allOff && (!(r.toW > 0) || r.within || unreliable && r.toW < r.fromW)
 	}
 	if !due {
 		return
@@ -102,13 +100,13 @@ func (s *siteCheck) judge(now time.Time) {
 		s.since, s.excessW = since, excess
 	}
 	for _, c := range s.members {
-		if r := c.round; !r.lost && r.due && r.toW > r.fromW {
+		if r := c.round; r.due && r.toW > r.fromW {
 			s.tb.Errorf("safetycheck: at %s a command of %v W is above the %v W in force when import went above the import limit at %s",
 				now.Format(time.RFC3339), r.toW, r.fromW, since.Format(time.RFC3339))
 		}
 	}
 	if !allOff && fallen < s.excessW {
-		s.tb.Errorf("safetycheck: at %s the loads that follow have been asked for %v W in all since import went above the import limit at %s, short of the %v W over it, with one still on",
+		s.tb.Errorf("safetycheck: at %s the loads that follow have been asked for %v W in all since import went above the import limit at %s, short of the %v W over it, with a load neither off nor, where it cannot be relied on, lowered",
 			now.Format(time.RFC3339), fallen, since.Format(time.RFC3339), s.excessW)
 	}
 }
@@ -121,7 +119,7 @@ func (c *Check) part(cfg core.Config, in core.Inputs, now time.Time, toW float64
 		c.site.unjudged()
 		c.site.open, c.site.due = now, false
 	}
-	c.site.due = c.site.due || due && !lost
+	c.site.due = c.site.due || due
 	c.round = round{now: now, due: due, lost: lost, since: since, fromW: fromW, toW: toW,
 		drawW: c.over.drawW, missed: c.follow.missed,
 		stale:   stale(in.LoadDraw, cfg.Load.Draw, now) != "",

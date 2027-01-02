@@ -125,3 +125,52 @@ func TestJoinedChecksFailWhatWasNotGiven(t *testing.T) {
 		})
 	}
 }
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a load that cannot be
+// relied on (its meter silent, or not following) is credited nothing and is
+// still not excused: where the other's fall does not cover the excess it must
+// be off or lowered since the stretch began. 800 W over the limit; the other
+// load draws only 500 W.
+func TestJoinedChecksHoldALoadThatCannotBeReliedOnToBeingLowered(t *testing.T) {
+	cfg := limitCfg()
+	for _, x := range []struct {
+		name          string
+		first, second float64
+		silent, fail  bool
+	}{
+		{"a stale load left on", 0, 2000, true, true},
+		{"positive: a stale load lowered", 0, 1999, true, false},
+		{"positive: a stale load off", 0, 0, true, false},
+		{"an ignorer left as it was", 0, 2000, false, true},
+		{"positive: an ignorer asked again", 0, 1999, false, false},
+		{"the load that can be relied on is not off", 1, 1999, true, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			rec := &recorder{TB: t}
+			a, b := safetycheck.New(rec), safetycheck.New(rec)
+			safetycheck.Join(a, b)
+			a.StartFrom(w(500), coretest.At(-time.Hour))
+			b.StartFrom(w(3000), coretest.At(-time.Hour))
+			judge := func(d time.Duration, grid, first, second float64, silent bool) {
+				in := coretest.Fresh(coretest.At(d))
+				in.Site.Grid.Value, in.LoadDraw.Value = grid, 500
+				a.Judge(cfg, in, coretest.At(d), w(first))
+				in.LoadDraw.Value = 3000
+				if silent {
+					in.LoadDraw.Received = coretest.At(-time.Hour)
+				}
+				b.Judge(cfg, in, coretest.At(d), w(second))
+			}
+			// The second is cut before the stretch and draws on.
+			judge(0, 4000, 500, 2000, false)
+			late := cfg.Control.ResponseTime + time.Minute
+			judge(late, 5800, 500, 2000, x.silent)
+			rec.errs = nil
+			judge(late+cfg.CapTime+time.Minute, 5800, x.first, x.second, x.silent)
+			got := strings.Join(rec.errs, "\n")
+			if strings.Contains(got, "short of") != x.fail {
+				t.Errorf("%q, want failed %v", got, x.fail)
+			}
+		})
+	}
+}

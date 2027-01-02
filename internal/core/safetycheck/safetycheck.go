@@ -166,6 +166,7 @@ type overStretch struct {
 	// drawW is what the load was drawing under that command then, which is
 	// all it can be counted as giving.
 	drawW float64
+	drawn bool // a fresh measurement has set drawW
 }
 
 // followRecord is the reductions of a load's command not yet judged, and
@@ -536,7 +537,12 @@ func (c *Check) overLimit(cfg core.Config, in core.Inputs, now time.Time, fromW 
 		return time.Time{}, 0, false
 	}
 	if c.over.since.IsZero() {
-		c.over = overStretch{since: g.Received, fromW: fromW, drawW: drawnUnder(cfg, in, now, fromW)}
+		c.over = overStretch{since: g.Received, fromW: fromW}
+	}
+	// A load with no fresh measurement is counted as drawing nothing until it
+	// has one.
+	if !c.over.drawn && stale(in.LoadDraw, cfg.Load.Draw, now) == "" {
+		c.over.drawW, c.over.drawn = drawnUnder(cfg, in, now, c.over.fromW), true
 	}
 	return c.over.since, c.over.fromW, now.Sub(c.over.since) >= cfg.CapTime
 }
