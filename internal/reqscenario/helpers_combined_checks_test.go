@@ -177,7 +177,11 @@ func (tr *trace) drewLess(k, i int) bool {
 func (tr *trace) forcedFits(want func(level, fit float64) string) found {
 	return tr.persists(time.Minute+settle, func(k int) (bool, string) {
 		for i := range 2 {
-			if !tr.forced(k, i) || !tr.l(k, i).Available || tr.l(k, i).Lost || !tr.quiet(k, 60) || !tr.s[k].GridFresh || tr.protected(k, i) || tr.heldByItsMeter(k, i) {
+			if !tr.forced(k, i) || !tr.l(k, i).Available || tr.l(k, i).Lost || !tr.quiet(k, 60) || !tr.s[k].GridFresh || tr.protected(k, i) {
+				continue
+			}
+			l := tr.l(k, i)
+			if !l.MeterFresh && l.LevelW <= tr.p[i].FloorW+tolW {
 				continue
 			}
 			fit := tr.fits(i, tr.room(k, i))
@@ -185,6 +189,16 @@ func (tr *trace) forcedFits(want func(level, fit float64) string) found {
 			// the new level (DEC-CONTINUOUS-RAISE-ON-PROPORTIONAL-EVIDENCE).
 			if level := tr.l(k, i).LevelW; level > 0 && !tr.c.onoff(i) && level < fit {
 				fit = math.Max(level, tr.fits(i, tr.room(k, i)-tr.p[i].HysteresisW))
+			}
+			// One drawing less than offered is owed its draw and the headroom,
+			// to the step below (DEC-PREDECESSOR-DIVERGENCES,
+			// underdraw-headroom-in-forced-run).
+			if l.LevelW > 0 && l.DrawW < l.LevelW-tr.p[i].ToleranceW {
+				owed := math.Min(fit, math.Max(tr.p[i].FloorW, math.Floor((l.DrawW+tr.p[i].HeadroomW+tolW)/tr.p[i].StepW)*tr.p[i].StepW))
+				if l.LevelW >= owed-tolW {
+					continue
+				}
+				return true, want(l.LevelW, owed)
 			}
 			if fit >= tr.c.maxW(i)-tolW && tr.l(k, i).LevelW >= tr.c.maxW(i)-tolW {
 				continue // not held by a limit
@@ -273,11 +287,19 @@ func (tr *trace) told() found {
 		if i < 0 || tr.protected(k, i) || !tr.quiet(k, 30) || tr.heldByItsMeter(k, i) {
 			return false, ""
 		}
+		// Held by a limit as the room measured shows, whatever the product
+		// says binds it.
+		level, room := tr.l(k, i).LevelW, tr.room(k, i)
+		fit := tr.fits(i, room)
+		byRoom := tr.s[k].GridFresh && fit < tr.c.maxW(i)-tolW && level <= fit+tolW && level >= tr.fits(i, room-tr.p[i].HysteresisW)-tolW
 		switch tr.l(k, i).Binding {
 		case "site-hard-limit", "import-cap":
-			return true, saysLimit(tr.l(k, i))
+			byRoom = true
 		}
-		return false, ""
+		if !byRoom {
+			return false, ""
+		}
+		return true, saysLimit(tr.l(k, i))
 	})
 }
 
@@ -650,7 +672,7 @@ func checks() []check {
 	silence := func(tr *trace, k int) {
 		for i := range 2 {
 			if tr.forced(k, i) {
-				alter(tr, k, i, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.Reason = "Nothing to say." })
+				alter(tr, k, i, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.Reason, l.Binding = "Nothing to say.", "request" })
 			}
 		}
 	}
@@ -950,7 +972,20 @@ func checks() []check {
 				return c
 			}
 			spare := tr.l(k, o).LevelW - math.Max(tr.guaranteed(k, o), tr.p[o].FloorW)
-			if class(o) < class(cut) && class(cut)-class(o) >= 1 && spare > tr.p[o].StepW && !tr.c.onoff(o) && !tr.protected(k, o) && !tr.raised(k, o) {
+			givable, least := !tr.c.onoff(o), tr.p[o].StepW
+			// Where guaranteed draw is cut, an unprotected surplus-only load
+			// has the whole of its level to give, by stopping.
+			if class(cut) >= 2 && tr.guaranteed(k, o) == 0 {
+				spare, givable, least = tr.l(k, o).LevelW, true, tolW
+			}
+			// An on/off load whose step alone covers the excess goes off though
+			// the other, which could not cover it, has then nothing left to
+			// give (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+			excess := tr.s[k].GridW - tr.limitW(k)
+			if tr.c.onoff(cut) && excess > spare && tr.l(k-1, cut).DrawW >= excess {
+				return true, ""
+			}
+			if class(o) < class(cut) && spare > least && givable && !tr.protected(k, o) && !tr.raised(k, o) {
 				return true, fmt.Sprintf("load%d is cut while load%d, cut first by rank and class, keeps %.0f W it could give", cut, o, spare)
 			}
 			return true, ""
@@ -965,6 +1000,23 @@ func checks() []check {
 		tr.s[k].GridNowW = tr.limitW(k)
 		tr.c.pairing = "P1"
 	})
+	// A surplus-only load left at its floor while guaranteed draw is cut.
+	out[len(out)-1].also = []func(*trace, int){func(tr *trace, k int) {
+		h := tr.higher(k)
+		g := &tr.s[k].Loads[h]
+		tr.s[k-1].Loads[h].LevelW, g.LevelW = 4600, 3000
+		g.Binding, g.ForcedHeld, g.Urgent, g.Available, g.Lost = "import-cap", false, true, true, false
+		o := &tr.s[k].Loads[1-h]
+		o.LevelW, o.ForcedHeld, o.Urgent, o.Available, o.Lost = tr.p[1-h].FloorW, false, false, true, false
+		// On throughout, so no minimum on time holds it.
+		for j := range k {
+			tr.s[j].Loads[1-h].LevelW = tr.p[1-h].FloorW
+		}
+		tr.s[k].GridNowW = tr.limitW(k)
+		if tr.shared() {
+			tr.c.pairing = "P1"
+		}
+	}}
 
 	add("REQ-DEADLINE-OUTCOME-001.C1", "stopped by the household", func(tr *trace) found {
 		var f found
@@ -973,6 +1025,12 @@ func checks() []check {
 		}
 		k := len(tr.s) - 1
 		o, ok := outcomeFor(tr.l(k, tr.c.deadlineOn))
+		// E7's one-off target has its own occurrence, at 45 minutes.
+		if l := tr.l(k, max(tr.c.eventOn, 0)); tr.c.event == "E7-late" && !l.Overdue &&
+			!slices.ContainsFunc(l.Outcomes, func(o rs.OutcomeSample) bool { return o.Deadline == 45*minute }) {
+			f.arose, f.bad = []int{k}, []string{"the late deadline's ended occurrence has no record"}
+			return f
+		}
 		if !ok && tr.l(k, tr.c.deadlineOn).Overdue {
 			return f // still served past its deadline: it has not ended
 		}
@@ -987,6 +1045,12 @@ func checks() []check {
 		}
 		return f
 	}, func(tr *trace, k int) { tr.s[k].Loads[tr.c.deadlineOn].Outcomes = nil })
+	// The late deadline's record alone gone.
+	out[len(out)-1].also = []func(*trace, int){func(tr *trace, _ int) {
+		tr.c.event, tr.c.eventOn = "E7-late", tr.c.deadlineOn
+		l := &tr.s[len(tr.s)-1].Loads[tr.c.eventOn]
+		l.Outcomes, l.Overdue = slices.DeleteFunc(slices.Clone(l.Outcomes), func(o rs.OutcomeSample) bool { return o.Deadline == 45*minute }), false
+	}}
 
 	add("REQ-ENTITLEMENT-OWN-LOAD-001.C1", "a minimum-power allowance", func(tr *trace) found { return tr.entitled() }, spoilEntitled)
 	out[len(out)-1].also = []func(*trace, int){spoilHold}
@@ -1223,7 +1287,7 @@ func checks() []check {
 		}
 	})
 
-	add("REQ-INTENDED-IMPORT-001.C5", "", func(tr *trace) found {
+	add("REQ-INTENDED-IMPORT-001.C5", "a load whose draw is not measured (no node states its classing)", func(tr *trace) found {
 		return tr.each(func(k int) (bool, string) {
 			const w = 60
 			if k < w+30 || k%w != 0 || !tr.steady(k, w+30) {
@@ -1237,26 +1301,18 @@ func checks() []check {
 					}
 				}
 				d[i] = tr.l(k, i).DrawW
-				if !tr.l(k, i).MeterFresh {
-					d[i] = tr.l(k, i).MeterW
-				}
 			}
 			s := math.Max(0, tr.s[k].SurplusW)
 			if d[0] == 0 || d[1] == 0 || s >= d[0]+d[1] {
 				return false, ""
 			}
-			var want [2]float64
+			// No node states how a silent load's draw is classed while the
+			// site is measured, so it is not judged.
 			if !tr.l(k, 0).MeterFresh || !tr.l(k, 1).MeterFresh {
-				// A silent load's latest draw is counted as import, its
-				// guaranteed part intended, as the system books it, and takes
-				// no surplus from the load measured.
-				for i := range 2 {
-					want[i] = math.Min(tr.guaranteed(k, i), d[i])
-					if tr.l(k, i).MeterFresh {
-						want[i] = math.Min(want[i], math.Max(0, tr.s[k].GridNowW))
-					}
-				}
-			} else if tr.shared() {
+				return false, ""
+			}
+			var want [2]float64
+			if tr.shared() {
 				for i := range 2 {
 					want[i] = (d[0] + d[1] - s) * d[i] / (d[0] + d[1])
 				}
@@ -1347,6 +1403,21 @@ func checks() []check {
 		// The demand is urgent no later than the latest start it shows.
 		return tr.persists(settle, func(k int) (bool, string) {
 			l := tr.l(k, i)
+			// Once the register has slowed, the latest start is earlier than
+			// the energy counted would put it at the load's most.
+			if tr.c.event == "E5-register" && tr.s[k].At > 15*minute && !l.Urgent && l.LatestStart != 0 {
+				pre := k
+				for pre > 0 && tr.s[pre].At >= 10*minute {
+					pre--
+				}
+				b := tr.l(pre, i)
+				if more := l.DeliveredWh - b.DeliveredWh; b.LatestStart != 0 && more >= 100 {
+					nominal := b.LatestStart + time.Duration(more/tr.p[i].MaxW*float64(time.Hour))
+					if l.LatestStart >= nominal {
+						return true, fmt.Sprintf("load%d's register has slowed and its latest start %v is no earlier than %v", i, l.LatestStart, nominal)
+					}
+				}
+			}
 			if tr.c.event != "E5-register" || l.LatestStart == 0 || tr.s[k].At < l.LatestStart || tr.s[k].At >= 90*minute || !l.Available || l.DeliveredWh >= l.TargetWh {
 				return false, ""
 			}
@@ -1358,6 +1429,18 @@ func checks() []check {
 	}, func(tr *trace, k int) {
 		alter(tr, k, tr.c.deadlineOn, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.Urgent = false })
 	})
+	// A latest start that the slower register leaves where the load's most
+	// would have it.
+	out[len(out)-1].also = []func(*trace, int){func(tr *trace, k int) {
+		i := tr.c.deadlineOn
+		pre := k
+		for pre > 0 && tr.s[pre].At >= 10*minute {
+			pre--
+		}
+		alter(tr, k, i, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) {
+			l.Urgent, l.LatestStart, l.DeliveredWh = false, 85*minute, tr.l(pre, i).DeliveredWh+200
+		})
+	}}
 
 	add("REQ-LOSS-BY-CONSTRAINT-001.C2", "", func(tr *trace) found {
 		return tr.each(func(k int) (bool, string) {
@@ -1797,7 +1880,17 @@ func (tr *trace) inOrder() found {
 		// below its offer leave the lower its share (OBL-SAFETY-001.C15,
 		// REQ-UNDERDRAW-HEADROOM-001.C1); an on/off load takes its on draw
 		// whole or not at all (REQ-SURPLUS-PASSES-ON-001.C1).
-		if tr.protected(k, h) || tr.protected(k, i) || tr.fits(h, tr.room(k, h)) < tr.p[h].MaxW && tr.limitBound(k, h) || tr.l(k, h).DrawW < tr.l(k, h).LevelW-tr.p[h].ToleranceW ||
+		// A limit leaves the higher load its share by amount: it must be at
+		// what fits once the lower load's surplus-drawn power has given way,
+		// its floor too where the higher is off
+		// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+		keeps := tr.guaranteed(k, i)
+		if tr.l(k, h).LevelW > 0 {
+			keeps = math.Max(keeps, tr.p[i].FloorW)
+		}
+		yields := math.Max(tr.l(k, i).DrawW-keeps, 0) * tr.p[i].CountedPerW / tr.p[h].CountedPerW
+		most := tr.fits(h, tr.room(k, h)+yields)
+		if tr.protected(k, h) || tr.protected(k, i) || most < tr.p[h].MaxW && tr.limitBound(k, h) && tr.l(k, h).LevelW >= most-tr.p[h].StepW-tolW || tr.l(k, h).DrawW < tr.l(k, h).LevelW-tr.p[h].ToleranceW ||
 			tr.l(k, i).DrawW > tr.l(k, i).LevelW+tr.p[i].ToleranceW {
 			return false, ""
 		}
@@ -1817,7 +1910,7 @@ func (tr *trace) inOrder() found {
 
 func spoilOrder(tr *trace, k int) {
 	h := tr.higher(k)
-	alter(tr, k, h, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW, l.DrawW, l.Binding = 0, 0, "latest-measurement" })
+	alter(tr, k, h, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW, l.DrawW, l.Binding = 0, 0, "site-hard-limit" })
 	alter(tr, k, 1-h, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.LevelW, l.DrawW = 1380, 1380 })
 }
 

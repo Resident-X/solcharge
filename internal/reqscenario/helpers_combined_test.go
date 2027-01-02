@@ -437,6 +437,13 @@ func (c combo) script() ([]act, time.Duration) {
 			act{16 * minute, func(r *rs.Rig, _ *testing.T) { r.Plug(false) }},
 			act{19*minute + 40*time.Second, func(r *rs.Rig, _ *testing.T) { r.Plug(true) }})
 	}
+	// The lower on/off load runs and draws less only where it was running
+	// before the higher came.
+	if c.limit == "H" && c.pairing == "P2" && c.demand == "D1" && c.eventOn == 1 && c.event == "E4-less" {
+		acts = append(acts,
+			act{0, func(r *rs.Rig, _ *testing.T) { r.Plug(false) }},
+			act{11 * minute, func(r *rs.Rig, _ *testing.T) { r.Plug(true) }})
+	}
 	// A lost on/off load's room comes back once its fail-safe has taken over.
 	if c.event == "E6-link" {
 		acts = append(acts, surplus(29*minute, 9000), surplus(34*minute, 1500))

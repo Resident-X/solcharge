@@ -424,14 +424,14 @@ func TestASilentLoadsLatestDrawIsAttributedAsImport(t *testing.T) {
 	}
 }
 
-// REQ-INTENDED-IMPORT-001.C5: a silent load's latest draw is intended as far
-// as it is guaranteed, whatever the surplus, as the system books it.
-func TestASilentLoadsGuaranteedDrawIsIntendedImport(t *testing.T) {
+// REQ-INTENDED-IMPORT-001.C5: no node states how a silent load's draw is
+// classed while the site is measured, so the check claims nothing of it.
+func TestASilentLoadsIntendedImportIsNotJudged(t *testing.T) {
 	for _, x := range []struct {
 		name   string
 		booked float64 // the silent load's intended import
 		bad    bool
-	}{{"positive: its latest draw", 1380, false}, {"its whole power", 4600, true}} {
+	}{{"positive: its latest draw", 1380, false}, {"its whole power", 4600, false}} {
 		t.Run(x.name, func(t *testing.T) {
 			tr := written(181, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
 				s.SurplusW, s.GridNowW = 1500, 1500

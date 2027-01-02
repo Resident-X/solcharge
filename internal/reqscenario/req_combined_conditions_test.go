@@ -32,8 +32,7 @@ func forbidden(c combo, element string) string {
 	case "limit D/P1/I/D1",
 		"limit D/P2/I/D1":
 		return "surplus-only demands draw no grid under a steady house load, so no import reaches the limit (DEF-DEMAND)"
-	case "event E/P2/H/D1/E4-less/on-lower",
-		"event E/P2/H/D2/E4-less/on-lower":
+	case "event E/P2/H/D2/E4-less/on-lower":
 		return "the higher load is given the room under the site's hard limit first, by its rank or as a forced run, so the lower on/off load is never on while it would draw less (OBL-SAFETY-001.C8, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME)"
 	}
 	return ""
@@ -105,7 +104,28 @@ func (tr *trace) tookEffect(element string) bool {
 			}
 		}
 	}
-	return n >= need
+	return n >= need && (element != "event" || tr.returned())
+}
+
+// returned is whether, for an event that takes a load away, the load is seen
+// commanded again after it was away.
+func (tr *trace) returned() bool {
+	if tr.c.event != "unavailable" && tr.c.event != "E6-link" {
+		return true
+	}
+	away := false
+	for k := range tr.s {
+		l := tr.l(k, tr.c.eventOn)
+		switch {
+		case l.Lost || !l.Available:
+			away = true
+		// Commanded again, or, where the site's hard limit leaves it no
+		// room, told so: the decisions have it back.
+		case away && (l.LevelW > 0 || l.Binding == "site-hard-limit"):
+			return true
+		}
+	}
+	return false
 }
 
 // heldByLimit is whether the limit the combination names binds load i at k.
@@ -426,5 +446,48 @@ func TestCombinedConditionsChecksFailABrokenRun(t *testing.T) {
 				t.Fatalf("the condition arises in no combination kept in the build")
 			}
 		})
+	}
+}
+
+// A forced run drawing less than it is offered is excused only what its draw
+// and the headroom account for (DEC-PREDECESSOR-DIVERGENCES,
+// underdraw-headroom-in-forced-run), and an event that takes a load away has
+// taken effect only once the load is commanded again.
+func TestCombinedConditionsExcusesAreAmounts(t *testing.T) {
+	c := pick([]string{"A/P4/H/D2"})[0]
+	tr := record(t, c)
+	short := func(level, fit float64) string { return "short" }
+	p := tr.p[c.forcedOn]
+	// Just under the whole steps in the draw and the headroom, and on them.
+	for _, x := range []struct {
+		level float64
+		fail  bool
+	}{{19*p.StepW - 5, true}, {19 * p.StepW, false}} {
+		broken := tr.clone()
+		for k := range broken.s {
+			l := &broken.s[k].Loads[c.forcedOn]
+			if broken.forced(k, c.forcedOn) {
+				l.LevelW, l.DrawW = x.level, 19*p.StepW-p.HeadroomW
+			}
+		}
+		if got := len(broken.forcedFits(short).bad) > 0; got != x.fail {
+			t.Errorf("offered %v W: failed %v, want %v", x.level, got, x.fail)
+		}
+	}
+
+	away := pick([]string{"E/P1/H/D1/E6-link/on-higher"})[0]
+	run := record(t, away)
+	if !run.returned() {
+		t.Error("the run's restored link is not seen")
+	}
+	lost := false
+	for k := range run.s {
+		l := &run.s[k].Loads[away.eventOn]
+		if lost = lost || l.Lost; lost {
+			l.Lost = true
+		}
+	}
+	if run.returned() {
+		t.Error("a link never restored passes as returned")
 	}
 }
