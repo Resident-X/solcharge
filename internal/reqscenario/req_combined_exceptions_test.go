@@ -1,6 +1,7 @@
 package reqscenario_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -499,6 +500,87 @@ func TestALostLoadPastItsFailSafeTimeIsCountedAtItsFailSafeDraw(t *testing.T) {
 			tr.p[0].FailSafeTime = x.failSafe
 			got := judged(t, "REQ-LOST-LOAD-001.C4", tr)
 			if x.bad != (len(got) > 0) {
+				t.Errorf("failed %v, want %v", got, x.bad)
+			}
+		})
+	}
+}
+
+// A combination is not produced where its run lacks a condition it is named
+// for (DEC-VERIFICATION-THROUGH-BEHAVIOUR-BOUNDARY).
+func TestARunLackingANamedConditionIsReported(t *testing.T) {
+	d := combo{set: "D", pairing: "P2", limit: "H", demand: "D1", forcedOn: -1, deadlineOn: -1}
+	e1 := combo{set: "E", pairing: "P1", demand: "D2", event: "E1-cap", forcedOn: 0, deadlineOn: -1}
+	// run is 100 samples at surplus w, its last at last.
+	run := func(c combo, w, last, capW, siteW, importW float64) *trace {
+		tr := written(100, c, func(k int, s *rs.Sample, _, _ *rs.LoadSample) {
+			s.SurplusW, s.CapW = w, capW
+			if k == 99 {
+				s.SurplusW = last
+			}
+		})
+		tr.siteLimitW, tr.importLimit = siteW, importW
+		return tr
+	}
+	for _, x := range []struct {
+		name string
+		tr   *trace
+		want []string
+	}{
+		{"positive: set D short and steady", run(d, 6000, 6000, 0, 4370, 0), nil},
+		{"near-miss: one watt short", run(d, 6599, 6599, 0, 4370, 0), nil},
+		{"boundary: surplus the loads' sum", run(d, 6600, 6600, 0, 4370, 0), []string{"surplus below the two loads' sum"}},
+		{"surplus that moves", run(d, 6000, 5000, 0, 4370, 0), []string{"a steady house load"}},
+		{"no hard limit to speak of", run(d, 6000, 6000, 0, 6600, 0), []string{"a site hard limit below the two loads' sum"}},
+		{"positive: a cap below the import limit", run(e1, -500, -500, 2000, 13800, 5000), nil},
+		{"boundary: a cap at the import limit", run(e1, -500, -500, 5000, 13800, 5000), []string{"a cap below the import limit with a house load"}},
+		{"a cap with no house load", run(e1, 0, 0, 2000, 13800, 5000), []string{"a cap below the import limit with a house load"}},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			if got := x.tr.missing(); !slices.Equal(got, x.want) {
+				t.Errorf("missing %q, want %q", got, x.want)
+			}
+		})
+	}
+}
+
+// REQ-DEADLINE-OUTCOME-001.C1: the record is judged against what was delivered
+// by the deadline.
+func TestADeadlinesRecordIsJudgedByItsDelivery(t *testing.T) {
+	const due = 90 * time.Minute
+	met := func(at time.Duration) rs.OutcomeSample {
+		return rs.OutcomeSample{Deadline: due, Met: true, Reached: true, ReachedAt: at}
+	}
+	missed := func(short float64) rs.OutcomeSample { return rs.OutcomeSample{Deadline: due, ShortfallWh: short} }
+	for _, x := range []struct {
+		name      string
+		last      int // the last second the occurrence is seen
+		delivered float64
+		record    rs.OutcomeSample
+		bad       bool
+	}{
+		{"positive: met early, a register step before", 100, 990, met(101 * time.Second), false},
+		{"boundary: met at the deadline", 5400, 1000, met(due), false},
+		{"met recorded as missed by 1 Wh", 100, 990, missed(1), true},
+		{"met at another time", 100, 990, met(20 * time.Minute), true},
+		{"positive: missed by what was left", 5400, 700, missed(300), false},
+		{"near-miss: a register step short at the deadline", 5400, 990, missed(10), false},
+		{"missed recorded as met", 5400, 990, met(due), true},
+		{"boundary: a shortfall out by the register's step", 5400, 700, missed(312), false},
+		{"boundary: out by more", 5400, 700, missed(313), true},
+		{"recorded as stopped", 5400, 700, rs.OutcomeSample{Deadline: due, Stopped: true, ShortfallWh: 300}, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(5401, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, _ *rs.LoadSample) {
+				s.At += time.Second
+				if k < x.last {
+					a.HasTarget, a.Deadline, a.TargetWh, a.DeliveredWh = true, due, 1000, x.delivered
+				}
+				if k == 5400 {
+					a.Outcomes = []rs.OutcomeSample{x.record}
+				}
+			})
+			if got := tr.outcome().bad; (len(got) > 0) != x.bad {
 				t.Errorf("failed %v, want %v", got, x.bad)
 			}
 		})

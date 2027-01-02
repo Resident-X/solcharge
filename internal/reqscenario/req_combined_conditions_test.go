@@ -5,6 +5,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	rs "github.com/Resident-X/solcharge/internal/reqscenario"
 )
 
 // forbidden lists each limit, demand or event a combination names that cannot
@@ -33,6 +36,107 @@ func forbidden(c combo, element string) string {
 		return "surplus-only demands draw no grid under a steady house load, so no import reaches the limit (DEF-DEMAND)"
 	}
 	return ""
+}
+
+// missing lists each condition the combination is named for that its recorded
+// run does not hold: the readings, the limit, the shortage, the cap, the demand
+// and the change of surplus or of policy. That a limit, a demand or an event
+// then acts is judged apart ([trace.tookEffect]).
+func (tr *trace) missing() []string {
+	c := tr.c
+	var out []string
+	need := func(held bool, what string) {
+		if !held {
+			out = append(out, what)
+		}
+	}
+	// some and every range over the samples from the first with one before it.
+	some := func(holds func(k int) bool) bool {
+		for k := 1; k < len(tr.s); k++ {
+			if holds(k) {
+				return true
+			}
+		}
+		return false
+	}
+	every := func(holds func(k int) bool) bool { return !some(func(k int) bool { return !holds(k) }) }
+	most := c.maxW(0) + c.maxW(1)
+	surplusAt := func(k int) float64 { return tr.s[k].SurplusW }
+
+	switch c.set {
+	case "A", "C":
+		// The first decisions precede the first readings.
+		need(every(func(k int) bool {
+			return tr.s[k].At <= settle || tr.s[k].GridFresh && tr.l(k, 0).MeterFresh && tr.l(k, 1).MeterFresh
+		}), "fresh readings")
+	case "D":
+		need(every(func(k int) bool { return surplusAt(k) == surplusAt(0) }), "a steady house load")
+		need(every(func(k int) bool { return surplusAt(k) < most }), "surplus below the two loads' sum")
+	}
+	switch c.limit {
+	case "H":
+		need(tr.siteLimitW < most, "a site hard limit below the two loads' sum")
+	case "I":
+		need(tr.importLimit > 0 && tr.importLimit < most, "a site import limit below the two loads' sum")
+	case "":
+		if c.set == "C" {
+			bound := func(k, i int) bool {
+				b := tr.l(k, i).Binding
+				return b == "site-hard-limit" || b == "import-cap"
+			}
+			need(tr.siteLimitW >= most && every(func(k int) bool {
+				return tr.limitW(k) == 0 && !bound(k, 0) && !bound(k, 1)
+			}), "no limit")
+		}
+	}
+	// A late deadline is the one demand an event adds to surplus-only ones.
+	if c.demand == "D1" && c.event != "E7-late" {
+		need(every(func(k int) bool {
+			return !tr.forced(k, 0) && !tr.forced(k, 1) && !tr.l(k, 0).Urgent && !tr.l(k, 1).Urgent
+		}),
+			"surplus-only demands on both")
+	}
+	switch c.event {
+	case "E1-cap":
+		need(some(func(k int) bool {
+			return tr.s[k].CapW > 0 && tr.s[k].CapW < tr.importLimit && surplusAt(k) < 0
+		}), "a cap below the import limit with a house load")
+	case "E2-surplus":
+		fell := func(k int) bool { return surplusAt(k) < surplusAt(k-1) }
+		need(some(fell) && some(func(k int) bool { return surplusAt(k) > surplusAt(k-1) }), "surplus falling and rising")
+		start := int(tr.p[0].StartTime / time.Second)
+		need(some(func(k int) bool {
+			for j := k + 1; fell(k) && j < min(k+start, len(tr.s)); j++ {
+				if surplusAt(j) >= surplusAt(k-1) {
+					return true
+				}
+			}
+			return false
+		}), "a change shorter than the start time")
+		need(some(func(k int) bool { return fell(k) && surplusAt(k) < tr.p[0].FloorW }), "a fall below the higher load's floor")
+		need(some(func(k int) bool {
+			left := surplusAt(k) - c.maxW(0)
+			return left > 0 && left < tr.p[1].FloorW
+		}), "room below a floor")
+		need(some(func(k int) bool {
+			export := surplusAt(k) - tr.l(k-1, 0).DrawW - tr.l(k-1, 1).DrawW
+			return surplusAt(k) != surplusAt(k-1) && export > 0 && export <= tr.p[0].ExportMarginW
+		}), "a change leaving export within the margin")
+	case "E7-late":
+		// After its latest start, as the run shows it when first seen.
+		i, due := tr.occurrence()
+		k := slices.IndexFunc(tr.s, func(s rs.Sample) bool { return s.Loads[i].HasTarget && s.Loads[i].Deadline == due })
+		need(k >= 0 && tr.l(k, i).LatestStart != 0 && tr.l(k, i).LatestStart <= tr.s[k].At,
+			"a deadline demand arriving after its latest start")
+	case "E8-policy":
+		if strings.HasSuffix(c.sub, "cap") && !c.withoutChange {
+			need(every(func(k int) bool { return tr.s[k].At > 20*minute || tr.s[k].CapW == 0 }) &&
+				some(func(k int) bool {
+					return tr.s[k].CapW == c.capW() && (tr.importLimit == 0 || tr.s[k].CapW < tr.importLimit)
+				}), "a cap set during the run")
+		}
+	}
+	return out
 }
 
 // elements are the limit, demands and event the combination names.
@@ -300,6 +404,9 @@ type matrixRun struct {
 func (m *matrixRun) judgeCombo(t *testing.T, c combo, all []check) {
 	t.Helper()
 	tr := record(t, c)
+	for _, what := range tr.missing() {
+		t.Errorf("the run does not hold %s, which the combination is named for", what)
+	}
 	listed := false
 	for _, e := range c.elements() {
 		listed = listed || forbidden(c, e) != ""
@@ -386,6 +493,8 @@ func fastCombos() []string {
 		"B/P2/H/D6/meter-silent/forced-lower,on-higher", "E/P1/D2/E1-cap", "E/P1/D3/E1-cap", "E/P1/D4/E1-cap", "E/P1/H/D4/E5-register",
 		"E/P1/H/D1/E6-link/on-higher", "E/P1/H/D1/E7-late/on-higher", "E/P3/H/D1/E2-surplus", "E/P1/H/D1/E8-policy/order",
 		"E/P2/I/D1/E2-surplus", "E/P1/I/D2/E4-less/on-higher", "A/P1/H/D4",
+		// A deadline missed.
+		"E/P1/I/D1/E7-late/on-higher",
 	}
 }
 
@@ -407,6 +516,9 @@ func TestCombinedConditionsChecksFailABrokenRun(t *testing.T) {
 	var traces []*trace
 	for _, c := range pick(fastCombos()) {
 		tr := record(t, c)
+		for _, what := range tr.missing() {
+			t.Errorf("%s: the run does not hold %s", c.full(), what)
+		}
 		runs[c.full()] = tr
 		traces = append(traces, tr)
 	}

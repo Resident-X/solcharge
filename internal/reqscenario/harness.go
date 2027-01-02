@@ -619,5 +619,8 @@ type OutcomeSample struct {
 	Deadline              time.Duration
 	Met, Stopped, Reached bool
 	ShortfallWh           float64
-	Cause                 string
+	// ReachedAt is the time since the rig began at which the target was
+	// reached, zero where it was not.
+	ReachedAt time.Duration
+	Cause     string
 }

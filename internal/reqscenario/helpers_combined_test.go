@@ -370,9 +370,14 @@ func (c combo) script() ([]act, time.Duration) {
 	acts, long := standard(), 95*time.Minute
 	switch {
 	case c.set == "D":
+		// Steady, and below what the two loads can take together, which for
+		// an on/off load beside a continuous one is less.
 		w := 8000.0
-		if c.limit == "I" {
+		switch {
+		case c.limit == "I":
 			w = 3000
+		case c.pairing == "P2":
+			w = 6000
 		}
 		acts = []act{surplus(0, w)}
 	case c.event == "E1-cap":

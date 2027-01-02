@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -109,6 +110,13 @@ func (tr *trace) commandedOnLimit(k int) float64 {
 // a load it can reduce only what that load keeps is held
 // (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
 func (tr *trace) room(k, i int) float64 {
+	hard, imp := tr.rooms(k, i)
+	return math.Min(hard, imp)
+}
+
+// rooms is [trace.room] under each limit: the site's hard limit, and the lowest
+// limit on import, infinite where none is in force.
+func (tr *trace) rooms(k, i int) (hard, imp float64) {
 	o := 1 - i
 	held := tr.counted(k, o)
 	if l := tr.l(k, o); tr.forced(k, i) && !tr.forced(k, o) && l.Available && !l.Lost {
@@ -119,12 +127,12 @@ func (tr *trace) room(k, i int) float64 {
 		held = math.Min(held, keeps)
 	}
 	// In watts of load i.
-	room := (tr.siteLimitW - tr.onLimit(o, held)) / tr.p[i].CountedPerW
+	hard, imp = (tr.siteLimitW-tr.onLimit(o, held))/tr.p[i].CountedPerW, math.Inf(1)
 	if lim := tr.limitW(k); lim > 0 {
 		house := tr.s[k].GridNowW - tr.l(k, 0).DrawW - tr.l(k, 1).DrawW
-		room = math.Min(room, lim-house-math.Min(tr.l(k, o).DrawW, held))
+		imp = lim - house - math.Min(tr.l(k, o).DrawW, held)
 	}
-	return room
+	return hard, imp
 }
 
 // fits is the highest level of load i within w watts
@@ -260,16 +268,67 @@ func spoilForced(level func(tr *trace, i int) float64) func(tr *trace, k int) {
 	}
 }
 
-func saysLimit(l rs.LoadSample) string {
-	r := l.Reason
-	named := strings.Contains(r, "hard limit") || strings.Contains(r, "import limit") || strings.Contains(r, "peak-import cap") || strings.Contains(r, "device's maximum")
-	switch {
-	case l.LevelW > 0 && (!strings.Contains(r, "is limited to") || !named):
-		return fmt.Sprintf("the status %q does not say it is limited, to what and by which limit", r)
-	case l.LevelW == 0 && (!strings.Contains(r, "is not running") || !named):
-		return fmt.Sprintf("the status %q does not say the run is not running and which limit holds it", r)
+// The limits a forced run's status names (OBL-USABILITY-001.C2).
+const (
+	saidHard   = "the site's hard limit"
+	saidImport = "the site's import limit"
+	saidCap    = "the policy's peak-import cap"
+)
+
+// saidPower is w as a status words it.
+func saidPower(w float64) string {
+	w = math.Round(w)
+	if w >= 1000 {
+		return strconv.FormatFloat(w/1000, 'f', -1, 64) + " kW"
 	}
-	return ""
+	return strconv.FormatFloat(w, 'f', -1, 64) + " W"
+}
+
+// holding names the limits that account for load i's level at k, by the room
+// each measured leaves it; where neither does, the one its binding names.
+func (tr *trace) holding(k, i int) []string {
+	l := tr.l(k, i)
+	importName := saidImport
+	if c := tr.s[k].CapW; c > 0 && (tr.importLimit == 0 || c < tr.importLimit) {
+		importName = saidCap
+	}
+	var out []string
+	hard, imp := tr.rooms(k, i)
+	for _, r := range []struct {
+		name string
+		w    float64
+	}{{saidHard, hard}, {importName, imp}} {
+		fit := tr.fits(i, r.w)
+		if fit < tr.c.maxW(i)-tolW && l.LevelW <= fit+tolW && l.LevelW >= tr.fits(i, r.w-tr.p[i].HysteresisW)-tolW {
+			out = append(out, r.name)
+		}
+	}
+	switch {
+	case len(out) > 0:
+	case l.Binding == "site-hard-limit":
+		out = []string{saidHard}
+	case l.Binding == "import-cap":
+		out = []string{importName}
+	}
+	return out
+}
+
+// saysLimit judges that load i's status says its run is limited, the level it
+// runs at and which limit holds it, or that it does not run and which limit
+// holds it (REQ-LIMITED-FORCED-RUN-002.C1).
+func (tr *trace) saysLimit(k, i int) string {
+	l := tr.l(k, i)
+	holds := tr.holding(k, i)
+	for _, name := range holds {
+		said := "is limited to " + saidPower(l.LevelW) + " by " + name + "."
+		if l.LevelW == 0 {
+			said = "is not running. " + strings.ToUpper(name[:1]) + name[1:] + " leaves no room for it."
+		}
+		if strings.Contains(l.Reason, said) {
+			return ""
+		}
+	}
+	return fmt.Sprintf("the status %q does not say the run is held at %s by %s", l.Reason, saidPower(l.LevelW), strings.Join(holds, " or "))
 }
 
 // told judges the words of a forced run a limit holds. Where the load's device
@@ -293,7 +352,7 @@ func (tr *trace) told() found {
 		if !byRoom {
 			return false, ""
 		}
-		return true, saysLimit(tr.l(k, i))
+		return true, tr.saysLimit(k, i)
 	})
 }
 
@@ -700,8 +759,31 @@ func checks() []check {
 			}
 		}
 	}
+	// reword alters what the forced run's status says.
+	reword := func(alterWords func(said string) string) func(tr *trace, k int) {
+		return func(tr *trace, k int) {
+			for i := range 2 {
+				if tr.forced(k, i) {
+					alter(tr, k, i, spoilFor, func(l *rs.LoadSample, _ *rs.Sample) { l.Reason = alterWords(l.Reason) })
+				}
+			}
+		}
+	}
+	misworded := []func(*trace, int){
+		// Another level than the one it runs at, or, off, said to be running.
+		reword(func(said string) string {
+			said = strings.Replace(said, "is limited to ", "is limited to 1", 1)
+			return strings.Replace(said, "is not running", "is running", 1)
+		}),
+		// Another limit than the one that holds it.
+		reword(strings.NewReplacer(saidHard, saidCap, saidImport, saidHard, saidCap, saidHard,
+			"The site's hard limit", "The policy's peak-import cap", "The site's import limit", "The site's hard limit",
+			"The policy's peak-import cap", "The site's hard limit").Replace),
+	}
 	add("JRN-OVERRIDE-001.C8", "the view's wording and delivery (out of scope)", func(tr *trace) found { return tr.told() }, silence)
+	out[len(out)-1].also = misworded
 	add("REQ-LIMITED-FORCED-RUN-002.C1", "", func(tr *trace) found { return tr.told() }, silence)
+	out[len(out)-1].also = misworded
 
 	capped := func(tr *trace) found {
 		return tr.persists(tr.p[0].ImportLimitTime+tr.p[0].CapInterval+settle, func(k int) (bool, string) {
@@ -1070,44 +1152,41 @@ func checks() []check {
 	}, spoilStoppedFirst(func(*trace, int) float64 { return 3000 }, 1800),
 		spoilStoppedFirst(func(tr *trace, o int) float64 { return tr.p[o].FloorW }, 1000)}
 
-	add("REQ-DEADLINE-OUTCOME-001.C1", "stopped by the household", func(tr *trace) found {
-		var f found
-		load, due := tr.occurrence()
-		if load < 0 {
-			return f
-		}
-		k := len(tr.s) - 1
-		l := tr.l(k, load)
-		n := slices.IndexFunc(l.Outcomes, func(o rs.OutcomeSample) bool { return o.Deadline == due })
-		if n < 0 && l.Overdue {
-			return f // still served past its deadline: it has not ended
-		}
-		f.arose = []int{k}
-		if n < 0 {
-			f.bad = []string{"the ended occurrence has no record"}
-			return f
-		}
-		switch o := l.Outcomes[n]; {
-		case o.Met && !o.Reached:
-			f.bad = []string{"met with no time the target was reached"}
-		case !o.Met && !o.Reached && o.ShortfallWh <= 0:
-			f.bad = []string{"missed with no shortfall"}
-		}
-		return f
-	}, func(tr *trace, k int) {
+	add("REQ-DEADLINE-OUTCOME-001.C1", "stopped by the household", (*trace).outcome, func(tr *trace, k int) {
 		load, _ := tr.occurrence()
 		tr.s[k].Loads[load].Outcomes, tr.s[k].Loads[load].Overdue = nil, false
 	})
-	// The record kept, with neither a time reached nor a shortfall.
-	out[len(out)-1].also = []func(*trace, int){func(tr *trace, k int) {
-		load, due := tr.occurrence()
-		l := &tr.s[k].Loads[load]
-		for n := range l.Outcomes {
-			if l.Outcomes[n].Deadline == due {
-				l.Outcomes[n].Reached, l.Outcomes[n].ShortfallWh = false, 0
+	// rewrite alters the occurrence's record.
+	rewrite := func(f func(o *rs.OutcomeSample)) func(tr *trace, k int) {
+		return func(tr *trace, k int) {
+			load, due := tr.occurrence()
+			l := &tr.s[k].Loads[load]
+			for n := range l.Outcomes {
+				if l.Outcomes[n].Deadline == due {
+					f(&l.Outcomes[n])
+				}
 			}
 		}
-	}}
+	}
+	out[len(out)-1].also = []func(*trace, int){
+		// The other outcome: a met deadline recorded as missed by 1 Wh, a
+		// missed one as met.
+		rewrite(func(o *rs.OutcomeSample) {
+			if o.Met {
+				o.Met, o.Reached, o.ReachedAt, o.ShortfallWh = false, false, 0, 1
+				return
+			}
+			o.Met, o.Reached, o.ReachedAt, o.ShortfallWh = true, true, o.Deadline-time.Minute, 0
+		}),
+		// Another shortfall.
+		rewrite(func(o *rs.OutcomeSample) { o.ShortfallWh += 200 }),
+		// Another time reached.
+		rewrite(func(o *rs.OutcomeSample) {
+			o.Reached, o.ReachedAt = true, map[bool]time.Duration{true: o.Deadline + time.Minute, false: o.Deadline - time.Minute}[o.Met]
+		}),
+		// Neither a time reached nor a shortfall.
+		rewrite(func(o *rs.OutcomeSample) { o.Reached, o.ReachedAt, o.ShortfallWh = false, 0, 0 }),
+	}
 
 	add("REQ-ENTITLEMENT-OWN-LOAD-001.C1", "a minimum-power allowance", func(tr *trace) found { return tr.entitled() }, spoilEntitled)
 	out[len(out)-1].also = []func(*trace, int){spoilHold}
@@ -2013,4 +2092,72 @@ func spoilShare(tr *trace, k int) {
 	alter(tr, k, 0, spoilFor, setLevel(1380))
 	alter(tr, k, 1, spoilFor, setLevel(4600))
 	alter(tr, k, -1, spoilFor, func(_ *rs.LoadSample, s *rs.Sample) { s.SurplusW = 6000 })
+}
+
+// registerTolWh is a step of the load's energy register and a second's draw:
+// how far short the last sight of an occurrence may be of a target its next
+// decision sees reached.
+const registerTolWh = 12
+
+// outcome judges the record of the run's deadline occurrence against what was
+// delivered by its deadline, as the samples up to it show: met with when the
+// target was reached, or missed with how far short it fell
+// (REQ-DEADLINE-OUTCOME-001.C1). No run stops one.
+func (tr *trace) outcome() found {
+	var f found
+	load, due := tr.occurrence()
+	if load < 0 {
+		return f
+	}
+	seen := -1
+	for k := range tr.s {
+		if l := tr.l(k, load); tr.s[k].At <= due && l.Deadline == due && l.HasTarget {
+			seen = k
+		}
+	}
+	end := len(tr.s) - 1
+	var records []rs.OutcomeSample
+	for _, o := range tr.l(end, load).Outcomes {
+		if o.Deadline == due {
+			records = append(records, o)
+		}
+	}
+	f.arose = []int{end}
+	if seen < 0 {
+		f.bad = []string{"the occurrence is never seen with its target before its deadline"}
+		return f
+	}
+	at := tr.s[seen].At
+	short := tr.l(seen, load).TargetWh - tr.l(seen, load).DeliveredWh
+	// An occurrence reached before its deadline is gone from the view at the
+	// decision that sees it, so its last sight may be a register step short.
+	reached := short <= 0 || at < due && short <= registerTolWh
+	if len(records) == 0 && tr.l(end, load).Overdue && !reached {
+		return found{} // still served past its deadline: it has not ended
+	}
+	if len(records) != 1 {
+		f.bad = []string{fmt.Sprintf("the ended occurrence has %d records", len(records))}
+		return f
+	}
+	o := records[0]
+	say := func(format string, args ...any) {
+		f.bad = append(f.bad, fmt.Sprintf("last seen at %v, %.0f Wh short: ", at, short)+fmt.Sprintf(format, args...)+fmt.Sprintf(" (%+v)", o))
+	}
+	switch {
+	case o.Stopped:
+		say("recorded as stopped though nothing stopped it")
+	case reached && !o.Met:
+		say("a deadline met is recorded as missed")
+	case reached && (!o.Reached || o.ReachedAt < at-time.Second || o.ReachedAt > min(due, at+settle)):
+		say("met with no true time the target was reached")
+	case reached && o.ShortfallWh != 0:
+		say("met with a shortfall")
+	case !reached && o.Met:
+		say("a deadline missed is recorded as met")
+	case !reached && o.Reached && o.ReachedAt <= due:
+		say("missed with a time reached before the deadline")
+	case !reached && math.Abs(o.ShortfallWh-short) > registerTolWh:
+		say("missed with another shortfall")
+	}
+	return f
 }

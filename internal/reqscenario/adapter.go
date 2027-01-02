@@ -1909,7 +1909,7 @@ func (r *Rig) Sample() Sample {
 			for _, x := range v.Outcomes {
 				out := OutcomeSample{Deadline: x.Deadline.Sub(r.start), Met: x.Met, Stopped: x.Stopped, ShortfallWh: x.ShortfallWh, Cause: x.Cause}
 				if !x.ReachedAt.IsZero() {
-					out.Reached = true
+					out.Reached, out.ReachedAt = true, x.ReachedAt.Sub(r.start)
 				}
 				l.Outcomes = append(l.Outcomes, out)
 			}
