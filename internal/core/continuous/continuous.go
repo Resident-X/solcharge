@@ -984,19 +984,24 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY); a site
 // measurement the window holds no range for accrues nothing. It ends when
 // surplus with the entitled draw sustains the floor again as above, or the
-// load stops.
+// load stops. While a satisfied load is not drawing, the spell keeps its time
+// and import and adds to neither.
 // It returns the most it lets the load draw and whether it is in force.
 func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (float64, bool, State) {
 	fresh := in.GridFresh && !in.SurplusStale && in.DrawFresh
 	prevTick, prevFresh := s.LastTick, s.LastFresh
 	s.LastTick, s.LastFresh = now, fresh
 	g := math.Max(in.AllowanceW, 0)
-	// A satisfied load measured not drawing needs no surplus, so no spell runs
-	// on its offer; once it draws, it is held like any other
+	// A satisfied load measured not drawing needs no surplus, so its offer
+	// starts no spell, is not stopped, and adds no time or import to a spell
+	// already running, which it keeps
 	// (DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN).
 	idle := in.Satisfied && in.DrawFresh && !cfg.Drawing(in.Draw.Value)
-	if !(cmdW > 0) || g >= cfg.FloorW || idle {
+	if !(cmdW > 0) || g >= cfg.FloorW {
 		return cmdW, false, s.Stopped()
+	}
+	if idle && !s.SpellSince.IsZero() && now.After(prevTick) {
+		s.SpellSince = s.SpellSince.Add(now.Sub(prevTick))
 	}
 	if fresh {
 		covers := func(surplusW float64) bool { return cfg.step(surplusW+g-cfg.ExportMarginW) >= cfg.FloorW }
@@ -1004,11 +1009,11 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 			switch {
 			case !s.SpellSince.IsZero() && ends:
 				s = s.Stopped()
-			case s.SpellSince.IsZero() && starts:
+			case s.SpellSince.IsZero() && starts && !idle:
 				s.SpellSince, s.SpellImportWh = now, 0
 			}
 		}
-		if !s.SpellSince.IsZero() && prevFresh && prevTick.After(s.SpellSince.Add(-time.Nanosecond)) && now.After(prevTick) {
+		if !idle && !s.SpellSince.IsZero() && prevFresh && prevTick.After(s.SpellSince.Add(-time.Nanosecond)) && now.After(prevTick) {
 			// REQ-FLOOR-HOLD-BOUND-001: the load at the most it can have
 			// drawn when the grid was read. DEC-SITE-BATTERY-WATCHED-NOT-CONTROLLED:
 			// draw a battery covers is import (site.Sample.ImportW).
@@ -1018,20 +1023,14 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 			}
 		}
 	}
-	importW := math.Max(in.Grid.Value, 0)
-	if x, ok := in.Window.At(in.Grid.Received); ok {
-		importW = x.ImportW()
-	}
 	if s.SpellSince.IsZero() {
 		return cmdW, false, s
 	}
 	// REQ-FLOOR-HOLD-BOUND-001 states no exception: the bounds always apply,
-	// and the load waits on other loads only within them.
+	// and until them the load is held at most at its floor, whatever other
+	// loads have still to give.
 	if cfg.FloorHoldImportWh > 0 && s.SpellImportWh >= cfg.FloorHoldImportWh || now.Sub(s.SpellSince) >= cfg.FloorHoldTime {
 		return 0, true, s
-	}
-	if in.Shed.holdWaits(importW) {
-		return cmdW, false, s
 	}
 	return math.Min(cmdW, cfg.FloorW), true, s
 }

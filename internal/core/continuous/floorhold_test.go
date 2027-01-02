@@ -563,3 +563,20 @@ func TestAFloorHoldWaitsOnOtherLoadsOnlyWithinItsBounds(t *testing.T) {
 		})
 	}
 }
+
+// REQ-FLOOR-HOLD-BOUND-001.C1, .C2,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a hold holds its load at
+// the floor while other loads still have power to turn down that would cover
+// the import.
+func TestAHoldKeepsItsFloorWhileOthersHaveMoreToGive(t *testing.T) {
+	h := newHoldRig(t)
+	h.shed = Share{Set: true, Others: []Peer{{LevelW: 7400, SpareW: 6000, FloorW: 1400}}}
+	var got float64
+	var on bool
+	for sec := 0; sec <= 60; sec += 5 {
+		got, on = h.hold(sec, h.rd(1400, sec), h.rd(1400, sec), 2000, 0)
+	}
+	if !on || got != h.cfg.FloorW {
+		t.Errorf("held %v at %v W, want held at the floor %v W", on, got, h.cfg.FloorW)
+	}
+}

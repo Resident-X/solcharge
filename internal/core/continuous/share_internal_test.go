@@ -57,29 +57,6 @@ func TestAFloorHoldCountsOnlyImportNoOtherIsGivingUp(t *testing.T) {
 	}
 }
 
-// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
-// REQ-FLOOR-HOLD-BOUND-001.C1: a hold waits past its bounds only while what
-// other loads can still turn down, with what is already being given up, covers
-// all the import on the reading.
-func TestAHoldWaitsOnlyWhileOthersCoverTheImport(t *testing.T) {
-	for _, c := range []struct {
-		name          string
-		spare, given  float64
-		import_, want float64
-	}{
-		{"positive: spare covers it", 500, 0, 400, 1},
-		{"positive: with what is given", 300, 200, 500, 1},
-		{"near-miss: exactly covered", 500, 0, 500, 1},
-		{"boundary: one watt short", 500, 0, 501, 0},
-		{"nothing left to turn down", 0, 900, 500, 0},
-	} {
-		s := Share{Set: true, GivenW: c.given, Others: []Peer{{SpareW: c.spare}}}
-		if got := s.holdWaits(c.import_); got != (c.want == 1) {
-			t.Errorf("%s: waits %v", c.name, got)
-		}
-	}
-}
-
 // REQ-CAP-REDUCTION-001.C3, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a
 // lowest-ranked load a protection forbids a stop gives nothing from its floor
 // under a cap, so the rank above takes the whole excess (boundary: at its
