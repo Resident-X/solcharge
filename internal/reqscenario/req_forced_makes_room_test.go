@@ -41,7 +41,8 @@ func forcedBesideSecond(t *testing.T, limitW float64, second []rs.Window) (r *rs
 	return r, had
 }
 
-// The surplus load turns down, or off where what is left is below its floor,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+// REQ-LIMITED-FORCED-RUN-001.C1: the surplus load turns down, or off where what is left is below its floor,
 // and the run starts within a minute.
 func TestAForcedRunTurnsDownPowerDrawnFromSpareSun(t *testing.T) {
 	t.Parallel()
@@ -75,7 +76,8 @@ func TestAForcedRunTurnsDownPowerDrawnFromSpareSun(t *testing.T) {
 	}
 }
 
-// A guaranteed draw is not touched: the run takes what is left, or waits, and
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+// REQ-LIMITED-FORCED-RUN-001.C1: a guaranteed draw is not touched: the run takes what is left, or waits, and
 // says which load holds the room and what ends the wait.
 func TestAForcedRunLeavesAGuaranteedDrawAlone(t *testing.T) {
 	t.Parallel()
