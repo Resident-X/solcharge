@@ -94,7 +94,7 @@ func TestJoinedChecksFailWhatWasNotGiven(t *testing.T) {
 	}{
 		{"positive: the other covers the ignorer", 3000, 2200, 2200, false, ""},
 		{"an ignorer counts for nothing", 3000, 2200, 3000, false, "short of"},
-		{"a command far above the draw gives nothing", 1000, 900, 3000, false, "short of"},
+		{"a command far above the draw gives nothing", 1000, 1000, 3000, false, "short of"},
 		{"a skipped load", 3000, 2200, 2200, true, "left unjudged"},
 	} {
 		t.Run(x.name, func(t *testing.T) {

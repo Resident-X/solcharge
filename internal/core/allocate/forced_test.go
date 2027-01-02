@@ -117,8 +117,8 @@ func TestOnlyALoadTheRunTurnedDownSaysSo(t *testing.T) {
 	})
 	t.Run("boundary: one that draws nothing is not named as holding the room", func(t *testing.T) {
 		idle := roomLoad("idle", 2, 1840)
-		idle.DrawW = 0
-		res, _ := forcedAt(1840, allocate.State{}, forcedLoad(), idle)
+		idle.DrawW, idle.Protected, idle.HeldBy = 0, true, "is held by its minimum on time"
+		res, _ := forcedAt(2300, allocate.State{}, forcedLoad(), idle)
 		if said := res.Grants[0].Why + res.Grants[0].Holder; strings.Contains(said, "idle") {
 			t.Errorf("the run says %q, want no load that draws nothing named", said)
 		}

@@ -268,3 +268,40 @@ func TestAForcedRunLeavesAProtectedLoadItsFloor(t *testing.T) {
 		})
 	}
 }
+
+// A higher-ranked load drawing spare sun that ignores its reduction is counted
+// on for none of that spare either: the lower-ranked guaranteed draw is lowered
+// one response time later.
+func TestAnIgnorersSpareIsNotCountedOn(t *testing.T) {
+	t.Parallel()
+	const response, limit = 90 * time.Second, 500.0
+	for _, lim := range []struct{ name, importLimit string }{{"import limit", "500"}, {"peak cap", ""}} {
+		t.Run(lim.name, func(t *testing.T) {
+			t.Parallel()
+			most := rs.New(t, twoLoads(rs.Setup{})).Params().MaxW
+			r := rs.New(t, twoLoads(rs.Setup{ImportLimitW: lim.importLimit, ResponseTime: response.String(),
+				SecondDemands: []rs.Window{allowanceAllDay(most, 0)}}))
+			if lim.importLimit == "" {
+				r.PeakCap(limit)
+			}
+			r.SetSurplus(2*most + 200)
+			r.Run(20 * time.Minute)
+			if r.LevelW() != most || r.Second().LevelW() != most {
+				t.Fatalf("the loads are at %v W and %v W", r.LevelW(), r.Second().LevelW())
+			}
+			r.Ignore(most)
+			r.Run(time.Minute)
+			from := r.Elapsed()
+			r.SetSurplus(2*most - (limit + 700))
+			r.Run(response + 5*time.Minute)
+			first, ok := reducedFrom(r.Changes(), r.Epoch(), from, most)
+			if !ok {
+				t.Fatalf("the ignorer was never asked")
+			}
+			second, asked := reducedFrom(r.Second().Changes(), r.Epoch(), from, most)
+			if !asked || second-first < response || second-first > response+every+decisionEvery {
+				t.Errorf("the guaranteed load was asked %v (%v) after the ignorer, want from %v to %v", second-first, asked, response, response+every+decisionEvery)
+			}
+		})
+	}
+}
