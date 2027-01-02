@@ -139,12 +139,12 @@ func weightOf(p Peer) float64 {
 	return 1
 }
 
-// holdWaits is whether the floor hold stops nothing yet: another load still
+// holdWaits is whether the floor hold, within its bounds, stops nothing yet: another load still
 // has surplus-drawn power above its floor, which goes before any load at its
 // floor is stopped, or a lower-ranked load still runs on surplus at its floor,
 // which is stopped first, and that power with what is already being given up
-// covers all of the importW on the reading. With less, the hold stops at its
-// own bounds.
+// covers all of the importW on the reading. At its bounds the hold stops its load
+// whatever this says.
 func (s Share) holdWaits(importW float64) bool {
 	still := 0.0
 	for _, o := range s.Others {

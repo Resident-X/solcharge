@@ -1016,11 +1016,16 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 	if x, ok := in.Window.At(in.Grid.Received); ok {
 		importW = x.ImportW()
 	}
-	if s.SpellSince.IsZero() || in.Shed.holdWaits(importW) {
+	if s.SpellSince.IsZero() {
 		return cmdW, false, s
 	}
+	// REQ-FLOOR-HOLD-BOUND-001 states no exception: the bounds always apply,
+	// and the load waits on other loads only within them.
 	if cfg.FloorHoldImportWh > 0 && s.SpellImportWh >= cfg.FloorHoldImportWh || now.Sub(s.SpellSince) >= cfg.FloorHoldTime {
 		return 0, true, s
+	}
+	if in.Shed.holdWaits(importW) {
+		return cmdW, false, s
 	}
 	return math.Min(cmdW, cfg.FloorW), true, s
 }

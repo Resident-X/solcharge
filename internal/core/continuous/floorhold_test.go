@@ -19,6 +19,7 @@ type holdRig struct {
 	s     State
 	run   site.Run
 	w     site.Window
+	shed  Share // the other loads' part in each reading
 	// clone marks a rig cloned by settles, which does not check itself.
 	clone bool
 }
@@ -47,7 +48,7 @@ func (h *holdRig) hold(sec int, grid, draw site.Reading, cmdW, allowanceW float6
 	h.w = site.NextWindow(h.cfg.Site, h.w, h.run, sin, draw, h.drawB,
 		func(x time.Time) site.Commands { return h.s.Commanded(h.cfg, x) }, h.cfg.Keep(), now)
 	in := Inputs{Grid: grid, GridFresh: true, Draw: draw, DrawFresh: h.drawB.Fresh(draw, now), AllowanceW: allowanceW,
-		Window: h.w}
+		Window: h.w, Shed: h.shed}
 	got, on, s := h.cfg.FloorHold(in, cmdW, h.s, now)
 	h.s = s
 	if !h.clone {
@@ -531,6 +532,33 @@ func TestFloorFiguresEndNeverAboveStart(t *testing.T) {
 			if startW != c.wantStart || endW != c.wantEnd || endW > startW {
 				t.Fatalf("floorFigures(%+v) = %v, %v; want %v, %v, the end never above the start",
 					c.x, startW, endW, c.wantStart, c.wantEnd)
+			}
+		})
+	}
+}
+
+// REQ-FLOOR-HOLD-BOUND-001.C2: the time bound applies whatever the other loads
+// have to give. Within it the hold waits on their spare, which covers all the
+// import here; at it the load stops.
+func TestAFloorHoldWaitsOnOtherLoadsOnlyWithinItsBounds(t *testing.T) {
+	for _, x := range []struct {
+		name  string
+		spare float64
+		sec   int
+		stops bool
+	}{
+		{"positive: another's spare covers, at the time bound", 2000, 601, true},
+		{"near-miss: within the bound it waits", 2000, 590, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			h := newHoldRig(t)
+			h.shed = Share{Set: true, Others: []Peer{{LevelW: 3400, SpareW: x.spare, FloorW: 1400}}}
+			var got float64
+			for sec := 0; sec <= x.sec; sec++ {
+				got, _ = h.hold(sec, h.rd(100, sec), h.rd(1400, sec), 1400, 0)
+			}
+			if (got == 0) != x.stops {
+				t.Errorf("at +%d s the hold gives %v W, want stopped %v", x.sec, got, x.stops)
 			}
 		})
 	}
