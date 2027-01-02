@@ -6,6 +6,7 @@ import (
 
 	"github.com/Resident-X/solcharge/internal/core"
 	"github.com/Resident-X/solcharge/internal/core/coretest"
+	"github.com/Resident-X/solcharge/internal/core/protect"
 )
 
 // sheds records the share each load is told, and lowers its command.
@@ -51,3 +52,49 @@ func TestALoadThatHasNotFollowedIsCountedOnForNothing(t *testing.T) {
 func (sheds) Dropped() {}
 
 func (sheds) Passed(core.Config, core.Inputs, time.Time, core.Command, bool) {}
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: what gives way before a
+// load is every other load's power above its floor, and the floor of a
+// lower-ranked load that may be stopped; never an equal's or a higher-ranked
+// load's floor, and nothing of a load that has not followed.
+func TestWhatGivesWayBeforeALoad(t *testing.T) {
+	now := coretest.At(time.Minute)
+	floorW := coretest.Cfg.Load.FloorW
+	const drawW = 3000.0
+	for _, c := range []struct {
+		name          string
+		equal, missed bool
+		held          bool
+		// wantLow and wantHigh are what gives way before the first-given
+		// load (the lower-ranked) and before the other.
+		wantLow, wantHigh float64
+	}{
+		{name: "two ranks: the higher's spare goes before the lower, all of the lower before the higher", wantLow: drawW - floorW, wantHigh: drawW},
+		{name: "one rank: only spare", equal: true, wantLow: drawW - floorW, wantHigh: drawW - floorW},
+		{name: "the lower has not followed", missed: true, wantLow: drawW - floorW},
+		{name: "the lower may not be stopped", held: true, wantLow: drawW - floorW, wantHigh: drawW - floorW},
+	} {
+		var told [2]core.Inputs
+		l := &Loop{steps: map[string]Step{}, lastD: map[string]core.Decision{}}
+		ps := make([]pending, 2)
+		for i, name := range []string{"low", "high"} {
+			in := coretest.Fresh(now)
+			in.LoadDraw.Value = drawW
+			if !c.equal {
+				in.Alloc.Rank = 2 - i
+			}
+			ps[i] = pending{name: name, cfg: coretest.Cfg, in: in, prev: core.State{Command: core.Level(drawW)}}
+			l.steps[name] = sheds{told: &told[i]}
+		}
+		if c.missed {
+			ps[0].prev = core.State{Command: core.Level(2000), Missed: true, MissedMarginW: 50}
+		}
+		if c.held {
+			l.lastD["low"] = core.Decision{Hold: &core.ProtectionHold{What: protect.HoldMinOn, Ends: now.Add(time.Minute)}}
+		}
+		l.decideShared(ps, []int{0, 1}, now)
+		if low, high := told[0].Shed.YieldW, told[1].Shed.YieldW; low != c.wantLow || high != c.wantHigh {
+			t.Errorf("%s: %v W before the lower and %v W before the higher, want %v and %v", c.name, low, high, c.wantLow, c.wantHigh)
+		}
+	}
+}

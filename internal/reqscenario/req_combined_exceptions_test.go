@@ -56,6 +56,9 @@ func TestNoOtherLoadExcusesAHoldPastItsBounds(t *testing.T) {
 		{"two of one rank on sun for only one", "P4", 1390, 0, [2]float64{1380, 1380}, true},
 		{"positive: sun for both of one rank", "P4", 2760, 0, [2]float64{1380, 1380}, false},
 		{"near-miss: sun for the one, the other off", "P4", 1390, 0, [2]float64{0, 0}, false},
+		{"a lower-ranked load's floor gives way to it", "P1", 1390, 0, [2]float64{1380, 1380}, false},
+		{"one watt short of the floor with it", "P1", 1279, 0, [2]float64{1380, 1380}, true},
+		{"an equal's spare gives way to it", "P4", 2760, 0, [2]float64{2000, 2000}, false},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			tr := written(900, combo{pairing: x.pairing}, func(_ int, s *rs.Sample, a, b *rs.LoadSample) {
@@ -370,5 +373,58 @@ func TestAnOnOffLoadsStopExcusesOnlyWhatItDrewBeyondWhatWasOwed(t *testing.T) {
 				t.Errorf("failed %v, want %v", got, x.bad)
 			}
 		})
+	}
+}
+
+// REQ-START-SUSTAINED-001.C3: a stop with the other load off is a turn taken
+// only where surplus carries the load stopped.
+func TestAStopSurplusCannotCarryIsNoTurn(t *testing.T) {
+	for _, x := range []struct {
+		name    string
+		surplus float64
+		bad     bool
+	}{{"boundary: exactly the floor", 1380, true}, {"boundary: one watt under", 1379, false}} {
+		tr := written(700, combo{pairing: "P4"}, func(k int, s *rs.Sample, a, _ *rs.LoadSample) {
+			s.SurplusW = x.surplus
+			if k < 600 {
+				runs(a, 1380, 1380)
+			}
+		})
+		if got := len(judged(t, "REQ-START-SUSTAINED-001.C3", tr)) > 0; got != x.bad {
+			t.Errorf("%s: judged a departure %v, want %v", x.name, got, x.bad)
+		}
+	}
+}
+
+// OBL-OBJECTIVE-001.C6, OBL-SAFETY-001.C9: a silent meter excuses no more
+// than its load can be drawing of an import the site reading shows.
+func TestASilentMeterExcusesOnlyItsOwnDrawOfAnImport(t *testing.T) {
+	for _, x := range []struct {
+		name string
+		grid float64
+		bad  bool
+	}{
+		{"positive: the other load's excess shows", 4600, true},
+		{"boundary: one watt past what it hides", 1000 + 1380 + tolW + 1, true},
+		{"boundary: what it hides", 1000 + 1380 + tolW, false},
+	} {
+		for _, id := range []string{"OBL-OBJECTIVE-001.C6", "OBL-SAFETY-001.C9"} {
+			tr := written(900, combo{pairing: "P1", limit: "I"}, func(_ int, s *rs.Sample, a, b *rs.LoadSample) {
+				runs(a, 4600, 4600)
+				runs(b, 1380, 1380)
+				b.MeterFresh, b.MeterW = false, 1380
+				s.GridNowW = x.grid
+			})
+			tr.importLimit = 1000
+			if id == "OBL-OBJECTIVE-001.C6" {
+				// No limit here: the import no load is entitled to.
+				for k := range tr.s {
+					tr.s[k].GridNowW -= 1000
+				}
+			}
+			if got := len(judged(t, id, tr)) > 0; got != x.bad {
+				t.Errorf("%s, %s: judged a departure %v, want %v", id, x.name, got, x.bad)
+			}
+		}
 	}
 }

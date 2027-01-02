@@ -537,10 +537,10 @@ func TestFloorFiguresEndNeverAboveStart(t *testing.T) {
 	}
 }
 
-// REQ-FLOOR-HOLD-BOUND-001.C2: the time bound applies whatever the other loads
-// have to give. Within it the hold waits on their spare, which covers all the
-// import here; at it the load stops.
-func TestAFloorHoldWaitsOnOtherLoadsOnlyWithinItsBounds(t *testing.T) {
+// REQ-FLOOR-HOLD-BOUND-001.C2: once a spell runs the time bound applies
+// whatever other loads are counted to give: their spare, which covers all the
+// import here, comes out of the energy tally only.
+func TestAFloorHoldsTimeBoundWaitsOnNoOtherLoad(t *testing.T) {
 	for _, x := range []struct {
 		name  string
 		spare float64
@@ -548,7 +548,7 @@ func TestAFloorHoldWaitsOnOtherLoadsOnlyWithinItsBounds(t *testing.T) {
 		stops bool
 	}{
 		{"positive: another's spare covers, at the time bound", 2000, 601, true},
-		{"near-miss: within the bound it waits", 2000, 590, false},
+		{"near-miss: within the bound", 2000, 590, false},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			h := newHoldRig(t)
@@ -564,19 +564,31 @@ func TestAFloorHoldWaitsOnOtherLoadsOnlyWithinItsBounds(t *testing.T) {
 	}
 }
 
-// REQ-FLOOR-HOLD-BOUND-001.C1, .C2,
-// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a hold holds its load at
-// the floor while other loads still have power to turn down that would cover
-// the import.
-func TestAHoldKeepsItsFloorWhileOthersHaveMoreToGive(t *testing.T) {
-	h := newHoldRig(t)
-	h.shed = Share{Set: true, Others: []Peer{{LevelW: 7400, SpareW: 6000, FloorW: 1400}}}
-	var got float64
-	var on bool
-	for sec := 0; sec <= 60; sec += 5 {
-		got, on = h.hold(sec, h.rd(1400, sec), h.rd(1400, sec), 2000, 0)
-	}
-	if !on || got != h.cfg.FloorW {
-		t.Errorf("held %v at %v W, want held at the floor %v W", on, got, h.cfg.FloorW)
+// REQ-FLOOR-HOLD-BOUND-001.C3,
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: surplus counts what gives
+// way before the load, so that covering the floor there is no spell, and one
+// watt short there is; re-ticking changes neither (hold checks it every tick).
+func TestPowerThatGivesWayFirstCountsTowardsTheFloor(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		yield float64
+		on    bool
+	}{{"boundary: exactly covering", 200, false}, {"boundary: one watt short", 199, true}} {
+		h := newHoldRig(t)
+		// The load draws 1400 W with 100 W imported: 1300 W of surplus
+		// against a 1400 W floor and a 100 W margin.
+		h.shed = Share{Set: true, YieldW: c.yield}
+		var got float64
+		var on bool
+		for sec := 0; sec <= 60; sec += 5 {
+			got, on = h.hold(sec, h.rd(100, sec), h.rd(1400, sec), 2000, 0)
+		}
+		want := 2000.0
+		if c.on {
+			want = h.cfg.FloorW
+		}
+		if on != c.on || got != want {
+			t.Errorf("%s: held %v at %v W, want held %v at %v W", c.name, on, got, c.on, want)
+		}
 	}
 }

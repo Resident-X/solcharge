@@ -288,6 +288,11 @@ type State struct {
 	// sustain began, zero with none, and SpellImportWh its unintended import.
 	SpellSince    time.Time
 	SpellImportWh float64
+	// Yields is [Share.YieldW] as it stood at each site measurement still in
+	// the smoothing span, so that a measurement is judged with what could
+	// give way when it was taken (Config.FloorHold). It is evidence, not part
+	// of a spell.
+	Yields []Yield
 	// LastTick is the previous tick, and LastFresh whether its site and load
 	// measurements were both fresh: import accrues only between fresh ticks.
 	LastTick  time.Time
@@ -517,6 +522,39 @@ func (s State) inForce(cfg Config, i int, t time.Time) bool {
 // Stopped ends any spell at the floor: the load has stopped.
 func (s State) Stopped() State {
 	s.SpellSince, s.SpellImportWh = time.Time{}, 0
+	return s
+}
+
+// Yield is the power that gave way before a load at one site measurement.
+type Yield struct {
+	At time.Time
+	W  float64
+}
+
+// yieldAt is the power recorded as giving way at the measurement taken at.
+func (s State) yieldAt(at time.Time) float64 {
+	for _, y := range s.Yields {
+		if y.At.Equal(at) {
+			return y.W
+		}
+	}
+	return 0
+}
+
+// noteYield records w against the newest measurement of the window, replacing
+// what an earlier tick recorded for it, and drops what has left the span. The
+// record is a new one: the state it came from is not written to.
+func (s State) noteYield(at time.Time, w float64, span time.Duration) State {
+	var out []Yield
+	for _, y := range s.Yields {
+		if !y.At.Equal(at) && !y.At.Before(at.Add(-span)) {
+			out = append(out, y)
+		}
+	}
+	if w > 0 {
+		out = append(out, Yield{at, w})
+	}
+	s.Yields = out
 	return s
 }
 
@@ -941,7 +979,12 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 }
 
 // FloorHold bounds a spell at the floor that surplus, with the grid draw the
-// load's guaranteed draw entitles, does not sustain. Each direction takes the
+// load's guaranteed draw entitles, does not sustain. Surplus counts, beside
+// what the load itself draws and what is exported, the power other loads give
+// up before this one is stopped ([Share.YieldW]): while that sustains the
+// floor there is no spell, no ceiling and no bound running. That one
+// judgement starts and ends a spell; once one runs, its bounds wait on no
+// other load. Each direction takes the
 // end of the load's range that keeps it from its own failure
 // (DEC-SURPLUS-PAIRS-SITE-AND-LOAD-MEASUREMENTS-CONSERVATIVELY). A spell
 // begins when the mean surplus of the current run over the smoothing span up
@@ -997,6 +1040,9 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 	// already running, which it keeps
 	// (DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN).
 	idle := in.Satisfied && in.DrawFresh && !cfg.Drawing(in.Draw.Value)
+	if in.GridFresh {
+		s = s.noteYield(in.Grid.Received, in.Shed.YieldW, cfg.Site.Smooth)
+	}
 	if !(cmdW > 0) || g >= cfg.FloorW {
 		return cmdW, false, s.Stopped()
 	}
@@ -1005,7 +1051,7 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 	}
 	if fresh {
 		covers := func(surplusW float64) bool { return cfg.step(surplusW+g-cfg.ExportMarginW) >= cfg.FloorW }
-		if starts, ends, ok := cfg.floorJudge(in.Window, covers); ok {
+		if starts, ends, ok := cfg.floorJudge(in.Window, s.yieldAt, covers); ok {
 			switch {
 			case !s.SpellSince.IsZero() && ends:
 				s = s.Stopped()
@@ -1026,9 +1072,8 @@ func (cfg Config) FloorHold(in Inputs, cmdW float64, s State, now time.Time) (fl
 	if s.SpellSince.IsZero() {
 		return cmdW, false, s
 	}
-	// REQ-FLOOR-HOLD-BOUND-001 states no exception: the bounds always apply,
-	// and until them the load is held at most at its floor, whatever other
-	// loads have still to give.
+	// REQ-FLOOR-HOLD-BOUND-001 states no exception: the bounds of a spell
+	// always apply, and until them the load is held at most at its floor.
 	if cfg.FloorHoldImportWh > 0 && s.SpellImportWh >= cfg.FloorHoldImportWh || now.Sub(s.SpellSince) >= cfg.FloorHoldTime {
 		return 0, true, s
 	}
@@ -1212,7 +1257,7 @@ func floorFigures(x site.Sample) (startW, endW float64) {
 // holds no site measurement: no judgement is made. covers tells whether a
 // surplus sustains the floor.
 // REQ-FLOOR-HOLD-BOUND-001.C3
-func (cfg Config) floorJudge(w site.Window, covers func(surplusW float64) bool) (starts, ends, ok bool) {
+func (cfg Config) floorJudge(w site.Window, yield func(at time.Time) float64, covers func(surplusW float64) bool) (starts, ends, ok bool) {
 	e := w.Evidence()
 	var newest time.Time
 	switch {
@@ -1232,16 +1277,18 @@ func (cfg Config) floorJudge(w site.Window, covers func(surplusW float64) bool) 
 			continue
 		}
 		startW, endW := floorFigures(x)
-		startSum, n = startSum+startW, n+1
-		endSum, paired = endSum+endW, paired+1
+		y := yield(x.At)
+		startSum, n = startSum+startW+y, n+1
+		endSum, paired = endSum+endW+y, paired+1
 	}
 	for _, a := range e.Awaiting {
 		if a.At.Before(from) {
 			continue
 		}
 		startW, endW := floorFigures(a.Sample)
-		startSum, n = startSum+startW, n+1
-		waitingCover = waitingCover && covers(endW)
+		y := yield(a.At)
+		startSum, n = startSum+startW+y, n+1
+		waitingCover = waitingCover && covers(endW+y)
 	}
 	starts = !covers(startSum / float64(n))
 	ends = paired > 0 && waitingCover && covers(endSum/float64(paired))

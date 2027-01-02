@@ -13,6 +13,14 @@ type Share struct {
 	// reductions commanded that the reading cannot yet show, and those
 	// decided earlier in this decision.
 	GivenW float64
+	// YieldW is the surplus-drawn power the other loads give up before this
+	// load is stopped, as the reading and the command record show it before
+	// anything is decided: reductions the reading cannot yet show, every
+	// load's power above its floor and guaranteed draw, and the floor of a
+	// load ranked below this one that may be stopped. Only loads that can be
+	// relied on and follow count. An equal's floor does not: neither goes
+	// before the other.
+	YieldW float64
 	// Self is what this load can still give, and Others what each load still
 	// to be decided can.
 	Self   Peer
@@ -39,10 +47,6 @@ type Peer struct {
 	// HoldW is what a load already held at its floor by the floor hold will
 	// give up when that hold stops it.
 	HoldW float64
-	// KeptW is what a load already decided still has that goes before this
-	// load is stopped: surplus-drawn power above its floor, and its floor
-	// where it ranks below this load.
-	KeptW float64
 }
 
 // path is which reduction is taking the excess.

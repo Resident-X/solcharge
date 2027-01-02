@@ -27,7 +27,6 @@ func (l *Loop) decideShared(ps []pending, giveWay []int, now time.Time) {
 	peers := make([]continuous.Peer, len(ps))
 	known := make([]bool, len(ps))
 	given := make([]float64, len(ps))
-	kept := make([]float64, len(ps))
 	for i, p := range ps {
 		if p.claimed {
 			continue // the check commands it: it counts for nothing
@@ -37,12 +36,38 @@ func (l *Loop) decideShared(ps []pending, giveWay []int, now time.Time) {
 		peers[i].Weight = p.in.Standing.Weight
 		given[i] = p.cfg.PendingW(p.in, p.prev, now)
 	}
+	equal := func(i, j int) bool {
+		return ps[j].in.Alloc.Rank == ps[i].in.Alloc.Rank && ps[j].in.Standing.Urgent == ps[i].in.Standing.Urgent
+	}
+	// What gives way before each load, from the reading and the command
+	// record before anything is decided, so that it does not depend on what
+	// this decision goes on to command.
+	place := make([]int, len(ps))
+	for n, i := range giveWay {
+		place[i] = n
+	}
+	yield := make([]float64, len(ps))
+	for i := range ps {
+		for j := range ps {
+			if j == i {
+				continue
+			}
+			yield[i] += given[j]
+			if !known[j] || peers[j].Missed {
+				continue
+			}
+			yield[i] += peers[j].SpareW
+			if place[j] < place[i] && !equal(i, j) && !peers[j].Held {
+				yield[i] += peers[j].FloorW
+			}
+		}
+	}
 	decided := make([]bool, len(ps))
 	for _, i := range giveWay {
 		p := &ps[i]
 		if known[i] {
-			s := continuous.Share{Set: true, Self: peers[i]}
-			for j, o := range ps {
+			s := continuous.Share{Set: true, Self: peers[i], YieldW: yield[i]}
+			for j := range ps {
 				if j == i {
 					continue
 				}
@@ -52,15 +77,11 @@ func (l *Loop) decideShared(ps []pending, giveWay []int, now time.Time) {
 					continue
 				}
 				q := peers[j]
-				equal := o.in.Alloc.Rank == p.in.Alloc.Rank && o.in.Standing.Urgent == p.in.Standing.Urgent
 				if decided[j] {
-					// What it gave is counted; only what it still has is left.
-					q = continuous.Peer{HoldW: q.HoldW, KeptW: kept[j]}
-					if !equal && !peers[j].Held {
-						q.KeptW += math.Min(peers[j].FloorW, o.d.Command.W())
-					}
+					// What it gave is counted; only what its hold stops is left.
+					q = continuous.Peer{HoldW: q.HoldW}
 				}
-				q.Equal = equal
+				q.Equal = equal(i, j)
 				s.Others = append(s.Others, q)
 			}
 			p.in.Shed = s
@@ -69,9 +90,6 @@ func (l *Loop) decideShared(ps []pending, giveWay []int, now time.Time) {
 		decided[i] = true
 		if p.claimed || p.d.Command.Keep() {
 			continue
-		}
-		if known[i] {
-			kept[i] = math.Max(math.Min(peers[i].SpareW, peers[i].SpareW-(peers[i].LevelW-p.d.Command.W())), 0)
 		}
 		cmdW, w := p.prev.Command.W(), p.d.Command.W()
 		switch {

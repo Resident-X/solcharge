@@ -647,18 +647,6 @@ func (tr *trace) steady(k, n int) bool {
 	return true
 }
 
-// freshAll is whether the site measurement and both loads' meters are fresh and
-// neither load is lost.
-func (tr *trace) freshAll(k int) bool {
-	s := tr.s[k]
-	for _, l := range s.Loads {
-		if !l.MeterFresh || l.Lost {
-			return false
-		}
-	}
-	return s.GridFresh
-}
-
 // limitW is the lowest limit on import in force at k, zero for none.
 func (tr *trace) limitW(k int) float64 {
 	lim := tr.importLimit
