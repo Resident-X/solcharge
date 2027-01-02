@@ -79,3 +79,21 @@ func TestAHoldWaitsOnlyWhileOthersCoverTheImport(t *testing.T) {
 		}
 	}
 }
+
+// REQ-CAP-REDUCTION-001.C3, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: a
+// lowest-ranked load a protection forbids a stop gives nothing from its floor
+// under a cap, so the rank above takes the whole excess (boundary: at its
+// floor); one watt above its floor it gives that watt first, and no more
+// (near-miss).
+func TestAProtectedLoadGivesOnlyWhatIsAboveItsFloor(t *testing.T) {
+	const floorW, excessW = 1400.0, 500.0
+	for _, aboveW := range []float64{0, 1} {
+		higher := Peer{LevelW: 3000, SpareW: 1600, FloorW: floorW}
+		low := Peer{LevelW: floorW + aboveW, SpareW: aboveW, FloorW: floorW, Held: true}
+		first := Share{Set: true, Self: low, Others: []Peer{higher}}.owed(excessW, pathCap)
+		next := Share{Set: true, Self: higher, GivenW: first}.owed(excessW, pathCap)
+		if first != aboveW || next != excessW-aboveW {
+			t.Errorf("%v W above the held load's floor: it owes %v W and the rank above %v W, want %v and %v", aboveW, first, next, aboveW, excessW-aboveW)
+		}
+	}
+}

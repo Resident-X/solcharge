@@ -425,7 +425,15 @@ func unclaimedSurplus(loads []Load, pool Pool) float64 {
 func claimGuaranteed(loads []Load, order []int, rem *float64) []float64 {
 	covered := make([]float64, len(loads))
 	for _, i := range order {
-		covered[i] = math.Min(loads[i].GuaranteedW, *rem)
+		w := loads[i].GuaranteedW
+		if c := loads[i].ClaimW; c > 0 {
+			// One capped for drawing less than offered claims its capped
+			// level, on a forced run or other guaranteed draw too: what it
+			// does not draw passes on (REQ-UNCOMMANDED-DRAW-001.C2,
+			// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+			w = math.Min(w, c)
+		}
+		covered[i] = math.Min(w, *rem)
 		*rem -= covered[i]
 	}
 	return covered
