@@ -19,7 +19,11 @@ type siteCheck struct {
 	// on the reading it first fell due on.
 	since   time.Time
 	excessW float64
-	judged  time.Time // the decision last judged, so it is judged once
+	// base is what each load is counted as giving from: the command and draw
+	// when the stretch began, and again each time a reading taken with every
+	// reduction in it is still over the limit.
+	base   []float64
+	judged time.Time // the decision last judged, so it is judged once
 	// open is the decision some member has a part in, and due whether any of
 	// those parts judges it: one left without every member's part fails.
 	open time.Time
@@ -40,6 +44,11 @@ type round struct {
 	missed, stale, within bool
 	importW               float64
 	limitW                float64
+	// nowW is what the load draws under the command in force before this
+	// decision; cutAt its last reduction before it, read the reading's receipt.
+	nowW                     float64
+	cutAt, read              time.Time
+	response, reduceInterval time.Duration
 }
 
 // Join makes the checks of one site's loads judge the site's import limit
@@ -47,7 +56,10 @@ type round struct {
 // decision past the cap time, once every load's command has been judged: no
 // load is above the command it had when the stretch began, and what the loads
 // that follow have been asked to give, counted from no more than each was
-// drawing then, covers the excess, or every load is off. A load that cannot be
+// drawing then, covers the excess, or every load is off. A reading received
+// after the response time of the last reduction, and no sooner than the cap
+// interval after it, that is still over the limit is a further excess, to be
+// covered in the same way from what was in force before it. A load that cannot be
 // relied on (lost, its draw stale, or not following) is credited nothing, and
 // where the excess is not covered must be off or lowered since the stretch
 // began; one inside the interval since its own last reduction need not be off
@@ -79,25 +91,47 @@ func (s *siteCheck) judge(now time.Time) {
 		}
 	}
 	s.judged = now
-	var fallen, excess float64
+	var fallen float64
 	var since time.Time
 	due, allOff := false, true
+	var now0 round
+	var lastCut time.Time
 	for _, c := range s.members {
+		if c.round.cutAt.After(lastCut) {
+			lastCut = c.round.cutAt
+		}
+		if c.round.due {
+			now0 = c.round
+		}
+	}
+	if now0.due {
+		// A new stretch, or a further excess once every reduction shows.
+		switch {
+		case !now0.since.Equal(s.since):
+			s.since, s.excessW, s.base = now0.since, now0.importW-now0.limitW, nil
+			for _, c := range s.members {
+				s.base = append(s.base, math.Min(c.round.drawW, c.round.fromW))
+			}
+		case !lastCut.IsZero() && now0.read.After(lastCut.Add(now0.response)) && now.Sub(lastCut) >= now0.reduceInterval:
+			s.excessW, s.base = now0.importW-now0.limitW, nil
+			for _, c := range s.members {
+				s.base = append(s.base, c.round.nowW)
+			}
+		}
+	}
+	for k, c := range s.members {
 		r := c.round
 		if r.due {
-			due, since, excess = true, r.since, r.importW-r.limitW
+			due, since = true, r.since
 		}
 		unreliable := r.lost || r.stale || r.missed
-		if !unreliable {
-			fallen += math.Max(math.Min(r.drawW, r.fromW)-r.toW, 0)
+		if !unreliable && s.base != nil {
+			fallen += math.Max(s.base[k]-r.toW, 0)
 		}
 		allOff = allOff && (!(r.toW > 0) || r.within || unreliable && r.toW < r.fromW)
 	}
 	if !due {
 		return
-	}
-	if !since.Equal(s.since) {
-		s.since, s.excessW = since, excess
 	}
 	for _, c := range s.members {
 		if r := c.round; r.due && r.toW > r.fromW {
@@ -124,6 +158,9 @@ func (c *Check) part(cfg core.Config, in core.Inputs, now time.Time, toW float64
 		drawW: c.over.drawW, missed: c.follow.missed,
 		stale:   stale(in.LoadDraw, cfg.Load.Draw, now) != "",
 		within:  !c.follow.cutAt.IsZero() && now.Sub(c.follow.cutAt) < cfg.CapInterval,
-		importW: in.Site.Grid.Value, limitW: cfg.ImportLimitW}
+		importW: in.Site.Grid.Value, limitW: cfg.ImportLimitW,
+		nowW:  drawnUnder(cfg, in, now, c.last.W()),
+		cutAt: c.follow.cutAt, read: in.Site.Grid.Received,
+		response: cfg.Control.ResponseTime, reduceInterval: cfg.CapInterval}
 	c.site.judge(now)
 }

@@ -941,7 +941,9 @@ func CapStretchStep(in Inputs, s CapStretch) CapStretch {
 // than the floor. With the draw stale the window counts the load at nothing,
 // so only the excess bounds the reduction. A further reduction within one
 // stretch above the cap waits the configured interval after the last, for a
-// measurement taken after it; the interval spaces reductions within a
+// measurement taken after it, except that a load still gives inside it, on a
+// reading that shows the last cut, where a load still to give holds
+// guaranteed draw ([Share.beforeGuaranteed]); the interval spaces reductions within a
 // stretch only, so once import falls back under the cap the next stretch's
 // first reduction is due the configured time after it begins. It returns the
 // level it reduces to and whether it reduces.
@@ -954,7 +956,8 @@ func (cfg Config) ReduceFor(in Inputs, cmdW float64, s CapStretch, now time.Time
 		return cmdW, false, s // a stale reading reduces nothing; none over the cap
 	}
 	if !(cmdW > 0) || now.Sub(s.OverSince) < cfg.CapTime ||
-		!s.CutAt.IsZero() && (now.Sub(s.CutAt) < cfg.CapInterval || !g.Received.After(s.CutAt)) {
+		!s.CutAt.IsZero() && (now.Sub(s.CutAt) < cfg.CapInterval || !g.Received.After(s.CutAt)) &&
+			!(in.Shed.beforeGuaranteed() && !s.CutAt.IsZero() && cfg.Responded(s.CutAt, g.Received)) {
 		return cmdW, false, s
 	}
 	excessW := g.Value - in.CapW

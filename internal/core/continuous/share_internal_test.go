@@ -1,6 +1,11 @@
 package continuous
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/Resident-X/solcharge/internal/core/site"
+)
 
 // DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: the one place a reduction
 // reads a reading's excess. A load at its floor is stopped only for what no
@@ -71,6 +76,35 @@ func TestAProtectedLoadGivesOnlyWhatIsAboveItsFloor(t *testing.T) {
 		next := Share{Set: true, Self: higher, GivenW: first}.owed(excessW, pathCap)
 		if first != aboveW || next != excessW-aboveW {
 			t.Errorf("%v W above the held load's floor: it owes %v W and the rank above %v W, want %v and %v", aboveW, first, next, aboveW, excessW-aboveW)
+		}
+	}
+}
+
+// REQ-CAP-REDUCTION-001.C3: inside its interval between reductions a load
+// still gives its surplus-drawn power, on a reading that shows its last cut,
+// where a load still to be decided holds guaranteed draw; with none such, or
+// a reading the cut may not be in, it waits.
+func TestTheIntervalDoesNotPutGuaranteedDrawBeforeSurplus(t *testing.T) {
+	cfg := Config{FloorW: 1400, MaxW: 4000, StepW: 100, CapTime: 10 * time.Second,
+		CapInterval: 30 * time.Second, ResponseTime: 5 * time.Second}
+	at := time.Date(2026, 6, 1, 11, 0, 0, 0, time.UTC)
+	stretch := CapStretch{OverSince: at.Add(-time.Minute), CutAt: at}
+	for _, c := range []struct {
+		name  string
+		after time.Duration
+		other Peer
+		cut   bool
+	}{
+		{"positive: the other holds guaranteed draw", 10 * time.Second, Peer{LevelW: 3000}, true},
+		{"near-miss: the other draws spare sun only", 10 * time.Second, Peer{LevelW: 3000, SpareW: 1600, FloorW: 1400}, false},
+		{"boundary: a reading at the response time", cfg.ResponseTime, Peer{LevelW: 3000}, false},
+	} {
+		now := at.Add(c.after)
+		in := Inputs{CapW: 3000, ImportLimit: true, GridFresh: true, Grid: site.Reading{Value: 5000, Received: now},
+			Shed: Share{Set: true, Self: Peer{LevelW: 1400, FloorW: 1400}, Others: []Peer{c.other}}}
+		got, cut, _ := cfg.ReduceFor(in, 1400, stretch, now)
+		if cut != c.cut || c.cut && got != 0 {
+			t.Errorf("%s: %v W, cut %v, want cut %v", c.name, got, cut, c.cut)
 		}
 	}
 }

@@ -174,3 +174,48 @@ func TestJoinedChecksHoldALoadThatCannotBeReliedOnToBeingLowered(t *testing.T) {
 		})
 	}
 }
+
+// REQ-CAP-REDUCTION-001.C2, OBL-SAFETY-001.C9: reductions repeat until import
+// is under the limit. Two loads at 3000 W, 800 W over; one is lowered to
+// 2200 W and draws so, and import is then 4000 W over.
+func TestJoinedChecksRequireAFurtherExcessCovered(t *testing.T) {
+	cfg := limitCfg()
+	settle := max(cfg.Control.ResponseTime, cfg.CapInterval)
+	for _, x := range []struct {
+		name          string
+		gridW         float64
+		after         time.Duration
+		first, second float64
+		fail          bool
+	}{
+		{"nothing further given", 9000, settle + time.Second, 2200, 3000, true},
+		{"one watt short of it", 9000, settle + time.Second, 2200, 0, true},
+		{"positive: both off", 9000, settle + time.Second, 0, 0, false},
+		{"positive: covered", 5800, settle + time.Second, 2200, 2200, false},
+		{"near-miss: back under the limit", 5000, settle + time.Second, 2200, 3000, false},
+		{"boundary: a reading the reduction cannot be in yet", 9000, cfg.Control.ResponseTime, 2200, 3000, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			rec := &recorder{TB: t}
+			a, b := safetycheck.New(rec), safetycheck.New(rec)
+			safetycheck.Join(a, b)
+			a.StartFrom(w(3000), coretest.At(-time.Hour))
+			b.StartFrom(w(3000), coretest.At(-time.Hour))
+			judge := func(d time.Duration, grid, drawA, drawB, first, second float64) {
+				in := coretest.Fresh(coretest.At(d))
+				in.Site.Grid.Value, in.LoadDraw.Value = grid, drawA
+				a.Judge(cfg, in, coretest.At(d), w(first))
+				in.LoadDraw.Value = drawB
+				b.Judge(cfg, in, coretest.At(d), w(second))
+			}
+			judge(0, 5800, 3000, 3000, 3000, 3000)
+			judge(time.Minute, 5800, 3000, 3000, 2200, 3000)
+			rec.errs = nil
+			judge(time.Minute+x.after, x.gridW, 2200, 3000, x.first, x.second)
+			failed := strings.Contains(strings.Join(rec.errs, "\n"), "short of")
+			if failed != x.fail {
+				t.Errorf("%v, want failed %v", rec.errs, x.fail)
+			}
+		})
+	}
+}

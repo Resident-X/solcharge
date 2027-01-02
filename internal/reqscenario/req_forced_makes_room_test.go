@@ -88,9 +88,9 @@ func TestAForcedRunLeavesAGuaranteedDrawAlone(t *testing.T) {
 		run    float64
 		want   string
 	}{
-		{"near-miss: the run is limited", forcedW + p.FloorW + 460, p.FloorW + 460, "is drawing power its schedule guarantees. It can draw more when that ends."},
-		{"boundary: its floor fits exactly", forcedW + p.FloorW, p.FloorW, "is drawing power its schedule guarantees. It can draw more when that ends."},
-		{"boundary: one watt short", forcedW + p.FloorW - 1, 0, "is drawing power its schedule guarantees. It can start when that ends."},
+		{"near-miss: the run is limited", forcedW + p.FloorW + 460, p.FloorW + 460, "Power promised to second is holding it. It can draw more when that ends."},
+		{"boundary: its floor fits exactly", forcedW + p.FloorW, p.FloorW, "Power promised to second is holding it. It can draw more when that ends."},
+		{"boundary: one watt short", forcedW + p.FloorW - 1, 0, "Power promised to second is holding it. It can start when that ends."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

@@ -143,6 +143,19 @@ func weightOf(p Peer) float64 {
 	return 1
 }
 
+// beforeGuaranteed reports whether a load still to be decided holds
+// guaranteed draw, which what this one leaves of an excess would pass to:
+// surplus-drawn power goes first, so this load's interval between reductions
+// does not hold it back (REQ-CAP-REDUCTION-001.C3).
+func (s Share) beforeGuaranteed() bool {
+	for _, o := range s.Others {
+		if o.LevelW-o.SpareW-o.FloorW > 0 {
+			return s.Set
+		}
+	}
+	return false
+}
+
 // holdImport is the import the floor hold counts against this load: what no
 // other load is giving up, can turn down first, or will give up when its own
 // hold stops it, so one import does not stop two loads.

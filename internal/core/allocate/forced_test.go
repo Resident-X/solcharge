@@ -58,7 +58,7 @@ func TestAForcedRunTurnsDownTheNextInPlaceOfAnIgnorer(t *testing.T) {
 			t.Errorf("the guaranteed load is at %v W, want it untouched", res.Grants[1].CeilW)
 		}
 		why := res.Grants[0].Why + res.Grants[0].Holder
-		for _, want := range []string{"low was asked to turn down and has not.", "mid is drawing power its schedule guarantees."} {
+		for _, want := range []string{"low was asked to turn down and has not.", "Power promised to mid is holding it."} {
 			if !strings.Contains(why, want) {
 				t.Errorf("the run says %q, want %q", why, want)
 			}
@@ -118,12 +118,12 @@ func TestOnlyALoadTheRunTurnedDownSaysSo(t *testing.T) {
 			t.Errorf("ceiling %v W, it says %q", res.Grants[1].CeilW, why)
 		}
 	})
-	t.Run("boundary: one that draws nothing is not named as holding the room", func(t *testing.T) {
+	t.Run("boundary: one commanded and drawing nothing is named, as its command holds the room", func(t *testing.T) {
 		idle := roomLoad("idle", 2, 1840)
 		idle.DrawW, idle.Protected, idle.HeldBy = 0, true, "is held by its minimum on time"
 		res, _ := forcedAt(2300, allocate.State{}, forcedLoad(), idle)
-		if said := res.Grants[0].Why + res.Grants[0].Holder; strings.Contains(said, "idle") {
-			t.Errorf("the run says %q, want no load that draws nothing named", said)
+		if said := res.Grants[0].Holder; said != "idle is held by its minimum on time. It can start after that." {
+			t.Errorf("the run says %q", said)
 		}
 	})
 }
@@ -175,5 +175,31 @@ func TestOnlyALoadTheRunLoweredIsBeingTurnedDown(t *testing.T) {
 	res, _ := forcedAt(runW+1380+500, allocate.State{}, run, own)
 	if said := res.Grants[0].Why + res.Grants[0].Holder; strings.Contains(said, "own is being turned down") {
 		t.Errorf("the run says %q of a load it never lowered", said)
+	}
+}
+
+// A load whose command holds the room is named whether or not it draws, with
+// what ends the wait, and a satisfied load keeps its offer
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+// DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN).
+func TestAForcedRunNamesAHolderThatDrawsNothing(t *testing.T) {
+	car := roomLoad("car", 2, 1380)
+	car.DrawW, car.CountA, car.Satisfied = 0, 1380.0/230, true
+	run := forcedLoad()
+	run.FloorW = 1380
+	res, _ := forcedAt(runW, allocate.State{}, run, car)
+	want := "car is not taking power and is still offered some so it can resume. It can start when car is stopped or unplugged."
+	if res.Grants[1].CeilW != 1380 || res.Grants[0].Holder != want {
+		t.Errorf("car at %v W, the run says %q", res.Grants[1].CeilW, res.Grants[0].Holder)
+	}
+	off := car
+	off.CmdW, off.CountA = 0, 0
+	if res, _ := forcedAt(runW, allocate.State{}, run, off); res.Grants[0].Holder != "" {
+		t.Errorf("with nothing offered the run says %q", res.Grants[0].Holder)
+	}
+	promised := car
+	promised.Satisfied, promised.GuaranteedW = false, 1380
+	if res, _ := forcedAt(runW, allocate.State{}, run, promised); !strings.Contains(res.Grants[0].Holder, "Power promised to car is holding it.") {
+		t.Errorf("with a promised draw the run says %q", res.Grants[0].Holder)
 	}
 }

@@ -268,9 +268,9 @@ func holderWords(loads []Load, f int, plan []float64, level float64, turned map[
 	var out []string
 	if level < l.ForcedW-math.Max(l.StepW, 1)/2 {
 		for i, o := range loads {
-			// No load that draws nothing is named; one that cannot be lowered
-			// may be counted without a measurement of its draw.
-			if i == f || o.AmpsPerW <= 0 || !(o.DrawW > 0 || o.CannotReduce && o.CountA > 0) {
+			// A load is named for the room its command or its draw is counted
+			// at, whether or not it draws.
+			if i == f || o.AmpsPerW <= 0 || !(o.CmdW > 0 || o.DrawW > 0 || o.CountA > 0) {
 				continue
 			}
 			switch {
@@ -282,10 +282,14 @@ func holderWords(loads []Load, f int, plan []float64, level float64, turned map[
 				out = append(out, o.Name+" may be drawing power and cannot be turned down. "+then+" when it draws less.")
 			case o.NotFollowing:
 				out = append(out, o.Name+" was asked to turn down and has not. "+then+" when it does.")
+			// The run does not withdraw a satisfied load's offer
+			// (DEC-SATISFIED-LOAD-HOLDS-MINIMUM-OFFER-AND-PASSES-SPARE-DOWN).
+			case o.holdsFloor():
+				out = append(out, o.Name+" is not taking power and is still offered some so it can resume. "+then+" when "+o.Name+" is stopped or unplugged.")
 			case o.Protected && o.HeldBy != "":
 				out = append(out, o.Name+" "+o.HeldBy+". "+then+" after that.")
 			case o.GuaranteedW > 0:
-				out = append(out, o.Name+" is drawing power its schedule guarantees. "+then+" when that ends.")
+				out = append(out, "Power promised to "+o.Name+" is holding it. "+then+" when that ends.")
 			}
 		}
 	}
