@@ -78,8 +78,9 @@ func (l *Loop) decideShared(ps []pending, giveWay []int, now time.Time) {
 				}
 				q := peers[j]
 				if decided[j] {
-					// What it gave is counted; only what its hold stops is left.
-					q = continuous.Peer{HoldW: q.HoldW}
+					// What it gave is counted; only what its hold stops is left,
+					// and the guaranteed draw it holds.
+					q = continuous.Peer{HoldW: q.HoldW, LevelW: max(q.LevelW-q.SpareW-q.FloorW, 0)}
 				}
 				q.Equal = equal(i, j)
 				s.Others = append(s.Others, q)

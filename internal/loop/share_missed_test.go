@@ -98,3 +98,28 @@ func TestWhatGivesWayBeforeALoad(t *testing.T) {
 		}
 	}
 }
+
+// DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+// REQ-CAP-REDUCTION-001.C3: a load decided after one holding guaranteed draw
+// is still told of that draw, so it gives its surplus inside its interval
+// between reductions.
+func TestADecidedLoadsGuaranteedDrawIsStillTold(t *testing.T) {
+	now := coretest.At(time.Minute)
+	var told [2]core.Inputs
+	l := &Loop{steps: map[string]Step{}, lastD: map[string]core.Decision{}}
+	ps := make([]pending, 2)
+	for i, name := range []string{"guaranteed", "surplus"} {
+		in := coretest.Fresh(now)
+		in.LoadDraw.Value = 3000
+		if i == 0 {
+			in.AllowanceW = 3000
+		}
+		ps[i] = pending{name: name, cfg: coretest.Cfg, in: in, prev: core.State{Command: core.Level(3000)}}
+		l.steps[name] = sheds{told: &told[i]}
+	}
+	l.decideShared(ps, []int{0, 1}, now)
+	others := told[1].Shed.Others
+	if len(others) != 1 || others[0].LevelW-others[0].SpareW-others[0].FloorW <= 0 {
+		t.Errorf("the load decided next is told %+v, want the guaranteed draw of the first", others)
+	}
+}

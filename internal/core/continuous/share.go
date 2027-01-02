@@ -82,8 +82,11 @@ func (s Share) owed(excessW float64, p path) float64 {
 	var spare, floors float64
 	var equals []Peer
 	for _, o := range s.Others {
-		if p != pathCut && o.Busy {
-			continue // it cannot give now: the rest take what it would
+		// A busy load cannot give now, so the rest take what it would; but it
+		// still gives its surplus before guaranteed draw is lowered
+		// ([Share.beforeGuaranteed]).
+		if p != pathCut && o.Busy && !(s.Self.guaranteedW() > 0) {
+			continue
 		}
 		spare += o.SpareW
 		floors += floor(o)
@@ -143,13 +146,16 @@ func weightOf(p Peer) float64 {
 	return 1
 }
 
-// beforeGuaranteed reports whether a load still to be decided holds
+// guaranteedW is the part of what the load draws that is guaranteed draw.
+func (p Peer) guaranteedW() float64 { return p.LevelW - p.SpareW - p.FloorW }
+
+// beforeGuaranteed reports whether another load holds
 // guaranteed draw, which what this one leaves of an excess would pass to:
 // surplus-drawn power goes first, so this load's interval between reductions
 // does not hold it back (REQ-CAP-REDUCTION-001.C3).
 func (s Share) beforeGuaranteed() bool {
 	for _, o := range s.Others {
-		if o.LevelW-o.SpareW-o.FloorW > 0 {
+		if o.guaranteedW() > 0 {
 			return s.Set
 		}
 	}

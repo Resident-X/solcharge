@@ -80,6 +80,26 @@ func TestAProtectedLoadGivesOnlyWhatIsAboveItsFloor(t *testing.T) {
 	}
 }
 
+// REQ-CAP-REDUCTION-001.C3: a load holding guaranteed draw, decided before a
+// busy one, leaves it the surplus it will still give; a load drawing surplus
+// takes what the busy one cannot.
+func TestAGuaranteedLoadLeavesABusyLoadItsSurplus(t *testing.T) {
+	busy := Peer{LevelW: 2400, SpareW: 1000, FloorW: 1400, Busy: true}
+	for _, c := range []struct {
+		name string
+		self Peer
+		want float64
+	}{
+		{"positive: guaranteed draw", Peer{LevelW: 2000}, 0},
+		{"near-miss: surplus only", Peer{LevelW: 2000, SpareW: 600, FloorW: 1400}, 500},
+	} {
+		s := Share{Set: true, Self: c.self, Others: []Peer{busy}}
+		if got := s.owed(500, pathCap); got != c.want {
+			t.Errorf("%s: owed %v W of 500, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // REQ-CAP-REDUCTION-001.C3: inside its interval between reductions a load
 // still gives its surplus-drawn power, on a reading that shows its last cut,
 // where a load still to be decided holds guaranteed draw; with none such, or
