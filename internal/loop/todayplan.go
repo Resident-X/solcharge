@@ -417,6 +417,11 @@ func (l *Loop) judgedInputs(name string, snap load.Snapshot) core.Inputs {
 	}
 	// A load that has never reported is not known to lack a pass.
 	in.Uncommissioned, in.UnderCheck = !covered && !r.LastReport.IsZero(), l.o.Loads.Claimed(name)
+	for n, w := range l.gives {
+		if n != name {
+			in.OthersGiveW += w
+		}
+	}
 	return in
 }
 
@@ -441,8 +446,9 @@ func (l *Loop) holdRows(rows []TodayDemand, name string, cfg core.Config, in cor
 		if td.Entry.Kind == demand.KindRun && in.Request.Kind == core.RequestNone {
 			asked.Request = core.Request{Kind: core.RequestForced, W: td.Entry.PowerW}
 		}
-		// A scheduled run lowers no other load, so it is judged by the room
-		// there is now; a demand waits for room another load will give up.
+		// A scheduled run turns other loads' surplus-drawn power down at once,
+		// so it is judged by the room that leaves; a demand waits for room
+		// another load will give up.
 		var run core.ForcedRun
 		var held bool
 		if td.Entry.Kind == demand.KindRun {

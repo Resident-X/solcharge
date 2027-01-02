@@ -523,7 +523,8 @@ func (cfg Config) HeldNow(in Inputs, prev State, now time.Time, decidedW float64
 	case RequestStop:
 		return ForcedRun{Hold: cfg.StopNow(in, prev, now)}
 	case RequestNone:
-		in.Request, in.Standing.RunW = Request{Kind: RequestForced, W: cfg.CeilingW()}, 0
+		// A demand turns no other load down.
+		in.Request, in.Standing.RunW, in.OthersGiveW = Request{Kind: RequestForced, W: cfg.CeilingW()}, 0, 0
 	}
 	run := cfg.ForcedRunNow(in, prev, now)
 	if run.Limit.LevelW > 0 {
@@ -592,6 +593,10 @@ type ForcedRun struct {
 // fail-safe that keeps the load lower still is given as its hold. It commands
 // nothing.
 func (cfg Config) ForcedRunNow(in Inputs, prev State, now time.Time) ForcedRun {
+	if req, _ := effectiveRequest(in); req.Kind == RequestForced {
+		in.SiteRoom.W += in.OthersGiveW
+		in.Site.Grid.Value -= in.OthersGiveW
+	}
 	ctl := cfg.controlFor(prev, in.Observed.StepW)
 	k := cfg.controllerFor(ctl)
 	g := cfg.guaranteedDraw(in, now)

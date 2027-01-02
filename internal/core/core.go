@@ -618,6 +618,12 @@ type Inputs struct {
 	// SiteRoom is what the other loads leave of the site's hard limit, as the
 	// load gate counts them; unset for no limit.
 	SiteRoom Room
+	// OthersGiveW is the surplus-drawn power the other loads would give up for
+	// a forced run, which a preview of one counts as room
+	// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME,
+	// OBL-USABILITY-001.C3). The decision does not read it: it starts nothing
+	// before a reading shows the room.
+	OthersGiveW float64
 	// Alloc is what the cross-load allocator lets the load do; unset, nothing
 	// beyond the load's own controller limits it.
 	Alloc Allocation

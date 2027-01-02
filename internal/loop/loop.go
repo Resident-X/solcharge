@@ -225,6 +225,9 @@ type Loop struct {
 	steps map[string]Step
 	alloc allocate.State           // the allocator's memory between decisions
 	lastD map[string]core.Decision // each load's latest decision, for what holds it
+	// gives is, per load, the surplus-drawn power it would give up for a forced
+	// run, as the last allocation found it.
+	gives map[string]float64
 	// offeredMost is, for each deadline load, whether its command is the most,
 	// or came down from there by the underdraw headroom alone, for how the learner
 	// judges its draw.
@@ -306,6 +309,7 @@ func New(o Options) *Loop {
 	l := &Loop{o: o, bound: o.Loads.DecisionBound(), states: map[string]core.State{}, steps: map[string]Step{},
 		conds: map[string]map[load.ConditionKind]string{}, uncomm: map[string]bool{}, noProg: map[string]noProgressSpell{}, checking: map[string]bool{}, failedCheck: map[string]string{}, log: newReporter(o.Log),
 		lastD:       map[string]core.Decision{},
+		gives:       map[string]float64{},
 		offeredMost: map[string]bool{},
 		houseOver:   o.Loads.Tuning().HouseLoadMeanTime,
 		held:        map[string]float64{},
@@ -920,6 +924,14 @@ func (l *Loop) allocate(snap load.Snapshot, ps []pending, now time.Time) (order,
 			ld.ForcedW = p.cfg.ForcedW(in, p.prev, heldOff, ld.Protected, now)
 		}
 		loads[i] = ld
+		l.gives[p.name] = 0
+		if !ld.Forced && !ld.CannotReduce && !ld.Satisfied {
+			kept := ld.GuaranteedW
+			if ld.Protected {
+				kept = max(kept, ld.FloorW)
+			}
+			l.gives[p.name] = max(ld.CmdW-kept, 0)
+		}
 	}
 	// Each load is counted at its draw when the site measurement was taken,
 	// the lower of its measurements either side, and a site measurement is used

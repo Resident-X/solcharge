@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Resident-X/solcharge/internal/core"
+	"github.com/Resident-X/solcharge/internal/core/request"
 	"github.com/Resident-X/solcharge/internal/core/site"
 	"github.com/Resident-X/solcharge/internal/load"
 	"github.com/Resident-X/solcharge/internal/simsite"
@@ -204,6 +205,22 @@ func TestAForcedRunAskedSecondTurnsTheSurplusLoadDown(t *testing.T) {
 				t.Errorf("the car draws %v W and the run %v W, want %v and %v", car, vanW, c.car, c.other)
 			}
 		})
+	}
+}
+
+// OBL-USABILITY-001.C3, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME: the
+// preview of a forced run beside a load drawing surplus counts the room that
+// load would give up.
+func TestAForcedRunPreviewCountsTheSurplusLoadTurningDown(t *testing.T) {
+	const limit = 4600 + 2300
+	p := limitedPairWith(t, limit, daytime("car solar", "car"), "", "    - {load: car, demand: car solar}\n")
+	if car, _ := p.within(t, 9*time.Minute, limit); car != 4600 {
+		t.Fatalf("the car draws %v W, want 4600", car)
+	}
+	got, err := p.loop.PreviewRequest("van", request.Request{Kind: request.Forced, W: 4600, For: time.Hour})
+	p.loop.Stop()
+	if err != nil || got.Limit.Holds() {
+		t.Errorf("the preview says %+v (%v), want the run at its full power", got.Limit, err)
 	}
 }
 
