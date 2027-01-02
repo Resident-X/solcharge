@@ -60,6 +60,7 @@ func askedAfter(t *testing.T, r *rs.Rig, from time.Duration, run time.Duration) 
 	return first - second, asked
 }
 
+// REQ-CAP-REDUCTION-001.C1.
 func TestALoadThatIgnoresItsReductionDelaysTheNextByOneResponseTime(t *testing.T) {
 	t.Parallel()
 	for _, lim := range hostileLimits {
@@ -99,6 +100,7 @@ func TestALoadThatIgnoresItsReductionDelaysTheNextByOneResponseTime(t *testing.T
 
 // A load that follows at the response time costs the next nothing; one that
 // follows a measurement later has it lowered and then restored.
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME)
 func TestALoadThatFollowsLateIsNotCountedUntilItsDrawComesDown(t *testing.T) {
 	t.Parallel()
 	const response = 90 * time.Second
@@ -143,6 +145,7 @@ func TestALoadThatFollowsLateIsNotCountedUntilItsDrawComesDown(t *testing.T) {
 
 // A load that stops reporting counts for nothing at once, and one that obeys
 // again is counted again.
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME)
 func TestALoadThatStopsReportingIsNotWaitedFor(t *testing.T) {
 	t.Parallel()
 	const response = 180 * time.Second
@@ -164,6 +167,7 @@ func TestALoadThatStopsReportingIsNotWaitedFor(t *testing.T) {
 }
 
 // Deciding again on unchanged readings takes nothing more from either.
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME)
 func TestAnIgnorersExcessIsTakenOnce(t *testing.T) {
 	t.Parallel()
 	const response = 90 * time.Second
@@ -272,6 +276,7 @@ func TestAForcedRunLeavesAProtectedLoadItsFloor(t *testing.T) {
 // A higher-ranked load drawing spare sun that ignores its reduction is counted
 // on for none of that spare either: the lower-ranked guaranteed draw is lowered
 // one response time later.
+// (OBL-SAFETY-001.C9)
 func TestAnIgnorersSpareIsNotCountedOn(t *testing.T) {
 	t.Parallel()
 	const response, limit = 90 * time.Second, 500.0

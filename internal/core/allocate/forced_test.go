@@ -28,6 +28,7 @@ func forcedAt(limitW float64, st allocate.State, loads ...allocate.Load) (alloca
 // A load that has not followed is counted at what it draws, and the next in
 // order is turned down in its place: never a guaranteed draw, and the words
 // name both.
+// (REQ-LIMITED-FORCED-RUN-001.C1)
 func TestAForcedRunTurnsDownTheNextInPlaceOfAnIgnorer(t *testing.T) {
 	low, mid := roomLoad("low", 3, 2300), roomLoad("mid", 2, 2300)
 	const limit = 2300 + 2300 + 1380
@@ -66,6 +67,7 @@ func TestAForcedRunTurnsDownTheNextInPlaceOfAnIgnorer(t *testing.T) {
 }
 
 // Members of one rank are turned down together, by their weights.
+// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME)
 func TestAForcedRunTurnsDownOneRankTogetherByWeight(t *testing.T) {
 	member := func(name string, weight, cmdW float64) allocate.Load {
 		l := roomLoad(name, 2, cmdW)
@@ -95,6 +97,7 @@ func TestAForcedRunTurnsDownOneRankTogetherByWeight(t *testing.T) {
 
 // A load says turned down or off only where the run turned it down or off,
 // and goes on saying so while it is held there.
+// (REQ-LOSS-BY-CONSTRAINT-001.C1)
 func TestOnlyALoadTheRunTurnedDownSaysSo(t *testing.T) {
 	const limit = runW + 1840
 	run := forcedLoad()
