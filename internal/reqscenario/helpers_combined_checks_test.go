@@ -1108,8 +1108,10 @@ func checks() []check {
 			}
 			for j := k - 59; j <= k; j++ {
 				// The loads measured share the lesser of the import and their
-				// draw; a silent load's latest draw is counted whole as import
-				// beside it, as the system books it, and a lost load has none.
+				// draw, and a lost load has none. A silent load's latest draw is
+				// counted whole as import beside it, even while the site
+				// exports: REQ-IMPORT-CONSERVATION-001.C1 holds "with fresh
+				// measurements", which a silent load has not.
 				measured, last := 0.0, 0.0
 				for i := range 2 {
 					switch l := tr.l(j, i); {

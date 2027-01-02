@@ -396,7 +396,8 @@ func TestAStopSurplusCannotCarryIsNoTurn(t *testing.T) {
 }
 
 // REQ-IMPORT-CONSERVATION-001.C1: beside the measured loads' share of the
-// import, a silent load's latest draw is booked whole, as the system books it.
+// import, a silent load's latest draw is booked whole, as the system books it;
+// the clause holds "with fresh measurements", which a silent load has not.
 func TestASilentLoadsLatestDrawIsAttributedAsImport(t *testing.T) {
 	for _, x := range []struct {
 		name          string
