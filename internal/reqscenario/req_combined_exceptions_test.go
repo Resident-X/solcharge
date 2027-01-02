@@ -214,18 +214,22 @@ func TestFreedWaitsForAnUnderDrawThatLasted(t *testing.T) {
 // where the other load's surplus-drawn power does not cover the excess.
 func TestALimitExcusesAProtectedStopOnlyForWhatTheOtherCannotGive(t *testing.T) {
 	for _, x := range []struct {
-		name  string
-		gridW float64
-		bad   bool
+		name   string
+		gridW  float64
+		forced bool
+		bad    bool
 	}{
-		{"positive: the other covers the excess", 4000, true},
-		{"near-miss: it covers exactly", 2000 + 4600, true},
-		{"one watt more than it has", 2000 + 4602, false},
+		{"positive: the other covers the excess", 4000, false, true},
+		{"near-miss: it covers exactly", 2000 + 4600, false, true},
+		{"one watt more than it has", 2000 + 4602, false, false},
+		{"a forced run could give way", 4000, true, true},
+		{"one watt more than a forced run has", 2000 + 4602, true, false},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			// The on/off load has just started, then is stopped.
 			tr := written(3, combo{pairing: "P2"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
 				s.GridW = x.gridW
+				a.ForcedHeld = x.forced
 				runs(a, 4600, 4600)
 				switch k {
 				case 1:
@@ -268,6 +272,101 @@ func TestTheHardLimitExcusesOnlyWhatIsOverIt(t *testing.T) {
 			tr.c.forcedOn, tr.siteLimitW = 0, 8200
 			tr.p[0].CountedPerW, tr.p[1].CountedPerW = 1, 1
 			if got := len(judged(t, "OBL-OBJECTIVE-001.C7", tr)) > 0; got != x.bad {
+				t.Errorf("failed %v, want %v", got, x.bad)
+			}
+		})
+	}
+}
+
+// REQ-FLOOR-HOLD-BOUND-001.C2, REQ-ENTITLEMENT-OWN-LOAD-001.C1: a silent meter
+// excuses neither an endless hold nor an offer no surplus can carry.
+func TestASilentMeterExcusesOnlyWhatItHides(t *testing.T) {
+	for _, x := range []struct {
+		name           string
+		n              int
+		silent         int // the load whose meter is silent
+		level, surplus float64
+		bad            bool
+	}{
+		{"its own meter, held past the time", 900, 0, 1380, 0, true},
+		{"near-miss: within the time", 500, 0, 1380, 0, false},
+		{"the other's meter, offered above the surplus", 300, 1, 3000, 2000, true},
+		{"positive: the other's meter, offered within it", 300, 1, 2000, 2000, false},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(x.n, combo{pairing: "P1"}, func(_ int, s *rs.Sample, a, b *rs.LoadSample) {
+				b.ForcedHeld = true
+				runs(a, x.level, x.level)
+				runs(b, 4600, 4600)
+				s.Loads[x.silent].MeterFresh = false
+				s.SurplusW, s.GridNowW = x.surplus, a.DrawW+b.DrawW-x.surplus
+			})
+			if got := tr.entitled().bad; (len(got) > 0) != x.bad {
+				t.Errorf("failed %v, want %v", got, x.bad)
+			}
+		})
+	}
+}
+
+// OBL-OBJECTIVE-001.C7: two entitled draws share the hard limit's excess.
+func TestTheHardLimitsExcessIsTakenOnceBetweenTwoEntitledDraws(t *testing.T) {
+	for _, x := range []struct {
+		name string
+		a, b float64 // what each gives of 1000 W over
+		bad  bool
+	}{
+		{"positive: shared", 500, 500, false},
+		{"each takes the whole", 1000, 1000, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(2, combo{pairing: "P1"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
+				s.GridFresh = false
+				a.ForcedHeld, b.Urgent = true, true
+				runs(a, 4600, 4600)
+				runs(b, 4600, 4600)
+				if k == 1 {
+					runs(a, 4600-x.a, 4600-x.a)
+					runs(b, 4600-x.b, 4600-x.b)
+				}
+			})
+			tr.siteLimitW = 8200
+			tr.p[0].CountedPerW, tr.p[1].CountedPerW = 1, 1
+			if got := judged(t, "OBL-OBJECTIVE-001.C7", tr); (len(got) > 0) != x.bad {
+				t.Errorf("failed %v, want %v", got, x.bad)
+			}
+		})
+	}
+}
+
+// REQ-IMPORT-CUT-001.C3: an on/off load that goes off excuses the export of
+// its draw only beyond what was still owed.
+func TestAnOnOffLoadsStopExcusesOnlyWhatItDrewBeyondWhatWasOwed(t *testing.T) {
+	for _, x := range []struct {
+		name            string
+		given, exported float64 // what the continuous load gives, and what is exported after
+		bad             bool
+	}{
+		{"positive: 400 W owed of its 2000 W", 100, 1700, false},
+		{"more than it drew beyond what was owed", 100, 2000, true},
+		{"nothing owed: it had no cause to go", 2300, 1700, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			tr := written(100, combo{pairing: "P2"}, func(k int, s *rs.Sample, a, b *rs.LoadSample) {
+				s.SurplusW = 9000
+				if k < 40 {
+					runs(a, 4600, 4600)
+					runs(b, 2000, 2000)
+					return
+				}
+				runs(a, 4600-x.given, 4600-x.given)
+				if k == 40 {
+					a.Binding, s.GridW = "import-cut", 500
+				}
+				if k >= 65 {
+					s.GridNowW = -x.exported
+				}
+			})
+			if got := judged(t, "REQ-IMPORT-CUT-001.C3", tr); (len(got) > 0) != x.bad {
 				t.Errorf("failed %v, want %v", got, x.bad)
 			}
 		})

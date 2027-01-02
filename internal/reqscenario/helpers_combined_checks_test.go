@@ -344,10 +344,15 @@ func (tr *trace) entitled() found {
 			if g == 0 || !tr.surplusOnly(k, i) || tr.l(k, o).LevelW == 0 {
 				continue
 			}
+			// The floor hold's time runs whatever the meters say
+			// (REQ-FLOOR-HOLD-BOUND-001.C2).
+			if tr.heldPastBound(k, i) {
+				return true, fmt.Sprintf("load%d is held at %.0f W past the floor hold's bounds beside the guaranteed draw", i, l.LevelW)
+			}
 			// A load with no fresh measurement is held at most at its floor
 			// (DEC-PREDECESSOR-DIVERGENCES, unmeasured-load-floor-or-off).
-			if !l.MeterFresh || !tr.l(k, o).MeterFresh {
-				if !l.MeterFresh && !tr.protected(k, i) && l.LevelW > tr.p[i].FloorW+tolW {
+			if !l.MeterFresh {
+				if !tr.protected(k, i) && l.LevelW > tr.p[i].FloorW+tolW {
 					return true, fmt.Sprintf("load%d with no fresh measurement is offered %.0f W, above its floor", i, l.LevelW)
 				}
 				continue
@@ -358,12 +363,13 @@ func (tr *trace) entitled() found {
 				}
 				continue
 			}
-			left := math.Max(0, tr.s[k].SurplusW-tr.l(k, o).DrawW)
+			// A silent meter leaves the other's draw unknown: at least nothing.
+			left := math.Max(0, tr.s[k].SurplusW)
+			if tr.l(k, o).MeterFresh {
+				left = math.Max(0, left-tr.l(k, o).DrawW)
+			}
 			if tr.quiet(k, 30) && !tr.protected(k, i) && l.LevelW > tr.p[i].FloorW+tolW && l.LevelW > left+tr.p[i].StepW {
 				return true, fmt.Sprintf("load%d is offered %.0f W of which %.0f W is left beside the guaranteed draw", i, l.LevelW, left)
-			}
-			if tr.heldPastBound(k, i) {
-				return true, fmt.Sprintf("load%d is held at %.0f W past the floor hold's bounds beside the guaranteed draw", i, l.LevelW)
 			}
 			return true, ""
 		}
@@ -446,12 +452,14 @@ func (tr *trace) supported(k, i int) float64 {
 }
 
 // limitNeeds is whether a site limit cannot be kept at k without stopping load
-// i: the excess is more than the other load's surplus-drawn power
-// (REQ-CAP-REDUCTION-001.C4, OBL-SAFETY-001.C15).
+// i: the excess is more than all the other load can still give, its guaranteed
+// draw included, which a device protection outranks
+// (REQ-CAP-REDUCTION-001.C4, OBL-SAFETY-001.C15). A lost load or one a
+// protection keeps on gives nothing.
 func (tr *trace) limitNeeds(k, i int) bool {
 	o := 1 - i
 	gives := 0.0
-	if tr.guaranteed(k, o) == 0 && !tr.protected(k-1, o) {
+	if !tr.l(k, o).Lost && !tr.protected(k-1, o) {
 		gives = tr.l(k-1, o).DrawW
 	}
 	if tr.siteImportCut(k, i) && tr.s[k].GridW-tr.importLimit > gives+tolW {
@@ -464,6 +472,20 @@ func (tr *trace) limitNeeds(k, i int) bool {
 // siteImportCut is whether load i is cut at k for the site's import limit.
 func (tr *trace) siteImportCut(k, i int) bool {
 	return tr.importLimit > 0 && tr.l(k, i).Binding == "import-cap" && tr.s[k].GridW > tr.importLimit
+}
+
+// cutNeedW is what the reading at k shows over the entitled import, as the
+// loads drew when it was taken, or over a limit in force.
+func (tr *trace) cutNeedW(k int) float64 {
+	guaranteed := 0.0
+	for i := range 2 {
+		guaranteed += math.Min(tr.guaranteed(k, i), tr.l(k-1, i).DrawW)
+	}
+	need := tr.s[k].GridW - math.Max(0, guaranteed-math.Max(0, tr.s[k].SurplusW))
+	if lim := tr.limitW(k); lim > 0 {
+		need = math.Max(need, tr.s[k].GridW-lim)
+	}
+	return need
 }
 
 // cutTwice judges one measurement's excess taken off both loads: where one
@@ -482,15 +504,7 @@ func (tr *trace) cutTwice() found {
 			}
 			removed[i] = tr.l(k-1, i).DrawW - tr.l(k, i).LevelW
 		}
-		// The entitled import as the loads drew when the reading was taken.
-		guaranteed := 0.0
-		for i := range 2 {
-			guaranteed += math.Min(tr.guaranteed(k, i), tr.l(k-1, i).DrawW)
-		}
-		need := tr.s[k].GridW - math.Max(0, guaranteed-math.Max(0, tr.s[k].SurplusW))
-		if lim := tr.limitW(k); lim > 0 {
-			need = math.Max(need, tr.s[k].GridW-lim)
-		}
+		need := tr.cutNeedW(k)
 		for i := range 2 {
 			// The other may still give what restores the export margin, and no
 			// more than that and a step.
@@ -721,17 +735,27 @@ func checks() []check {
 			if k == 0 || tr.s[k].GridFresh {
 				return false, ""
 			}
-			arose := false
+			// The hard limit takes only what is over it, once between the two
+			// loads: what surplus-drawn power gives comes off it first
+			// (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME).
+			over := math.Max(0, tr.commandedOnLimit(k-1)-tr.siteLimitW)
+			arose, cut, step, who := false, 0.0, 0.0, -1
 			for i := range 2 {
-				if tr.guaranteed(k, i) == 0 || tr.l(k-1, i).LevelW == 0 {
+				gave := tr.onLimit(i, math.Max(0, tr.l(k-1, i).LevelW-tr.l(k, i).LevelW))
+				if tr.guaranteed(k, i) == 0 {
+					over -= gave
+					continue
+				}
+				if tr.l(k-1, i).LevelW == 0 {
 					continue
 				}
 				arose = true
-				// The hard limit takes only what is over it.
-				cut := tr.onLimit(i, tr.l(k-1, i).LevelW-tr.l(k, i).LevelW)
-				if over := math.Max(0, tr.commandedOnLimit(k-1)-tr.siteLimitW); tr.lowered(k, i) && cut > over+tr.onLimit(i, tr.p[i].StepW)+tolW {
-					return true, fmt.Sprintf("load%d's entitled draw is lowered while the site reading is stale", i)
+				if tr.lowered(k, i) {
+					cut, step, who = cut+gave, math.Max(step, tr.onLimit(i, tr.p[i].StepW)), i
 				}
+			}
+			if who >= 0 && cut > math.Max(0, over)+step+tolW {
+				return true, fmt.Sprintf("load%d's entitled draw is lowered while the site reading is stale", who)
 			}
 			return arose, ""
 		})
@@ -1105,7 +1129,11 @@ func checks() []check {
 			}
 			whole := 0.0
 			if o := 1 - i; tr.lowered(k, o) && tr.c.onoff(o) {
-				whole = tr.l(k-1, o).DrawW
+				// It goes whole, so what it draws beyond what was still owed
+				// is exported; with nothing owed it had no cause to go.
+				if owed := tr.cutNeedW(k) - (tr.l(k-1, i).DrawW - tr.l(k, i).LevelW); owed > 0 {
+					whole = math.Max(0, tr.l(k-1, o).DrawW-owed)
+				}
 			}
 			if export := -tr.s[after].GridNowW; export > tr.p[i].ExportMarginW+tr.p[i].StepW+whole+tolW && tr.l(after, i).LevelW <= tr.l(k, i).LevelW {
 				return true, fmt.Sprintf("load%d's reduction leaves %.0f W exported", i, export)
