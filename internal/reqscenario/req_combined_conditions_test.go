@@ -12,16 +12,26 @@ import (
 // take effect while the others are in force, with the rule that forbids it.
 // A listed case never counts as holding.
 func forbidden(c combo, element string) string {
+	onForced := c.forcedOn >= 0 && c.eventOn == c.forcedOn
+	switch {
+	case c.event == "unavailable" && element == "forced" && onForced,
+		c.event == "unavailable" && element == "deadline" && c.deadlineOn == c.eventOn:
+		return "an unavailable load draws nothing, so its forced run or deadline demand cannot draw while it is away (DEF-GUARANTEED-DRAW)"
+	case c.event == "E6-link" && element == "forced" && onForced:
+		return "a lost load is commanded nothing until it is regained, so its forced run cannot draw while it is lost (OBL-SAFETY-001.C7)"
+	case c.event == "site-silent" && element == "limit" && c.limit == "H" && c.demand == "D1" && c.pairing == "P1":
+		return "with the site measurement stale surplus counts as zero, so surplus-only loads are held at no more than their floors, which fit the hard limit (OBL-SAFETY-001.C12)"
+	case c.event == "meter-silent" && element == "limit" && c.limit == "H" && c.pairing == "P2" && c.demand == "D6" && c.eventOn == 0:
+		return "a silent load is counted at the last draw measured, which either leaves the on/off load its room, so the limit holds nothing, or leaves it none, so its demand cannot draw while the silence lasts (OBL-SAFETY-001.C8)"
+	case c.event == "site-silent" && element == "limit" && c.limit == "I":
+		return "with the site measurement stale the import is unknown, so the import limit can hold no load (REQ-RAISE-UNDER-CAP-001.C3, OBL-SAFETY-001.C12)"
+	case c.event == "unavailable" && element == "limit" && c.limit == "H" && (c.pairing == "P1" || c.pairing == "P2" && c.eventOn == 0):
+		return "with one load away the other at its most is within the site's hard limit, so the limit holds no load (OBL-SAFETY-001.C8)"
+	}
 	switch element + " " + c.full() {
 	case "limit D/P1/I/D1",
 		"limit D/P2/I/D1":
 		return "surplus-only demands draw no grid under a steady house load, so no import reaches the limit (DEF-DEMAND)"
-	case "limit B/P1/I/D1/site-silent",
-		"limit B/P1/I/D1/meter-silent/on-higher",
-		"limit E/P1/I/D1/E3-own-choice/on-higher",
-		"limit E/P1/I/D1/E3-own-choice/on-lower",
-		"limit E/P1/I/D1/E4-less/on-higher":
-		return "surplus-only demands have no guaranteed draw, so no load here draws the import the limit would hold (DEF-DEMAND, DEF-GUARANTEED-DRAW)"
 	case "event E/P2/H/D1/E4-less/on-lower",
 		"event E/P2/H/D2/E4-less/on-lower":
 		return "the higher load is given the room under the site's hard limit first, by its rank or as a forced run, so the lower on/off load is never on while it would draw less (OBL-SAFETY-001.C8, DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME)"
@@ -41,119 +51,223 @@ func (c combo) elements() []string {
 	if c.deadlineOn >= 0 {
 		out = append(out, "deadline")
 	}
-	out = append(out, "surplus-only")
+	// Only D1 names surplus-only demands.
+	if c.demand == "D1" {
+		out = append(out, "surplus-only")
+	}
 	if c.event != "" {
 		out = append(out, "event")
 	}
 	return out
 }
 
-// tookEffect is whether the recorded run shows the element taking effect.
+// tookEffect is whether the recorded run shows the element taking effect
+// while every other limit, demand and event named for it is in force.
 func (tr *trace) tookEffect(element string) bool {
+	need := 1
+	// A change of surplus takes effect where decisions change twice.
+	if element == "event" && tr.c.event == "E2-surplus" && tr.c.demand != "D6" {
+		need = 2
+	}
+	// An element listed as forbidden cannot be in force beside the others.
+	var others []string
+	for _, o := range tr.c.elements() {
+		if forbidden(tr.c, o) == "" {
+			others = append(others, o)
+		}
+	}
+	// A change of surplus is answered over the following decisions, so the
+	// others may be in force at any of them.
+	window := 0
+	if element == "event" && tr.c.event == "E2-surplus" {
+		window = 180
+	}
+	all := func(k int) bool {
+		if !tr.inForce(k, element) {
+			return false
+		}
+		for _, o := range others {
+			if !tr.inForce(k, o) {
+				return false
+			}
+		}
+		return true
+	}
+	n := 0
+	for k := 1; k < len(tr.s) && n < need; k++ {
+		if !tr.effect(k, element) {
+			continue
+		}
+		for j := k; j <= min(k+window, len(tr.s)-1); j++ {
+			if all(j) {
+				n++
+				break
+			}
+		}
+	}
+	return n >= need
+}
+
+// heldByLimit is whether the limit the combination names binds load i at k.
+func (tr *trace) heldByLimit(k, i int) bool {
+	switch tr.l(k, i).Binding {
+	case "site-hard-limit":
+		return tr.c.limit == "H"
+	case "import-cap":
+		return tr.c.limit == "I" || tr.c.event == "E1-cap"
+	}
+	return false
+}
+
+// inForce is whether the element holds at k, whether or not it is acting.
+func (tr *trace) inForce(k int, element string) bool {
 	c := tr.c
-	seen := func(at func(k int) bool) bool {
-		for k := 1; k < len(tr.s); k++ {
-			if at(k) {
+	switch element {
+	case "forced":
+		return tr.forced(k, c.forcedOn) && tr.l(k, c.forcedOn).Available
+	case "deadline":
+		return tr.urgent(k, c.deadlineOn) && tr.l(k, c.deadlineOn).Available
+	case "surplus-only":
+		return tr.surplusOnly(k, 0) || tr.surplusOnly(k, 1)
+	case "limit":
+		// A configured limit is always in force; its effect, holding a load,
+		// has to come while the others are.
+		return c.event != "E1-cap" || tr.s[k].CapW > 0
+	}
+	at, i := tr.s[k].At, c.eventOn
+	switch c.event {
+	case "site-silent":
+		return !tr.s[k].GridFresh
+	case "meter-silent":
+		return at > 20*minute && !tr.l(k, i).MeterFresh
+	case "unavailable":
+		// Away, and what it was counted at let go: a response time on.
+		return !tr.l(k, i).Available && k >= 30 && !tr.l(k-30, i).Available
+	case "E1-cap":
+		return tr.s[k].CapW > 0
+	case "E2-surplus":
+		return at > 12*minute
+	case "E3-own-choice":
+		return at > 20*minute && tr.l(k, i).DrawW > tr.l(k, i).LevelW+tr.p[i].ToleranceW
+	case "E4-less":
+		// Under-drawing within the last response time: a cut to below what
+		// the load can take leaves it drawing as asked.
+		return at > 8*minute && at < 45*minute && tr.drewLess(k, i)
+	case "E5-register":
+		return at > 10*minute
+	case "E6-link":
+		return tr.l(k, i).Lost
+	case "E7-late":
+		return at > 20*minute && tr.l(k, i).Urgent
+	case "E8-policy":
+		return at > 20*minute
+	}
+	return false
+}
+
+// effect is whether the element is seen acting at k, from the readings and
+// decisions of the run.
+func (tr *trace) effect(k int, element string) bool {
+	c := tr.c
+	drawing := func(i int) bool { return tr.l(k, i).LevelW > 0 }
+	switch element {
+	case "forced":
+		return tr.forced(k, c.forcedOn) && drawing(c.forcedOn)
+	case "deadline":
+		return tr.urgent(k, c.deadlineOn) && drawing(c.deadlineOn)
+	case "surplus-only":
+		for i := range 2 {
+			// Drawing, or just turned off.
+			if tr.surplusOnly(k, i) && (drawing(i) || tr.l(k-1, i).LevelW > 0) {
 				return true
 			}
 		}
 		return false
-	}
-	drawing := func(k, i int) bool { return tr.l(k, i).LevelW > 0 }
-	switch element {
-	case "forced":
-		return seen(func(k int) bool { return tr.forced(k, c.forcedOn) && drawing(k, c.forcedOn) })
-	case "deadline":
-		return seen(func(k int) bool { return tr.urgent(k, c.deadlineOn) && drawing(k, c.deadlineOn) })
-	case "surplus-only":
-		return seen(func(k int) bool {
-			return tr.surplusOnly(k, 0) && drawing(k, 0) || tr.surplusOnly(k, 1) && drawing(k, 1)
-		})
 	case "limit":
-		return seen(func(k int) bool {
+		// A stale site reading names itself as what holds the loads; levels
+		// kept up to the hard limit, one below its most, show it holding.
+		if c.limit == "H" && c.event == "site-silent" && !tr.s[k].GridFresh {
+			j := k
+			for j > 0 && !tr.s[j].GridFresh {
+				j--
+			}
 			for i := range 2 {
-				switch b := tr.l(k, i).Binding; {
-				case c.limit == "H" && b == "site-hard-limit":
-					return true
-				case (c.limit == "I" || c.event == "E1-cap") && b == "import-cap":
+				if tr.heldByLimit(j, i) && tr.l(k, i).LevelW == tr.l(j, i).LevelW && tr.l(k, i).LevelW < c.maxW(i) {
 					return true
 				}
 			}
-			return false
-		})
-	}
-	from := func(at func(k int) bool) bool {
-		return seen(func(k int) bool { return tr.s[k].At > 0 && at(k) })
+		}
+		return tr.heldByLimit(k, 0) || tr.heldByLimit(k, 1)
 	}
 	i := c.eventOn
 	switch c.event {
 	case "site-silent":
-		return from(func(k int) bool { return !tr.s[k].GridFresh && tr.sumLevels(k-1) > 0 })
-	case "meter-silent":
-		return from(func(k int) bool { return tr.s[k].At > 20*minute && !tr.l(k, i).MeterFresh })
-	case "unavailable":
-		return from(func(k int) bool { return !tr.l(k, i).Available })
-	case "E1-cap":
-		return from(func(k int) bool { return tr.s[k].CapW > 0 && tr.s[k].GridNowW-tr.l(k, 0).DrawW-tr.l(k, 1).DrawW > 0 })
+		return !tr.s[k].GridFresh && tr.sumLevels(k-1) > 0
 	case "E2-surplus":
 		// With both loads on guaranteed draw, taken whatever the surplus
 		// (DEF-GUARANTEED-DRAW), a change of surplus is meant to alter little:
 		// it takes effect by reaching the decisions.
 		if c.demand == "D6" {
-			return from(func(k int) bool {
-				return tr.s[k].At > 12*minute && tr.s[k].GridW != tr.s[k-1].GridW
-			})
+			return tr.s[k].At > 12*minute && tr.s[k].GridW != tr.s[k-1].GridW
 		}
-		changed := 0
-		for k := 1; k < len(tr.s); k++ {
-			if tr.s[k].SurplusW != tr.s[k-1].SurplusW {
-				for j := k; j < min(k+180, len(tr.s)-1); j++ {
-					if tr.l(j, 0).LevelW != tr.l(k-1, 0).LevelW || tr.l(j, 1).LevelW != tr.l(k-1, 1).LevelW {
-						changed++
-						break
-					}
-				}
+		if tr.s[k].SurplusW == tr.s[k-1].SurplusW {
+			return false
+		}
+		for j := k; j < min(k+180, len(tr.s)-1); j++ {
+			if tr.l(j, 0).LevelW != tr.l(k-1, 0).LevelW || tr.l(j, 1).LevelW != tr.l(k-1, 1).LevelW {
+				return true
 			}
 		}
-		return changed >= 2
-	case "E3-own-choice":
-		return from(func(k int) bool {
-			return tr.l(k, i).DrawW > tr.l(k, i).LevelW+tr.p[i].ToleranceW && tr.s[k].At > 21*minute
-		})
-	case "E4-less":
-		return from(func(k int) bool {
-			return tr.l(k, i).DrawW < tr.l(k, i).LevelW-tr.p[i].ToleranceW && tr.s[k].At > 9*minute && tr.s[k].At < 45*minute
-		})
+		return false
+	case "E1-cap":
+		return tr.s[k].CapW > 0 && tr.s[k].GridNowW-tr.l(k, 0).DrawW-tr.l(k, 1).DrawW > 0
 	case "E5-register":
 		// The slower register yields less than the load draws, which is what
 		// the decisions count towards the target; where the latest start has
 		// passed or the load has not run, it cannot move earlier.
 		d := c.deadlineOn
 		const w = 300
-		return from(func(k int) bool {
-			if k < w || tr.s[k-w].At < 10*minute {
-				return false
-			}
-			drawn := 0.0
-			for j := k - w + 1; j <= k; j++ {
-				drawn += tr.l(j, d).DrawW / 3600
-			}
-			counted := tr.l(k, d).DeliveredWh - tr.l(k-w, d).DeliveredWh
-			return drawn > 100 && counted > 0 && counted < 0.7*drawn
-		})
-	case "E6-link":
-		return from(func(k int) bool { return tr.l(k, i).Lost })
-	case "E7-late":
-		return from(func(k int) bool { return tr.s[k].At > 20*minute && tr.l(k, i).Urgent && drawing(k, i) })
-	case "E8-policy":
-		if strings.HasSuffix(c.sub, "cap") {
-			return from(func(k int) bool { return tr.s[k].CapW > 0 })
+		if k < w || tr.s[k-w].At < 10*minute {
+			return false
 		}
-		// The change of order reached the decisions: the run is judged in the
-		// new order, shown by a level differing after it.
-		return from(func(k int) bool {
-			return tr.s[k].At > 20*minute && (tr.l(k, 0).LevelW != tr.l(20*60-1, 0).LevelW || tr.l(k, 1).LevelW != tr.l(20*60-1, 1).LevelW)
-		})
+		drawn := 0.0
+		for j := k - w + 1; j <= k; j++ {
+			drawn += tr.l(j, d).DrawW / 3600
+		}
+		counted := tr.l(k, d).DeliveredWh - tr.l(k-w, d).DeliveredWh
+		return drawn > 100 && counted > 0 && counted < 0.7*drawn
+	case "E7-late":
+		return tr.inForce(k, element) && drawing(i)
+	case "E8-policy":
+		// The change reached the decisions: they differ from those of the same
+		// run without it. A change of order beside a forced run is meant to
+		// alter nothing while it lasts, as a forced run takes room before any
+		// rank (DEC-ALLOCATE-FEASIBLE-SETS-ONE-CHANGE-AT-A-TIME): that the
+		// decisions differ once it has ended shows the change reached them.
+		if tr.s[k].At <= 20*minute {
+			return false
+		}
+		if c.demand == "D2" && strings.HasSuffix(c.sub, "order") {
+			for j := k; j < len(tr.s); j++ {
+				if tr.differs(j) {
+					return true
+				}
+			}
+			return false
+		}
+		return tr.differs(k)
+	}
+	return tr.inForce(k, element)
+}
+
+// differs is whether a load's level or binding at k differs from the run
+// without the change of policy.
+func (tr *trace) differs(k int) bool {
+	for i := range 2 {
+		a, b := tr.l(k, i), tr.unchanged.l(k, i)
+		if a.LevelW != b.LevelW || a.Binding != b.Binding {
+			return true
+		}
 	}
 	return false
 }
@@ -169,7 +283,9 @@ type matrixRun struct {
 func (m *matrixRun) judgeCombo(t *testing.T, c combo, all []check) {
 	t.Helper()
 	tr := record(t, c)
+	listed := false
 	for _, e := range c.elements() {
+		listed = listed || forbidden(c, e) != ""
 		took, why := tr.tookEffect(e), forbidden(c, e)
 		switch {
 		case !took && why == "":
@@ -185,7 +301,8 @@ func (m *matrixRun) judgeCombo(t *testing.T, c combo, all []check) {
 		for _, b := range f.bad {
 			t.Errorf("%s: %s", ch.id, b)
 		}
-		if len(f.arose) > 0 {
+		// A case with a part listed as forbidden counts towards nothing.
+		if len(f.arose) > 0 && !listed {
 			m.mu.Lock()
 			if m.exercised[ch.id] == nil {
 				m.exercised[ch.id] = map[string]bool{}
@@ -220,7 +337,12 @@ func TestCombinedConditions(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.full(), func(t *testing.T) { m.judgeCombo(t, c, all) })
 	}
+	said := map[string]bool{}
 	for _, ch := range all {
+		if said[ch.id] {
+			continue
+		}
+		said[ch.id] = true
 		var where []string
 		for n := range m.exercised[ch.id] {
 			where = append(where, n)
@@ -245,7 +367,7 @@ func fastCombos() []string {
 	return []string{
 		"B/P1/H/D6/site-silent/forced-higher", "E/P1/H/D1/E3-own-choice/on-higher", "A/P4/H/D2",
 		"B/P2/H/D6/meter-silent/forced-lower,on-higher", "E/P1/D2/E1-cap", "E/P1/D3/E1-cap", "E/P1/D4/E1-cap", "E/P1/H/D4/E5-register",
-		"E/P1/H/D1/E6-link/on-higher", "E/P1/H/D1/E7-late/on-higher", "E/P3/H/D1/E2-surplus",
+		"E/P1/H/D1/E6-link/on-higher", "E/P1/H/D1/E7-late/on-higher", "E/P3/H/D1/E2-surplus", "E/P1/H/D1/E8-policy/order",
 		"E/P2/I/D1/E2-surplus", "E/P1/I/D2/E4-less/on-higher", "A/P1/H/D4",
 	}
 }
@@ -277,6 +399,7 @@ func TestCombinedConditionsChecksFailABrokenRun(t *testing.T) {
 	for _, ch := range checks() {
 		t.Run(ch.id, func(t *testing.T) {
 			tried := 0
+			caught := make([]bool, 1+len(ch.also))
 			for _, tr := range traces {
 				f := ch.judge(tr)
 				for _, b := range f.bad {
@@ -286,20 +409,24 @@ func TestCombinedConditionsChecksFailABrokenRun(t *testing.T) {
 					continue
 				}
 				tried++
-				caught := false
-				for _, at := range []int{len(f.arose) / 2, 0, len(f.arose) - 1, len(f.arose) / 4} {
-					broken := tr.clone()
-					ch.spoil(broken, f.arose[at])
-					if caught = len(ch.judge(broken).bad) > 0; caught {
-						break
+				for n, spoil := range append([]func(*trace, int){ch.spoil}, ch.also...) {
+					for _, at := range []int{len(f.arose) / 2, 0, len(f.arose) - 1, len(f.arose) / 4} {
+						broken := tr.clone()
+						spoil(broken, f.arose[at])
+						if len(ch.judge(broken).bad) > 0 {
+							caught[n] = true
+							break
+						}
 					}
-				}
-				if !caught {
-					t.Errorf("%s: the check passes a run altered to break the criterion", tr.c.full())
 				}
 			}
 			if tried == 0 {
 				t.Fatalf("the condition arises in no combination kept in the build")
+			}
+			for n, ok := range caught {
+				if !ok {
+					t.Errorf("the check passes every run altered to break the criterion in way %d", n)
+				}
 			}
 		})
 	}

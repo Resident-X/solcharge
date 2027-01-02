@@ -488,6 +488,12 @@ type Params struct {
 	// fail-safe takes over; until then the load counts at its last command
 	// or its draw.
 	FailSafeTime time.Duration
+	// FailSafeW is what that fail-safe leaves the load drawing, and
+	// CountedPerW how many watts of the site's hard limit a watt of the
+	// load's draw is counted at: more than one for a load commanded only in
+	// watts, counted at its lowest supply voltage
+	// (DEC-INSTALLATION-CONFIG-STRICT-YAML).
+	FailSafeW, CountedPerW float64
 	// MinOn, MinOff, MaxStops and StopPeriod are the load's device
 	// protections as the configuration gives them: it may not be stopped
 	// within MinOn of starting nor started within MinOff of stopping, and

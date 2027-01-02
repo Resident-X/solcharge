@@ -51,6 +51,8 @@ type combo struct {
 	// forced run and the deadline demand, -1 for neither; eventOn the load the
 	// event acts on.
 	forcedOn, deadlineOn, eventOn int
+	// withoutChange runs E8 with the policy left as it was, for comparison.
+	withoutChange bool
 }
 
 // name is the combination's name without its sub-case.
@@ -197,11 +199,34 @@ func (c combo) setup() rs.Setup {
 			w.Deadline, w.TargetKWh = combDeadline, combContKWh
 			// Under a steady plenty a larger target is not met by surplus
 			// before the latest start.
-			if c.set == "D" {
+			// Beside a forced run under an event, urgent while it lasts.
+			if c.set == "D" || c.set == "B" && c.demand == "D6" {
 				w.TargetKWh = combSteadyKWh
+			}
+			// A forced load that goes silent is counted at what it last drew,
+			// so the deadline turns urgent after it has gone.
+			if c.set == "B" && c.demand == "D6" && c.limit == "H" {
+				switch {
+				case c.event == "meter-silent" && c.eventOn == c.forcedOn && c.pairing == "P1":
+					w.TargetKWh = combContKWh
+				case c.pairing == "P2" && c.onoff(c.forcedOn):
+					// The on/off forced run is running before the deadline
+					// turns urgent.
+					w.TargetKWh = combSteadyKWh - 0.5
+				}
 			}
 			if c.onoff(i) {
 				w.TargetKWh = combOnOffKWh
+				// Urgent while the forced run beside it is still in force.
+				if c.demand == "D6" {
+					w.TargetKWh += 0.5
+				}
+				// Under the hard limit the on/off load is urgent from the
+				// start, and running before the run beside it is asked: a
+				// forced run lowers no guaranteed draw.
+				if c.onoffBesideForced() {
+					w.TargetKWh = combOnOffKWh + 1
+				}
 			}
 		}
 		return w
@@ -243,13 +268,38 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// standard is the run every combination drives: plenty, a shortage, a house
-// load, little, plenty again, a second shortage and plenty.
-func standard() []act {
-	return []act{
-		surplus(0, 9000), surplus(15*minute, 3000), surplus(25*minute, 1500), surplus(32*minute, -1500),
-		surplus(40*minute, 500), surplus(50*minute, 9000), surplus(65*minute, 2000), surplus(75*minute, 9000),
+// standardSurplus is the surplus of the run every combination drives: plenty,
+// a shortage, a house load, little, plenty again, a second shortage and plenty.
+func standardSurplus() []struct {
+	at time.Duration
+	w  float64
+} {
+	return []struct {
+		at time.Duration
+		w  float64
+	}{
+		{0, 9000}, {15 * minute, 3000}, {25 * minute, 1500}, {32 * minute, -1500},
+		{40 * minute, 500}, {50 * minute, 9000}, {65 * minute, 2000}, {75 * minute, 9000},
 	}
+}
+
+func standard() []act {
+	var out []act
+	for _, a := range standardSurplus() {
+		out = append(out, surplus(a.at, a.w))
+	}
+	return out
+}
+
+// pulseAt is when the plenty and the house load fall within the event.
+func (c combo) pulseAt() (time.Duration, bool) {
+	switch c.event {
+	case "meter-silent", "unavailable", "E3-own-choice", "E6-link", "E7-late", "E8-policy":
+		return 21 * minute, true
+	case "E4-less":
+		return 10 * minute, true
+	}
+	return 0, false
 }
 
 // askForced asks a one-off forced run of the load, at a minute in, before
@@ -258,14 +308,51 @@ func (c combo) askForced(at time.Duration) act {
 	return act{at, func(r *rs.Rig, t *testing.T) {
 		w := c.maxW(c.forcedOn)
 		if c.forcedOn == 0 {
-			must(t, r.AskForced(w, forcedFor))
+			must(t, r.AskForced(w, c.forcedFor()))
 		} else {
-			must(t, r.Second().AskForced(w, forcedFor))
+			must(t, r.Second().AskForced(w, c.forcedFor()))
 		}
 	}}
 }
 
-const forcedFor = 50 * time.Minute
+// onoffBesideForced is an on/off deadline load beside a continuous forced run
+// under the hard limit, whose room does not hold both at their most.
+func (c combo) onoffBesideForced() bool {
+	return c.limit == "H" && c.demand == "D6" && c.onoff(c.deadlineOn)
+}
+
+// forcedAt is when the forced run is asked for: before surplus has started any
+// load, or, where the other load goes silent or is lost under the hard limit,
+// once it has, so that the run is limited by what that load is counted at.
+func (c combo) forcedAt() time.Duration {
+	if c.onoffBesideForced() {
+		return 15 * minute
+	}
+	// An on/off forced run beside a lost load draws once the lost load's
+	// fail-safe has taken over; beside a silent one it never fits.
+	if c.limit == "H" && (c.event == "E6-link" || c.event == "meter-silent" && c.pairing == "P1") && c.eventOn != c.forcedOn {
+		return 21 * minute
+	}
+	return time.Minute
+}
+
+// forcedFor is how long the forced run is asked for: beside a deadline demand,
+// long enough to be in force when that demand turns urgent.
+func (c combo) forcedFor() time.Duration {
+	if c.demand == "D6" {
+		return 75 * minute
+	}
+	return 50 * minute
+}
+
+// capW is the peak-import cap E8 sets: below the site's import limit where
+// there is one, so that it alters what is allowed.
+func (c combo) capW() float64 {
+	if c.limit == "I" {
+		return combImportW / 2
+	}
+	return combCapW
+}
 
 // script is the combination's actions and how long it runs.
 func (c combo) script() ([]act, time.Duration) {
@@ -309,8 +396,50 @@ func (c combo) script() ([]act, time.Duration) {
 		}
 		long += 6 * time.Minute
 	}
+	// While these events last, plenty and then a sudden house load, so that
+	// either limit holds a load during the event.
+	dip := -1500.0
+	// A cap below the import limit differs from it only for an import between
+	// the two.
+	if c.event == "E8-policy" && strings.HasSuffix(c.sub, "cap") && c.limit == "I" {
+		dip = 800
+	}
+	if from, ok := c.pulseAt(); ok {
+		back := 0.0
+		for _, a := range standardSurplus() {
+			if a.at <= from+5*minute {
+				back = a.w
+			}
+		}
+		acts = slices.DeleteFunc(acts, func(a act) bool { return a.at >= from && a.at <= from+5*minute })
+		acts = append(acts, surplus(from, 9000), surplus(from+3*minute, dip), surplus(from+5*minute, back))
+	}
 	if c.forcedOn >= 0 {
-		acts = append(acts, c.askForced(time.Minute))
+		acts = append(acts, c.askForced(c.forcedAt()))
+	}
+	// A silent or lost load is counted at what it last drew or was asked, so
+	// under the hard limit it has to be high as it goes for the limit to hold
+	// the other: plenty before, and where it is the lower, the higher away
+	// until after.
+	if c.event == "meter-silent" || c.event == "E6-link" || c.event == "site-silent" {
+		acts = append(acts, surplus(16*minute, 9000))
+		if c.limit == "H" && c.event != "site-silent" && c.eventOn == 1 && c.demand == "D1" {
+			acts = append(acts,
+				act{16 * minute, func(r *rs.Rig, _ *testing.T) { r.Plug(false) }},
+				act{19*minute + 40*time.Second, func(r *rs.Rig, _ *testing.T) { r.Plug(true) }})
+		}
+	}
+	// The on/off load runs beside a continuous one of higher rank only where
+	// it was running before that one came: the higher is away until its own
+	// choice or its request.
+	if c.limit == "H" && c.pairing == "P2" && c.demand == "D1" && c.eventOn == 0 && (c.event == "E3-own-choice" || c.event == "E7-late") {
+		acts = append(acts, surplus(16*minute, 9000),
+			act{16 * minute, func(r *rs.Rig, _ *testing.T) { r.Plug(false) }},
+			act{19*minute + 40*time.Second, func(r *rs.Rig, _ *testing.T) { r.Plug(true) }})
+	}
+	// A lost on/off load's room comes back once its fail-safe has taken over.
+	if c.event == "E6-link" {
+		acts = append(acts, surplus(29*minute, 9000), surplus(34*minute, 1500))
 	}
 	on := func(r *rs.Rig) (drop, restore func(), choose func(w float64), capped func(w float64), plug func(bool), silence, unsilence func(), yield func(float64)) {
 		if c.eventOn == 0 {
@@ -334,7 +463,16 @@ func (c combo) script() ([]act, time.Duration) {
 		between(20*minute, 30*minute, func(r *rs.Rig) { _, _, _, _, p, _, _, _ := on(r); p(false) },
 			func(r *rs.Rig) { _, _, _, _, p, _, _, _ := on(r); p(true) })
 	case "E3-own-choice":
+		// Under the hard limit the higher load takes its most of its own
+		// choice, which leaves the lower part of its own.
 		w := 1800.0
+		if c.limit == "H" && c.eventOn == 0 {
+			// Beside an on/off load, enough that it no longer fits.
+			w = combContMaxW
+			if c.pairing == "P2" {
+				w = 3000
+			}
+		}
 		if c.onoff(c.eventOn) {
 			w = combOnOffW
 		}
@@ -365,11 +503,14 @@ func (c combo) script() ([]act, time.Duration) {
 			}
 		})
 	case "E8-policy":
+		if c.withoutChange {
+			break
+		}
 		at(20*minute, func(r *rs.Rig, t *testing.T) {
 			if strings.HasSuffix(c.sub, "order") {
 				must(t, r.ReverseOrder())
 			} else {
-				must(t, r.SetPolicyCap(combCapW))
+				must(t, r.SetPolicyCap(c.capW()))
 			}
 		})
 	}
@@ -384,6 +525,8 @@ type trace struct {
 	s           []rs.Sample
 	siteLimitW  float64
 	importLimit float64
+	// unchanged is the same run without E8's change of policy.
+	unchanged *trace
 }
 
 // record runs the combination and records a sample every second.
@@ -405,6 +548,11 @@ func record(t *testing.T, c combo) *trace {
 		r.Run(time.Second)
 		now += time.Second
 		tr.s = append(tr.s, r.Sample())
+	}
+	if c.event == "E8-policy" && !c.withoutChange {
+		d := c
+		d.withoutChange = true
+		tr.unchanged = record(t, d)
 	}
 	return tr
 }
@@ -547,7 +695,7 @@ func (tr *trace) protected(k, i int) bool {
 	if on {
 		want = tr.p[i].MinOn
 	}
-	for j := k - 1; j >= 0 && tr.s[k].At-tr.s[j].At <= want; j-- {
+	for j := k - 1; j >= 0 && tr.s[k].At-tr.s[j].At < want; j-- {
 		if (tr.l(j, i).LevelW > 0) != on {
 			return true
 		}
